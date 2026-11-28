@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AppLanguage } from '../types';
+import { resolveApiUrl } from '../config/env';
 import { useAppPreferencesStore } from '../stores/useAppPreferencesStore';
 import { EN_DICT } from '../locales/en';
 import type { TranslationKeys } from '../locales/en';
@@ -154,7 +155,7 @@ export async function loadLanguageDictionary(lang: string): Promise<void> {
 
   const job = (async () => {
     try {
-      const res = await fetch(`/api/i18n/${encodeURIComponent(code)}`);
+      const res = await fetch(resolveApiUrl(`/api/i18n/${encodeURIComponent(code)}`));
       if (!res.ok) return;
       const data = (await res.json()) as { translations?: Record<string, string> };
       if (data?.translations && typeof data.translations === 'object') {

@@ -1,4 +1,5 @@
 import maleHologramImg from '../assets/images/avatar_hologram_male_1794610533388.jpg';
+import { resolveApiUrl } from '../config/env';
 import type { LiveVoiceName } from '../hooks/useLiveVoiceSession';
 import { detectClientFaceInCanvas, type NormalizedFaceBox } from './clientFaceDetection';
 import {
@@ -321,7 +322,7 @@ export async function processCustomFaceUpload(file: File): Promise<{
 
   // Step 2: Server-side trait extraction (skin/hair/eye/lip colors, hair length, glasses) + cross-check
   try {
-    const res = await fetch('/api/avatar/analyze-face', {
+    const res = await fetch(resolveApiUrl('/api/avatar/analyze-face'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

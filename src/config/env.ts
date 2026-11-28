@@ -87,7 +87,11 @@ export function isEmbeddedAppOrigin(loc?: { protocol?: string; hostname?: string
   ) {
     return true;
   }
-  return hostname === 'tauri.localhost' || hostname.endsWith('.tauri.localhost');
+  return (
+    hostname === 'tauri.localhost' ||
+    hostname.endsWith('.tauri.localhost') ||
+    hostname === 'appassets.androidplatform.net'
+  );
 }
 
 const resolveDefaultApiBaseUrl = (): string => {
@@ -118,6 +122,23 @@ export const env: AppEnvConfig = {
   mcpTowerUrl: getEnvString('VITE_MCP_TOWER_URL', '/api/mcp-tower'),
   version: `v${version}`,
 };
+
+/**
+ * Resolves a relative `/api/...` path against `env.apiBaseUrl` so Desktop (Tauri),
+ * Android APK, and VS Code WebView hit the canonical cloud proxy (`https://supremeai-studio.pages.dev/api/...`)
+ * instead of static `tauri.localhost`, while Web keeps same-origin `'/api/...'`.
+ */
+export function resolveApiUrl(endpoint: string, baseUrl?: string): string {
+  if (/^https?:\/\//i.test(endpoint)) return endpoint;
+  const rawBase = baseUrl !== undefined ? baseUrl : env.apiBaseUrl;
+  let base = (rawBase || '').trim().replace(/\/+$/, '');
+  const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  if (!base) return cleanEndpoint;
+  if (base.endsWith('/api') && cleanEndpoint.startsWith('/api/')) {
+    base = base.slice(0, -4);
+  }
+  return `${base}${cleanEndpoint}`;
+}
 
 /**
  * Toggle between local Mock mode and live Backend API proxy mode at runtime.

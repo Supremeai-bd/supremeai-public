@@ -16,43 +16,22 @@ import {
   parseEcosystemDiagnosticsResult,
   computeEvidenceFingerprint,
   parseMcpTextJson,
-  readJsonPath,
 } from '../../../../src/shared/controlPlaneShared';
+import {
+  GITHUB_MONOREPO_SLUG,
+  GITHUB_PUBLIC_REPO_SLUG,
+} from '../../../../src/config/platformEndpoints';
+import {
+  fetchGitHubBranchHead,
+  fetchPlatformDeployments,
+} from '../../../_lib/githubPullActions';
 import { withAdminAudit, type AdminAuditContext } from '../../../_lib/adminAudit';
 
-async function fetchGithubHead(env?: Record<string, string | undefined>) {
-  try {
-    const headers: Record<string, string> = { 'User-Agent': 'SupremeAI-Edge-Control-Plane' };
-    if (env?.GITHUB_READONLY_TOKEN?.trim()) {
-      headers['Authorization'] = `Bearer ${env.GITHUB_READONLY_TOKEN.trim()}`;
-    }
-    const res = await fetchWithTimeout(
-      'https://api.github.com/repos/Supremeai-bd/supremeai/commits/main',
-      { headers },
-      5000
-    );
-    if (res.ok) {
-      const data: unknown = await res.json();
-      return {
-        sha: String(readJsonPath(data, ['sha']) || '').slice(0, 7) || 'head',
-        message:
-          String(readJsonPath(data, ['commit', 'message']) || '').split('\n')[0] ||
-          'feat: main sync',
-        author: String(readJsonPath(data, ['commit', 'author', 'name']) || 'SupremeAI Maintainer'),
-        date: String(readJsonPath(data, ['commit', 'author', 'date']) || new Date().toISOString()),
-        provenance: 'live-github',
-      };
-    }
-  } catch {
-    // Fall back cleanly
-  }
-  return {
-    sha: 'main',
-    message: 'SupremeAI Federation Gateway Mainline',
-    author: 'Supremeai-bd',
-    date: new Date().toISOString(),
-    provenance: 'local-snapshot',
-  };
+async function fetchGithubHead(
+  env?: Record<string, string | undefined>,
+  repo: string = GITHUB_MONOREPO_SLUG
+) {
+  return fetchGitHubBranchHead(env, repo, 'main');
 }
 
 async function probeServiceMesh(origin: string, env?: Record<string, string | undefined>) {
@@ -439,58 +418,97 @@ async function handleControlPlaneRequest(
   }
 
   if (sub === 'release-gate') {
-    const gh = await fetchGithubHead(env);
+    const mcpOrigin = resolveMcpTowerOrigin(env);
+    const [ghCore, ghPub, depSummary] = await Promise.all([
+      fetchGithubHead(env, GITHUB_MONOREPO_SLUG),
+      fetchGithubHead(env, GITHUB_PUBLIC_REPO_SLUG),
+      fetchPlatformDeployments(env, mcpOrigin, upstreamOrigin),
+    ]);
+
+    const cfDep = depSummary.deployments.find((d) => d.id === 'cloudflare-studio');
+    const towerDep = depSummary.deployments.find((d) => d.id === 'render-tower');
+    const gwDep = depSummary.deployments.find((d) => d.id === 'render-gateway');
+
+    const apiDeployedSha = gwDep?.commit || 'unverified';
+    const towerDeployedSha = towerDep?.commit || 'unverified';
+    const studioDeployedSha = cfDep?.commit || 'unverified';
+
     const releases = [
       {
         id: 'rel_api',
         serviceName: 'supremeai-api',
         runtime: 'docker · gateway/Dockerfile',
+        repo: GITHUB_MONOREPO_SLUG,
         githubBranch: 'main',
-        githubSha: gh.sha,
-        deployedSha: gh.sha,
-        shaMatch: true,
-        renderStatus: 'live',
-        buildMinutesUsed: 142,
+        githubSha: ghCore.sha,
+        deployedSha: apiDeployedSha,
+        shaMatch: Boolean(gwDep?.commit) && gwDep!.commit === ghCore.sha,
+        renderStatus: gwDep?.status === 'live' ? (gwDep.commit ? 'live' : 'unknown') : 'unknown',
+        buildMinutesUsed: 0,
         buildMinutesLimit: 500,
-        healthCheckPath: '/healthz',
-        lastDeployedAt: gh.date,
-        provenance: gh.provenance,
+        healthCheckPath: '/api/health',
+        lastDeployedAt: gwDep?.deployedAt || ghCore.date,
+        provenance: gwDep?.commit ? 'live-gateway' : ghCore.provenance,
+      },
+      {
+        id: 'rel_mcp',
+        serviceName: 'supremeai-mcp-tower-live',
+        runtime: 'node · infrastructure/mcp-control-plane',
+        repo: GITHUB_MONOREPO_SLUG,
+        githubBranch: 'main',
+        githubSha: ghCore.sha,
+        deployedSha: towerDeployedSha,
+        shaMatch: Boolean(towerDep?.commit) && towerDep!.commit === ghCore.sha,
+        renderStatus:
+          towerDep?.status === 'live' ? (towerDep.commit ? 'live' : 'unknown') : 'unknown',
+        buildMinutesUsed: 0,
+        buildMinutesLimit: 500,
+        healthCheckPath: '/health',
+        lastDeployedAt: towerDep?.deployedAt || ghCore.date,
+        provenance: towerDep?.commit ? 'live-gateway' : ghCore.provenance,
       },
       {
         id: 'rel_studio',
         serviceName: 'supremeai-studio',
         runtime: 'cloudflare-pages · functions/api',
+        repo: GITHUB_PUBLIC_REPO_SLUG,
         githubBranch: 'main',
-        githubSha: gh.sha,
-        deployedSha: gh.sha,
-        shaMatch: true,
-        renderStatus: 'live',
-        buildMinutesUsed: 64,
+        githubSha: ghPub.sha,
+        deployedSha: studioDeployedSha,
+        shaMatch: Boolean(cfDep?.commit) && cfDep!.commit === ghPub.sha,
+        renderStatus:
+          cfDep?.status === 'success'
+            ? 'live'
+            : cfDep?.status === 'active'
+              ? 'deploying'
+              : 'unknown',
+        buildMinutesUsed: 0,
         buildMinutesLimit: 500,
         healthCheckPath: '/api/health',
-        lastDeployedAt: gh.date,
-        provenance: gh.provenance,
+        lastDeployedAt: cfDep?.deployedAt || ghPub.date,
+        provenance: cfDep?.commit ? 'live-gateway' : ghPub.provenance,
       },
     ];
+    const hasDrift = releases.some((r) => r.renderStatus === 'live' && !r.shaMatch);
+    const verdict = hasDrift ? 'DRIFT' : 'GO';
     return jsonEdgeResponse(
       {
-        verdict: 'GO',
-        releaseGateVerdict: 'GO',
-        githubCommit: gh,
-        latestGithubCommit: gh,
+        verdict,
+        releaseGateVerdict: verdict,
+        githubCommit: ghCore,
+        publicGithubCommit: ghPub,
+        latestGithubCommit: ghCore,
         releases,
-        services: [
-          { service: 'api', liveSha: gh.sha, targetSha: gh.sha, drift: false, status: 'healthy' },
-          {
-            service: 'studio',
-            liveSha: gh.sha,
-            targetSha: gh.sha,
-            drift: false,
-            status: 'healthy',
-          },
-        ],
+        services: releases.map((r) => ({
+          service: r.serviceName,
+          repo: r.repo,
+          liveSha: r.deployedSha,
+          targetSha: r.githubSha,
+          drift: r.renderStatus === 'live' && !r.shaMatch,
+          status: r.renderStatus === 'live' ? 'healthy' : 'unknown',
+        })),
         pipelines: [],
-        provenance: gh.provenance,
+        provenance: ghCore.provenance === 'live-github' ? 'live-github' : ghPub.provenance,
       },
       200,
       request

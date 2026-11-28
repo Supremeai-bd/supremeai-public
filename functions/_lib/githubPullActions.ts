@@ -99,7 +99,7 @@ async function ghFetchRaw(
  * `Supremeai-bd/supremeai-public` to load even when `GITHUB_TOKEN` only covers
  * private `Supremeai-bd/supremeai`).
  */
-async function ghFetchReadWithPublicFallback(
+export async function ghFetchReadWithPublicFallback(
   fetchImpl: typeof fetch,
   url: string,
   token: string,
@@ -111,6 +111,184 @@ async function ghFetchReadWithPublicFallback(
     if (fallbackRes.ok) return fallbackRes;
   }
   return res;
+}
+
+export interface GitHubHeadCommitInfo {
+  repo: string;
+  sha: string;
+  message: string;
+  author: string;
+  date: string;
+  provenance: 'live-github' | 'local-snapshot';
+}
+
+export async function fetchGitHubBranchHead(
+  env: Env,
+  repo: string = GITHUB_MONOREPO_SLUG,
+  branch = 'main',
+  fetchImpl: typeof fetch = fetch
+): Promise<GitHubHeadCommitInfo> {
+  const safeRepoPath = encodeGitHubRepoPath(repo);
+  if (safeRepoPath) {
+    try {
+      const token = resolveGitHubRepoToken(env, repo, 'read');
+      const res = await ghFetchReadWithPublicFallback(
+        fetchImpl,
+        `https://api.github.com/repos/${safeRepoPath}/commits/${encodeURIComponent(branch)}`,
+        token,
+        5000
+      );
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          sha?: string;
+          commit?: { message?: string; author?: { name?: string; date?: string } };
+        } | null;
+        const sha = String(data?.sha || '').slice(0, 7) || 'head';
+        const message =
+          String(data?.commit?.message || '')
+            .split('\n')[0]
+            .trim() || 'feat: main sync';
+        const author = String(data?.commit?.author?.name || 'SupremeAI Maintainer');
+        const date = String(data?.commit?.author?.date || new Date().toISOString());
+        return { repo, sha, message, author, date, provenance: 'live-github' };
+      }
+    } catch {
+      // Fall back cleanly below
+    }
+  }
+  return {
+    repo,
+    sha: branch,
+    message: isPublicSupremeRepo(repo)
+      ? 'SupremeAI Public Studio Mainline'
+      : 'SupremeAI Federation Gateway Mainline',
+    author: 'Supremeai-bd',
+    date: new Date().toISOString(),
+    provenance: 'local-snapshot',
+  };
+}
+
+export async function fetchPlatformDeployments(
+  env: Env,
+  mcpOrigin: string,
+  upstreamOrigin: string,
+  fetchImpl: typeof fetch = fetch
+) {
+  const cfToken = String(env?.CLOUDFLARE_API_TOKEN || '').trim();
+  const cfAccountId = String(env?.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const safeAccountId = /^[A-Za-z0-9_-]{8,64}$/.test(cfAccountId)
+    ? encodeURIComponent(cfAccountId)
+    : '';
+  const pubToken = resolveGitHubRepoToken(env, GITHUB_PUBLIC_REPO_SLUG, 'read');
+  const coreToken = resolveGitHubRepoToken(env, GITHUB_MONOREPO_SLUG, 'read');
+
+  const fetchJson = async (url: string, headers: Record<string, string>) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const r = await fetchImpl(url, { headers, signal: controller.signal });
+      return r.ok ? await r.json().catch(() => null) : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const [cfData, ghPubRaw, ghCoreRaw, towerRel, gwData] = await Promise.all([
+    cfToken && safeAccountId
+      ? fetchJson(
+          `https://api.cloudflare.com/client/v4/accounts/${safeAccountId}/pages/projects/supremeai-studio/deployments?per_page=1`,
+          { Authorization: `Bearer ${cfToken}` }
+        )
+      : Promise.resolve(null),
+    ghFetchReadWithPublicFallback(
+      fetchImpl,
+      `https://api.github.com/repos/${GITHUB_PUBLIC_REPO_SLUG}/actions/runs?branch=main&per_page=1`,
+      pubToken,
+      4500
+    )
+      .then((r) => (r.ok ? r.json().catch(() => null) : null))
+      .catch(() => null),
+    ghFetchReadWithPublicFallback(
+      fetchImpl,
+      `https://api.github.com/repos/${GITHUB_MONOREPO_SLUG}/actions/runs?branch=main&per_page=1`,
+      coreToken,
+      4500
+    )
+      .then((r) => (r.ok ? r.json().catch(() => null) : null))
+      .catch(() => null),
+    fetchJson(`${mcpOrigin}/release`, { Accept: 'application/json' }),
+    fetchJson(`${upstreamOrigin}/api/health`, { Accept: 'application/json' }),
+  ]);
+
+  const cfLatest = (
+    cfData as {
+      result?: Array<{
+        created_on?: string;
+        latest_stage?: { status?: string };
+        deployment_trigger?: { metadata?: { commit_hash?: string } };
+      }>;
+    } | null
+  )?.result?.[0];
+  const ghPub = (
+    ghPubRaw as {
+      workflow_runs?: Array<{ updated_at?: string; conclusion?: string; head_sha?: string }>;
+    } | null
+  )?.workflow_runs?.[0];
+  const ghCore = (
+    ghCoreRaw as {
+      workflow_runs?: Array<{ updated_at?: string; conclusion?: string; head_sha?: string }>;
+    } | null
+  )?.workflow_runs?.[0];
+  const tower = towerRel as { deployedAt?: string; buildTime?: string; commit?: string } | null;
+  const gw = gwData as { deployedAt?: string; timestamp?: string; version?: string } | null;
+
+  return {
+    checkedAt: new Date().toISOString(),
+    deployments: [
+      {
+        id: 'cloudflare-studio',
+        provider: 'Cloudflare Pages',
+        service: 'supremeai-studio',
+        deployedAt: cfLatest?.created_on || null,
+        status: cfLatest?.latest_stage?.status || (cfToken ? 'unknown' : 'unconfigured'),
+        commit: cfLatest?.deployment_trigger?.metadata?.commit_hash?.slice(0, 7) || null,
+      },
+      {
+        id: 'github-public',
+        provider: 'GitHub Actions',
+        service: 'supremeai-public (main)',
+        deployedAt: ghPub?.updated_at || null,
+        status: ghPub?.conclusion || 'unknown',
+        commit: ghPub?.head_sha?.slice(0, 7) || null,
+      },
+      {
+        id: 'github-core',
+        provider: 'GitHub Actions',
+        service: 'supremeai (main)',
+        deployedAt: ghCore?.updated_at || null,
+        status: ghCore?.conclusion || 'unknown',
+        commit: ghCore?.head_sha?.slice(0, 7) || null,
+      },
+      {
+        id: 'render-tower',
+        provider: 'Render',
+        service: 'supremeai-mcp-tower-live',
+        deployedAt: tower?.deployedAt || tower?.buildTime || null,
+        status: tower ? 'live' : 'unreachable',
+        commit: tower?.commit?.slice(0, 7) || null,
+      },
+      {
+        id: 'render-gateway',
+        provider: 'Render',
+        service: 'supremeai-api (Gateway)',
+        deployedAt: gw?.deployedAt || gw?.timestamp || null,
+        status: gw ? 'live' : 'unreachable',
+        commit: gw?.version || null,
+      },
+    ],
+  };
 }
 
 async function gh(

@@ -123,7 +123,7 @@ export const INITIAL_MCP_SERVICES: McpTowerService[] = [
   {
     id: 'github-primary',
     name: 'github-primary',
-    displayName: 'GitHub Repo (Supremeai-bd/supremeai)',
+    displayName: 'GitHub Repos (Supremeai-bd/supremeai + supremeai-public)',
     category: 'integration',
     port: 0,
     status: 'healthy',

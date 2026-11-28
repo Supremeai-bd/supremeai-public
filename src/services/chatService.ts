@@ -8,7 +8,7 @@ import {
   WorkbenchRunSettings,
 } from '../types';
 import { SUPREMEAI_MODELS } from '../data/models';
-import { env } from '../config/env';
+import { env, resolveApiUrl } from '../config/env';
 import { DEFAULT_BACKEND_ORIGIN } from '../config/platformEndpoints';
 import { apiClient } from './apiClient';
 import { detectBengaliOrBanglish } from '../utils/speechUtils';
@@ -474,7 +474,7 @@ export const chatService = {
           if (directStreamRes.ok) {
             response = directStreamRes;
           } else {
-            const syncFallbackRes = await fetch('/api/chat', {
+            const syncFallbackRes = await fetch(resolveApiUrl('/api/chat'), {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -741,7 +741,7 @@ export const chatService = {
         const probeCtrl = new AbortController();
         const probeTimer = setTimeout(() => probeCtrl.abort(), 2500);
         try {
-          const probeRes = await fetch('/api/health', {
+          const probeRes = await fetch(resolveApiUrl('/api/health'), {
             method: 'GET',
             cache: 'no-store',
             signal: probeCtrl.signal,
@@ -768,7 +768,7 @@ export const chatService = {
             if (headers['X-SupremeAI-Key'])
               fallbackHeaders['X-SupremeAI-Key'] = headers['X-SupremeAI-Key'];
 
-            const fallbackRes = await fetch('/api/chat', {
+            const fallbackRes = await fetch(resolveApiUrl('/api/chat'), {
               method: 'POST',
               headers: fallbackHeaders,
               credentials: 'same-origin',

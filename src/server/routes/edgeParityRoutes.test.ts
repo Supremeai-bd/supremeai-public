@@ -105,6 +105,10 @@ describe('Edge ↔ Node parity routes & identity manager', () => {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     expect([200, 503]).toContain(adminAuth.status);
+
+    // 6. User team chat route enforces auth and resolves without falling through to 502
+    const teamChatUnauth = await fetch(`${srv.baseUrl}/api/user/team/chat`);
+    expect(teamChatUnauth.status).toBe(401);
   });
 
   it('serves GET /api/mcp-tower/deployments publicly in parity with Edge PUBLIC_READ_ONLY', async () => {

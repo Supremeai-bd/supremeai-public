@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { resolveApiUrl } from '../config/env';
 import { toast } from './useToastStore';
 import { resolveDomainSessionCookieHeader } from '../services/browserVaultService';
 import {
@@ -732,7 +733,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     set({ isRunningServerProject: true });
     try {
-      const res = await fetch('/api/workspace/project-run', {
+      const res = await fetch(resolveApiUrl('/api/workspace/project-run'), {
         method: 'POST',
         headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
@@ -1227,7 +1228,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         getDomainLiveCookies(formattedUrl)
       );
 
-      const res = await fetch('/api/workspace/browser-proxy', {
+      const res = await fetch(resolveApiUrl('/api/workspace/browser-proxy'), {
         method: 'POST',
         headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
@@ -1354,7 +1355,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       getDomainLiveCookies(formattedUrl)
     );
 
-    const res = await fetch('/api/workspace/browser-proxy', {
+    const res = await fetch(resolveApiUrl('/api/workspace/browser-proxy'), {
       method: 'POST',
       headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({

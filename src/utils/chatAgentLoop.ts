@@ -1,4 +1,5 @@
 import { AgentExecutionStep } from '../types';
+import { resolveApiUrl } from '../config/env';
 import { ExtractedVirtualProject } from './artifactStreamParser';
 import { getWorkspaceAuthHeaders } from './workspaceAuth';
 
@@ -53,7 +54,7 @@ export async function runSandboxVerificationStep(
 ): Promise<SandboxVerificationOutcome> {
   const startedAt = Date.now();
   try {
-    const res = await fetch('/api/workspace/project-run', {
+    const res = await fetch(resolveApiUrl('/api/workspace/project-run'), {
       method: 'POST',
       headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
       signal: AbortSignal.timeout(7500),

@@ -61,6 +61,7 @@ export interface ReleaseVerificationItem {
   id: string;
   serviceName: string;
   runtime: string;
+  repo?: string;
   githubBranch: string;
   githubSha: string;
   deployedSha: string;

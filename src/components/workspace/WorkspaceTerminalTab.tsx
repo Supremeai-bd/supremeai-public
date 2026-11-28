@@ -8,6 +8,7 @@ import { useRealtimeStream } from '../../hooks/useRealtimeStream';
 import { useI18n } from '../../utils/i18n';
 import { normalizeProxyInputUrl } from '../../stores/useWorkspaceStore';
 import { logger } from '../../utils/logger';
+import { resolveApiUrl } from '../../config/env';
 import { getWorkspaceAuthHeaders } from '../../utils/workspaceAuth';
 
 interface SwarmStreamEvent {
@@ -250,7 +251,7 @@ export const WorkspaceTerminalTab: React.FC = () => {
 
         try {
           // বাংলা মন্তব্য: লোকাল টার্মিনাল এন্ডপয়েন্টে auth headers না পাঠালে 401 এসে ফলব্যাকে চলে যেত।
-          const res = await fetch('/api/workspace/terminal', {
+          const res = await fetch(resolveApiUrl('/api/workspace/terminal'), {
             method: 'POST',
             headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ command: trimmed }),

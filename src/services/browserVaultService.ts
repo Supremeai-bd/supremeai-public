@@ -1,3 +1,4 @@
+import { resolveApiUrl } from '../config/env';
 import { normalizeProxyInputUrl } from '../stores/useWorkspaceStore';
 import { parseCookiePairs } from './browserSessionJar';
 
@@ -274,7 +275,7 @@ async function syncEncryptedEntryToBackend(entry: BrowserVaultEntry): Promise<bo
       typeof localStorage !== 'undefined' ? localStorage.getItem('supremeai_access_token') : null;
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch('/api/workspace/browser-vault', {
+    const res = await fetch(resolveApiUrl('/api/workspace/browser-vault'), {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -388,7 +389,7 @@ export async function deleteVaultEntry(id: string): Promise<BrowserVaultEntry[]>
     try {
       const token =
         typeof localStorage !== 'undefined' ? localStorage.getItem('supremeai_access_token') : null;
-      await fetch(`/api/workspace/browser-vault?id=${encodeURIComponent(id)}`, {
+      await fetch(resolveApiUrl(`/api/workspace/browser-vault?id=${encodeURIComponent(id)}`), {
         method: 'DELETE',
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
@@ -671,7 +672,9 @@ export async function syncVaultWithCloud(): Promise<{
       typeof localStorage !== 'undefined' ? localStorage.getItem('supremeai_access_token') : null;
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch('/api/workspace/browser-vault?includeEncrypted=1', { headers });
+    const res = await fetch(resolveApiUrl('/api/workspace/browser-vault?includeEncrypted=1'), {
+      headers,
+    });
     if (!res.ok) {
       persistVaultEntries(updatedLocal);
       return { entries: updatedLocal, pushed, pulled: 0, ok: false };
@@ -848,7 +851,7 @@ export async function saveScheduledTask(params: {
 
   if (typeof fetch !== 'undefined') {
     try {
-      await fetch('/api/workspace/browser-schedules', {
+      await fetch(resolveApiUrl('/api/workspace/browser-schedules'), {
         method: 'POST',
         headers: scheduledTaskHeaders(),
         body: JSON.stringify(created),
@@ -873,7 +876,7 @@ export async function toggleScheduledTask(id: string): Promise<BrowserScheduledT
 
   if (typeof fetch !== 'undefined') {
     try {
-      await fetch('/api/workspace/browser-schedules', {
+      await fetch(resolveApiUrl('/api/workspace/browser-schedules'), {
         method: 'PATCH',
         headers: scheduledTaskHeaders(),
         body: JSON.stringify({ id, enabled: toggledEnabled }),
@@ -896,7 +899,7 @@ export async function markScheduledTaskRun(
 
   if (typeof fetch !== 'undefined') {
     try {
-      await fetch('/api/workspace/browser-schedules', {
+      await fetch(resolveApiUrl('/api/workspace/browser-schedules'), {
         method: 'PATCH',
         headers: scheduledTaskHeaders(),
         body: JSON.stringify({
@@ -920,7 +923,7 @@ export async function deleteScheduledTask(id: string): Promise<BrowserScheduledT
 
   if (typeof fetch !== 'undefined') {
     try {
-      await fetch(`/api/workspace/browser-schedules?id=${encodeURIComponent(id)}`, {
+      await fetch(resolveApiUrl(`/api/workspace/browser-schedules?id=${encodeURIComponent(id)}`), {
         method: 'DELETE',
         headers: scheduledTaskHeaders(),
       });
@@ -941,7 +944,7 @@ export async function executeScheduledTaskOnce(task: BrowserScheduledTask): Prom
     const authToken = getAuthenticatedScheduleToken();
     if (authToken && typeof fetch !== 'undefined') {
       try {
-        const runRes = await fetch('/api/workspace/browser-schedules', {
+        const runRes = await fetch(resolveApiUrl('/api/workspace/browser-schedules'), {
           method: 'POST',
           headers: scheduledTaskHeaders(),
           body: JSON.stringify({

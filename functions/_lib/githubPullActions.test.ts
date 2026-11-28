@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { handleAdminGitHubRoute, runPullAction } from './githubPullActions';
+import {
+  fetchGitHubBranchHead,
+  fetchPlatformDeployments,
+  handleAdminGitHubRoute,
+  runPullAction,
+} from './githubPullActions';
 
 type Route = { status: number; body: unknown };
 
@@ -177,5 +182,69 @@ describe('handleAdminGitHubRoute multi-repo & public fallback', () => {
       fetchImpl
     );
     expect(badRes?.status).toBe(400);
+  });
+
+  it('fetches platform deployments and branch heads for both supremeai and supremeai-public with 403 public fallback', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const auth = new Headers(init?.headers).get('Authorization');
+      if (url.includes('Supremeai-bd/supremeai-public') && auth) {
+        return Response.json({ message: 'Forbidden' }, { status: 403 });
+      }
+      if (url.includes('Supremeai-bd/supremeai-public/commits/main')) {
+        return Response.json({
+          sha: '5a0ec0600984b0850be855327225223f2d596138',
+          commit: {
+            message: 'chore(sync): synchronize agent constitution',
+            author: { name: 'SaifulHaque Niloy', date: '2026-11-28T14:43:37Z' },
+          },
+        });
+      }
+      if (url.includes('Supremeai-bd/supremeai-public/actions/runs')) {
+        return Response.json({
+          workflow_runs: [
+            {
+              updated_at: '2026-11-28T14:44:00Z',
+              conclusion: 'success',
+              head_sha: '5a0ec0600984b0850be855327225223f2d596138',
+            },
+          ],
+        });
+      }
+      if (url.includes('Supremeai-bd/supremeai/actions/runs')) {
+        return Response.json({
+          workflow_runs: [
+            {
+              updated_at: '2026-11-28T14:30:00Z',
+              conclusion: 'success',
+              head_sha: 'e27a67a1234567890abcdef1234567890abcdef1',
+            },
+          ],
+        });
+      }
+      return Response.json({ status: 'ok', version: 'e27a67a' });
+    }) as unknown as typeof fetch;
+
+    const head = await fetchGitHubBranchHead(
+      { GITHUB_TOKEN: 'private-only-pat' },
+      'Supremeai-bd/supremeai-public',
+      'main',
+      fetchImpl
+    );
+    expect(head.provenance).toBe('live-github');
+    expect(head.sha).toBe('5a0ec06');
+
+    const dep = await fetchPlatformDeployments(
+      { GITHUB_TOKEN: 'private-only-pat' },
+      'https://supremeai-mcp-tower-live.onrender.com',
+      'https://supremeai-api-ulw0.onrender.com',
+      fetchImpl
+    );
+    const pubDep = dep.deployments.find((d) => d.id === 'github-public');
+    const coreDep = dep.deployments.find((d) => d.id === 'github-core');
+    expect(pubDep?.status).toBe('success');
+    expect(pubDep?.commit).toBe('5a0ec06');
+    expect(coreDep?.status).toBe('success');
+    expect(coreDep?.commit).toBe('e27a67a');
   });
 });

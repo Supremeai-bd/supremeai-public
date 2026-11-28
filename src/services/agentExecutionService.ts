@@ -1,4 +1,5 @@
 import type { AgentExecuteResponse } from '../shared/agentTypes';
+import { resolveApiUrl } from '../config/env';
 import { getWorkspaceAuthHeaders } from '../utils/workspaceAuth';
 
 export interface ExecuteAutonomousTaskParams {
@@ -18,7 +19,7 @@ export async function executeAutonomousTask(
   }
 
   try {
-    const res = await fetch('/api/agent/execute', {
+    const res = await fetch(resolveApiUrl('/api/agent/execute'), {
       method: 'POST',
       headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
       signal: params.signal,

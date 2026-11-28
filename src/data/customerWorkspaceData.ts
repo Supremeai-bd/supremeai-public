@@ -336,7 +336,7 @@ export const INITIAL_WEBHOOK_DELIVERIES = [
     statusCode: 200,
     latencyMs: 310,
     payloadJson:
-      '{"event":"code.analyzed","pr":94,"repo":"Supremeai-bd/supremeai-studio","findings":0}',
+      '{"event":"code.analyzed","pr":94,"repo":"Supremeai-bd/supremeai-public","findings":0}',
     success: true,
   },
   {

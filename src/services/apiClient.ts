@@ -1,4 +1,4 @@
-import { env } from '../config/env';
+import { env, resolveApiUrl } from '../config/env';
 import { DEFAULT_BACKEND_ORIGIN } from '../config/platformEndpoints';
 import { logger } from '../utils/logger';
 import { storedAuthUserIsAdmin } from '../utils/adminIdentity';
@@ -86,12 +86,7 @@ class ApiClient {
   }
 
   private buildUrl(endpoint: string): string {
-    let base = (env.apiBaseUrl || '').trim().replace(/\/+$/, '');
-    const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-    if (base.endsWith('/api') && cleanEndpoint.startsWith('/api/')) {
-      base = base.slice(0, -4);
-    }
-    return endpoint.startsWith('http') ? endpoint : `${base}${cleanEndpoint}`;
+    return resolveApiUrl(endpoint);
   }
 
   private sessionProbeInFlight: Promise<boolean> | null = null;
@@ -518,7 +513,7 @@ class ApiClient {
         const probeCtrl = new AbortController();
         const probeTimer = setTimeout(() => probeCtrl.abort(), 2200);
         try {
-          const probeRes = await fetch('/api/health', {
+          const probeRes = await fetch(this.buildUrl('/api/health'), {
             method: 'GET',
             cache: 'no-store',
             signal: probeCtrl.signal,
