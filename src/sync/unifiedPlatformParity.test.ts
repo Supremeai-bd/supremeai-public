@@ -17,7 +17,7 @@ import {
   normalizeConcreteModelId,
   normalizeModelSelection,
 } from '../shared/platformCatalog';
-import { isEmbeddedAppOrigin } from '../config/env';
+import { isEmbeddedAppOrigin, resolveApiUrl } from '../config/env';
 import { detectSyncPlatform, mergeSyncedSessions, type SyncEnvelope } from './realtimeSync';
 import { applyIncomingSyncEnvelope } from './unifiedSyncCoordinator';
 import { useChatStore } from '../stores/useChatStore';
@@ -26,6 +26,9 @@ import { useThemeStore } from '../stores/useThemeStore';
 import { useAppPreferencesStore } from '../stores/useAppPreferencesStore';
 import { onRequest as edgeModelsHandler } from '../../functions/api/models';
 import { onRequest as edgePlatformConfigHandler } from '../../functions/api/platform/config';
+import { onRequest as edgeI18nHandler } from '../../functions/api/i18n/[[path]]';
+import { onRequest as edgeAvatarAnalyzeHandler } from '../../functions/api/avatar/analyze-face';
+import { onRequest as edgeFeedbackHandler } from '../../functions/api/feedback';
 
 describe('4-Platform Canonical Feature & Real-Time Sync Parity', () => {
   beforeEach(() => {
@@ -123,8 +126,19 @@ describe('4-Platform Canonical Feature & Real-Time Sync Parity', () => {
     expect(isEmbeddedAppOrigin({ protocol: 'tauri:', hostname: 'localhost' })).toBe(true);
     expect(isEmbeddedAppOrigin({ protocol: 'vscode-webview:', hostname: 'abc' })).toBe(true);
     expect(
+      isEmbeddedAppOrigin({ protocol: 'https:', hostname: 'appassets.androidplatform.net' })
+    ).toBe(true);
+    expect(
       isEmbeddedAppOrigin({ protocol: 'https:', hostname: 'supremeai-studio.pages.dev' })
     ).toBe(false);
+
+    expect(resolveApiUrl('/api/chat', '')).toBe('/api/chat');
+    expect(resolveApiUrl('/api/chat', 'https://supremeai-studio.pages.dev')).toBe(
+      'https://supremeai-studio.pages.dev/api/chat'
+    );
+    expect(resolveApiUrl('/api/chat', 'https://supremeai-studio.pages.dev/api')).toBe(
+      'https://supremeai-studio.pages.dev/api/chat'
+    );
   });
 
   it('applies incoming real-time envelopes across models, roles, preferences, theme, and chats', () => {
@@ -223,5 +237,59 @@ describe('4-Platform Canonical Feature & Real-Time Sync Parity', () => {
     expect(merged).toHaveLength(1);
     expect(merged[0].title).toBe('Synced From Mobile');
     expect(merged[0].messages).toHaveLength(1);
+  });
+
+  it('mounts Edge /api/i18n/:lang, /api/avatar/analyze-face, and /api/feedback without 404 fallthrough', async () => {
+    const i18nRes = await edgeI18nHandler({
+      request: new Request('https://supremeai-studio.pages.dev/api/i18n/bn'),
+      env: {},
+    });
+    expect(i18nRes.status).toBe(200);
+    const i18nJson = (await i18nRes.json()) as { lang?: string; translations?: Record<string, string> };
+    expect(i18nJson.lang).toBe('bn');
+    expect(typeof i18nJson.translations).toBe('object');
+
+    const badFace = await edgeAvatarAnalyzeHandler({
+      request: new Request('https://supremeai-studio.pages.dev/api/avatar/analyze-face', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      }),
+      env: {},
+    });
+    expect(badFace.status).toBe(400);
+
+    const fallbackFace = await edgeAvatarAnalyzeHandler(
+      {
+        request: new Request('https://supremeai-studio.pages.dev/api/avatar/analyze-face', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageData: 'data:image/jpeg;base64,AAAA' }),
+        }),
+        env: {},
+      },
+      async () => Response.json({ face: null, status: 'ok' })
+    );
+    expect(fallbackFace.status).toBe(200);
+    expect(await fallbackFace.json()).toEqual({ fallback: true, faceFound: false });
+
+    const fbGetUnauth = await edgeFeedbackHandler({
+      request: new Request('https://supremeai-studio.pages.dev/api/feedback'),
+      env: {},
+    });
+    expect(fbGetUnauth.status).toBe(401);
+
+    const fbPost = await edgeFeedbackHandler({
+      request: new Request('https://supremeai-studio.pages.dev/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rating: 'great', suggestion: 'Multi-repo pipeline looks crisp!' }),
+      }),
+      env: {},
+    });
+    expect(fbPost.status).toBe(200);
+    const fbJson = (await fbPost.json()) as { success?: boolean; entry?: { rating?: string } };
+    expect(fbJson.success).toBe(true);
+    expect(fbJson.entry?.rating).toBe('great');
   });
 });

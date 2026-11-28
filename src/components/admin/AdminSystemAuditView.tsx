@@ -19,6 +19,7 @@ import { toast } from '../../stores/useToastStore';
 import { useI18n } from '../../utils/i18n';
 import { useControlCenterStore } from '../../stores/useControlCenterStore';
 import { adminService } from '../../services/adminService';
+import { resolveApiUrl } from '../../config/env';
 import { EXTERNAL_URLS } from '../../config/externalUrls';
 import { federationFindings, buildMarkdownAuditReport, surfaces } from '../../data/mcpAuditData';
 import { DataSourceBadge } from '../common/DataSourceBadge';
@@ -66,7 +67,7 @@ export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ audi
     let active = true;
     loadOverview().catch(() => {});
 
-    fetch('/api/health')
+    fetch(resolveApiUrl('/api/health'))
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((data) => {
         if (!active) return;

@@ -1,3 +1,4 @@
+import { resolveApiUrl } from '../config/env';
 import { getRuntimeOrigin } from '../config/externalUrls';
 
 export interface ArtifactSharePayload {
@@ -82,7 +83,7 @@ export async function publishPreviewArtifact(
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 2500);
-        const res = await fetch('/api/share/artifact', {
+        const res = await fetch(resolveApiUrl('/api/share/artifact'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

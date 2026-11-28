@@ -79,8 +79,9 @@ export const ControlCenterReleaseGateView: React.FC = () => {
             ageMs={dataSource.ageMs}
           />
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            GitHub commit SHA provenance vs. Render deployments, build-minute guards, Harness
-            pipelines, and safe rollbacks.
+            GitHub commit SHA provenance across Supremeai-bd/supremeai and
+            Supremeai-bd/supremeai-public vs. Render &amp; Cloudflare Pages deployments,
+            build-minute guards, Harness pipelines, and safe rollbacks.
           </p>
         </div>
 
@@ -100,7 +101,7 @@ export const ControlCenterReleaseGateView: React.FC = () => {
         subtitle={
           latestGithubCommit
             ? `HEAD ${latestGithubCommit.sha} · "${latestGithubCommit.message.slice(0, 60)}"`
-            : 'Comparing Supremeai-bd/supremeai main commit'
+            : 'Comparing Supremeai-bd/supremeai + Supremeai-bd/supremeai-public main commits'
         }
       />
 
@@ -138,7 +139,7 @@ export const ControlCenterReleaseGateView: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                  <th className="px-4 py-3 font-medium">Render Service</th>
+                  <th className="px-4 py-3 font-medium">Platform Service</th>
                   <th className="px-4 py-3 font-medium">GitHub SHA</th>
                   <th className="px-4 py-3 font-medium">Deployed SHA</th>
                   <th className="px-4 py-3 font-medium">Parity Status</th>
@@ -149,8 +150,13 @@ export const ControlCenterReleaseGateView: React.FC = () => {
                 {releases.map((rel) => (
                   <tr key={rel.id} className="h-11 hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="px-4 py-2.5">
-                      <div className="font-medium text-slate-900 dark:text-white">
-                        {rel.serviceName}
+                      <div className="font-medium text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+                        <span>{rel.serviceName}</span>
+                        {rel.repo && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700">
+                            {rel.repo}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] font-mono text-slate-500">{rel.runtime}</div>
                     </td>

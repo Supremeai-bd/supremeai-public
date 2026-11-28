@@ -1,3 +1,5 @@
+import { resolveApiUrl } from '../config/env';
+
 export const GIT_TOKENS_STORAGE_KEY = 'supremeai_git_tokens_v1';
 
 export type GitProvider = 'github' | 'gitlab';
@@ -128,7 +130,7 @@ export async function fetchGitOAuthStatus(): Promise<GitOAuthStatus> {
   };
   if (typeof fetch === 'undefined') return fallback;
   try {
-    const res = await fetch('/api/git/oauth/status');
+    const res = await fetch(resolveApiUrl('/api/git/oauth/status'));
     if (!res.ok) return fallback;
     const data = (await res.json()) as Partial<GitOAuthStatus>;
     return {
@@ -150,7 +152,7 @@ export async function connectGitOAuthPopup(
     provider === 'gitlab' && gitlabHost?.trim()
       ? `?host=${encodeURIComponent(gitlabHost.trim().replace(/\/+$/, ''))}`
       : '';
-  const res = await fetch(`/api/git/oauth/${provider}/url${query}`);
+  const res = await fetch(resolveApiUrl(`/api/git/oauth/${provider}/url${query}`));
   const data = (await res.json().catch(() => ({}))) as {
     configured?: boolean;
     url?: string;

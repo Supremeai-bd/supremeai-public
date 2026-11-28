@@ -15,6 +15,7 @@ import { handleAdminRealDataRoute } from '../../../functions/_lib/adminRealDataR
 import { handleAdminSessionsRoute } from '../../../functions/_lib/adminSessions';
 import { handleAdminTeamRoute } from '../../../functions/_lib/adminTeam';
 import { handleUserMemoriesRequest } from '../../../functions/_lib/userMemories';
+import { handleUserTeamRequest } from '../../../functions/_lib/userTeam';
 import { onRequest as handlePoolRequest } from '../../../functions/api/pool/[[path]]';
 import { onRequest as handleDeepResearchRequest } from '../../../functions/api/research/deep';
 import { onRequest as handleResearchPathRequest } from '../../../functions/api/research/[[path]]';
@@ -119,6 +120,19 @@ export function registerEdgeParityRoutes(app: Express, ctx: EdgeParityRoutesCont
       const env = getEnv();
       const upstreamOrigin = resolveUpstreamOrigin(env);
       const webRes = await handleUserMemoriesRequest(toWebRequest(req), env, {
+        verify: (r) => verifyNodeOrUpstreamSession(r, upstreamOrigin),
+      });
+      await sendWebResponse(res, webRes);
+    }
+  );
+
+  app.use(
+    '/api/user/team/chat',
+    routeRateLimit(120, { scope: 'area' }),
+    async (req: ExpressRequest, res: ExpressResponse) => {
+      const env = getEnv();
+      const upstreamOrigin = resolveUpstreamOrigin(env);
+      const webRes = await handleUserTeamRequest(toWebRequest(req), env, {
         verify: (r) => verifyNodeOrUpstreamSession(r, upstreamOrigin),
       });
       await sendWebResponse(res, webRes);

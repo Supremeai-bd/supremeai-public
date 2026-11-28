@@ -193,7 +193,9 @@ export async function checkAdminConnections(
   };
 
   const githubCheck = async (): Promise<AdminConnection> => {
-    const token = String(env?.GITHUB_TOKEN || env?.GITHUB_READONLY_TOKEN || '').trim();
+    const token = String(
+      env?.GITHUB_TOKEN || env?.GITHUB_READONLY_TOKEN || env?.GITHUB_PUBLIC_TOKEN || ''
+    ).trim();
     const base = { id: 'github' as const, name: 'GitHub (CI & PRs)', targetTab: 'github-pipeline' };
     if (!token)
       return {

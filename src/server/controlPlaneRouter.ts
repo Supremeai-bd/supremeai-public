@@ -55,9 +55,12 @@ import {
   DEFAULT_BACKEND_ORIGIN,
   DEFAULT_MCP_AGENT_KEY,
   DEFAULT_MCP_TOWER_ORIGIN,
+  GITHUB_MONOREPO_SLUG,
+  GITHUB_PUBLIC_REPO_SLUG,
   KNOWN_RENDER_SERVICE_IDS,
   resolveMcpRpcCandidates,
 } from '../config/platformEndpoints';
+import { fetchGitHubBranchHead } from '../../functions/_lib/githubPullActions';
 
 const MCP_AGENT_KEY = process.env.MCP_TOWER_AGENT_KEY?.trim() || DEFAULT_MCP_AGENT_KEY;
 
@@ -846,7 +849,7 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
   const crawlerJobs: CrawlerJob[] = [
     {
       id: 'crawl_01',
-      targetUrl: 'https://github.com/Supremeai-bd/supremeai-open',
+      targetUrl: 'https://github.com/Supremeai-bd/supremeai-public',
       engine: 'firecrawl',
       pagesCrawled: 18,
       status: 'completed',
@@ -1375,15 +1378,23 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
     }
   });
 
-  // --- Release Gate, GitHub vs Render Provenance & Harness CI ---
+  // --- Release Gate, GitHub vs Render/Cloudflare Provenance & Harness CI ---
   app.get('/api/admin/control-plane/release-gate', async (_req: Request, res: Response) => {
-    const github = await fetchLiveGithubCommit();
+    const [github, publicGithub] = await Promise.all([
+      fetchLiveGithubCommit(),
+      fetchGitHubBranchHead(
+        process.env as Record<string, string | undefined>,
+        GITHUB_PUBLIC_REPO_SLUG,
+        'main'
+      ),
+    ]);
 
     const serviceDefs = [
       {
         id: 'rel_api',
         serviceName: 'supremeai-api',
         runtime: 'docker · gateway/Dockerfile',
+        repo: GITHUB_MONOREPO_SLUG,
         healthCheckPath: '/healthz',
         buildMinutesUsed: 142,
         buildMinutesLimit: 500,
@@ -1392,6 +1403,7 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
         id: 'rel_browser',
         serviceName: 'supremeai-browser',
         runtime: 'docker · browser/Dockerfile',
+        repo: GITHUB_MONOREPO_SLUG,
         healthCheckPath: '/health',
         buildMinutesUsed: 98,
         buildMinutesLimit: 500,
@@ -1400,19 +1412,21 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
         id: 'rel_mcp',
         serviceName: 'supremeai-mcp-tower',
         runtime: 'node · infrastructure/mcp-control-plane',
+        repo: GITHUB_MONOREPO_SLUG,
         healthCheckPath: '/health',
         buildMinutesUsed: 76,
         buildMinutesLimit: 500,
       },
     ];
 
-    const releases: ReleaseVerificationItem[] = await Promise.all(
+    const renderReleases: ReleaseVerificationItem[] = await Promise.all(
       serviceDefs.map(async (def) => {
         const deploy = await fetchRenderDeploy(def.serviceName);
         return {
           id: def.id,
           serviceName: def.serviceName,
           runtime: def.runtime,
+          repo: def.repo,
           githubBranch: 'main',
           githubSha: github.sha,
           deployedSha: deploy.deployedSha,
@@ -1429,8 +1443,28 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       })
     );
 
+    const studioRelease: ReleaseVerificationItem = {
+      id: 'rel_studio',
+      serviceName: 'supremeai-studio',
+      runtime: 'cloudflare-pages · functions/api',
+      repo: GITHUB_PUBLIC_REPO_SLUG,
+      githubBranch: 'main',
+      githubSha: publicGithub.sha,
+      deployedSha: 'unverified',
+      shaMatch: false,
+      renderStatus: 'unknown',
+      buildMinutesUsed: 0,
+      buildMinutesLimit: 500,
+      healthCheckPath: '/api/health',
+      lastDeployedAt: publicGithub.date,
+      provenance: publicGithub.provenance as DataProvenance,
+    };
+
+    const releases: ReleaseVerificationItem[] = [...renderReleases, studioRelease];
+
     res.json({
       githubCommit: github,
+      publicGithubCommit: publicGithub,
       releases,
       pipelines: harnessPipelines,
       releaseGateVerdict: latestDiagnose.releaseGate,

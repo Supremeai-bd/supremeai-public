@@ -6,7 +6,7 @@ import type {
   DeploymentStatus,
 } from '../utils/adminHealthSummary';
 import { apiClient } from '../services/apiClient';
-import { env } from '../config/env';
+import { env, resolveApiUrl } from '../config/env';
 import { INITIAL_PROVIDER_KEYS } from '../data/adminExpansionData';
 import { useControlCenterStore } from './useControlCenterStore';
 import { useAdminStore } from './useAdminStore';
@@ -70,7 +70,7 @@ async function loadConnections(): Promise<AdminConnectionStatus[] | null> {
 
 async function loadDeployments(): Promise<DeploymentStatus[] | null> {
   try {
-    const res = await fetch('/api/mcp-tower/deployments', {
+    const res = await fetch(resolveApiUrl('/api/mcp-tower/deployments'), {
       headers: { Accept: 'application/json' },
     });
     if (!res.ok) return null;

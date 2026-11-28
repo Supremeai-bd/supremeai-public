@@ -1,4 +1,5 @@
 import { ChatAttachment } from '../types';
+import { resolveApiUrl } from '../config/env';
 
 const DEFAULT_TITLES = new Set([
   '',
@@ -275,7 +276,7 @@ export const requestAutoChatTitle = async (params: {
   const timeout = window.setTimeout(() => controller.abort(), 5500);
 
   try {
-    const response = await fetch('/api/chat/title', {
+    const response = await fetch(resolveApiUrl('/api/chat/title'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,

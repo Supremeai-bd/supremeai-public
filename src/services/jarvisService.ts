@@ -1,4 +1,5 @@
 import type { AppLanguage } from '../types';
+import { resolveApiUrl } from '../config/env';
 import { ttsService } from './ttsService';
 import { logger } from '../utils/logger';
 
@@ -290,7 +291,7 @@ function speakNarration(text: string): void {
     (async () => {
       try {
         const payload = ttsService.buildSynthesizePayload(text);
-        const res = await fetch('/api/tts/edge', {
+        const res = await fetch(resolveApiUrl('/api/tts/edge'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
