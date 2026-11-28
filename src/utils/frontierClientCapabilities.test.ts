@@ -162,3 +162,66 @@ describe('Inline Charts, Mermaid Extraction & Auto Memory Learning', () => {
     expect(extractExplicitUserMemoryFact('What is the weather today?')).toBeNull();
   });
 });
+
+describe('Knowledge Validation, Artifact Version Time-Travel & Per-Message Branching', () => {
+  it('validates spreadsheet, Office, archive, and code formats in validateKnowledgeFile', async () => {
+    const { validateKnowledgeFile } = await import('./validation');
+    const xlsxFile = new File(['PK\x03\x04dummy'], 'financials.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const csvFile = new File(['a,b\n1,2'], 'metrics.csv', { type: 'text/csv' });
+    const exeFile = new File(['MZ'], 'malware.exe', { type: 'application/octet-stream' });
+
+    expect(validateKnowledgeFile(xlsxFile).isValid).toBe(true);
+    expect(validateKnowledgeFile(csvFile).isValid).toBe(true);
+    expect(validateKnowledgeFile(exeFile).isValid).toBe(false);
+  });
+
+  it('tracks bounded v1/v2 artifact versions and rolls back cleanly in useWorkspaceStore', async () => {
+    const { useWorkspaceStore } = await import('../stores/useWorkspaceStore');
+    const ws = useWorkspaceStore.getState();
+    ws.clearArtifactVersions();
+
+    ws.syncStreamingArtifact('<h1>Version One</h1>', 'html', { isFinal: true });
+    ws.syncStreamingArtifact('<h1>Version One</h1>', 'html', { isFinal: true }); // duplicate ignored
+    ws.syncStreamingArtifact('<h1>Version Two</h1>', 'html', { isFinal: true });
+
+    const afterTwo = useWorkspaceStore.getState();
+    expect(afterTwo.artifactVersions).toHaveLength(2);
+    expect(afterTwo.artifactVersions[0].versionNumber).toBe(1);
+    expect(afterTwo.artifactVersions[1].versionNumber).toBe(2);
+    expect(afterTwo.previewCode).toBe('<h1>Version Two</h1>');
+
+    ws.selectArtifactVersion(afterTwo.artifactVersions[0].id);
+    expect(useWorkspaceStore.getState().previewCode).toBe('<h1>Version One</h1>');
+  });
+
+  it('branches a chat session up to a specific message ID via branchSession', async () => {
+    const { useChatStore } = await import('../stores/useChatStore');
+    useChatStore.setState({
+      sessions: [
+        {
+          id: 'sess_root',
+          title: 'Architecture Review',
+          createdAt: 1,
+          updatedAt: 2,
+          model: 'supreme-core',
+          roleId: 'default',
+          messages: [
+            { id: 'u1', role: 'user', content: 'First prompt', timestamp: 1 },
+            { id: 'a1', role: 'assistant', content: 'First answer', timestamp: 2 },
+            { id: 'u2', role: 'user', content: 'Second prompt', timestamp: 3 },
+            { id: 'a2', role: 'assistant', content: 'Second answer', timestamp: 4 },
+          ],
+        },
+      ],
+      activeSessionId: 'sess_root',
+    });
+
+    const branchedId = useChatStore.getState().branchSession('sess_root', 'a1');
+    const branched = useChatStore.getState().sessions.find((s) => s.id === branchedId);
+    expect(branched).toBeDefined();
+    expect(branched?.parentSessionId).toBe('sess_root');
+    expect(branched?.messages.map((m) => m.id)).toEqual(['u1', 'a1']);
+  });
+});

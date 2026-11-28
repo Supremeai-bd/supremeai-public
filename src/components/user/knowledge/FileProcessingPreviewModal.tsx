@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { X, FileUp, CheckCircle2, AlertCircle, Sparkles, Eye } from 'lucide-react';
 import { KnowledgeDoc } from '../../../types';
 import { validateKnowledgeFile, FileValidationResult } from '../../../utils/validation';
+import { extractDocumentTextFromFile } from '../../../utils/documentTextExtractor';
 
 interface FileProcessingPreviewModalProps {
   isOpen: boolean;
@@ -27,7 +28,7 @@ export const FileProcessingPreviewModal: React.FC<FileProcessingPreviewModalProp
 
   if (!isOpen) return null;
 
-  const handleProcessFile = (file: File) => {
+  const handleProcessFile = async (file: File) => {
     setError(null);
     const validation = validateKnowledgeFile(file);
     setValidationInfo(validation);
@@ -39,8 +40,11 @@ export const FileProcessingPreviewModal: React.FC<FileProcessingPreviewModalProp
 
     // Auto-detect type
     const ext = '.' + (file.name.split('.').pop() || '').toLowerCase();
-    if (ext === '.pdf') setDocType('pdf');
-    else if (['.ts', '.js', '.py', '.json', '.html', '.css'].includes(ext)) setDocType('code');
+    if (ext === '.pdf' || ext === '.docx' || ext === '.pptx') setDocType('pdf');
+    else if (
+      ['.ts', '.tsx', '.js', '.jsx', '.py', '.rs', '.go', '.sh', '.sql', '.json', '.jsonl', '.yaml', '.yml', '.html', '.css', '.zip'].includes(ext)
+    )
+      setDocType('code');
     else setDocType('markdown');
 
     if (!docTitle.trim()) {
@@ -48,44 +52,35 @@ export const FileProcessingPreviewModal: React.FC<FileProcessingPreviewModalProp
     }
 
     setIsReadingFile(true);
-
-    const reader = new FileReader();
-
-    reader.onload = (event) => {
-      const result = event.target?.result;
-      if (typeof result === 'string') {
-        setFileContent(result);
+    try {
+      // বাংলা মন্তব্য: শূন্য খরচে ক্লায়েন্ট-সাইড এক্সট্রাক্টর দিয়ে PDF, DOCX, XLSX, PPTX, CSV/TSV ও ZIP থেকে প্রকৃত টেক্সট ও টেবিল বের করা হচ্ছে।
+      const extracted = await extractDocumentTextFromFile(file);
+      if (extracted && extracted.trim()) {
+        setFileContent(extracted);
       } else {
-        // PDF or binary simulation text
+        const textFallback = await file.text().catch(() => '');
         setFileContent(
-          `[EXTRACTED PDF TEXT: ${file.name}]\n\nDocument structure indexed with vector chunking. Token payload: ~${validation.estimatedTokens} tokens ready for semantic grounding.`
+          textFallback.trim() ||
+            `[${file.name}] (${validation.formattedSize}) — No selectable text stream detected; paste or edit summary below if scanned.`
         );
       }
+    } catch {
+      setError('Failed to read or extract file content from disk.');
+    } finally {
       setIsReadingFile(false);
-    };
-
-    reader.onerror = () => {
-      setError('Failed to read file from disk.');
-      setIsReadingFile(false);
-    };
-
-    if (ext === '.pdf') {
-      reader.readAsArrayBuffer(file);
-    } else {
-      reader.readAsText(file);
     }
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) handleProcessFile(file);
+    if (file) void handleProcessFile(file);
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) handleProcessFile(file);
+    if (file) void handleProcessFile(file);
   };
 
   const handleIndexSubmit = (e: React.FormEvent) => {
@@ -166,7 +161,7 @@ export const FileProcessingPreviewModal: React.FC<FileProcessingPreviewModalProp
             <input
               ref={fileInputRef}
               type="file"
-              accept=".md,.txt,.json,.pdf,.ts,.js,.py,.html,.css"
+              accept=".md,.txt,.json,.jsonl,.pdf,.csv,.tsv,.docx,.xlsx,.pptx,.zip,.sql,.yaml,.yml,.ts,.tsx,.js,.jsx,.py,.rs,.go,.sh,.html,.css"
               onChange={handleFileInputChange}
               className="hidden"
             />
@@ -176,7 +171,7 @@ export const FileProcessingPreviewModal: React.FC<FileProcessingPreviewModalProp
                 Click to browse or drag and drop document
               </p>
               <p className="text-[11px] text-slate-400 font-mono">
-                Supports PDF, Markdown (.md), Plain Text (.txt), JSON, Code (.ts, .py) · Max 5MB
+                Supports PDF, DOCX, XLSX, PPTX, CSV/TSV, ZIP, Markdown, JSON & Code · Max 10MB
               </p>
             </div>
           </div>

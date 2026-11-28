@@ -33,6 +33,7 @@ describe('createApiApp — route registry', () => {
   it('lists every concrete migrated path (used by the Express mount)', () => {
     expect(listApiPaths(createApiApp())).toEqual([
       '/api/auth/captcha-config',
+      '/api/feedback',
       '/api/health',
       '/api/i18n/:lang',
       '/api/internal/alerts',
@@ -40,6 +41,9 @@ describe('createApiApp — route registry', () => {
       '/api/packages',
       '/api/platform/config',
       '/api/releases/latest',
+      '/api/research/:id',
+      '/api/research/deep',
+      '/api/research/history',
       '/api/share/:id',
       '/api/share/artifact',
       '/api/share/generate',
@@ -290,5 +294,82 @@ describe('GET /api/auth/captcha-config & GET /api/platform/config', () => {
       { ALERT_INGEST_TOKEN: 'expected-secret' }
     );
     expect(forbidden.status).toBe(403);
+  });
+
+  it('serves unified Hono /api/research/deep, /api/research/history, and /api/research/:id with live LRU session retention', async () => {
+    const mockFetch: typeof fetch = (async (input: RequestInfo | URL) => {
+      const host = new URL(String(input)).hostname;
+      if (host === 'en.wikipedia.org' || host === 'bn.wikipedia.org') {
+        return Response.json({
+          query: {
+            search: [{ title: 'Hono Framework', snippet: 'Ultrafast Web-standard router.' }],
+          },
+        });
+      }
+      if (host === 'export.arxiv.org') {
+        return new Response(
+          '<feed><entry><id>https://arxiv.org/abs/2502.00001</id><title>Edge Routers</title><summary>Zero-cost routing.</summary></entry></feed>',
+          { status: 200 }
+        );
+      }
+      return Response.json({});
+    }) as unknown as typeof fetch;
+
+    const app = createApiApp({ fetch: mockFetch });
+    const deepRes = await app.request('/api/research/deep', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: 'Hono Edge Routing', max_steps: 4 }),
+    });
+    expect(deepRes.status).toBe(200);
+    const created = (await deepRes.json()) as { id: string; report: { title: string } };
+    expect(created.id).toMatch(/^res_/);
+
+    const historyRes = await app.request('/api/research/history');
+    expect(historyRes.status).toBe(200);
+    const history = (await historyRes.json()) as Array<{ id: string }>;
+    expect(history.some((item) => item.id === created.id)).toBe(true);
+
+    const detailRes = await app.request(`/api/research/${created.id}`);
+    expect(detailRes.status).toBe(200);
+    const detail = (await detailRes.json()) as { id: string; report: { title: string } };
+    expect(detail.id).toBe(created.id);
+    expect(detail.report.title).toBe(created.report.title);
+  });
+
+  it('serves unified Hono /api/feedback with admin RBAC on GET and audit hook on POST', async () => {
+    const auditLog: Array<{ actor: string; action: string }> = [];
+    const app = createApiApp({
+      fetch: (async () => Response.json({})) as unknown as typeof fetch,
+      verifyAdminWebRequest: async (req) => ({
+        ok: req.headers.get('X-Test-Admin') === '1',
+        status: req.headers.get('X-Test-Admin') ? 200 : 401,
+      }),
+      recordWebAudit: (actor, action) => {
+        auditLog.push({ actor, action });
+      },
+    });
+
+    const unauthGet = await app.request('/api/feedback');
+    expect(unauthGet.status).toBe(401);
+
+    const postRes = await app.request('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rating: 'great',
+        suggestion: 'Artifact version switcher works smoothly!',
+        userEmail: 'dev@supremeai.local',
+      }),
+    });
+    expect(postRes.status).toBe(200);
+    expect(auditLog[0]).toEqual({ actor: 'dev@supremeai.local', action: 'PRODUCT_FEEDBACK' });
+
+    const adminGet = await app.request('/api/feedback', {
+      headers: { 'X-Test-Admin': '1' },
+    });
+    expect(adminGet.status).toBe(200);
+    const listBody = (await adminGet.json()) as { feedback: Array<{ suggestion: string }> };
+    expect(listBody.feedback[0]?.suggestion).toContain('Artifact version switcher');
   });
 });

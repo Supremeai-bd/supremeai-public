@@ -145,7 +145,9 @@ const TARGET = 'server.ts';
 //         into src/server/userDirectory.ts, moving default swarm worker seeds into
 //         src/server/routes/admin/swarmQueue.ts, removing redundant pass-through
 //         closure wrappers, and mounting Edge ↔ Node parity routes (edgeParityRoutes.ts).
-const BUDGET = 651;
+// 651 → 646 after unifying /api/feedback and /api/research/* into Hono
+//         (src/api/routes/{feedback,research}.ts) and removing src/server/routes/feedback.ts.
+const BUDGET = 646;
 
 const file = path.join(ROOT, TARGET);
 const text = fs.readFileSync(file, 'utf8');

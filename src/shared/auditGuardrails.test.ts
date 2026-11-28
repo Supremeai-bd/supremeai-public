@@ -52,4 +52,11 @@ describe('Automated Audit Guardrails (SA-02, SA-04, SA-08, SA-12)', () => {
     expect(fs.existsSync(path.join(ROOT, 'package-lock.json'))).toBe(true);
     expect(fs.existsSync(path.join(ROOT, 'bun.lock'))).toBe(false);
   });
+
+  it('SA-17: index.html ships twitter:image and SoftwareApplication JSON-LD structured data', () => {
+    const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf-8');
+    expect(indexHtml).toContain('name="twitter:image"');
+    expect(indexHtml).toContain('application/ld+json');
+    expect(indexHtml).toContain('"SoftwareApplication"');
+  });
 });

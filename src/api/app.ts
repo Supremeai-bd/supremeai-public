@@ -33,6 +33,8 @@ import { createModelsRoutes } from './routes/models';
 import { createPlatformConfigRoutes } from './routes/platformConfig';
 import { createShareRoutes } from './routes/share';
 import { createI18nRoutes } from './routes/i18n';
+import { createResearchRoutes } from './routes/research';
+import { createFeedbackRoutes } from './routes/feedback';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -51,6 +53,14 @@ export interface ApiDeps {
   fetchGatewayJson?: (pathAndQuery: string, ttlMs?: number) => Promise<unknown>;
   /** বাংলা মন্তব্য: Node সার্ভারে লাইভ প্ল্যাটফর্ম কনফিগ ও ফিচার-ফ্ল্যাগ পড়ার ঐচ্ছিক হুক। */
   getPlatformConfig?: () => Record<string, unknown>;
+  /** বাংলা মন্তব্য: Node সার্ভারে লোকাল অ্যাডমিন সেশন যাচাই করার ঐচ্ছিক হুক। */
+  verifyAdminWebRequest?: (
+    req: Request
+  ) => Promise<{ ok: boolean; status?: number; error?: string }>;
+  /** বাংলা মন্তব্য: Node সার্ভারে লোকাল বেয়ারার টোকেন থেকে ব্যবহারকারীর ইমেইল বের করার ঐচ্ছিক হুক। */
+  resolveWebCallerEmail?: (req: Request) => Promise<string | null>;
+  /** বাংলা মন্তব্য: Node সার্ভারে অডিট ট্রেইল লেখার ঐচ্ছিক হুক। */
+  recordWebAudit?: (actor: string, action: string, resource: string, details: string) => void;
 }
 
 /** বাংলা মন্তব্য: env থেকে নিরাপদে string মান পড়া — দুই রানটাইমেই একই আচরণ। */
@@ -73,6 +83,8 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createPlatformConfigRoutes(deps));
   app.route('/', createShareRoutes(deps));
   app.route('/', createI18nRoutes(deps));
+  app.route('/', createResearchRoutes(deps));
+  app.route('/', createFeedbackRoutes(deps));
 
   return app;
 }

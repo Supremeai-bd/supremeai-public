@@ -4,12 +4,18 @@ import type { PlanTier } from '../../types';
 import type { ClassifiedVisionError } from '../../shared/visionRouting';
 import type * as GeminiVision from '../geminiVision';
 import type { IncomingChatMessage } from '../geminiVision';
+import {
+  buildMoaCriticMessages,
+  resolveMoaFinalOutput,
+  shouldRunMoaVerification,
+} from '../../shared/moaVerifier';
 
 interface ChatRunConfigPayload {
   thinking_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
   google_search?: boolean;
   response_mime_type?: 'text/plain' | 'application/json';
   response_schema?: Record<string, unknown>;
+  moa_verify?: boolean;
 }
 
 /**
@@ -742,9 +748,44 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
             const sourcesMap = new Map<string, { title: string; uri: string }>();
             const tokenUsage = ctx.collectGroundingSourcesAndUsage(response, sourcesMap, null);
             const groundingSources = Array.from(sourcesMap.values());
+            let finalText = response.text ?? '';
+            let moaVerified = false;
+
+            if (
+              finalText.trim() &&
+              !hasAttachment &&
+              shouldRunMoaVerification(validatedModel, runConfig as Record<string, unknown> | undefined)
+            ) {
+              try {
+                const lastPrompt = ctx.extractTextFromMessageContent(
+                  [...messages].reverse().find((m) => m.role === 'user')?.content
+                );
+                const criticMsgs = buildMoaCriticMessages({
+                  userQuestion: lastPrompt,
+                  draftAnswer: finalText,
+                  language: req.body?.language || req.body?.language_pref || 'en',
+                });
+                const criticRes = await clientAi.models.generateContent({
+                  model: 'gemini-4-hydrogen',
+                  contents: [
+                    {
+                      role: 'user',
+                      parts: [{ text: `${criticMsgs[0].content}\n\n${criticMsgs[1].content}` }],
+                    },
+                  ],
+                });
+                if (criticRes.text) {
+                  const resolved = resolveMoaFinalOutput(finalText, criticRes.text);
+                  finalText = resolved.finalText;
+                  moaVerified = true;
+                }
+              } catch {
+                // Keep primary draft if critic times out or fails
+              }
+            }
 
             res.json({
-              text: response.text ?? '',
+              text: finalText,
               model: validatedModel,
               routeMeta: {
                 provider: 'local-gemini-pool',
@@ -752,6 +793,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
                 engine: upstreamModel,
                 servedModel: validatedModel,
                 firstTokenMs: Math.max(1, Date.now() - chatStartAt),
+                ...(moaVerified ? { badge: 'MoA Verified' } : {}),
                 ...(runConfig?.thinking_level ? { thinkingLevel: runConfig.thinking_level } : {}),
               },
               ...(groundingSources.length > 0 ? { groundingSources } : {}),

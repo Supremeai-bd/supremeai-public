@@ -80,6 +80,7 @@ export interface WorkbenchRunSettings {
   responseMimeType: 'text/plain' | 'application/json';
   jsonSchemaText: string;
   agentLoopEnabled: boolean;
+  moaVerify?: boolean;
   thinkingMode?: 'auto' | 'manual';
   searchMode?: 'auto' | 'manual';
 }

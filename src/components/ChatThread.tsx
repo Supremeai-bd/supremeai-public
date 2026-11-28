@@ -81,6 +81,10 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
   const lastPlanSummary = useChatStore((s) => s.lastPlanSummary);
   const inferenceErrorMeta = useChatStore((s) => s.inferenceErrorMeta);
   const clearInferenceError = useChatStore((s) => s.clearInferenceError);
+  const activeSessionId = useChatStore((s) => s.activeSessionId);
+  const branchSession = useChatStore((s) => s.branchSession);
+  const regenerateMessage = useChatStore((s) => s.regenerateMessage);
+  const editAndResendMessage = useChatStore((s) => s.editAndResendMessage);
   const { t, lang } = useI18n();
   const streamingPoolLabel =
     streamingRouteMeta?.poolType === 'webhook'
@@ -349,6 +353,10 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
                 activeModel={activeModel}
                 searchQuery={searchQuery}
                 onSpeakText={onSpeakText}
+                isStreaming={isStreaming}
+                onRegenerateMessage={(msgId) => void regenerateMessage(msgId)}
+                onEditMessage={(msgId, nextText) => void editAndResendMessage(msgId, nextText)}
+                onBranchFromMessage={(msgId) => branchSession(activeSessionId, msgId)}
               />
             ))}
 

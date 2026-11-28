@@ -57,7 +57,9 @@ src/api/node.ts           → Node: Express-এ mount (@hono/node-server)
 | `GET /api/platform/config` | ৪০ → ১ | `routes/admin/platform.ts`-এর অংশ সরানো | ✅ Hono (`routes/platformConfig.ts`); Node-এ লাইভ `getPlatformConfig` ইনজেকশন, Edge-এ ক্যানোনিকাল পলিসি + প্ল্যান ক্যাটালগ |
 | `/api/llm-gateway/latency` | ১৩৯ | `routes/llmLatency.ts` | ⏳ দুই কপিতেই এখন প্রকৃত ডেটা স্কিমা (ভুয়া sampleCount বাদ); একীভূত প্রোব সিদ্ধান্তের অপেক্ষায় |
 | `/api/share/generate`, `/api/share/artifact`, `/api/share/:id` | ১৪১ → ৪ | আগে শুধু Edge-এ | ✅ Hono; Node-এও চলে; no-store, 1 MiB actual-byte limit, malformed input 400/404, HEAD ও 405 |
-| `/api/research/*` | ২৫৪ | — (শুধু Edge-এ) | ⏳ আলাদা ধাপ |
+| `/api/i18n/:lang` | ১২৮ → ২ | আগে শুধু Edge-এ | ✅ Hono (`routes/i18n.ts`); বাংলা ও আঞ্চলিক ডায়ালেক্ট লোক্যালাইজেশন Node ও Edge উভয় রানটাইমে |
+| `/api/feedback` | ৯৬ → ২ | `routes/feedback.ts` (মুছে ফেলা) | ✅ Hono (`routes/feedback.ts`); বাউন্ডেড স্টোর + অ্যাডমিন অডিট ট্রেইল, `server.ts` বাজেট ৬৫১ → ৬৪৬ |
+| `/api/research/deep`, `/api/research/history`, `/api/research/:id` | ২৯৫ → ৫ | `edgeParityRoutes` | ✅ Hono (`routes/research.ts`); মাল্টি-হপ ইঞ্জিন + বাউন্ডেড ৫০-সেশন হিস্ট্রি ক্যাশ |
 | `/api/tts`, `/api/tts/edge` | ৪৫৮ | `routes/tts.ts` | ⏳ |
 | `/api/chat`, `/api/chat/title`, `/api/intent/analyze`, `/api/transcribe` | ৫৮৪ | `routes/media.ts`, `routes/stream.ts` | ⏳ (SSE: `streamSSE`) |
 | `/api/api-keys/*`, `/api/user/team/*` | ২৬৩ | `routes/apiKeys.ts`, `routes/team.ts` | ⏳ |

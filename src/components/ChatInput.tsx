@@ -14,10 +14,15 @@ import {
   Lightbulb,
   Bot,
   Eye,
+  Mic,
+  MicOff,
+  ShieldCheck,
+  Globe,
 } from 'lucide-react';
 import { ModelDetail, ChatAttachment } from '../types';
 import { usePlatformStore } from '../stores/usePlatformStore';
 import { useAuthStore } from '../stores/useAuthStore';
+import { useChatStore } from '../stores/useChatStore';
 import type { LiveSessionStatus } from '../hooks/useLiveVoiceSession';
 import { useI18n } from '../utils/i18n';
 import {
@@ -26,11 +31,23 @@ import {
   processSelectedFiles,
 } from '../utils/imageAttachmentUtils';
 
+interface BrowserSpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
 interface ChatInputProps {
   onSendMessage: (
     text: string,
     attachment?: ChatAttachment,
-    attachments?: ChatAttachment[]
+    attachments?: ChatAttachment[],
+    deepResearchOverride?: boolean
   ) => void;
   onStopStreaming: () => void;
   isStreaming: boolean;
@@ -63,15 +80,71 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isProcessingAttachment, setIsProcessingAttachment] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const { t } = useI18n();
+  const [deepResearchMode, setDeepResearchMode] = useState(false);
+  const [isDictating, setIsDictating] = useState(false);
+  const { t, lang } = useI18n();
+  const isBn = lang === 'bn' || String(lang).startsWith('bn');
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognitionInstance | null>(null);
 
   const config = usePlatformStore((s) => s.config);
   const currentRole = useAuthStore((s) => s.currentRole);
+  const runSettings = useChatStore((s) => s.runSettings);
+  const updateRunSettings = useChatStore((s) => s.updateRunSettings);
   const isVisionEnabled = config.featureFlags.enable_multimodal_vision !== false;
   const isJarvisOrVoiceActive = Boolean(jarvisEnabled || isLiveVoiceOpen);
+  const isMoaActive = Boolean(runSettings.moaVerify);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
+  const toggleDictation = () => {
+    if (isDictating) {
+      recognitionRef.current?.stop();
+      setIsDictating(false);
+      return;
+    }
+    const win = window as unknown as {
+      SpeechRecognition?: new () => BrowserSpeechRecognitionInstance;
+      webkitSpeechRecognition?: new () => BrowserSpeechRecognitionInstance;
+    };
+    const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechCtor) {
+      setAttachmentError(
+        isBn
+          ? 'এই ব্রাউজারে স্পিচ ডিক্টেশন সমর্থিত নয়। JARVIS লাইভ ভয়েস ব্যবহার করুন।'
+          : 'Browser speech dictation is not supported here. Use JARVIS Live Voice instead.'
+      );
+      return;
+    }
+    try {
+      const rec = new SpeechCtor();
+      rec.lang = isBn ? 'bn-BD' : 'en-US';
+      rec.continuous = false;
+      rec.interimResults = false;
+      rec.onresult = (ev) => {
+        const transcript = Array.from(ev.results)
+          .map((r) => r[0]?.transcript || '')
+          .join(' ')
+          .trim();
+        if (transcript) {
+          setInputText((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+        }
+      };
+      rec.onerror = () => setIsDictating(false);
+      rec.onend = () => setIsDictating(false);
+      recognitionRef.current = rec;
+      setIsDictating(true);
+      rec.start();
+    } catch {
+      setIsDictating(false);
+    }
+  };
 
   // Auto-resize textarea
   useEffect(() => {
@@ -112,7 +185,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     onSendMessage(
       inputText.trim(),
       attachments[0],
-      attachments.length > 0 ? attachments : undefined
+      attachments.length > 0 ? attachments : undefined,
+      deepResearchMode ? true : undefined
     );
     setInputText('');
     setAttachments([]);
@@ -131,7 +205,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
   const ingestFiles = async (files: File[]) => {
     if (files.length === 0) return;
-    if (!isVisionEnabled && currentRole !== 'admin') {
+    const hasRawImages = files.some((f) => String(f.type || '').toLowerCase().startsWith('image/'));
+    if (hasRawImages && !isVisionEnabled && currentRole !== 'admin') {
       setAttachmentError(t.attachmentDisabledError);
       return;
     }
@@ -242,10 +317,44 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           ref={fileInputRef}
           type="file"
           multiple
-          accept="image/*,.pdf,.txt,.ts,.tsx,.json,.py,.md"
+          accept="image/*,.pdf,.csv,.tsv,.docx,.xlsx,.pptx,.zip,.txt,.md,.json,.jsonl,.yaml,.yml,.sql,.ts,.tsx,.js,.jsx,.py,.html,.css,.rs,.go,.sh"
           onChange={handleFileChange}
           className="hidden"
         />
+
+        {/* Active Frontier Mode Pills (Deep Research / MoA Critic Verify) */}
+        {(deepResearchMode || isMoaActive) && (
+          <div className="flex flex-wrap items-center gap-1.5 px-1">
+            {deepResearchMode && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                <Globe className="w-3 h-3" />
+                <span>{isBn ? 'ডিপ রিসার্চ চালু' : 'Deep Research On'}</span>
+                <button
+                  type="button"
+                  onClick={() => setDeepResearchMode(false)}
+                  aria-label="Disable Deep Research"
+                  className="ml-0.5 hover:text-amber-500 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+            {isMoaActive && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                <ShieldCheck className="w-3 h-3" />
+                <span>{isBn ? 'MoA ডুয়াল-মডেল যাচাই চালু' : 'MoA Critic Verify On'}</span>
+                <button
+                  type="button"
+                  onClick={() => updateRunSettings({ moaVerify: false })}
+                  aria-label="Disable MoA Verification"
+                  className="ml-0.5 hover:text-emerald-500 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Drag-and-Drop Overlay */}
         {isDraggingOver && (
@@ -360,19 +469,59 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                     <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       {t.inputOptionsHeader}
                     </div>
-                    {(isVisionEnabled || currentRole === 'admin') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          fileInputRef.current?.click();
-                          setShowAttachMenu(false);
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer font-medium"
-                      >
-                        <ImageIcon className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
-                        <span>{t.uploadFileOption}</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        fileInputRef.current?.click();
+                        setShowAttachMenu(false);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer font-medium"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
+                      <span>{t.uploadFileOption}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="toggle-deep-research"
+                      onClick={() => {
+                        setDeepResearchMode((prev) => !prev);
+                        setShowAttachMenu(false);
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-between gap-2 cursor-pointer font-medium ${
+                        deepResearchMode
+                          ? 'text-amber-600 dark:text-amber-300 bg-amber-500/10'
+                          : 'text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Globe className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <span>{isBn ? 'মাল্টি-হপ ডিপ রিসার্চ' : 'Multi-Hop Deep Research'}</span>
+                      </span>
+                      <span className="text-[10px] font-mono uppercase">
+                        {deepResearchMode ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="toggle-moa-verify"
+                      onClick={() => {
+                        updateRunSettings({ moaVerify: !isMoaActive });
+                        setShowAttachMenu(false);
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-between gap-2 cursor-pointer font-medium ${
+                        isMoaActive
+                          ? 'text-emerald-600 dark:text-emerald-300 bg-emerald-500/10'
+                          : 'text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <span>{isBn ? 'MoA ডুয়াল-মডেল যাচাই' : 'MoA Critic Verify'}</span>
+                      </span>
+                      <span className="text-[10px] font-mono uppercase">
+                        {isMoaActive ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
                     {onOpenPromptLibrary && (
                       <button
                         type="button"
@@ -440,8 +589,24 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             className="order-1 @[640px]/input:order-2 basis-full @[640px]/input:basis-0 @[640px]/input:flex-1 min-w-0 max-h-40 bg-transparent resize-none border-none focus:outline-none text-xs @[520px]/input:text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 px-2 py-1 leading-relaxed"
           />
 
-          {/* Right Controls: Unified JARVIS Voice + Task Action & Send */}
+          {/* Right Controls: Mic Dictation + Unified JARVIS Voice + Task Action & Send */}
           <div className="order-3 ml-auto @[640px]/input:ml-0 flex items-center gap-1 @[520px]/input:gap-1.5 shrink-0 pr-0.5">
+            <button
+              type="button"
+              onClick={toggleDictation}
+              aria-label={isDictating ? 'Stop voice dictation' : 'Start voice dictation'}
+              aria-pressed={isDictating}
+              title={isBn ? 'ভয়েস টাইপিং (বাংলা / ইংরেজি)' : 'Voice Dictation (BN / EN)'}
+              data-testid="mic-dictation-toggle"
+              className={`w-7 h-7 @[520px]/input:w-8 @[520px]/input:h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                isDictating
+                  ? 'bg-rose-500/20 text-rose-500 border border-rose-500/40 animate-pulse'
+                  : 'hover:bg-slate-200/80 dark:hover:bg-slate-700/80 text-slate-500 dark:text-slate-300'
+              }`}
+            >
+              {isDictating ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+            </button>
+
             {/* বাংলা মন্তব্য: একক JARVIS বাটন — অন করলে ভয়েস ও টাস্ক অটোমেশন দুটোই চালু হয়, অফ করলে দুটোই বন্ধ হয়। */}
             {(onToggleJarvis || onOpenLiveVoice) && (
               <button

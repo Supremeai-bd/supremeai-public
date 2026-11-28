@@ -21,6 +21,11 @@ import {
   Brain,
   Cpu,
   Zap,
+  RotateCcw,
+  GitBranch,
+  Pencil,
+  X,
+  Send,
 } from 'lucide-react';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
@@ -44,6 +49,10 @@ interface ChatMessageItemProps {
   activeModel: ModelDetail;
   searchQuery?: string;
   onSpeakText?: (text: string) => void;
+  onRegenerateMessage?: (messageId: string) => void;
+  onEditMessage?: (messageId: string, updatedText: string) => void;
+  onBranchFromMessage?: (messageId: string) => void;
+  isStreaming?: boolean;
 }
 
 // Escape HTML utility
@@ -151,11 +160,17 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
   activeRole,
   activeModel,
   onSpeakText,
+  onRegenerateMessage,
+  onEditMessage,
+  onBranchFromMessage,
+  isStreaming = false,
 }) => {
   const { t } = useI18n();
   const isUser = message.role === 'user';
   const [copied, setCopied] = useState(false);
   const [showAgentSteps, setShowAgentSteps] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editDraft, setEditDraft] = useState(message.content);
 
   const formattedTimestamp = React.useMemo(
     () => formatChatTimestampWithMs(message.timestamp),
@@ -313,17 +328,46 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
           </div>
 
           {isUser && (
-            <button
-              type="button"
-              onClick={handleCopyMessage}
-              className={`chat-action-btn p-1.5 rounded-lg cursor-pointer inline-flex items-center justify-center opacity-85 hover:opacity-100 transition-all ${
-                copied ? '!text-emerald-500 dark:!text-emerald-400 !border-emerald-500/40' : ''
-              }`}
-              title={copied ? t.copiedBtn : t.copyBtn}
-              aria-label={copied ? t.copiedBtn : t.copyBtn}
-            >
-              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            </button>
+            <div className="flex items-center gap-1">
+              {onEditMessage && !isStreaming && (
+                <button
+                  type="button"
+                  data-testid="edit-user-message-btn"
+                  onClick={() => {
+                    setEditDraft(message.content);
+                    setIsEditing((v) => !v);
+                  }}
+                  className="chat-action-btn p-1.5 rounded-lg cursor-pointer inline-flex items-center justify-center opacity-85 hover:opacity-100 transition-all"
+                  title="Edit & Resend"
+                  aria-label="Edit & Resend"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {onBranchFromMessage && (
+                <button
+                  type="button"
+                  data-testid="branch-message-btn"
+                  onClick={() => onBranchFromMessage(message.id)}
+                  className="chat-action-btn p-1.5 rounded-lg cursor-pointer inline-flex items-center justify-center opacity-85 hover:opacity-100 transition-all"
+                  title="Branch conversation from here"
+                  aria-label="Branch conversation from here"
+                >
+                  <GitBranch className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCopyMessage}
+                className={`chat-action-btn p-1.5 rounded-lg cursor-pointer inline-flex items-center justify-center opacity-85 hover:opacity-100 transition-all ${
+                  copied ? '!text-emerald-500 dark:!text-emerald-400 !border-emerald-500/40' : ''
+                }`}
+                title={copied ? t.copiedBtn : t.copyBtn}
+                aria-label={copied ? t.copiedBtn : t.copyBtn}
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              </button>
+            </div>
           )}
         </div>
 
@@ -365,9 +409,45 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
 
         {/* Content */}
         {isUser ? (
-          <p className="text-xs leading-relaxed chat-theme-text whitespace-pre-wrap font-sans">
-            {message.content}
-          </p>
+          isEditing ? (
+            <div className="space-y-2 mt-1">
+              <textarea
+                rows={3}
+                value={editDraft}
+                onChange={(e) => setEditDraft(e.target.value)}
+                className="w-full rounded-xl border border-cyan-500/40 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-cyan-500 resize-y"
+              />
+              <div className="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(false)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Cancel</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="confirm-edit-resend-btn"
+                  disabled={!editDraft.trim()}
+                  onClick={() => {
+                    const trimmed = editDraft.trim();
+                    if (!trimmed || !onEditMessage) return;
+                    setIsEditing(false);
+                    onEditMessage(message.id, trimmed);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>Save & Resend</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs leading-relaxed chat-theme-text whitespace-pre-wrap font-sans">
+              {message.content}
+            </p>
+          )
         ) : (
           <>
             {message.researchReport && <ResearchReportViewer report={message.researchReport} />}
@@ -699,6 +779,30 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
                   aria-label={t.readAloud}
                 >
                   <Volume2 className="w-4 h-4" />
+                </button>
+              )}
+              {onRegenerateMessage && !isStreaming && (
+                <button
+                  type="button"
+                  data-testid="regenerate-message-btn"
+                  onClick={() => onRegenerateMessage(message.id)}
+                  className="chat-action-btn p-1.5 rounded-lg cursor-pointer inline-flex items-center justify-center opacity-90 hover:opacity-100 transition-all"
+                  title="Regenerate response"
+                  aria-label="Regenerate response"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+              )}
+              {onBranchFromMessage && (
+                <button
+                  type="button"
+                  data-testid="branch-message-btn"
+                  onClick={() => onBranchFromMessage(message.id)}
+                  className="chat-action-btn p-1.5 rounded-lg cursor-pointer inline-flex items-center justify-center opacity-90 hover:opacity-100 transition-all"
+                  title="Branch conversation from here"
+                  aria-label="Branch conversation from here"
+                >
+                  <GitBranch className="w-4 h-4" />
                 </button>
               )}
               <button

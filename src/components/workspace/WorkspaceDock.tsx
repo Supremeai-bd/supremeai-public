@@ -33,9 +33,12 @@ export const WorkspaceDock: React.FC<WorkspaceDockProps> = ({ isGuest = false })
     dockWidthPercent,
     activeDockTab,
     isArtifactStreaming,
+    artifactVersions,
+    activeArtifactVersionId,
     setDockOpen,
     setDockWidthPercent,
     setActiveDockTab,
+    selectArtifactVersion,
   } = useWorkspaceStore();
 
   const [isDragging, setIsDragging] = useState(false);
@@ -246,6 +249,33 @@ export const WorkspaceDock: React.FC<WorkspaceDockProps> = ({ isGuest = false })
 
         {/* Window Controls */}
         <div className="flex items-center gap-1 shrink-0">
+          {artifactVersions.length > 1 && (
+            <div
+              data-testid="artifact-version-switcher"
+              className="hidden sm:inline-flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-900 border border-slate-300/60 dark:border-slate-800"
+              title="Artifact Version History"
+            >
+              {artifactVersions.slice(-5).map((ver) => {
+                const isActiveVer = ver.id === activeArtifactVersionId;
+                return (
+                  <button
+                    key={ver.id}
+                    type="button"
+                    data-testid={`artifact-version-v${ver.versionNumber}`}
+                    onClick={() => selectArtifactVersion(ver.id)}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors cursor-pointer ${
+                      isActiveVer
+                        ? 'bg-cyan-500 text-slate-950 font-bold'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-cyan-500'
+                    }`}
+                    title={`${ver.label} (v${ver.versionNumber})`}
+                  >
+                    v{ver.versionNumber}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {isArtifactStreaming && (
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-[10px] font-medium text-cyan-600 dark:text-cyan-300 animate-pulse whitespace-nowrap">
               <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
