@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, X } from 'lucide-react';
-import { LiveSessionStatus, LiveVoiceName } from '../../hooks/useLiveVoiceSession';
+import { Camera, Mic, MicOff, Monitor, X } from 'lucide-react';
+import { LiveSessionStatus, LiveVisionMode, LiveVoiceName } from '../../hooks/useLiveVoiceSession';
 import { LiveVoiceAvatarCanvas } from './LiveVoiceAvatarCanvas';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { useChatStore } from '../../stores/useChatStore';
@@ -20,7 +20,9 @@ interface LiveVoicePanelProps {
   liveModelText: string;
   levelsRef: React.MutableRefObject<{ input: number; output: number }>;
   isMuted?: boolean;
+  visionMode?: LiveVisionMode;
   onToggleMute?: () => void;
+  onToggleVision?: (mode: 'screen' | 'camera') => void;
   onClose?: () => void;
 }
 
@@ -36,7 +38,9 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
   liveModelText,
   levelsRef,
   isMuted = false,
+  visionMode = 'off',
   onToggleMute,
+  onToggleVision,
   onClose,
 }) => {
   const [avatarPref, setAvatarPref] = useState<AvatarPreference>(() => loadAvatarPreference());
@@ -188,8 +192,8 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
           <span>{statusWhisper}</span>
         </div>
 
-        {(onToggleMute || onClose) && (
-          <div className="inline-flex items-center gap-2">
+        {(onToggleMute || onToggleVision || onClose) && (
+          <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
             {onToggleMute && (
               <button
                 type="button"
@@ -216,6 +220,38 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
                       : 'Mic Live'}
                 </span>
               </button>
+            )}
+            {onToggleVision && (
+              <>
+                <button
+                  type="button"
+                  data-testid="live-voice-screen-btn"
+                  onClick={() => onToggleVision('screen')}
+                  aria-label="Share screen with 3D companion"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border text-[11px] font-medium backdrop-blur-md transition-colors cursor-pointer ${
+                    visionMode === 'screen'
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-600 dark:text-emerald-300'
+                      : 'bg-white/80 dark:bg-slate-900/75 border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-cyan-400'
+                  }`}
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                  <span>{lang === 'bn' ? 'স্ক্রিন' : 'Screen'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="live-voice-camera-btn"
+                  onClick={() => onToggleVision('camera')}
+                  aria-label="Share camera with 3D companion"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border text-[11px] font-medium backdrop-blur-md transition-colors cursor-pointer ${
+                    visionMode === 'camera'
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-600 dark:text-emerald-300'
+                      : 'bg-white/80 dark:bg-slate-900/75 border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-cyan-400'
+                  }`}
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{lang === 'bn' ? 'ক্যামেরা' : 'Cam'}</span>
+                </button>
+              </>
             )}
             {onClose && (
               <button

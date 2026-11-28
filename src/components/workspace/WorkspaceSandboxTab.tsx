@@ -25,6 +25,11 @@ import {
   SANDBOX_RUNTIME_LABELS,
   type SandboxRuntime,
 } from '../../utils/sandboxLanguage';
+import {
+  buildPyodideSandboxHtml,
+  isPythonRuntimeLang,
+} from '../../utils/pyodideRunner';
+import { transformCodeForBrowserPreview } from '../../utils/previewCodeTransform';
 
 type OutputViewMode = 'console' | 'dom' | 'split';
 
@@ -111,7 +116,7 @@ export function deleteSandboxSnippet(
   return next;
 }
 
-const STARTER_TEMPLATES: Array<{ label: string; lang: SandboxRuntime; code: string }> = [
+const STARTER_TEMPLATES: Array<{ label: string; lang: string; code: string }> = [
   {
     label: 'SupremeJS',
     lang: 'javascript',
@@ -126,6 +131,18 @@ const totalWeight = routes.reduce((sum, r) => sum + r.weight, 0);
 console.info('Evaluated SupremeAI profiles:', routes.length);
 console.log('Total routing weight:', totalWeight);
 console.table(routes);`,
+  },
+  {
+    label: 'Python Data',
+    lang: 'python',
+    code: `# Zero-cost in-browser Python 3.12 (Pyodide WASM) · Data & Stats
+import math
+import statistics
+
+latencies_ms = [118, 142, 95, 131, 109, 164, 122]
+print(f"Samples: {len(latencies_ms)} · Mean: {statistics.mean(latencies_ms):.1f}ms")
+print(f"Median: {statistics.median(latencies_ms)}ms · StdDev: {statistics.stdev(latencies_ms):.2f}ms")
+round(math.sqrt(sum(x * x for x in latencies_ms)), 2)`,
   },
   {
     label: 'TypeScript',
@@ -303,6 +320,51 @@ function buildEphemeralSandboxHtml(
   }
 
   if (runtime === 'tsx' || runtime === 'typescript') {
+    const { transformedCode, usesEsmImports, importMapJson, reactBindings } =
+      transformCodeForBrowserPreview(trimmed);
+    if (usesEsmImports) {
+      const safeEsmSource = escapeScriptClose(transformedCode);
+      const hookList = reactBindings.join(', ');
+      return `<!DOCTYPE html>
+<html class="${darkMode ? 'dark' : ''}">
+<head>
+  <meta charset="UTF-8" />
+  <script type="importmap">${importMapJson}</script>
+  <script src="${EXTERNAL_URLS.tailwindCdn}"></script>
+  <script src="${EXTERNAL_URLS.babelStandaloneCdn}"></script>
+  <style>body{margin:0;padding:14px;font-family:system-ui,-apple-system,sans-serif;${bodyTone}}</style>
+  ${bridgeScript}
+</head>
+<body>
+  <div id="sandbox-root"></div>
+  <script type="text/plain" id="__sbx_esm_src__">
+window.__runSbxEsm__ = async function(React, createRoot) {
+  const { ${hookList} } = React;
+  ${safeEsmSource}
+  if (typeof __DefaultExport__ !== 'undefined' && createRoot) {
+    createRoot(document.getElementById('sandbox-root')).render(React.createElement(__DefaultExport__));
+  }
+};
+  </script>
+  <script type="module">
+    import React from 'react';
+    import { createRoot } from 'react-dom/client';
+    window.React = React;
+    try {
+      const raw = document.getElementById('__sbx_esm_src__').textContent || '';
+      const compiled = Babel.transform(raw, { presets: ['react', 'typescript'] }).code;
+      (0, eval)(compiled);
+      await window.__runSbxEsm__(React, createRoot);
+      window.__SANDBOX_EMIT__('done', { ok: true });
+    } catch (err) {
+      window.__SANDBOX_EMIT__('console', { level: 'error', text: (err && err.stack) ? err.stack : String(err) });
+      window.__SANDBOX_EMIT__('done', { ok: false });
+    }
+  </script>
+</body>
+</html>`;
+    }
+
     const cleanedCode = escapeScriptClose(
       trimmed
         .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
@@ -503,12 +565,46 @@ export const WorkspaceSandboxTab: React.FC = () => {
 
       const { runtime, originalLang } = normalizeSandboxLang(langTag, sourceCode);
 
+      // বাংলা মন্তব্য: ব্রাউজারের ভেতরেই শূন্য খরচে Pyodide WASM দিয়ে আসল Python 3.12 রান করা হচ্ছে
+      if (runtime === 'unsupported' && isPythonRuntimeLang(originalLang || langTag, sourceCode)) {
+        const pyRunId = `py_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        activeRunIdRef.current = pyRunId;
+        setLastDurationMs(null);
+        setIsRunning(true);
+        if (/\bmatplotlib\b/.test(sourceCode)) {
+          setViewMode((prev) => (prev === 'console' ? 'split' : prev));
+        }
+        setLogs([
+          {
+            id: `start-${pyRunId}`,
+            level: 'system',
+            text: `Spawned isolated Python 3.12 WebAssembly VM (Pyodide) · ${pyRunId.slice(0, 14)}`,
+            timestamp: new Date().toLocaleTimeString(),
+          },
+        ]);
+        const pyDoc = buildPyodideSandboxHtml({
+          code: sourceCode,
+          runId: pyRunId,
+          darkMode: previewDarkMode,
+          mode: 'sandbox',
+        });
+        setVmRevision((r) => r + 1);
+        setActiveSrcDoc(pyDoc);
+        const pyTimeoutMs = 25000;
+        timeoutRef.current = setTimeout(() => {
+          if (activeRunIdRef.current === pyRunId) {
+            stopExecution(`Python WASM execution timed out after ${pyTimeoutMs}ms.`);
+          }
+        }, pyTimeoutMs);
+        return;
+      }
+
       if (runtime === 'unsupported') {
         setLogs([
           {
             id: `unsup-${Date.now()}`,
             level: 'warn',
-            text: `Language "${originalLang}" requires a server runtime and cannot run inside the browser client-side sandbox. Supported client-side runtimes: JS, TS, TSX/React, HTML/SVG, JSON.`,
+            text: `Language "${originalLang}" requires a server runtime and cannot run inside the browser client-side sandbox. Supported client-side runtimes: JS, TS, TSX/React, Python (WASM), HTML/SVG, JSON.`,
             timestamp: new Date().toLocaleTimeString(),
           },
         ]);

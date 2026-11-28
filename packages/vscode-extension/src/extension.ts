@@ -7,7 +7,12 @@ import { DEFAULT_LIVE_MCP_TOWER_URL, McpBridge } from './mcp_bridge';
 import { FederationStatusBar } from './status_bar';
 import { SupremeAIChatViewProvider } from './chat_view';
 import { inlineChatCommand } from './commands/inline_chat';
+import {
+  applyMultiFileCodeBlocksCommand,
+  fixActiveDiagnosticsCommand,
+} from './commands/apply_workspace_diff';
 import { registerCodeActions } from './code_actions';
+import { SupremeAIInlineCompletionProvider } from './inline_completion';
 import { submitTaskCommand } from './commands/submit_task';
 import { runwayStatusCommand } from './commands/runway_status';
 import {
@@ -216,6 +221,25 @@ export function activate(context: vscode.ExtensionContext): void {
     void inlineChatCommand(syncEngine ?? undefined);
   });
 
+  const applyCodeBlocksDisposable = vscode.commands.registerCommand(
+    'supremeai.applyCodeBlocks',
+    () => {
+      void applyMultiFileCodeBlocksCommand();
+    }
+  );
+
+  const fixDiagnosticsDisposable = vscode.commands.registerCommand(
+    'supremeai.fixDiagnostics',
+    () => {
+      void fixActiveDiagnosticsCommand(syncEngine ?? undefined);
+    }
+  );
+
+  const inlineCompletionDisposable = vscode.languages.registerInlineCompletionItemProvider(
+    { pattern: '**/*' },
+    new SupremeAIInlineCompletionProvider()
+  );
+
   const openChatDisposable = vscode.commands.registerCommand('supremeai.openChat', async () => {
     if (await ensureCommandAvailable('supremeai.chat.focus', { source: 'SupremeAI' })) {
       await vscode.commands.executeCommand('supremeai.chat.focus');
@@ -403,6 +427,9 @@ export function activate(context: vscode.ExtensionContext): void {
     runwayDisposable,
     killSwitchDisposable,
     askSelectionDisposable,
+    applyCodeBlocksDisposable,
+    fixDiagnosticsDisposable,
+    inlineCompletionDisposable,
     openChatDisposable,
     selectModelDisposable,
     selectRoleDisposable,

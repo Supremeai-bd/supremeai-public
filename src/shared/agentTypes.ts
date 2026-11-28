@@ -6,7 +6,10 @@ export type AgentToolActionType =
   | 'dashboard_action'
   | 'open_browser'
   | 'update_project'
-  | 'run_terminal';
+  | 'run_terminal'
+  | 'generate_image'
+  | 'save_memory'
+  | 'invoke_mcp';
 
 export interface AgentScheduleActionPayload {
   title: string;
@@ -46,6 +49,24 @@ export interface AgentRunTerminalActionPayload {
   command: string;
 }
 
+export interface AgentGenerateImageActionPayload {
+  prompt: string;
+  dataUrl: string;
+  mimeType: string;
+  aspectRatio: '1:1' | '16:9' | '9:16';
+}
+
+export interface AgentSaveMemoryActionPayload {
+  content: string;
+  kind: 'fact' | 'preference' | 'decision' | 'task';
+}
+
+export interface AgentInvokeMcpActionPayload {
+  serverUrl: string;
+  toolName: string;
+  argumentsJson: string;
+}
+
 export type AgentToolAction =
   | {
       id: string;
@@ -60,6 +81,13 @@ export type AgentToolAction =
       label: string;
       requiresApproval: true;
       payload: AgentRunTerminalActionPayload;
+    }
+  | {
+      id: string;
+      type: 'invoke_mcp';
+      label: string;
+      requiresApproval: true;
+      payload: AgentInvokeMcpActionPayload;
     }
   | {
       id: string;
@@ -81,6 +109,20 @@ export type AgentToolAction =
       label: string;
       requiresApproval: false;
       payload: AgentUpdateProjectActionPayload;
+    }
+  | {
+      id: string;
+      type: 'generate_image';
+      label: string;
+      requiresApproval: false;
+      payload: AgentGenerateImageActionPayload;
+    }
+  | {
+      id: string;
+      type: 'save_memory';
+      label: string;
+      requiresApproval: false;
+      payload: AgentSaveMemoryActionPayload;
     };
 
 export interface PendingTaskApproval {
@@ -117,10 +159,10 @@ export interface AgentExecuteResponse {
 }
 
 const MULTI_STEP_AGENT_ASCII =
-  /\b(workspace|package\.json|server\.ts|project\s+files?|inspect\s+files?|read\s+files?|list\s+files?|compare\s+.*\band\b|step[\s-]+by[\s-]+step|end[\s-]+to[\s-]+end|automate|execute\s+this|check\s+.*\band\s+(?:then\s+)?(?:fix|summarize|schedule|open|save|create)|browse\s+.*\band\s+(?:schedule|summarize|compare)|schedule\s+.*\bhttps?:\/\/)\b/i;
+  /\b(workspace|package\.json|server\.ts|project\s+files?|inspect\s+files?|read\s+files?|list\s+files?|search\s+workspace|patch\s+file|invoke\s+mcp|mcp\.supremeai\.ai|generate\s+(?:an?\s+)?(?:image|illustration|poster)|compare\s+.*\band\b|step[\s-]+by[\s-]+step|end[\s-]+to[\s-]+end|automate|execute\s+this|check\s+.*\band\s+(?:then\s+)?(?:fix|summarize|schedule|open|save|create)|browse\s+.*\band\s+(?:schedule|summarize|compare)|schedule\s+.*\bhttps?:\/\/)\b/i;
 
 const MULTI_STEP_AGENT_BN =
-  /(ফাইল\s*(?:দেখে|পড়ে|পড়ে|চেক\s*করে)|প্রজেক্ট\s*(?:চেক|রিভিউ|ঠিক)|নিজে\s*(?:করে|চালিয়ে|চালিয়ে)\s*দাও|ধাপে\s*ধাপে\s*(?:করে|সমাধান)|তুলনা\s*করে\s*(?:দাও|বলো)|শিডিউল\s*(?:করে|বসিয়ে|বসিয়ে)\s*দাও|koro\s+ebong|check\s+kore\s+(?:bolo|dekhao|schedule)|file\s+gulo\s+dekho)/i;
+  /(ফাইল\s*(?:দেখে|পড়ে|পড়ে|চেক\s*করে|খুঁজে|এডিট)|প্রজেক্ট\s*(?:চেক|রিভিউ|ঠিক)|ছবি\s*(?:তৈরি|আঁকো|বানাও)|নিজে\s*(?:করে|চালিয়ে|চালিয়ে)\s*দাও|ধাপে\s*ধাপে\s*(?:করে|সমাধান)|তুলনা\s*করে\s*(?:দাও|বলো)|শিডিউল\s*(?:করে|বসিয়ে|বসিয়ে)\s*দাও|koro\s+ebong|check\s+kore\s+(?:bolo|dekhao|schedule)|file\s+gulo\s+dekho)/i;
 
 const FILE_PATH_REFERENCE =
   /(?:^|\s)(?:src\/|functions\/|scripts\/|package\.json|tsconfig\.json|server\.ts|index\.html|README\.md)\S*/i;

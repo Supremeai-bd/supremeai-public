@@ -26,6 +26,8 @@ export interface ChatAttachment {
   name: string;
   mimeType: string;
   data: string; // base64 or URL
+  /** বাংলা মন্তব্য: PDF, DOCX, XLSX, CSV বা ZIP ফাইল থেকে ক্লায়েন্টে এক্সট্রাক্ট করা স্ট্রাকচার্ড টেক্সট/টেবিল */
+  extractedText?: string;
 }
 
 export interface BrowserNavigationMetadata {

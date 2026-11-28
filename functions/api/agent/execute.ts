@@ -15,6 +15,13 @@ import {
   wrapUntrustedWebContent,
 } from '../../../src/shared/agentToolContracts';
 import { isProtectedWorkspaceFile } from '../../../src/shared/serverSecurity';
+import {
+  executeEditWorkspaceFileTool,
+  executeGenerateImageTool,
+  executeInvokeMcpTool,
+  executeSaveUserMemoryTool,
+  executeSearchWorkspaceTool,
+} from '../../../src/shared/agentLocalTools';
 import { extractHtmlTitle, extractReadablePageSnippet } from '../../../src/shared/scheduleExecution';
 import type { AgentExecuteResponse, AgentToolAction } from '../../../src/shared/agentTypes';
 import type { AgentExecutionStep, GroundingSource } from '../../../src/types';
@@ -60,6 +67,33 @@ const EDGE_FUNCTION_DECLARATIONS = [
         path: { type: 'STRING', description: 'Relative path inside workspace.' },
       },
       required: ['path'],
+    },
+  },
+  {
+    name: 'search_workspace',
+    description:
+      'Search across all active virtual workspace files for a code symbol, string, or pattern.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: { type: 'STRING', description: 'Substring or symbol to find.' },
+        pathPrefix: { type: 'STRING', description: 'Optional directory filter prefix.' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'edit_workspace_file',
+    description:
+      'Apply a surgical search-and-replace patch to an existing file in the active virtual workspace buffer.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        path: { type: 'STRING', description: 'Relative path of the file to patch.' },
+        oldText: { type: 'STRING', description: 'Exact existing snippet to replace.' },
+        newText: { type: 'STRING', description: 'Replacement snippet.' },
+      },
+      required: ['path', 'oldText', 'newText'],
     },
   },
   {
@@ -133,6 +167,53 @@ const EDGE_FUNCTION_DECLARATIONS = [
         action: { type: 'STRING' },
       },
       required: ['action'],
+    },
+  },
+  {
+    name: 'generate_image',
+    description:
+      'Generate an inline vector visual illustration or poster card for the user prompt.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        prompt: { type: 'STRING', description: 'Detailed visual description.' },
+        aspectRatio: {
+          type: 'STRING',
+          description: 'One of: 1:1, 16:9, 9:16.',
+        },
+      },
+      required: ['prompt'],
+    },
+  },
+  {
+    name: 'save_user_memory',
+    description:
+      'Save an explicit durable user preference, stack choice, or fact to cross-session AI Memory.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        content: { type: 'STRING', description: 'Concise factual statement to remember.' },
+        kind: { type: 'STRING', description: 'One of: fact, preference, decision, task.' },
+      },
+      required: ['content'],
+    },
+  },
+  {
+    name: 'invoke_mcp_tool',
+    description:
+      'Call a tool on the user Personal MCP Gateway (*.mcp.supremeai.ai) or public HTTPS MCP server.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        serverUrl: { type: 'STRING', description: 'Public https:// MCP endpoint URL.' },
+        toolName: { type: 'STRING', description: 'Exact MCP tool name.' },
+        argumentsJson: { type: 'STRING', description: 'JSON object string of tool arguments.' },
+        readOnly: {
+          type: 'BOOLEAN',
+          description: 'True only for non-mutating read queries; false stages user approval.',
+        },
+      },
+      required: ['serverUrl', 'toolName'],
     },
   },
 ];
@@ -466,6 +547,78 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         return { executed: true, action: actionName };
       }
       return { executed: false, error: 'Unsupported dashboard action.' };
+    }
+
+    if (name === 'search_workspace') {
+      return executeSearchWorkspaceTool({
+        virtualFiles,
+        args,
+        stepId,
+        startedAt: started,
+        steps,
+      });
+    }
+
+    if (name === 'edit_workspace_file') {
+      return executeEditWorkspaceFileTool({
+        virtualFiles,
+        actions,
+        args,
+        stepId,
+        startedAt: started,
+        steps,
+      });
+    }
+
+    if (name === 'generate_image') {
+      return executeGenerateImageTool({
+        actions,
+        args,
+        stepId,
+        startedAt: started,
+        steps,
+      });
+    }
+
+    if (name === 'save_user_memory') {
+      return executeSaveUserMemoryTool({
+        actions,
+        args,
+        stepId,
+        startedAt: started,
+        steps,
+      });
+    }
+
+    if (name === 'invoke_mcp_tool') {
+      return executeInvokeMcpTool({
+        actions,
+        args,
+        stepId,
+        startedAt: started,
+        steps,
+        isRestrictedHost: isRestrictedEdgeHost,
+        safeJsonRpcFetch: async (targetUrl, bodyJson) => {
+          const parsedTarget = new URL(targetUrl);
+          if (parsedTarget.protocol !== 'https:' || isRestrictedEdgeHost(parsedTarget.hostname)) {
+            throw new Error('Restricted MCP host.');
+          }
+          const res = await safeEdgeFetch(
+            parsedTarget.toString(),
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: bodyJson,
+            },
+            7000
+          );
+          return {
+            ok: res.ok,
+            status: res.status,
+            text: await res.text().catch(() => ''),
+          };
+        },
+      });
     }
 
     return { error: `Unknown tool: ${name}` };

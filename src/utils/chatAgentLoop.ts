@@ -2,6 +2,7 @@ import { AgentExecutionStep } from '../types';
 import { resolveApiUrl } from '../config/env';
 import { ExtractedVirtualProject } from './artifactStreamParser';
 import { getWorkspaceAuthHeaders } from './workspaceAuth';
+import { checkPythonSyntaxClientFallback } from './pyodideRunner';
 
 export interface SandboxVerificationOutcome {
   verified: boolean;
@@ -97,6 +98,35 @@ export async function runSandboxVerificationStep(
             durationMs,
           },
         };
+      }
+
+      // বাংলা মন্তব্য: এজ রানটাইমে সার্ভার Python রানার না থাকলে ক্লায়েন্ট-সাইড Python সিনট্যাক্স চেকার বাগ ধরে অটো-রিপেয়ার ট্রিগার করে
+      if (project.runtime === 'python') {
+        const pyEntry =
+          project.files.find((f) => f.path === project.entryFile) ||
+          project.files.find((f) => /\.py$/i.test(f.path));
+        if (pyEntry) {
+          const pyCheck = checkPythonSyntaxClientFallback(pyEntry.content);
+          if (pyCheck.checked && pyCheck.syntaxError) {
+            return {
+              verified: false,
+              needsRepair: true,
+              supported: true,
+              exitCode: 1,
+              stdout: '',
+              stderr: pyCheck.syntaxError,
+              durationMs,
+              step: {
+                id: `step_verify_${Date.now()}`,
+                label: `Syntax error in ${project.entryFile} (Python client check)`,
+                tool: 'sandbox_verify',
+                status: 'error',
+                detail: pyCheck.syntaxError.slice(0, 140),
+                durationMs,
+              },
+            };
+          }
+        }
       }
 
       return {

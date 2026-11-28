@@ -31,6 +31,10 @@ export const EXTERNAL_URLS = {
     'VITE_CDN_MERMAID_UMD_URL',
     'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js'
   ),
+  pyodideCdn: getEnvVar(
+    'VITE_CDN_PYODIDE_URL',
+    'https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js'
+  ),
   umdReact18: getEnvVar(
     'VITE_CDN_UMD_REACT_URL',
     'https://unpkg.com/react@18/umd/react.development.js'
