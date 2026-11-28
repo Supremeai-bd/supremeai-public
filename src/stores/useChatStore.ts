@@ -78,7 +78,12 @@ import {
 } from '../shared/agentTypes';
 import { isAutoModelRoutingActive } from '../utils/modelRouting';
 import { dialectInstructionFor, toChatLanguage } from '../utils/appLanguage';
-import { buildSavedMemoriesPrompt, getCachedSavedMemories } from '../services/userMemoryService';
+import {
+  buildSavedMemoriesPrompt,
+  extractExplicitUserMemoryFact,
+  getCachedSavedMemories,
+  userMemoryService,
+} from '../services/userMemoryService';
 
 const STORAGE_KEY = 'supremeai_studio_sessions_v1';
 const RUN_SETTINGS_STORAGE_KEY = 'supremeai_workbench_run_settings_v1';
@@ -564,6 +569,46 @@ export const useChatStore = create<ChatState>((set, get) => {
             },
             { autoOpenDock: true, isFinal: true, captureDiffBaseline: true }
           );
+        } else if (action.type === 'invoke_mcp') {
+          try {
+            const parsedArgs = JSON.parse(action.payload.argumentsJson || '{}') as Record<
+              string,
+              unknown
+            >;
+            const token = localStorage.getItem('supremeai_access_token') || '';
+            const mcpRes = await fetch(action.payload.serverUrl, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              },
+              body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: `mcp_approved_${Date.now()}`,
+                method: 'tools/call',
+                params: {
+                  name: action.payload.toolName,
+                  arguments: parsedArgs,
+                },
+              }),
+            });
+            executedSteps.push({
+              id: `approved_${action.id}`,
+              label: `Executed MCP tool: ${action.payload.toolName}`,
+              tool: 'invoke_mcp',
+              status: mcpRes.ok ? 'done' : 'error',
+              detail: `HTTP ${mcpRes.status}`,
+            });
+          } catch (err: unknown) {
+            executedSteps.push({
+              id: `approved_${action.id}`,
+              label: `MCP execution error: ${action.payload.toolName}`,
+              tool: 'invoke_mcp',
+              status: 'error',
+              detail: err instanceof Error ? err.message : 'Network error',
+            });
+          }
         }
       }
 
@@ -798,19 +843,29 @@ export const useChatStore = create<ChatState>((set, get) => {
           });
       }
 
-      // Collect smart-intent + explicitly active RAG grounding documents (never drop auto-matched docs!)
+      // Collect smart-intent + explicitly active RAG grounding documents + extracted attachment text
       const activeGrounding =
         smartIntent.matchedDocs.length > 0
           ? smartIntent.matchedDocs
           : (groundingDocs || []).filter((d) => d.isGroundingActive);
+      const docGroundingBlocks = activeGrounding.map(
+        (d) => `[GROUNDING DOCUMENT: "${d.title}" (Type: ${d.type})]\n${d.contentPreview}`
+      );
+      for (const att of allAttachments) {
+        if (att.extractedText?.trim()) {
+          docGroundingBlocks.push(
+            `[ATTACHED FILE CONTENT: "${att.name}" (${att.mimeType})]\n${att.extractedText.trim()}`
+          );
+        }
+      }
       const groundingContext =
-        activeGrounding.length > 0
-          ? activeGrounding
-              .map(
-                (d) => `[GROUNDING DOCUMENT: "${d.title}" (Type: ${d.type})]\n${d.contentPreview}`
-              )
-              .join('\n\n')
-          : undefined;
+        docGroundingBlocks.length > 0 ? docGroundingBlocks.join('\n\n') : undefined;
+
+      // বাংলা মন্তব্য: ইউজার স্পষ্টভাবে "মনে রেখো / remember that..." বললে ব্যাকগ্রাউন্ডে ক্রস-সেশন মেমরিতে সেভ হয়
+      const explicitMemory = extractExplicitUserMemoryFact(text);
+      if (explicitMemory && localStorage.getItem('supremeai_access_token')) {
+        void userMemoryService.saveAutoLearnedMemory(explicitMemory.content, explicitMemory.kind);
+      }
 
       // বাংলা মন্তব্য: সেটিংসে আঞ্চলিক বাংলা (bn-ctg …) থাকতে পারে; চ্যাট ব্যাকএন্ড শুধু
       // en/bn বোঝে — তাই এখানে base ভাষা, আর ডায়ালেক্ট যায় system instruction-এ।
@@ -1050,6 +1105,7 @@ export const useChatStore = create<ChatState>((set, get) => {
           }
 
           const actions = agentRes.actions || [];
+          const generatedImageAttachments: ChatAttachment[] = [];
           const applyImmediateActions = (list: AgentToolAction[]) => {
             const ws = useWorkspaceStore.getState();
             for (const action of list) {
@@ -1082,6 +1138,17 @@ export const useChatStore = create<ChatState>((set, get) => {
                     files: vFiles,
                   },
                   { autoOpenDock: true, isFinal: true, captureDiffBaseline: true }
+                );
+              } else if (action.type === 'generate_image') {
+                generatedImageAttachments.push({
+                  name: `visual-${generatedImageAttachments.length + 1}.svg`,
+                  mimeType: action.payload.mimeType,
+                  data: action.payload.dataUrl,
+                });
+              } else if (action.type === 'save_memory') {
+                void userMemoryService.saveAutoLearnedMemory(
+                  action.payload.content,
+                  action.payload.kind
                 );
               }
             }
@@ -1131,6 +1198,9 @@ export const useChatStore = create<ChatState>((set, get) => {
             timestamp: Date.now(),
             model: effectiveModel.id,
             roleName: activeRole.name,
+            ...(generatedImageAttachments.length > 0
+              ? normalizeAttachmentPayload(generatedImageAttachments)
+              : {}),
             ...(agentRes.groundingSources?.length
               ? { groundingSources: agentRes.groundingSources }
               : {}),

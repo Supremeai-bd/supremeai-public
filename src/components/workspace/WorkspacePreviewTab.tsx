@@ -35,6 +35,7 @@ import { classifyCodeLanguage, isShellCommandLanguage } from '../../utils/artifa
 import { transformCodeForBrowserPreview } from '../../utils/previewCodeTransform';
 import { publishPreviewArtifact } from '../../utils/previewShare';
 import { EXTERNAL_URLS } from '../../config/externalUrls';
+import { buildPyodideSandboxHtml } from '../../utils/pyodideRunner';
 import { resolveProjectRenderPlan } from '../../utils/projectBundler';
 import { downloadProjectZip } from '../../utils/projectZipExport';
 import { GitExportModal } from './GitExportModal';
@@ -446,7 +447,17 @@ window.__mountSupremeApp__ = async function(React, createRoot) {
 </html>`;
   }
 
-  // Non-browser languages (bash, java, python, go, cpp, rust, sql, yaml, etc.):
+  // Python 3.12 WebAssembly live runner via Pyodide (NumPy, Pandas, Matplotlib plots)
+  if (normalizedLang === 'python' || normalizedLang === 'py') {
+    return buildPyodideSandboxHtml({
+      code: trimmed,
+      runId: 'py_preview',
+      darkMode,
+      mode: 'preview',
+    });
+  }
+
+  // Non-browser languages (bash, java, go, cpp, rust, sql, yaml, etc.):
   // NEVER execute inside a JS <script> tag — render clean safe source card instead.
   if (codeCategory === 'non-browser') {
     const langDisplay = escapeHtmlText((normalizedLang || 'code').toUpperCase());

@@ -6,8 +6,14 @@ import {
   mintOrExtractAuthHeaders,
   extractLlmCompletionText,
 } from '../_lib/edgeHelpers';
+import {
+  buildMoaCriticMessages,
+  resolveMoaFinalOutput,
+  selectMoaCriticModel,
+  shouldRunMoaVerification,
+} from '../../src/shared/moaVerifier';
 
-type Attachment = { name?: string; mimeType?: string; data?: string };
+type Attachment = { name?: string; mimeType?: string; data?: string; extractedText?: string };
 interface ChatMessage {
   role?: string;
   content: string | Record<string, unknown>[];
@@ -23,7 +29,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isAttachment(value: unknown): value is Attachment {
   return (
     isRecord(value) &&
-    ['name', 'mimeType', 'data'].every(
+    ['name', 'mimeType', 'data', 'extractedText'].every(
       (key) => value[key] === undefined || typeof value[key] === 'string'
     )
   );
@@ -84,8 +90,24 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
   const upstreamMessages: ChatMessage[] = [];
   if (systemInstruction) upstreamMessages.push({ role: 'system', content: systemInstruction });
-  if (groundingContext) {
-    upstreamMessages.push({ role: 'system', content: `Grounding Context:\n${groundingContext}` });
+
+  const extractedAttachmentDocs: string[] = [];
+  for (const msg of rawMessages) {
+    const atts = [...(msg.attachments || []), ...(msg.attachment ? [msg.attachment] : [])];
+    for (const att of atts) {
+      if (att?.extractedText?.trim()) {
+        extractedAttachmentDocs.push(
+          `[ATTACHED FILE: "${att.name || 'document'}"]\n${att.extractedText.trim().slice(0, 12000)}`
+        );
+      }
+    }
+  }
+  const combinedGrounding = [groundingContext, ...extractedAttachmentDocs]
+    .filter(Boolean)
+    .join('\n\n');
+
+  if (combinedGrounding) {
+    upstreamMessages.push({ role: 'system', content: `Grounding Context:\n${combinedGrounding}` });
   }
   for (const { role, content, attachment, attachments, parts } of rawMessages) {
     upstreamMessages.push({ role: role || 'user', content, attachment, attachments, parts });
@@ -94,7 +116,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   try {
     const upstreamOrigin = resolveUpstreamOrigin(env);
     const authHeaders = await mintOrExtractAuthHeaders(request, upstreamOrigin);
-    const text = await extractLlmCompletionText(
+    const draftText = await extractLlmCompletionText(
       upstreamOrigin,
       authHeaders,
       {
@@ -112,7 +134,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       18000
     );
 
-    if (!text) {
+    if (!draftText) {
       return jsonEdgeResponse(
         { error: 'Upstream gateway returned an empty completion response.' },
         502,
@@ -122,7 +144,43 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       );
     }
 
-    return jsonEdgeResponse({ text, model, source: 'edge-chat' }, 200, request, undefined, env);
+    let text = draftText;
+    let moaVerified = false;
+    const runConfigObj = isRecord(body.run_config) ? body.run_config : undefined;
+    if (shouldRunMoaVerification(model, runConfigObj)) {
+      const lastUserMsg = [...rawMessages].reverse().find((m) => (m.role || 'user') === 'user');
+      const userQuestion =
+        typeof lastUserMsg?.content === 'string'
+          ? lastUserMsg.content
+          : JSON.stringify(lastUserMsg?.content || '');
+      const criticRaw = await extractLlmCompletionText(
+        upstreamOrigin,
+        authHeaders,
+        {
+          model: selectMoaCriticModel(model),
+          messages: buildMoaCriticMessages({
+            userQuestion,
+            draftAnswer: draftText,
+            language: typeof body.language === 'string' ? body.language : 'en',
+          }),
+          language: body.language || 'en',
+          temperature: 0.2,
+        },
+        12000
+      ).catch(() => '');
+
+      const outcome = resolveMoaFinalOutput(draftText, criticRaw);
+      text = outcome.finalText;
+      moaVerified = outcome.refinedByCritic || Boolean(criticRaw);
+    }
+
+    return jsonEdgeResponse(
+      { text, model, source: 'edge-chat', ...(moaVerified ? { moaVerified: true } : {}) },
+      200,
+      request,
+      undefined,
+      env
+    );
   } catch (err: unknown) {
     return jsonEdgeResponse(
       { error: err instanceof Error ? err.message : 'Synchronous chat fallback failed.' },

@@ -38,10 +38,15 @@ export const AGENT_TOOL_LIMITS = {
 export const AGENT_TOOL_NAMES = [
   'list_workspace_files',
   'read_workspace_file',
+  'search_workspace',
+  'edit_workspace_file',
   'web_browse',
   'open_virtual_browser',
   'create_scheduled_task',
   'update_workspace_project',
+  'generate_image',
+  'save_user_memory',
+  'invoke_mcp_tool',
   'run_dashboard_action',
 ] as const;
 

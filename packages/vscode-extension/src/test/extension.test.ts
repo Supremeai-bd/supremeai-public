@@ -17,6 +17,16 @@ import {
 } from '../models';
 import { VsCodeSyncEngine, VsCodeSyncEnvelope } from '../sync_client';
 import { gatewayFetch, normalizeUserKey, resetGatewayAuthCache } from '../gatewayAuth';
+import {
+  buildFimCompletionMessages,
+  InlineCompletionLruCache,
+  sanitizeInlineCompletionOutput,
+  shouldTriggerInlineCompletion,
+} from '../inline_completion_core';
+import {
+  extractMultiFilePatchesFromMarkdown,
+  sanitizeWorkspaceRelativePath,
+} from '../workspace_diff_core';
 
 async function runTests(): Promise<void> {
   console.log('=== SupremeAI VS Code Extension & 4-Platform Sync Tests ===');
@@ -36,6 +46,8 @@ async function runTests(): Promise<void> {
     'supremeai.dispatchTask',
     'supremeai.viewRunway',
     'supremeai.emergencyStop',
+    'supremeai.applyCodeBlocks',
+    'supremeai.fixDiagnostics',
     'supremeai.selectModel',
     'supremeai.selectRole',
     'supremeai.syncNow',
@@ -344,6 +356,52 @@ async function runTests(): Promise<void> {
       resetGatewayAuthCache();
     }
   }
+
+  // Verify Ghost-Text Inline Completion FIM core & Multi-File Workspace Diff Apply core
+  assert.strictEqual(shouldTriggerInlineCompletion('  const res = '), true);
+  assert.strictEqual(shouldTriggerInlineCompletion('  }'), false);
+  const fimMessages = buildFimCompletionMessages({
+    languageId: 'typescript',
+    relativePath: 'src/index.ts',
+    prefix: 'export function sum(a: number, b: number) {\n  return ',
+    suffix: ';\n}',
+  });
+  assert.ok(fimMessages[1].content.includes('<CURSOR>'));
+  assert.strictEqual(
+    sanitizeInlineCompletionOutput('```ts\na + b;\n```', ';'),
+    'a + b'
+  );
+  const fimCache = new InlineCompletionLruCache(2);
+  fimCache.set('k1', 'v1');
+  fimCache.set('k2', 'v2');
+  fimCache.set('k3', 'v3');
+  assert.strictEqual(fimCache.get('k1'), undefined);
+  assert.strictEqual(fimCache.get('k3'), 'v3');
+
+  assert.strictEqual(sanitizeWorkspaceRelativePath('../etc/passwd'), null);
+  assert.strictEqual(sanitizeWorkspaceRelativePath('/abs/file.ts'), null);
+  assert.strictEqual(sanitizeWorkspaceRelativePath('.env.local'), null);
+  assert.strictEqual(sanitizeWorkspaceRelativePath('src/utils/math.ts'), 'src/utils/math.ts');
+
+  const multiPatchMd = [
+    '```ts file="src/a.ts"',
+    'export const a = 1;',
+    '```',
+    '```ts file="../evil.ts"',
+    'bad',
+    '```',
+    '```ts',
+    '// filepath: src/b.ts',
+    'export const b = 2;',
+    '```',
+  ].join('\n');
+  const extractedPatches = extractMultiFilePatchesFromMarkdown(multiPatchMd);
+  assert.strictEqual(extractedPatches.length, 2);
+  assert.deepStrictEqual(
+    extractedPatches.map((p) => p.relativePath),
+    ['src/a.ts', 'src/b.ts']
+  );
+  console.log('  ✓ Ghost-Text FIM inline completion & path-safe Multi-File WorkspaceEdit core verified');
 
   console.log('ALL EXTENSION & UNIFIED VSIX TESTS PASSED!');
 }

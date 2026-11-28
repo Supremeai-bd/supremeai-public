@@ -6,58 +6,28 @@ import {
   mintOrExtractAuthHeaders,
   fetchWithTimeout,
   extractLlmCompletionText,
+  isRestrictedEdgeHost,
+  safeEdgeFetch,
 } from '../../_lib/edgeHelpers';
+import {
+  formatSourcesForResearchPrompt,
+  gatherMultiHopResearchSources,
+  resolveSectionSourceUrls,
+} from '../../../src/shared/deepResearchEngine';
+import { AGENT_UNTRUSTED_CONTENT_RULE } from '../../../src/shared/agentToolContracts';
 
-interface WikiSearchItem {
-  title: string;
-  url: string;
-  snippet: string;
+export interface DeepResearchDeps {
+  fetchImpl?: typeof fetch;
+  skipUpstreamProxy?: boolean;
 }
 
-async function gatherLiveSources(query: string): Promise<WikiSearchItem[]> {
-  const results: WikiSearchItem[] = [];
-  const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
-    query
-  )}&srlimit=4&format=json&origin=*`;
-
-  try {
-    const res = await fetchWithTimeout(
-      searchUrl,
-      {
-        headers: {
-          Accept: 'application/json',
-          'Api-User-Agent': 'SupremeAI-DeepResearch/1.0 (https://supremeai-studio.pages.dev)',
-        },
-      },
-      4500
-    );
-    if (res.ok) {
-      const json = (await res.json().catch(() => null)) as {
-        query?: { search?: Array<{ title?: string; snippet?: string }> };
-      } | null;
-      const items = Array.isArray(json?.query?.search) ? json.query.search : [];
-      for (const item of items) {
-        if (!item?.title) continue;
-        const cleanSnippet = String(item.snippet || '')
-          .replace(/<[^>]+>/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-        results.push({
-          title: String(item.title),
-          url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(item.title).replace(/\s+/g, '_'))}`,
-          snippet: cleanSnippet,
-        });
-      }
-    }
-  } catch {
-    // Non-fatal; continue with LLM synthesis
-  }
-
-  return results;
-}
-
-export async function onRequest(context: PagesContext): Promise<Response> {
+export async function handleDeepResearch(
+  context: PagesContext,
+  deps: DeepResearchDeps = {}
+): Promise<Response> {
   const { request, env } = context;
+  const fetchImpl = deps.fetchImpl ?? fetch;
+
   if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
   if (request.method !== 'POST') {
     return jsonEdgeResponse({ error: 'Method not allowed' }, 405, request, undefined, env);
@@ -76,64 +46,90 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
   const maxSteps =
     typeof body.max_steps === 'number' ? Math.min(12, Math.max(2, body.max_steps)) : 6;
-  const language: 'en' | 'bn' = body.language === 'bn' || body.language_pref === 'bn' ? 'bn' : 'en';
+  const language: 'en' | 'bn' =
+    body.language === 'bn' || body.language_pref === 'bn' ? 'bn' : 'en';
   const upstreamOrigin = resolveUpstreamOrigin(env);
   const authHeaders = await mintOrExtractAuthHeaders(request, upstreamOrigin);
 
   // 1. Check if upstream Render gateway actually has a mounted non-stub deep research engine
-  try {
-    const upstreamRes = await fetchWithTimeout(
-      `${upstreamOrigin}/api/research/deep`,
-      {
-        method: 'POST',
-        headers: authHeaders,
-        body: JSON.stringify(body),
-      },
-      7500
-    );
-    if (upstreamRes.ok) {
-      const upstreamData = (await upstreamRes.json().catch(() => null)) as {
-        report?: { sections?: unknown[] };
-      } | null;
-      if (
-        upstreamData?.report?.sections &&
-        Array.isArray(upstreamData.report.sections) &&
-        upstreamData.report.sections.length > 0
-      ) {
-        return jsonEdgeResponse(upstreamData, 200, request, undefined, env);
+  if (!deps.skipUpstreamProxy && !deps.fetchImpl) {
+    try {
+      const upstreamRes = await fetchWithTimeout(
+        `${upstreamOrigin}/api/research/deep`,
+        {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify(body),
+        },
+        7500
+      );
+      if (upstreamRes.ok) {
+        const upstreamData = (await upstreamRes.json().catch(() => null)) as {
+          report?: { sections?: unknown[]; sources?: unknown[] };
+        } | null;
+        if (
+          upstreamData?.report?.sections &&
+          Array.isArray(upstreamData.report.sections) &&
+          upstreamData.report.sections.length > 0 &&
+          Array.isArray(upstreamData.report.sources) &&
+          upstreamData.report.sources.length > 0
+        ) {
+          return jsonEdgeResponse(upstreamData, 200, request, undefined, env);
+        }
       }
+    } catch {
+      // Upstream stub or offline; proceed with live multi-hop Edge synthesis
     }
-  } catch {
-    // Upstream stub or offline; proceed with live Edge synthesis
   }
 
-  // 2. Gather live external citations and synthesize structured DeepResearchResult
-  const liveSources = await gatherLiveSources(query);
-  const sourceContext = liveSources
-    .map((s, idx) => `[${idx + 1}] ${s.title} (${s.url}): ${s.snippet}`)
-    .join('\n');
+  // বাংলা মন্তব্য: SSRF-সুরক্ষিত নিরাপদ পেজ রিডার — অভ্যন্তরীণ বা লোকাল হোস্ট সম্পূর্ণ ব্লক করা হয়
+  const safePageFetch = deps.fetchImpl
+    ? undefined
+    : async (rawUrl: string, timeoutMs: number): Promise<string> => {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== 'https:' || isRestrictedEdgeHost(parsed.hostname)) {
+          return '';
+        }
+        const res = await safeEdgeFetch(parsed.toString(), { method: 'GET' }, timeoutMs);
+        if (!res.ok) return '';
+        return await res.text().catch(() => '');
+      };
+
+  // 2. Gather multi-hop, multi-source citations (Wikipedia EN/BN + arXiv + HN + GitHub + DDG)
+  const { sources: liveSources, hopsExecuted } = await gatherMultiHopResearchSources({
+    query,
+    language,
+    maxSteps,
+    fetchImpl,
+    safePageFetch,
+  });
+  const sourceContext = formatSourcesForResearchPrompt(liveSources);
 
   const isBn = language === 'bn';
   const synthesisPrompt = isBn
-    ? `নিম্নলিখিত বিষয় ও প্রাপ্ত তথ্যের ওপর ভিত্তি করে একটি স্পষ্ট, তথ্যসমৃদ্ধ বাংলা রিসার্চ রিপোর্ট তৈরি করুন। আউটপুটটি অবশ্যই এই JSON ফরম্যাটে হতে হবে (কোনো বাড়তি টেক্সট নয়):\n{"title":"...","summary":"...","sections":[{"title":"...","content":"..."},{"title":"...","content":"..."},{"title":"...","content":"..."}]}`
-    : `Produce a structured, authoritative research report JSON with NO markdown code fences outside the JSON:\n{"title":"...","summary":"...","sections":[{"title":"...","content":"..."},{"title":"...","content":"..."},{"title":"...","content":"..."}]}`;
+    ? `${AGENT_UNTRUSTED_CONTENT_RULE}\nনিম্নলিখিত বিষয় ও সংগৃহীত মাল্টি-সোর্স তথ্যের ওপর ভিত্তি করে একটি গভীর, তথ্যসমৃদ্ধ বাংলা রিসার্চ রিপোর্ট তৈরি করুন। প্রতিটি সেকশনে তথ্যের পাশে [1], [2] সাইটেশন নম্বর উল্লেখ করুন। আউটপুটটি অবশ্যই এই JSON ফরম্যাটে হতে হবে (কোনো বাড়তি টেক্সট নয়):\n{"title":"...","summary":"...","sections":[{"title":"...","content":"..."},{"title":"...","content":"..."},{"title":"...","content":"..."}]}`
+    : `${AGENT_UNTRUSTED_CONTENT_RULE}\nSynthesize an authoritative multi-source research report using [1], [2] inline citations matching the numbered reference snippets. Return ONLY valid JSON with NO markdown code fences:\n{"title":"...","summary":"...","sections":[{"title":"...","content":"..."},{"title":"...","content":"..."},{"title":"...","content":"..."}]}`;
 
-  const llmRaw = await extractLlmCompletionText(
-    upstreamOrigin,
-    authHeaders,
-    {
-      model: 'supreme-reason',
-      messages: [
-        { role: 'system', content: synthesisPrompt },
+  const llmRaw = deps.fetchImpl
+    ? ''
+    : await extractLlmCompletionText(
+        upstreamOrigin,
+        authHeaders,
         {
-          role: 'user',
-          content: `Research Topic: ${query}\n\nReference Snippets:\n${sourceContext || 'Use verified domain knowledge.'}`,
+          model: 'supreme-reason',
+          messages: [
+            { role: 'system', content: synthesisPrompt },
+            {
+              role: 'user',
+              content: `Research Topic: ${query}\n\nVerified Multi-Source Snippets:\n${
+                sourceContext || 'Use verified domain knowledge.'
+              }`,
+            },
+          ],
+          language,
         },
-      ],
-      language,
-    },
-    18000
-  ).catch(() => '');
+        18000
+      ).catch(() => '');
 
   let parsedReport: {
     title?: string;
@@ -161,30 +157,35 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     (llmRaw && !parsedReport
       ? llmRaw.slice(0, 600)
       : isBn
-        ? `"${query}" বিষয়ে লাইভ ওয়েব সোর্স ও LLM সিন্থেসিসের মাধ্যমে সংকলিত গবেষণা সারসংক্ষেপ।`
-        : `Synthesized multi-source research summary for "${query}".`);
+        ? `"${query}" বিষয়ে ${liveSources.length}টি যাচাইকৃত সোর্স ও মাল্টি-হপ বিশ্লেষণের মাধ্যমে সংকলিত গবেষণা সারসংক্ষেপ।`
+        : `Synthesized multi-source research summary across ${liveSources.length} verified references for "${query}".`);
 
   const reportSections =
     Array.isArray(parsedReport?.sections) && parsedReport!.sections!.length > 0
-      ? parsedReport!.sections!.map((sec, idx) => ({
-          title: sec.title?.trim() || (isBn ? `অংশ ${idx + 1}` : `Section ${idx + 1}`),
-          content: sec.content?.trim() || reportSummary,
-          sources: citationUrls.slice(0, 2),
-        }))
+      ? parsedReport!.sections!.map((sec, idx) => {
+          const content = sec.content?.trim() || reportSummary;
+          return {
+            title: sec.title?.trim() || (isBn ? `অংশ ${idx + 1}` : `Section ${idx + 1}`),
+            content,
+            sources: resolveSectionSourceUrls(content, citationUrls, idx),
+          };
+        })
       : [
           {
             title: isBn ? '১. মূল বিশ্লেষণ ও তথ্যসূত্র' : '1. Core Findings & Evidence',
             content:
               llmRaw?.trim() ||
-              liveSources.map((s) => `• **${s.title}**: ${s.snippet}`).join('\n') ||
+              liveSources
+                .map((s, idx) => `• **[${idx + 1}] ${s.title}**: ${s.snippet}`)
+                .join('\n') ||
               reportSummary,
-            sources: citationUrls,
+            sources: citationUrls.slice(0, 5),
           },
         ];
 
   const finalSources =
     liveSources.length > 0
-      ? liveSources
+      ? liveSources.map(({ title, url, snippet }) => ({ title, url, snippet }))
       : [
           {
             title: 'SupremeAI Live Synthesis Engine',
@@ -196,7 +197,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   return jsonEdgeResponse(
     {
       id: `res_${Date.now()}`,
-      steps_completed: maxSteps,
+      steps_completed: Math.max(maxSteps, hopsExecuted + 1),
       total_sources: finalSources.length,
       report: {
         title: reportTitle,
@@ -204,11 +205,15 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         sections: reportSections,
         sources: finalSources,
       },
-      source: 'edge-deep-research',
+      source: 'edge-deep-research-multihop',
     },
     200,
     request,
     undefined,
     env
   );
+}
+
+export async function onRequest(context: PagesContext): Promise<Response> {
+  return handleDeepResearch(context);
 }

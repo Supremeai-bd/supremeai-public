@@ -1,4 +1,8 @@
 import type { ChatAttachment, ChatMessage, ChatSession } from '../types';
+import {
+  extractDocumentTextFromFile,
+  trimExtractedTextForStorage,
+} from './documentTextExtractor';
 
 export const MAX_CHAT_ATTACHMENTS = 4;
 export const MAX_RAW_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB pre-compression limit
@@ -246,11 +250,15 @@ export async function processSelectedFiles(
           errors.push(`File "${file.name}" exceeds the 10 MB limit.`);
           continue;
         }
-        const dataUrl = await readFileAsDataUrl(file);
+        const [dataUrl, extractedText] = await Promise.all([
+          readFileAsDataUrl(file),
+          extractDocumentTextFromFile(file),
+        ]);
         attachments.push({
           name: file.name || 'attachment',
           mimeType: file.type || 'text/plain',
           data: dataUrl,
+          ...(extractedText ? { extractedText } : {}),
         });
       }
     } catch (err: unknown) {
@@ -278,10 +286,12 @@ export function pruneSessionsForStorage(sessions: ChatSession[]): ChatSession[] 
         const stripBlob = (att?: ChatAttachment): ChatAttachment | undefined => {
           if (!att) return undefined;
           if (!att.data || att.data.length <= 2048) return att;
+          const preservedText = trimExtractedTextForStorage(att.extractedText);
           return {
             name: att.name,
             mimeType: att.mimeType,
             data: '',
+            ...(preservedText ? { extractedText: preservedText } : {}),
           };
         };
 

@@ -2,6 +2,13 @@ import type { Express, Request, Response } from 'express';
 import { GoogleGenAI, ThinkingLevel, Type, type FunctionDeclaration } from '@google/genai';
 import { isProtectedWorkspaceFile, isRestrictedProxyTarget } from '../../shared/serverSecurity';
 import {
+  executeEditWorkspaceFileTool,
+  executeGenerateImageTool,
+  executeInvokeMcpTool,
+  executeSaveUserMemoryTool,
+  executeSearchWorkspaceTool,
+} from '../../shared/agentLocalTools';
+import {
   AGENT_COMPLETION_HONESTY_RULE,
   AGENT_TOOL_LIMITS,
   AGENT_UNTRUSTED_CONTENT_RULE,
@@ -77,6 +84,33 @@ const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
         },
       },
       required: ['path'],
+    },
+  },
+  {
+    name: 'search_workspace',
+    description:
+      'Search across all active virtual workspace files for a code symbol, string, or pattern.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        query: { type: Type.STRING, description: 'Substring or symbol to find.' },
+        pathPrefix: { type: Type.STRING, description: 'Optional directory filter prefix.' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'edit_workspace_file',
+    description:
+      'Apply a surgical search-and-replace patch to an existing file in the active virtual workspace buffer.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        path: { type: Type.STRING, description: 'Relative path of the file to patch.' },
+        oldText: { type: Type.STRING, description: 'Exact existing snippet to replace.' },
+        newText: { type: Type.STRING, description: 'Replacement snippet.' },
+      },
+      required: ['path', 'oldText', 'newText'],
     },
   },
   {
@@ -176,6 +210,53 @@ const AGENT_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
         },
       },
       required: ['action'],
+    },
+  },
+  {
+    name: 'generate_image',
+    description:
+      'Generate an inline vector visual illustration or poster card for the user prompt.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        prompt: { type: Type.STRING, description: 'Detailed visual description.' },
+        aspectRatio: {
+          type: Type.STRING,
+          description: 'One of: 1:1, 16:9, 9:16.',
+        },
+      },
+      required: ['prompt'],
+    },
+  },
+  {
+    name: 'save_user_memory',
+    description:
+      'Save an explicit durable user preference, stack choice, or fact to cross-session AI Memory.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        content: { type: Type.STRING, description: 'Concise factual statement to remember.' },
+        kind: { type: Type.STRING, description: 'One of: fact, preference, decision, task.' },
+      },
+      required: ['content'],
+    },
+  },
+  {
+    name: 'invoke_mcp_tool',
+    description:
+      'Call a tool on the user Personal MCP Gateway (*.mcp.supremeai.ai) or public HTTPS MCP server.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        serverUrl: { type: Type.STRING, description: 'Public https:// MCP endpoint URL.' },
+        toolName: { type: Type.STRING, description: 'Exact MCP tool name.' },
+        argumentsJson: { type: Type.STRING, description: 'JSON object string of tool arguments.' },
+        readOnly: {
+          type: Type.BOOLEAN,
+          description: 'True only for non-mutating read queries; false stages user approval.',
+        },
+      },
+      required: ['serverUrl', 'toolName'],
     },
   },
 ];
@@ -504,6 +585,79 @@ export function registerAgentExecuteRoutes(app: Express, ctx: AgentExecuteContex
             return { executed: true, action: actionName };
           }
           return { executed: false, error: 'Unsupported dashboard action.' };
+        }
+
+        if (name === 'search_workspace') {
+          return executeSearchWorkspaceTool({
+            virtualFiles,
+            args,
+            stepId,
+            startedAt: started,
+            steps,
+          });
+        }
+
+        if (name === 'edit_workspace_file') {
+          return executeEditWorkspaceFileTool({
+            virtualFiles,
+            actions,
+            args,
+            stepId,
+            startedAt: started,
+            steps,
+          });
+        }
+
+        if (name === 'generate_image') {
+          return executeGenerateImageTool({
+            actions,
+            args,
+            stepId,
+            startedAt: started,
+            steps,
+          });
+        }
+
+        if (name === 'save_user_memory') {
+          return executeSaveUserMemoryTool({
+            actions,
+            args,
+            stepId,
+            startedAt: started,
+            steps,
+          });
+        }
+
+        if (name === 'invoke_mcp_tool') {
+          return executeInvokeMcpTool({
+            actions,
+            args,
+            stepId,
+            startedAt: started,
+            steps,
+            isRestrictedHost: (hostname) =>
+              isRestrictedProxyTarget(new URL(`https://${hostname}/`), false).restricted,
+            safeJsonRpcFetch: async (targetUrl, bodyJson) => {
+              const parsedUrl = new URL(targetUrl);
+              const check = isRestrictedProxyTarget(parsedUrl, false);
+              if (check.restricted) {
+                throw new Error(check.reason || 'Restricted MCP target.');
+              }
+              const init: RequestInit = {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: bodyJson,
+              };
+              const res = ctx.safeFetchWithRedirectCheck
+                ? await ctx.safeFetchWithRedirectCheck(parsedUrl, init, false)
+                : await fetch(parsedUrl.toString(), { ...init, redirect: 'error' });
+              return {
+                ok: res.ok,
+                status: res.status,
+                text: await res.text().catch(() => ''),
+              };
+            },
+          });
         }
 
         return { error: `Unknown tool: ${name}` };

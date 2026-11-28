@@ -1667,7 +1667,9 @@ export default function App() {
                     liveModelText={liveVoice.liveModelText}
                     levelsRef={liveVoice.levelsRef}
                     isMuted={liveVoice.isMuted}
+                    visionMode={liveVoice.visionMode}
                     onToggleMute={liveVoice.toggleMute}
+                    onToggleVision={liveVoice.toggleVisionShare}
                     onClose={() => handleToggleJarvis(false)}
                   />
                 </Suspense>

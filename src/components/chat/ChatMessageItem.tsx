@@ -32,6 +32,10 @@ import { formatChatTimestampWithMs, formatResponseDeltaMs } from '../../utils/ch
 import { getMessageAttachments, isImageAttachment } from '../../utils/imageAttachmentUtils';
 import { extractVirtualProject } from '../../utils/artifactStreamParser';
 import { downloadProjectZip } from '../../utils/projectZipExport';
+import {
+  extractInlineChartsFromMarkdown,
+  extractMermaidBlocksFromMarkdown,
+} from '../../utils/inlineChartRenderer';
 
 interface ChatMessageItemProps {
   message: ChatMessage;
@@ -174,6 +178,16 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
     const project = extractVirtualProject(message.content);
     return project && project.files.length > 0 ? project : null;
   }, [isUser, message.content]);
+
+  const inlineCharts = useMemo(
+    () => (isUser ? [] : extractInlineChartsFromMarkdown(message.content)),
+    [isUser, message.content]
+  );
+
+  const mermaidBlocks = useMemo(
+    () => (isUser ? [] : extractMermaidBlocksFromMarkdown(message.content)),
+    [isUser, message.content]
+  );
 
   // Convert markdown to HTML for assistant responses
   const renderedContent = React.useMemo(() => {
@@ -361,6 +375,120 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
               className="markdown-body text-xs leading-relaxed chat-theme-text font-sans"
               dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(renderedContent) }}
             />
+            {inlineCharts.map((chart, cIdx) => {
+              const maxVal = Math.max(1, ...chart.points.map((p) => Math.abs(p.value)));
+              return (
+                <div
+                  key={`chart-${cIdx}`}
+                  data-testid="chat-inline-chart"
+                  className="mt-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/80 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {chart.title}
+                    </span>
+                    <span className="text-[10px] font-mono uppercase text-cyan-500">
+                      {chart.type} chart{chart.unit ? ` (${chart.unit})` : ''}
+                    </span>
+                  </div>
+                  {chart.type === 'line' ? (
+                    <svg
+                      viewBox="0 0 420 140"
+                      className="w-full h-36 overflow-visible"
+                      role="img"
+                      aria-label={chart.title}
+                    >
+                      <polyline
+                        fill="none"
+                        stroke="#06b6d4"
+                        strokeWidth="2.5"
+                        points={chart.points
+                          .map((pt, idx) => {
+                            const x =
+                              chart.points.length === 1
+                                ? 210
+                                : 24 + (idx * 372) / (chart.points.length - 1);
+                            const y = 116 - (Math.max(0, pt.value) / maxVal) * 92;
+                            return `${x.toFixed(1)},${y.toFixed(1)}`;
+                          })
+                          .join(' ')}
+                      />
+                      {chart.points.map((pt, idx) => {
+                        const x =
+                          chart.points.length === 1
+                            ? 210
+                            : 24 + (idx * 372) / (chart.points.length - 1);
+                        const y = 116 - (Math.max(0, pt.value) / maxVal) * 92;
+                        return (
+                          <g key={`${pt.label}-${idx}`}>
+                            <circle cx={x} cy={y} r="4" fill={pt.color || '#06b6d4'} />
+                            <text
+                              x={x}
+                              y="134"
+                              textAnchor="middle"
+                              className="fill-slate-500 dark:fill-slate-400 text-[9px] font-mono"
+                            >
+                              {pt.label.slice(0, 10)}
+                            </text>
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {chart.points.map((pt, idx) => {
+                        const pct = Math.max(4, Math.round((Math.abs(pt.value) / maxVal) * 100));
+                        return (
+                          <div key={`${pt.label}-${idx}`} className="space-y-0.5">
+                            <div className="flex items-center justify-between text-[11px] font-mono">
+                              <span className="truncate text-slate-700 dark:text-slate-300">
+                                {pt.label}
+                              </span>
+                              <span className="tabular-nums text-slate-500 dark:text-slate-400">
+                                {pt.value.toLocaleString('en-US')}
+                                {chart.unit ? ` ${chart.unit}` : ''}
+                              </span>
+                            </div>
+                            <div className="h-2 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className="h-full rounded-full transition-all"
+                                style={{
+                                  width: `${pct}%`,
+                                  backgroundColor: pt.color || '#06b6d4',
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {mermaidBlocks.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {mermaidBlocks.map((mmdSource, mIdx) => (
+                  <button
+                    key={`mmd-${mIdx}`}
+                    type="button"
+                    data-testid="open-mermaid-diagram-btn"
+                    onClick={() => {
+                      const ws = useWorkspaceStore.getState();
+                      ws.updatePreviewCode(mmdSource, 'mermaid');
+                      ws.setActiveDockTab('preview');
+                      ws.setDockOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 text-[11px] font-medium cursor-pointer transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Open Interactive Diagram{mermaidBlocks.length > 1 ? ` #${mIdx + 1}` : ''}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             {extractedProject && (
               <div
                 data-testid="chat-generated-project-card"

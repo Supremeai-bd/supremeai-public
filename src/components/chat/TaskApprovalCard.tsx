@@ -102,6 +102,16 @@ export const TaskApprovalCard: React.FC<TaskApprovalCardProps> = ({
                   {action.payload.command}
                 </div>
               )}
+              {action.type === 'invoke_mcp' && (
+                <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5 pl-5">
+                  <div className="font-mono text-[10px] text-cyan-600 dark:text-cyan-400 truncate">
+                    {action.payload.serverUrl} · {action.payload.toolName}
+                  </div>
+                  <p className="font-mono text-[10px] line-clamp-2 opacity-80">
+                    {action.payload.argumentsJson}
+                  </p>
+                </div>
+              )}
             </div>
           ))}
         </div>

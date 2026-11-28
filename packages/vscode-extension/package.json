@@ -53,6 +53,16 @@
         "category": "SupremeAI"
       },
       {
+        "command": "supremeai.applyCodeBlocks",
+        "title": "Apply Multi-File Code Blocks from Clipboard",
+        "category": "SupremeAI"
+      },
+      {
+        "command": "supremeai.fixDiagnostics",
+        "title": "Auto-Fix Active File Errors & Diagnostics",
+        "category": "SupremeAI"
+      },
+      {
         "command": "supremeai.openChat",
         "title": "Open SupremeAI Chat",
         "category": "SupremeAI"
@@ -242,6 +252,11 @@
           "type": "boolean",
           "default": true,
           "description": "Silently check latest-release.json on startup for VSIX/Desktop/Android updates"
+        },
+        "supremeai.enableInlineCompletions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable sub-second SupremeAI Spark ghost-text inline code completions"
         }
       }
     }

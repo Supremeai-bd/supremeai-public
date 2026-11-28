@@ -168,7 +168,12 @@ export default defineConfig(() => {
             }
             if (
               id.includes('/src/hooks/useLiveVoiceSession') ||
-              id.includes('/src/utils/phpPreviewRuntime')
+              id.includes('/src/utils/phpPreviewRuntime') ||
+              id.includes('/src/utils/documentTextExtractor') ||
+              id.includes('/src/utils/pyodideRunner') ||
+              id.includes('/src/utils/inlineChartRenderer') ||
+              id.includes('/src/utils/chatAgentLoop') ||
+              id.includes('/src/utils/projectZipExport')
             ) {
               return 'workspace-runtimes';
             }

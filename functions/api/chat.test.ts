@@ -46,4 +46,51 @@ describe('chat request validation', () => {
     expect(await response.json()).toEqual({ error: expect.any(String) });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it('injects extractedText attachment grounding and runs MoA critic verification for supreme-deep', async () => {
+    let callNum = 0;
+    using fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      callNum += 1;
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: callNum === 1 ? 'Draft answer' : 'Refined verified answer',
+            },
+          },
+        ],
+      });
+    });
+
+    const response = await onRequest({
+      env: { SUPREMEAI_BACKEND_URL: 'https://backend.example.test' },
+      request: new Request('https://example.test/api/chat', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer test-user-session' },
+        body: JSON.stringify({
+          model: 'supreme-deep',
+          messages: [
+            {
+              role: 'user',
+              content: 'Summarize attached CSV',
+              attachment: {
+                name: 'metrics.csv',
+                mimeType: 'text/csv',
+                data: '',
+                extractedText: 'Dataset Summary: 10 rows',
+              },
+            },
+          ],
+        }),
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    const json = (await response.json()) as { text: string; moaVerified?: boolean };
+    expect(json.text).toBe('Refined verified answer');
+    expect(json.moaVerified).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const firstPayload = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    expect(JSON.stringify(firstPayload.messages)).toContain('Dataset Summary: 10 rows');
+  });
 });
