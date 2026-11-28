@@ -5,6 +5,49 @@ import {
   resolveSmartScheme,
   useThemeStore,
 } from './useThemeStore';
+import { getThemeTokens, getThemeUiTokens } from '../data/themePresets';
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const num = parseInt(full, 16);
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function parseRgbaOrHex(color: string): [number, number, number, number] {
+  if (color.startsWith('#')) {
+    const [r, g, b] = hexToRgb(color);
+    return [r, g, b, 1];
+  }
+  const match = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/i);
+  if (!match) throw new Error(`Unsupported color format: ${color}`);
+  return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] ? Number(match[4]) : 1];
+}
+
+function compositeOver(fg: [number, number, number, number], bg: [number, number, number]): [number, number, number] {
+  const a = fg[3];
+  return [
+    Math.round(fg[0] * a + bg[0] * (1 - a)),
+    Math.round(fg[1] * a + bg[1] * (1 - a)),
+    Math.round(fg[2] * a + bg[2] * (1 - a)),
+  ];
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+}
+
+function contrastRatio(rgb1: [number, number, number], rgb2: [number, number, number]): number {
+  const l1 = relativeLuminance(rgb1);
+  const l2 = relativeLuminance(rgb2);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
 
 const DARK = LIVE_THEMES.find((t) => t.recommendedScheme === 'dark')!;
 const LIGHT = LIVE_THEMES.find((t) => t.recommendedScheme === 'light')!;
@@ -66,5 +109,48 @@ describe('smart theme-based Auto', () => {
     expect(useThemeStore.getState().liveTheme).toBe(DARK.id);
     useThemeStore.getState().undoThemePreview();
     expect(useThemeStore.getState().liveTheme).toBe(LIGHT.id);
+  });
+
+  it('uses rich theme-matched colored inks (not plain black/white), ultra-transparent cards, and WCAG AA/AAA contrast across all 11 themes', () => {
+    for (const theme of LIVE_THEMES) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const ui = getThemeUiTokens(theme.id, scheme, 'adaptive');
+        const accent = getThemeTokens(theme.id, scheme);
+        const backdrop: [number, number, number] = scheme === 'dark' ? [8, 12, 24] : [244, 248, 252];
+        const cardRgba = parseRgbaOrHex(ui.adminCard);
+        const cardRgb = compositeOver(cardRgba, backdrop);
+        const primaryRgb = hexToRgb(ui.uiTextPrimary);
+        const mutedRgb = hexToRgb(ui.uiTextMuted);
+
+        // Card surfaces should feel seamlessly transparent like the Chat tab
+        const maxAlpha = theme.id === 'midnight-peaks' && scheme === 'light' ? 0.55 : 0.3;
+        expect(cardRgba[3], `${theme.id} (${scheme}) card alpha`).toBeLessThanOrEqual(maxAlpha);
+
+        // Primary ink must be genuinely theme-tinted (chroma >= 30, not flat black/white)
+        const chroma = Math.max(...primaryRgb) - Math.min(...primaryRgb);
+        expect(chroma, `${theme.id} (${scheme}) colored ink chroma`).toBeGreaterThanOrEqual(30);
+
+        expect(
+          contrastRatio(primaryRgb, cardRgb),
+          `${theme.id} (${scheme}) primary text contrast`
+        ).toBeGreaterThanOrEqual(7);
+        expect(
+          contrastRatio(mutedRgb, cardRgb),
+          `${theme.id} (${scheme}) muted text contrast`
+        ).toBeGreaterThanOrEqual(4.5);
+
+        if (scheme === 'light') {
+          expect(
+            contrastRatio(hexToRgb(accent.accent), [255, 255, 255]),
+            `${theme.id} (light) accent contrast on white`
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+
+    useThemeStore.getState().setLiveTheme('solar-meadow');
+    const rootStyle = document.documentElement.style;
+    expect(rootStyle.getPropertyValue('--theme-ui-text')).toBe('#633108');
+    expect(rootStyle.getPropertyValue('--theme-admin-card')).toContain('0.18)');
   });
 });

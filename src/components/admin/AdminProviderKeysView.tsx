@@ -27,9 +27,27 @@ import { useAdminStore } from '../../stores/useAdminStore';
 import { env } from '../../config/env';
 import { logger } from '../../utils/logger';
 import { useI18n } from '../../utils/i18n';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useDataSource } from '../../hooks/useDataSource';
 import { mergeProbeRows } from '../../utils/mergeProbeRows';
+import { ADMIN_SUBVIEW_EVENT, consumeAdminSubView } from '../../config/adminSections';
+import {
+  ADMIN_AXIS_TICK,
+  ADMIN_AXIS_TICK_SM,
+  ADMIN_GRID_STROKE,
+  ADMIN_TOOLTIP_CURSOR,
+  AdminChartTooltip,
+} from './AdminChartTooltip';
 
 type AdminSubTab = 'providers' | 'infisical';
 
@@ -46,7 +64,24 @@ interface ProviderModalForm {
 
 export const AdminProviderKeysView: React.FC = () => {
   const { t } = useI18n();
-  const [activeSubTab, setActiveSubTab] = useState<AdminSubTab>('providers');
+  const [activeSubTab, setActiveSubTab] = useState<AdminSubTab>(() => {
+    const requested = consumeAdminSubView('provider-keys');
+    return requested === 'infisical' ? 'infisical' : 'providers';
+  });
+
+  useEffect(() => {
+    const onSubView = (e: Event) => {
+      const detail = (e as CustomEvent<{ tabId?: string; subViewId?: string }>).detail;
+      if (detail?.tabId === 'provider-keys') {
+        if (detail.subViewId === 'infisical' || detail.subViewId === 'providers') {
+          setActiveSubTab(detail.subViewId);
+        }
+        consumeAdminSubView('provider-keys');
+      }
+    };
+    window.addEventListener(ADMIN_SUBVIEW_EVENT, onSubView);
+    return () => window.removeEventListener(ADMIN_SUBVIEW_EVENT, onSubView);
+  }, []);
   const [providers, setProviders] = useState<ProviderKeyItem[]>(() =>
     env.isMockEnabled ? INITIAL_PROVIDER_KEYS : []
   );
@@ -561,6 +596,149 @@ export const AdminProviderKeysView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Interactive Recharts Provider Latency & Health Distribution */}
+      {providers.length > 0 && (
+        <section
+          data-testid="provider-keys-visual-chart"
+          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-semibold text-slate-900 dark:text-white">
+                Provider Key Latency &amp; Health Distribution
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Click any status summary or bar to filter the key table below
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'All', count: providers.length },
+                  {
+                    id: 'healthy',
+                    label: 'Healthy',
+                    count: providers.filter((p) => p.status === 'healthy').length,
+                  },
+                  {
+                    id: 'degraded',
+                    label: 'Degraded',
+                    count: providers.filter((p) => p.status === 'degraded').length,
+                  },
+                  {
+                    id: 'unhealthy',
+                    label: 'Unhealthy',
+                    count: providers.filter((p) => p.status === 'unhealthy').length,
+                  },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={`provider-chart-filter-${item.id}`}
+                  aria-pressed={statusFilter === item.id}
+                  onClick={() => {
+                    setActiveSubTab('providers');
+                    setStatusFilter((prev) =>
+                      item.id === 'all' ? 'all' : prev === item.id ? 'all' : item.id
+                    );
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium font-mono tabular-nums cursor-pointer transition-colors ${
+                    statusFilter === item.id
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 font-semibold'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {item.label} ({item.count})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="h-36 w-full min-w-0">
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              initialDimension={{ width: 640, height: 144 }}
+            >
+              <BarChart
+                data={providers.slice(0, 10).map((p) => ({
+                  id: p.id,
+                  name: (p.displayName || String(p.provider)).slice(0, 14),
+                  latency: p.latencyMs > 0 ? p.latencyMs : 12,
+                  actualLatency: p.latencyMs,
+                  status: p.status,
+                }))}
+                margin={{ top: 6, right: 12, left: -16, bottom: 0 }}
+              >
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                  stroke={ADMIN_GRID_STROKE}
+                />
+                <XAxis
+                  dataKey="name"
+                  tick={ADMIN_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={ADMIN_AXIS_TICK_SM}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={ADMIN_TOOLTIP_CURSOR}
+                  content={
+                    <AdminChartTooltip
+                      subtitleFormatter={(_l, items) => {
+                        const st = items[0]?.payload?.status;
+                        return `Status: ${String(st ?? 'untested')}`;
+                      }}
+                      valueFormatter={(_val, _name, item) => [
+                        `${Number(item.payload?.actualLatency ?? 0).toLocaleString()} ms`,
+                        'Latency',
+                      ]}
+                      footerHint="Click bar to filter by health status"
+                    />
+                  }
+                />
+                <Bar
+                  dataKey="latency"
+                  radius={[5, 5, 0, 0]}
+                  isAnimationActive={false}
+                  onClick={(barData) => {
+                    const st = (barData as unknown as { payload?: { status?: string } })?.payload
+                      ?.status;
+                    if (st) {
+                      setActiveSubTab('providers');
+                      setStatusFilter((prev) => (prev === st ? 'all' : st));
+                    }
+                  }}
+                >
+                  {providers.slice(0, 10).map((p) => (
+                    <Cell
+                      key={p.id}
+                      cursor="pointer"
+                      fill={
+                        p.status === 'healthy'
+                          ? '#10b981'
+                          : p.status === 'degraded'
+                            ? '#f59e0b'
+                            : p.status === 'unhealthy'
+                              ? '#f43f5e'
+                              : '#94a3b8'
+                      }
+                      fillOpacity={statusFilter === 'all' || statusFilter === p.status ? 0.95 : 0.3}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+      )}
 
       {vaultLink && !vaultLink.connected && (
         <div

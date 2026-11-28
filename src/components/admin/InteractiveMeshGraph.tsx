@@ -31,6 +31,7 @@ import {
   type MeshNodeKind,
   type MeshNodeStatus,
 } from './meshGraphLayout';
+import { AdminVizTooltipCard } from './AdminChartTooltip';
 
 // বাংলা মন্তব্য: File 1 (Telemetry Charts & Health Donut) এবং File 2 (Planetary Interactive Graph + Inspector)
 // এর সেরা অংশগুলোর সমন্বয়ে তৈরি Zero-Dependency কম্বাইন্ড অপস গ্রাফ কনসোল।
@@ -87,6 +88,7 @@ export const InteractiveMeshGraph: React.FC = () => {
   }, [activeId, visibleEdges]);
 
   const selectedNode = selectedId ? placedMap.get(selectedId) ?? null : null;
+  const hoveredNode = hoveredId ? placedMap.get(hoveredId) ?? null : null;
 
   const toggleKind = (kind: MeshNodeKind) => {
     setHiddenKinds((prev) => {
@@ -283,6 +285,32 @@ export const InteractiveMeshGraph: React.FC = () => {
                 <Maximize2 className="w-3.5 h-3.5" />
               </button>
             </div>
+
+            {hoveredNode && (
+              <div className="hidden sm:block absolute bottom-3 left-3 z-20">
+                <AdminVizTooltipCard
+                  title={hoveredNode.label}
+                  subtitle={`${KIND_META[hoveredNode.kind].label} · ${hoveredNode.provider ?? hoveredNode.kind}`}
+                  rows={[
+                    {
+                      label: 'Status',
+                      value: STATUS_META[hoveredNode.status].label,
+                      color: STATUS_META[hoveredNode.status].color,
+                    },
+                    ...(hoveredNode.latencyMs !== undefined
+                      ? [
+                          {
+                            label: 'Latency',
+                            value: `${hoveredNode.latencyMs} ms`,
+                            color: KIND_META[hoveredNode.kind].accent,
+                          },
+                        ]
+                      : []),
+                  ]}
+                  hint="Click node to open inspector"
+                />
+              </div>
+            )}
 
             <svg
               viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}

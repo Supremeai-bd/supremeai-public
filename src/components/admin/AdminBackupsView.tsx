@@ -10,6 +10,15 @@ import {
   Loader2,
   ShieldAlert,
 } from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useI18n } from '../../utils/i18n';
 import { adminWriteErrorMessage } from '../../utils/adminWriteError';
 import {
@@ -17,6 +26,13 @@ import {
   type BackupHealth,
   type BackupState,
 } from '../../services/adminBackupService';
+import {
+  ADMIN_AXIS_TICK,
+  ADMIN_AXIS_TICK_SM,
+  ADMIN_GRID_STROKE,
+  ADMIN_LINE_CURSOR,
+  AdminChartTooltip,
+} from './AdminChartTooltip';
 
 /**
  * বাংলা মন্তব্য: Admin → Deploy & CI → Backups।
@@ -168,6 +184,77 @@ export const AdminBackupsView: React.FC = () => {
               </div>
             ))}
           </div>
+
+          {state.backups.length > 0 && (
+            <section
+              data-testid="backups-visual-chart"
+              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  Snapshot Size Trend
+                </span>
+                <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  {state.backups.length} encrypted snapshot{state.backups.length === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="h-32 w-full min-w-0">
+                <ResponsiveContainer
+                  width="100%"
+                  height="100%"
+                  initialDimension={{ width: 520, height: 128 }}
+                >
+                  <AreaChart
+                    data={[...state.backups].reverse().map((b) => ({
+                      label: new Date(b.createdAt).toLocaleDateString(),
+                      sizeBytes: b.sizeBytes,
+                    }))}
+                    margin={{ top: 6, right: 12, left: -10, bottom: 0 }}
+                  >
+                    <defs>
+                      <linearGradient id="backupSizeFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke={ADMIN_GRID_STROKE}
+                    />
+                    <XAxis
+                      dataKey="label"
+                      tick={ADMIN_AXIS_TICK}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tickFormatter={(v) => formatBytes(Number(v))}
+                      tick={ADMIN_AXIS_TICK_SM}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={ADMIN_LINE_CURSOR}
+                      content={
+                        <AdminChartTooltip
+                          valueFormatter={(val) => [formatBytes(Number(val ?? 0)), 'Dump size']}
+                        />
+                      }
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="sizeBytes"
+                      stroke="#10b981"
+                      strokeWidth={2}
+                      fill="url(#backupSizeFill)"
+                      isAnimationActive={false}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+          )}
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 text-sm font-semibold">

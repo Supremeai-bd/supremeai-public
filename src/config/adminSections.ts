@@ -7,10 +7,58 @@
 export type AdminSectionId =
   'overview' | 'services' | 'logs' | 'users' | 'ai' | 'agents' | 'security' | 'deploy' | 'settings';
 
+export type AdminSectionGroup = 'Monitor' | 'Manage' | 'Protect & Ship' | 'Configure';
+
+export const ADMIN_SECTION_GROUPS: readonly AdminSectionGroup[] = [
+  'Monitor',
+  'Manage',
+  'Protect & Ship',
+  'Configure',
+] as const;
+
+export interface AdminPillarMeta {
+  group: AdminSectionGroup;
+  slug: 'monitor' | 'manage' | 'protect' | 'configure';
+  summary: string;
+}
+
+export const ADMIN_PILLAR_META: readonly AdminPillarMeta[] = [
+  {
+    group: 'Monitor',
+    slug: 'monitor',
+    summary: 'Service health, MCP mesh, topology, alerts & unified logs',
+  },
+  {
+    group: 'Manage',
+    slug: 'manage',
+    summary: 'Customers, team RBAC, AI keys & routing, task queue & swarm',
+  },
+  {
+    group: 'Protect & Ship',
+    slug: 'protect',
+    summary: 'Firewall threats, HITL policies, audit trail, CI/CD & backups',
+  },
+  {
+    group: 'Configure',
+    slug: 'configure',
+    summary: 'Integrations, governance lock, feature flags & model access',
+  },
+] as const;
+
+export interface AdminSubView {
+  /** Internal sub-sub-sub-tab identifier inside a parent admin view */
+  id: string;
+  label: string;
+}
+
 export interface AdminSubTab {
   /** Routable tab id rendered by App.tsx */
   id: string;
   label: string;
+  /** Short description of the full detailed end-data list shown in this view */
+  dataListLabel: string;
+  /** Optional Level-4 detailed slices rendered inside this view */
+  subViews?: readonly AdminSubView[];
 }
 
 export interface AdminSection {
@@ -18,7 +66,7 @@ export interface AdminSection {
   label: string;
   /** One-line plain description shown under the page title */
   description: string;
-  group: 'Monitor' | 'Manage' | 'Protect & Ship' | 'Configure';
+  group: AdminSectionGroup;
   tabs: AdminSubTab[];
 }
 
@@ -28,7 +76,13 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     label: 'Overview',
     description: 'Everything at a glance — red means it needs you.',
     group: 'Monitor',
-    tabs: [{ id: 'admin-overview', label: 'Overview' }],
+    tabs: [
+      {
+        id: 'admin-overview',
+        label: 'Overview',
+        dataListLabel: 'Project health atlas & live issues',
+      },
+    ],
   },
   {
     id: 'services',
@@ -36,10 +90,31 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     description: 'Live status, latency, resources and where alerts are sent.',
     group: 'Monitor',
     tabs: [
-      { id: 'health-monitor', label: 'Service Health' },
-      { id: 'mcp-tower', label: 'MCP Tower' },
-      { id: 'architecture-map', label: 'Topology' },
-      { id: 'alerts', label: 'Alerts' },
+      {
+        id: 'health-monitor',
+        label: 'Service Health',
+        dataListLabel: 'Live service probes, latency & CPU/RAM list',
+      },
+      {
+        id: 'mcp-tower',
+        label: 'MCP Tower',
+        dataListLabel: 'Tower nodes, MCP tools & model registry',
+        subViews: [
+          { id: 'mesh', label: 'Service Mesh' },
+          { id: 'tools', label: 'MCP Tools' },
+          { id: 'models', label: 'Model Registry' },
+        ],
+      },
+      {
+        id: 'architecture-map',
+        label: 'Topology',
+        dataListLabel: 'Service dependency & integration graph',
+      },
+      {
+        id: 'alerts',
+        label: 'Alerts',
+        dataListLabel: 'Alert channels & open incident events',
+      },
     ],
   },
   {
@@ -47,7 +122,13 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     label: 'Logs',
     description: 'One timeline of logs from every provider and service.',
     group: 'Monitor',
-    tabs: [{ id: 'admin-logs', label: 'All Logs' }],
+    tabs: [
+      {
+        id: 'admin-logs',
+        label: 'All Logs',
+        dataListLabel: 'Unified cross-service event log stream',
+      },
+    ],
   },
   {
     id: 'users',
@@ -55,10 +136,26 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     description: 'Customers, team roles, sign-in sessions, plans and account actions.',
     group: 'Manage',
     tabs: [
-      { id: 'customers', label: 'Customers' },
-      { id: 'team-access', label: 'Team & Access' },
-      { id: 'sessions', label: 'Sessions' },
-      { id: 'packages', label: 'Plans & Packages' },
+      {
+        id: 'customers',
+        label: 'Customers',
+        dataListLabel: 'Customer accounts, tiers & MRR ledger',
+      },
+      {
+        id: 'team-access',
+        label: 'Team & Access',
+        dataListLabel: 'RBAC members, invites & suspensions',
+      },
+      {
+        id: 'sessions',
+        label: 'Sessions',
+        dataListLabel: 'Active sign-in sessions & devices',
+      },
+      {
+        id: 'packages',
+        label: 'Plans & Packages',
+        dataListLabel: 'Credit packs & subscription plans',
+      },
     ],
   },
   {
@@ -67,9 +164,29 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     description: 'Provider keys, health, routing, failover, pricing and usage limits.',
     group: 'Manage',
     tabs: [
-      { id: 'provider-keys', label: 'Provider Keys' },
-      { id: 'llm-gateway', label: 'Routing & Pricing' },
-      { id: 'usage-limits', label: 'Usage Limits' },
+      {
+        id: 'provider-keys',
+        label: 'Provider Keys',
+        dataListLabel: 'API keys, failover priority & vault latency',
+        subViews: [
+          { id: 'providers', label: 'Provider Keys' },
+          { id: 'infisical', label: 'Infisical Vault' },
+        ],
+      },
+      {
+        id: 'llm-gateway',
+        label: 'Routing & Pricing',
+        dataListLabel: 'LLM routes, RPM, margin & model matrix',
+        subViews: [
+          { id: 'routes', label: 'Routes & Pricing' },
+          { id: 'matrix', label: 'Model Matrix' },
+        ],
+      },
+      {
+        id: 'usage-limits',
+        label: 'Usage Limits',
+        dataListLabel: 'Token quotas, RPM guard & top consumers',
+      },
     ],
   },
   {
@@ -78,9 +195,21 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     description: 'Background jobs, failed tasks and agent workers.',
     group: 'Manage',
     tabs: [
-      { id: 'task-queue', label: 'Task Queue' },
-      { id: 'agent-swarm', label: 'Agent Workers' },
-      { id: 'external-agents', label: 'External Agents' },
+      {
+        id: 'task-queue',
+        label: 'Task Queue',
+        dataListLabel: 'Queued, active, completed & failed jobs',
+      },
+      {
+        id: 'agent-swarm',
+        label: 'Agent Workers',
+        dataListLabel: 'Swarm worker load, success rate & logs',
+      },
+      {
+        id: 'external-agents',
+        label: 'External Agents',
+        dataListLabel: 'External MCP & IDE agent bridge',
+      },
     ],
   },
   {
@@ -89,9 +218,26 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     description: 'Threats, blocked IPs, approvals and the audit trail.',
     group: 'Protect & Ship',
     tabs: [
-      { id: 'security', label: 'Threats & Firewall' },
-      { id: 'hitl-policies', label: 'Approvals & Policies' },
-      { id: 'system-audit', label: 'Audit Trail' },
+      {
+        id: 'security',
+        label: 'Threats & Firewall',
+        dataListLabel: 'Threat events, severity & blocked IP list',
+      },
+      {
+        id: 'hitl-policies',
+        label: 'Approvals & Policies',
+        dataListLabel: 'Pending HITL safety gates & guard rules',
+      },
+      {
+        id: 'system-audit',
+        label: 'Audit Trail',
+        dataListLabel: 'Admin actions, federation & tower audits',
+        subViews: [
+          { id: 'trail', label: 'Audit Trail' },
+          { id: 'federation', label: 'Federation Findings' },
+          { id: 'tower-audit', label: 'Tower Audit' },
+        ],
+      },
     ],
   },
   {
@@ -100,10 +246,26 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     description: 'GitHub pipelines, release gate and database schema.',
     group: 'Protect & Ship',
     tabs: [
-      { id: 'github-pipeline', label: 'GitHub Pipeline' },
-      { id: 'release-gate', label: 'Release Gate' },
-      { id: 'schema-parity', label: 'Database Schema' },
-      { id: 'backups', label: 'Backups' },
+      {
+        id: 'github-pipeline',
+        label: 'GitHub Pipeline',
+        dataListLabel: 'CI workflow runs, error logs & open PRs',
+      },
+      {
+        id: 'release-gate',
+        label: 'Release Gate',
+        dataListLabel: 'Go / No-Go checks & deploy readiness',
+      },
+      {
+        id: 'schema-parity',
+        label: 'Database Schema',
+        dataListLabel: 'Table parity, column drift & RLS audit',
+      },
+      {
+        id: 'backups',
+        label: 'Backups',
+        dataListLabel: 'Encrypted nightly pg_dump snapshots',
+      },
     ],
   },
   {
@@ -111,9 +273,41 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     label: 'Platform Settings',
     description: 'Maintenance lock, announcements, signups, features and model access.',
     group: 'Configure',
-    tabs: [{ id: 'platform-settings', label: 'Platform Settings' }],
+    tabs: [
+      {
+        id: 'platform-settings',
+        label: 'Platform Settings',
+        dataListLabel: 'Integrations, governance lock & feature flags',
+      },
+    ],
   },
 ];
+
+/**
+ * বাংলা মন্তব্য: সাব-সাব-ট্যাব (Level-3) নেভিগেশনের জন্য হালকা ইভেন্ট ও পেন্ডিং স্টেট হেল্পার।
+ * অ্যাডমিন "All Tabs Map" থেকে সরাসরি Model Matrix বা Tower Audit-এ ক্লিক করলে
+ * মূল ট্যাব মাউন্ট হওয়ার সাথে সাথেই সঠিক সাব-ভিউ ওপেন হয়।
+ */
+export const ADMIN_SUBVIEW_EVENT = 'supremeai:admin-subview';
+
+const pendingSubViews = new Map<string, string>();
+
+export function requestAdminSubView(tabId: string, subViewId: string): void {
+  pendingSubViews.set(tabId, subViewId);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent<{ tabId: string; subViewId: string }>(ADMIN_SUBVIEW_EVENT, {
+        detail: { tabId, subViewId },
+      })
+    );
+  }
+}
+
+export function consumeAdminSubView(tabId: string): string | null {
+  const value = pendingSubViews.get(tabId) ?? null;
+  if (value) pendingSubViews.delete(tabId);
+  return value;
+}
 
 /**
  * Tabs that still exist for old deep links but are hidden from navigation because their

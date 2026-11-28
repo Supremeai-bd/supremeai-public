@@ -1,11 +1,27 @@
-import React, { useEffect, useState } from 'react';
-import { ShieldAlert, Ban, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ShieldAlert, Ban, Trash2, BarChart3 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+} from 'recharts';
 import { SecurityEventLog } from '../../types';
 import { adminService } from '../../services/adminService';
 import { useI18n } from '../../utils/i18n';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { guardAdminAction } from '../../utils/adminGuard';
+import {
+  ADMIN_AXIS_TICK,
+  ADMIN_AXIS_TICK_SM,
+  ADMIN_GRID_STROKE,
+  ADMIN_TOOLTIP_CURSOR,
+  AdminChartTooltip,
+} from './AdminChartTooltip';
 
 interface AdminSecurityViewProps {
   securityEvents: SecurityEventLog[];
@@ -30,6 +46,9 @@ export const AdminSecurityView: React.FC<AdminSecurityViewProps> = ({
   const [newIp, setNewIp] = useState('');
   const [newReason, setNewReason] = useState('');
   const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
+  const [severityFilter, setSeverityFilter] = useState<
+    'all' | 'critical' | 'high' | 'medium' | 'low'
+  >('all');
   const [vaultHealth, setVaultHealth] = useState<{ total: number; healthy: number } | null>(null);
 
   useEffect(() => {
@@ -79,6 +98,39 @@ export const AdminSecurityView: React.FC<AdminSecurityViewProps> = ({
       (e.category.toLowerCase().includes('injection') ||
         e.category.toLowerCase().includes('jailbreak'))
   ).length;
+
+  // বাংলা মন্তব্য: থ্রেট সিভিয়ারিটি অনুযায়ী Blocked বনাম Audited স্ট্যাকড ডেটা — ক্লিক করলে নিচের টেবিল ফিল্টার হয়।
+  const severityChartData = useMemo(() => {
+    const levels: Array<{ id: 'critical' | 'high' | 'medium' | 'low'; label: string }> = [
+      { id: 'critical', label: 'Critical' },
+      { id: 'high', label: 'High' },
+      { id: 'medium', label: 'Medium' },
+      { id: 'low', label: 'Low' },
+    ];
+    return levels.map((lvl) => {
+      const matching = securityEvents.filter((e) => e.severity === lvl.id);
+      const blocked = matching.filter((e) => e.blocked).length;
+      return {
+        severity: lvl.id,
+        label: lvl.label,
+        blocked,
+        audited: matching.length - blocked,
+        total: matching.length,
+      };
+    });
+  }, [securityEvents]);
+
+  const filteredEvents = useMemo(
+    () =>
+      severityFilter === 'all'
+        ? securityEvents
+        : securityEvents.filter((e) => e.severity === severityFilter),
+    [securityEvents, severityFilter]
+  );
+
+  const toggleSeverityFilter = (sev: 'critical' | 'high' | 'medium' | 'low') => {
+    setSeverityFilter((prev) => (prev === sev ? 'all' : sev));
+  };
 
   return (
     <div className="flex-1 overflow-y-auto px-6 py-8 max-w-6xl mx-auto space-y-8 text-slate-800 dark:text-slate-200">
@@ -157,12 +209,137 @@ export const AdminSecurityView: React.FC<AdminSecurityViewProps> = ({
         </div>
       </div>
 
+      {/* Interactive Recharts Threat Severity & Mitigation Chart */}
+      <div
+        data-testid="security-visual-chart"
+        className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+            <div>
+              <h2 className="text-xs font-bold text-slate-900 dark:text-white">
+                Threat Severity &amp; Mitigation Breakdown
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Blocked vs Audited events across severity tiers — click any tier to filter incidents
+              </p>
+            </div>
+          </div>
+          {severityFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setSeverityFilter('all')}
+              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+            >
+              Show all ({securityEvents.length})
+            </button>
+          )}
+        </div>
+
+        <div className="h-40 w-full">
+          <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 160 }}>
+            <BarChart data={severityChartData} margin={{ top: 6, right: 12, left: -20, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
+              <XAxis
+                dataKey="label"
+                tick={ADMIN_AXIS_TICK}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                allowDecimals={false}
+                tick={ADMIN_AXIS_TICK_SM}
+                axisLine={false}
+                tickLine={false}
+              />
+              <Tooltip
+                cursor={ADMIN_TOOLTIP_CURSOR}
+                content={
+                  <AdminChartTooltip
+                    valueFormatter={(val, name) => [`${Number(val ?? 0).toLocaleString()} events`, name || 'Events']}
+                    footerHint="Click bar to filter severity"
+                  />
+                }
+              />
+              <Bar
+                dataKey="blocked"
+                stackId="a"
+                name="Blocked"
+                fill="#e11d48"
+                radius={[0, 0, 0, 0]}
+                isAnimationActive={false}
+                cursor="pointer"
+                onClick={(entry) => {
+                  const sev = (
+                    entry?.payload as { severity?: 'critical' | 'high' | 'medium' | 'low' } | undefined
+                  )?.severity;
+                  if (sev) toggleSeverityFilter(sev);
+                }}
+              />
+              <Bar
+                dataKey="audited"
+                stackId="a"
+                name="Audited"
+                fill="#64748b"
+                radius={[5, 5, 0, 0]}
+                isAnimationActive={false}
+                cursor="pointer"
+                onClick={(entry) => {
+                  const sev = (
+                    entry?.payload as { severity?: 'critical' | 'high' | 'medium' | 'low' } | undefined
+                  )?.severity;
+                  if (sev) toggleSeverityFilter(sev);
+                }}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {severityChartData.map((item) => {
+            const active = severityFilter === item.severity;
+            return (
+              <button
+                key={item.severity}
+                type="button"
+                data-testid={`security-chart-sev-${item.severity}`}
+                aria-pressed={active}
+                onClick={() => toggleSeverityFilter(item.severity)}
+                className={`px-3 py-1.5 rounded-lg border text-left cursor-pointer transition-colors ${
+                  active
+                    ? 'border-rose-600 dark:border-rose-400 bg-rose-50/70 dark:bg-rose-950/30'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600'
+                }`}
+              >
+                <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {item.label}
+                </div>
+                <div className="text-xs font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                  {item.total}{' '}
+                  <span className="text-[10px] font-normal text-rose-600 dark:text-rose-400">
+                    ({item.blocked} blocked)
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Security Incident Log Feed */}
       <div className="space-y-4">
-        <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4 text-rose-600" />
-          Recent Security Ingestion Events
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-rose-600" />
+            Recent Security Ingestion Events
+            {severityFilter !== 'all' && (
+              <span className="text-xs font-mono font-normal text-slate-500 dark:text-slate-400">
+                · filtered: {severityFilter} ({filteredEvents.length})
+              </span>
+            )}
+          </h2>
+        </div>
 
         <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
@@ -178,14 +355,16 @@ export const AdminSecurityView: React.FC<AdminSecurityViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                {securityEvents.length === 0 ? (
+                {filteredEvents.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                      No security ingestion events recorded.
+                      {securityEvents.length === 0
+                        ? 'No security ingestion events recorded.'
+                        : `No ${severityFilter} severity security events recorded.`}
                     </td>
                   </tr>
                 ) : (
-                  securityEvents.map((ev) => (
+                  filteredEvents.map((ev) => (
                     <tr
                       key={ev.id}
                       className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors"

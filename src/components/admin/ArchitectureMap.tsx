@@ -1,8 +1,55 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { AdminVizTooltipCard } from './AdminChartTooltip';
 
-// বাংলা মন্তব্য: project-analysis-and-suggestions_(3) থেকে সংগৃহীত ভেক্টর টপোলজি মেশ ম্যাপ।
-// এটি ক্লায়েন্ট, এজ-গেটওয়ে, রানটাইম সার্ভিসেস এবং স্টেট প্লেনের ইন্টারকানেকশন চমৎকারভাবে প্রদর্শন করে।
+interface MeshNodeTooltip {
+  label: string;
+  sub?: string;
+  plane: string;
+  toneLabel: string;
+  color: string;
+}
+
+const TONE_META: Record<
+  'emerald' | 'amber' | 'sky' | 'violet' | 'rose',
+  { stroke: string; fill: string; dot: string; label: string }
+> = {
+  emerald: {
+    stroke: 'rgba(16, 185, 129, 0.48)',
+    fill: 'rgba(16, 185, 129, 0.1)',
+    dot: '#10b981',
+    label: 'Healthy / Live',
+  },
+  amber: {
+    stroke: 'rgba(245, 158, 11, 0.52)',
+    fill: 'rgba(245, 158, 11, 0.12)',
+    dot: '#f59e0b',
+    label: 'Telemetry / Watch',
+  },
+  sky: {
+    stroke: 'rgba(14, 165, 233, 0.48)',
+    fill: 'rgba(14, 165, 233, 0.1)',
+    dot: '#0ea5e9',
+    label: 'Edge Gateway',
+  },
+  violet: {
+    stroke: 'rgba(139, 92, 246, 0.48)',
+    fill: 'rgba(139, 92, 246, 0.1)',
+    dot: '#8b5cf6',
+    label: 'Control Plane',
+  },
+  rose: {
+    stroke: 'rgba(244, 63, 94, 0.5)',
+    fill: 'rgba(244, 63, 94, 0.1)',
+    dot: '#f43f5e',
+    label: 'Alerting',
+  },
+};
+
+// বাংলা মন্তব্য: ভেক্টর টপোলজি মেশ ম্যাপ — ট্রান্সপারেন্ট গ্লাস ও theme-ink-scope
+// হোভার/ফোকাস টুলটিপসহ ক্লায়েন্ট, এজ-গেটওয়ে, রানটাইম ও স্টেট প্লেন দেখায়।
 export const ArchitectureMap: React.FC = () => {
+  const [activeNode, setActiveNode] = useState<MeshNodeTooltip | null>(null);
+
   const Node = ({
     x,
     y,
@@ -10,6 +57,7 @@ export const ArchitectureMap: React.FC = () => {
     h,
     label,
     sub,
+    plane,
     tone = 'emerald',
     dashed = false,
   }: {
@@ -19,48 +67,49 @@ export const ArchitectureMap: React.FC = () => {
     h: number;
     label: string;
     sub?: string;
+    plane: string;
     tone?: 'emerald' | 'amber' | 'sky' | 'violet' | 'rose';
     dashed?: boolean;
   }) => {
-    const stroke = {
-      emerald: 'rgba(110,231,183,0.32)',
-      amber: 'rgba(245,196,81,0.42)',
-      sky: 'rgba(125,211,252,0.32)',
-      violet: 'rgba(180,160,255,0.32)',
-      rose: 'rgba(255,122,122,0.4)',
-    }[tone];
-    const fill = {
-      emerald: 'rgba(110,231,183,0.055)',
-      amber: 'rgba(245,196,81,0.075)',
-      sky: 'rgba(125,211,252,0.055)',
-      violet: 'rgba(180,160,255,0.055)',
-      rose: 'rgba(255,122,122,0.06)',
-    }[tone];
-    const dot = {
-      emerald: '#6ee7b7',
-      amber: '#f5c451',
-      sky: '#7dd3fc',
-      violet: '#b4a0ff',
-      rose: '#ff7a7a',
-    }[tone];
+    const meta = TONE_META[tone];
+    const isActive = activeNode?.label === label;
+
+    const activate = () =>
+      setActiveNode({
+        label,
+        sub,
+        plane,
+        toneLabel: meta.label,
+        color: meta.dot,
+      });
 
     return (
-      <g>
+      <g
+        tabIndex={0}
+        role="button"
+        aria-label={`${label}${sub ? ` — ${sub}` : ''}`}
+        onMouseEnter={activate}
+        onMouseLeave={() => setActiveNode(null)}
+        onFocus={activate}
+        onBlur={() => setActiveNode(null)}
+        className="cursor-pointer focus:outline-none"
+      >
         <rect
           x={x}
           y={y}
           width={w}
           height={h}
           rx="7"
-          fill={fill}
-          stroke={stroke}
+          fill={isActive ? 'var(--theme-accent-soft)' : meta.fill}
+          stroke={isActive ? 'var(--theme-accent)' : meta.stroke}
+          strokeWidth={isActive ? 1.8 : 1.1}
           strokeDasharray={dashed ? '4 4' : undefined}
         />
-        <circle cx={x + 12} cy={y + h / 2} r="2.5" fill={dot} />
+        <circle cx={x + 12} cy={y + h / 2} r="3" fill={meta.dot} />
         <text
           x={x + 22}
           y={y + (sub ? h / 2 - 3 : h / 2 + 3)}
-          fill="#e9eef4"
+          fill="var(--theme-ui-text)"
           fontSize="9.6"
           fontFamily="system-ui, sans-serif"
           fontWeight="600"
@@ -71,7 +120,7 @@ export const ArchitectureMap: React.FC = () => {
           <text
             x={x + 22}
             y={y + h / 2 + 9}
-            fill="rgba(233,238,244,0.45)"
+            fill="var(--theme-ui-text-muted)"
             fontSize="7.4"
             fontFamily="monospace"
           >
@@ -83,15 +132,28 @@ export const ArchitectureMap: React.FC = () => {
   };
 
   return (
-    <div className="w-full max-w-full overflow-x-auto thin-scroll p-4 rounded-2xl bg-slate-950 border border-slate-800 shadow-inner">
+    <div className="relative w-full max-w-full overflow-x-auto thin-scroll p-4 rounded-2xl border theme-admin-card">
       <div className="flex items-center justify-between mb-2 px-1">
-        <span className="font-mono text-[10px] tracking-widest text-slate-400 uppercase">
+        <span className="font-mono text-[10px] tracking-widest text-slate-500 dark:text-slate-400 uppercase">
           Live Mesh Architecture & Runtime Topology
         </span>
-        <span className="font-mono text-[9px] text-cyan-400 border border-cyan-500/20 bg-cyan-950/40 px-2 py-0.5 rounded-full">
-          Vector Graph v3.0
+        <span className="font-mono text-[9px] theme-accent-text border border-[var(--theme-admin-border)] theme-admin-subtle px-2 py-0.5 rounded-full">
+          Vector Graph v3.0 · Hover nodes
         </span>
       </div>
+
+      {activeNode && (
+        <div className="hidden sm:block absolute top-12 right-5 z-30">
+          <AdminVizTooltipCard
+            title={activeNode.label}
+            subtitle={activeNode.sub}
+            rows={[
+              { label: 'Plane', value: activeNode.plane, color: activeNode.color },
+              { label: 'Status', value: activeNode.toneLabel, color: activeNode.color },
+            ]}
+          />
+        </div>
+      )}
 
       <svg
         viewBox="0 0 880 400"
@@ -101,14 +163,14 @@ export const ArchitectureMap: React.FC = () => {
       >
         <defs>
           <marker id="mesh-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
-            <path d="M0,0 L6,3 L0,6 Z" fill="rgba(255,255,255,0.22)" />
+            <path d="M0,0 L6,3 L0,6 Z" fill="var(--theme-ui-text-muted)" />
           </marker>
         </defs>
 
         <text
           x="20"
           y="20"
-          fill="rgba(233,238,244,0.4)"
+          fill="var(--theme-ui-text-muted)"
           fontSize="7.6"
           letterSpacing="1.6"
           fontFamily="monospace"
@@ -118,7 +180,7 @@ export const ArchitectureMap: React.FC = () => {
         <text
           x="252"
           y="20"
-          fill="rgba(233,238,244,0.4)"
+          fill="var(--theme-ui-text-muted)"
           fontSize="7.6"
           letterSpacing="1.6"
           fontFamily="monospace"
@@ -128,7 +190,7 @@ export const ArchitectureMap: React.FC = () => {
         <text
           x="540"
           y="20"
-          fill="rgba(233,238,244,0.4)"
+          fill="var(--theme-ui-text-muted)"
           fontSize="7.6"
           letterSpacing="1.6"
           fontFamily="monospace"
@@ -137,10 +199,10 @@ export const ArchitectureMap: React.FC = () => {
         </text>
 
         {/* Clients */}
-        <Node x={20} y={40} w={160} h={42} label="Studio Web" sub="React 19 · Pages" />
-        <Node x={20} y={94} w={160} h={42} label="Desktop" sub="Tauri v2 · Windows" />
-        <Node x={20} y={148} w={160} h={42} label="Android" sub="Tauri mobile · APK" />
-        <Node x={20} y={202} w={160} h={42} label="VS Code" sub="Realtime channel" tone="violet" />
+        <Node x={20} y={40} w={160} h={42} plane="Clients" label="Studio Web" sub="React 19 · Pages" />
+        <Node x={20} y={94} w={160} h={42} plane="Clients" label="Desktop" sub="Tauri v2 · Windows" />
+        <Node x={20} y={148} w={160} h={42} plane="Clients" label="Android" sub="Tauri mobile · APK" />
+        <Node x={20} y={202} w={160} h={42} plane="Clients" label="VS Code" sub="Realtime channel" tone="violet" />
 
         {/* Gateway */}
         <Node
@@ -148,6 +210,7 @@ export const ArchitectureMap: React.FC = () => {
           y={64}
           w={196}
           h={46}
+          plane="Edge + Gateway"
           label="Gateway Entry"
           sub="FastAPI · OpenAI-compatible"
           tone="sky"
@@ -157,6 +220,7 @@ export const ArchitectureMap: React.FC = () => {
           y={122}
           w={196}
           h={46}
+          plane="Edge + Gateway"
           label="Gateway Arbiter"
           sub="routing · policy · auth"
           tone="sky"
@@ -166,20 +230,22 @@ export const ArchitectureMap: React.FC = () => {
           y={190}
           w={196}
           h={42}
+          plane="Edge + Gateway"
           label="Cloudflare Edge"
           sub="Pages · Functions · CSP"
         />
 
         {/* Runtime */}
-        <Node x={540} y={40} w={170} h={40} label="Core API" sub="primary node" />
-        <Node x={540} y={90} w={170} h={40} label="Worker" sub="async worker node" />
-        <Node x={540} y={140} w={170} h={40} label="Scraper" sub="browser relay node" />
-        <Node x={540} y={190} w={170} h={40} label="Tiny Brain" sub="micro-AI brain node" />
+        <Node x={540} y={40} w={170} h={40} plane="Runtime Services" label="Core API" sub="primary node" />
+        <Node x={540} y={90} w={170} h={40} plane="Runtime Services" label="Worker" sub="async worker node" />
+        <Node x={540} y={140} w={170} h={40} plane="Runtime Services" label="Scraper" sub="browser relay node" />
+        <Node x={540} y={190} w={170} h={40} plane="Runtime Services" label="Tiny Brain" sub="micro-AI brain node" />
         <Node
           x={540}
           y={252}
           w={170}
           h={42}
+          plane="Control Plane"
           label="MCP Control Tower"
           sub="live telemetry & tools"
           tone="amber"
@@ -189,187 +255,130 @@ export const ArchitectureMap: React.FC = () => {
           y={306}
           w={170}
           h={40}
+          plane="Control Plane"
           label="Federation Bridge"
           sub="claims · patches · feedback"
           tone="violet"
         />
-        <Node x={754} y={252} w={106} h={42} label="28 tools" sub="MCP surface" tone="amber" />
-        <Node x={754} y={306} w={106} h={40} label="Agents" sub="heartbeats" tone="violet" />
+        <Node x={754} y={252} w={106} h={42} plane="Control Plane" label="28 tools" sub="MCP surface" tone="amber" />
+        <Node x={754} y={306} w={106} h={40} plane="Control Plane" label="Agents" sub="heartbeats" tone="violet" />
 
         {/* Connecting Edges */}
         <path
           d="M180 61 C215 61 218 83 252 86"
           fill="none"
-          stroke="rgba(255,255,255,0.2)"
+          stroke="var(--theme-admin-border)"
           markerEnd="url(#mesh-arrow)"
         />
         <path
           d="M180 115 C215 115 218 110 252 108"
           fill="none"
-          stroke="rgba(255,255,255,0.2)"
+          stroke="var(--theme-admin-border)"
           markerEnd="url(#mesh-arrow)"
         />
         <path
           d="M180 169 C217 169 216 137 252 139"
           fill="none"
-          stroke="rgba(255,255,255,0.2)"
+          stroke="var(--theme-admin-border)"
           markerEnd="url(#mesh-arrow)"
         />
         <path
           d="M180 223 C218 223 217 146 252 145"
           fill="none"
-          stroke="rgba(255,255,255,0.15)"
+          stroke="var(--theme-admin-border)"
           strokeDasharray="3 3"
           markerEnd="url(#mesh-arrow)"
         />
         <path
           d="M350 110 L350 122"
           fill="none"
-          stroke="rgba(255,255,255,0.25)"
+          stroke="var(--theme-admin-border)"
           markerEnd="url(#mesh-arrow)"
         />
         <path
           d="M448 145 C480 145 490 60 540 60"
           fill="none"
-          stroke="rgba(110,231,183,0.3)"
+          stroke="rgba(16,185,129,0.45)"
           markerEnd="url(#mesh-arrow)"
         />
         <path
           d="M448 145 C480 145 492 110 540 110"
           fill="none"
-          stroke="rgba(110,231,183,0.3)"
+          stroke="rgba(16,185,129,0.45)"
           markerEnd="url(#mesh-arrow)"
         />
         <path
           d="M448 150 C490 155 500 160 540 160"
           fill="none"
-          stroke="rgba(110,231,183,0.3)"
+          stroke="rgba(16,185,129,0.45)"
           markerEnd="url(#mesh-arrow)"
         />
         <path
           d="M448 152 C486 170 500 200 540 208"
           fill="none"
-          stroke="rgba(110,231,183,0.25)"
+          stroke="rgba(16,185,129,0.4)"
           markerEnd="url(#mesh-arrow)"
         />
         <path
           d="M350 168 L350 190"
           fill="none"
-          stroke="rgba(255,255,255,0.2)"
+          stroke="var(--theme-admin-border)"
           markerEnd="url(#mesh-arrow)"
         />
         <path
           d="M448 210 C486 210 500 268 540 272"
           fill="none"
-          stroke="rgba(245,196,81,0.35)"
+          stroke="rgba(245,158,11,0.5)"
           strokeDasharray="4 4"
           markerEnd="url(#mesh-arrow)"
         />
-        <path d="M625 294 L625 306" fill="none" stroke="rgba(255,255,255,0.2)" />
+        <path d="M625 294 L625 306" fill="none" stroke="var(--theme-admin-border)" />
         <path
           d="M710 273 L754 273"
           fill="none"
-          stroke="rgba(245,196,81,0.35)"
+          stroke="rgba(245,158,11,0.5)"
           strokeDasharray="4 4"
         />
         <path
           d="M710 326 L754 326"
           fill="none"
-          stroke="rgba(180,160,255,0.35)"
+          stroke="rgba(139,92,246,0.5)"
           strokeDasharray="4 4"
         />
 
         {/* State Plane */}
-        <g transform="translate(20,270)">
-          <text
-            x="0"
-            y="0"
-            fill="rgba(233,238,244,0.4)"
-            fontSize="7.6"
-            letterSpacing="1.6"
-            fontFamily="monospace"
-          >
-            STATE + EXTERNAL PLANE
-          </text>
-          <rect
-            x="0"
-            y="12"
-            width="140"
-            height="38"
-            rx="7"
-            fill="rgba(255,255,255,0.03)"
-            stroke="rgba(255,255,255,0.12)"
-          />
-          <text x="12" y="29" fill="#e9eef4" fontSize="9" fontWeight="600">
-            Supabase
-          </text>
-          <text x="12" y="41" fill="rgba(233,238,244,0.4)" fontSize="7.2" fontFamily="monospace">
-            154 tables · postgres
-          </text>
-
-          <rect
-            x="152"
-            y="12"
-            width="140"
-            height="38"
-            rx="7"
-            fill="rgba(255,255,255,0.03)"
-            stroke="rgba(255,255,255,0.12)"
-          />
-          <text x="164" y="29" fill="#e9eef4" fontSize="9" fontWeight="600">
-            Upstash Redis
-          </text>
-          <text
-            x="164"
-            y="41"
-            fill="rgba(233,238,244,0.4)"
-            fontSize="7.2"
-            fontFamily="monospace"
-          >
-            Active: secondary
-          </text>
-
-          <rect
-            x="304"
-            y="12"
-            width="140"
-            height="38"
-            rx="7"
-            fill="rgba(255,255,255,0.03)"
-            stroke="rgba(255,255,255,0.12)"
-          />
-          <text x="316" y="29" fill="#e9eef4" fontSize="9" fontWeight="600">
-            Infisical
-          </text>
-          <text
-            x="316"
-            y="41"
-            fill="rgba(233,238,244,0.4)"
-            fontSize="7.2"
-            fontFamily="monospace"
-          >
-            4/4 core secrets
-          </text>
-        </g>
+        <text
+          x="20"
+          y="270"
+          fill="var(--theme-ui-text-muted)"
+          fontSize="7.6"
+          letterSpacing="1.6"
+          fontFamily="monospace"
+        >
+          STATE + EXTERNAL PLANE
+        </text>
+        <Node x={20} y={282} w={140} h={38} plane="State Plane" label="Supabase" sub="154 tables · postgres" />
+        <Node x={172} y={282} w={140} h={38} plane="State Plane" label="Upstash Redis" sub="Active: secondary" tone="sky" />
+        <Node x={324} y={282} w={140} h={38} plane="State Plane" label="Infisical" sub="4/4 core secrets" tone="violet" />
 
         {/* Legend */}
         <g transform="translate(20,352)">
-          <circle cx="3" cy="3" r="2.5" fill="#6ee7b7" />
-          <text x="12" y="6" fill="rgba(233,238,244,0.4)" fontSize="7.4" fontFamily="monospace">
+          <circle cx="3" cy="3" r="2.5" fill="#10b981" />
+          <text x="12" y="6" fill="var(--theme-ui-text-muted)" fontSize="7.4" fontFamily="monospace">
             healthy
           </text>
-          <circle cx="78" cy="3" r="2.5" fill="#f5c451" />
-          <text x="87" y="6" fill="rgba(233,238,244,0.4)" fontSize="7.4" fontFamily="monospace">
+          <circle cx="78" cy="3" r="2.5" fill="#f59e0b" />
+          <text x="87" y="6" fill="var(--theme-ui-text-muted)" fontSize="7.4" fontFamily="monospace">
             degraded
           </text>
-          <circle cx="158" cy="3" r="2.5" fill="#b4a0ff" />
-          <text x="167" y="6" fill="rgba(233,238,244,0.4)" fontSize="7.4" fontFamily="monospace">
+          <circle cx="158" cy="3" r="2.5" fill="#8b5cf6" />
+          <text x="167" y="6" fill="var(--theme-ui-text-muted)" fontSize="7.4" fontFamily="monospace">
             control plane
           </text>
           <text
             x="620"
             y="6"
-            fill="rgba(110,231,183,0.7)"
+            fill="var(--theme-accent)"
             fontSize="7.4"
             fontFamily="monospace"
           >
@@ -386,12 +395,13 @@ export interface RadarDataPoint {
   value: number;
 }
 
-// বাংলা মন্তব্য: 8-ডোমেন অডিট স্কোরের ইন্টারঅ্যাক্টিভ রেডিয়াল রাডার চার্ট (SVG)
+// বাংলা মন্তব্য: 8-ডোমেন অডিট স্কোরের ইন্টারঅ্যাক্টিভ রেডিয়াল রাডার চার্ট (SVG + theme-ink-scope টুলটিপ)
 export const AuditRadarChart: React.FC<{
   data: RadarDataPoint[];
   width?: number;
   height?: number;
 }> = ({ data, width = 360, height = 290 }) => {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const cx = width / 2;
   const cy = height / 2 + 5;
   const R = Math.min(width, height) * 0.32;
@@ -410,8 +420,40 @@ export const AuditRadarChart: React.FC<{
     })
     .join(' ');
 
+  const hoveredPoint = hoveredIdx !== null ? data[hoveredIdx] ?? null : null;
+
   return (
-    <div className="w-full flex items-center justify-center overflow-x-auto">
+    <div className="relative w-full flex items-center justify-center overflow-x-auto">
+      {hoveredPoint && (
+        <div className="absolute top-1 right-1 z-30">
+          <AdminVizTooltipCard
+            title={String(hoveredPoint.label || '').toUpperCase()}
+            rows={[
+              {
+                label: 'Audit Score',
+                value: `${Math.round(hoveredPoint.value)} / 100`,
+                color:
+                  hoveredPoint.value >= 80
+                    ? '#10b981'
+                    : hoveredPoint.value >= 55
+                      ? '#f59e0b'
+                      : '#f43f5e',
+              },
+              {
+                label: 'Readiness',
+                value:
+                  hoveredPoint.value >= 80
+                    ? 'Strong'
+                    : hoveredPoint.value >= 55
+                      ? 'Watch'
+                      : 'Action needed',
+                color: 'var(--theme-accent)',
+              },
+            ]}
+          />
+        </div>
+      )}
+
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="h-auto max-w-full"
@@ -420,8 +462,8 @@ export const AuditRadarChart: React.FC<{
       >
         <defs>
           <linearGradient id="auditRadarGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.45" />
-            <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.08" />
+            <stop offset="0%" stopColor="var(--theme-accent)" stopOpacity="0.4" />
+            <stop offset="100%" stopColor="var(--theme-accent)" stopOpacity="0.08" />
           </linearGradient>
         </defs>
 
@@ -434,8 +476,7 @@ export const AuditRadarChart: React.FC<{
               return `${x.toFixed(1)},${y.toFixed(1)}`;
             }).join(' ')}
             fill="none"
-            stroke="currentColor"
-            className="text-slate-200 dark:text-slate-800"
+            stroke="var(--theme-admin-border)"
             strokeWidth="1"
             strokeDasharray={k < 1.0 ? '3 3' : undefined}
           />
@@ -451,9 +492,8 @@ export const AuditRadarChart: React.FC<{
               y1={cy}
               x2={x}
               y2={y}
-              stroke="currentColor"
-              className="text-slate-200 dark:text-slate-800"
-              strokeWidth="1"
+              stroke="var(--theme-admin-border)"
+              strokeWidth={hoveredIdx === i ? '1.8' : '1'}
             />
           );
         })}
@@ -462,25 +502,38 @@ export const AuditRadarChart: React.FC<{
         <polygon
           points={points}
           fill="url(#auditRadarGrad)"
-          stroke="#06b6d4"
+          stroke="var(--theme-accent)"
           strokeWidth="2"
           strokeLinejoin="round"
         />
 
-        {/* Point Dots */}
+        {/* Interactive Point Dots */}
         {data.map((d, i) => {
           const clamped = Math.max(0, Math.min(100, d.value));
           const [x, y] = pt(i, (clamped / 100) * R);
+          const isHovered = hoveredIdx === i;
           return (
-            <circle
+            <g
               key={d.label}
-              cx={x}
-              cy={y}
-              r="3.5"
-              fill="#06b6d4"
-              stroke="#0f172a"
-              strokeWidth="1.5"
-            />
+              tabIndex={0}
+              role="button"
+              aria-label={`${d.label}: ${d.value} out of 100`}
+              onMouseEnter={() => setHoveredIdx(i)}
+              onMouseLeave={() => setHoveredIdx(null)}
+              onFocus={() => setHoveredIdx(i)}
+              onBlur={() => setHoveredIdx(null)}
+              className="cursor-pointer focus:outline-none"
+            >
+              <circle cx={x} cy={y} r="10" fill="transparent" />
+              <circle
+                cx={x}
+                cy={y}
+                r={isHovered ? '5.5' : '3.8'}
+                fill="var(--theme-accent)"
+                stroke="var(--theme-surface-strong)"
+                strokeWidth="1.8"
+              />
+            </g>
           );
         })}
 
@@ -488,14 +541,18 @@ export const AuditRadarChart: React.FC<{
         {data.map((d, i) => {
           const [x, y] = pt(i, R + 22);
           const anchor = Math.abs(x - cx) < 15 ? 'middle' : x > cx ? 'start' : 'end';
+          const isHovered = hoveredIdx === i;
           return (
             <text
               key={d.label}
               x={x}
               y={y + 3}
               textAnchor={anchor}
-              fill="currentColor"
-              className="text-[9px] font-mono fill-slate-500 dark:fill-slate-400 select-none"
+              fill={isHovered ? 'var(--theme-accent)' : 'var(--theme-ui-text-muted)'}
+              onMouseEnter={() => setHoveredIdx(i)}
+              onMouseLeave={() => setHoveredIdx(null)}
+              className="text-[9px] font-mono select-none cursor-pointer"
+              fontWeight={isHovered ? '700' : '500'}
             >
               {String(d.label || '').toUpperCase()} ({d.value})
             </text>

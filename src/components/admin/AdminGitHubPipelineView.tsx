@@ -20,6 +20,15 @@ import {
   Layers,
 } from 'lucide-react';
 import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Cell,
+} from 'recharts';
+import {
   GITHUB_MONOREPO_SLUG,
   GITHUB_PUBLIC_REPO_SLUG,
   MANAGED_GITHUB_REPOS,
@@ -29,6 +38,11 @@ import { useI18n } from '../../utils/i18n';
 import { useDataSource } from '../../hooks/useDataSource';
 import { toast } from '../../stores/useToastStore';
 import { GitHubPipelineStatusIndicator } from './GitHubPipelineStatusIndicator';
+import {
+  ADMIN_AXIS_TICK_SM,
+  ADMIN_TOOLTIP_CURSOR,
+  AdminChartTooltip,
+} from './AdminChartTooltip';
 import {
   buildGitHubCommitUrl,
   classifyRunOutcome,
@@ -64,6 +78,7 @@ type Run = GitHubWorkflowRun & { repo: string };
 type BranchRef = GitHubBranchRef;
 type Pull = GitHubPullRequest & { repo: string };
 type RepoScope = 'all' | string;
+type RunOutcomeFilter = 'all' | 'success' | 'failure' | 'active';
 
 interface RepoSnapshot {
   runs: Run[];
@@ -89,6 +104,7 @@ function normalizeRepoSlug(candidate: string | null | undefined, fallback: strin
 export const AdminGitHubPipelineView: React.FC = () => {
   const { t } = useI18n();
   const [scope, setScope] = useState<RepoScope>('all');
+  const [outcomeFilter, setOutcomeFilter] = useState<RunOutcomeFilter>('all');
   const [snapshots, setSnapshots] = useState<Record<string, RepoSnapshot>>({});
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -250,6 +266,72 @@ export const AdminGitHubPipelineView: React.FC = () => {
     () => evaluateDurationAlert(trendsSummary.avgDurationMs, durationThresholdMs),
     [trendsSummary.avgDurationMs, durationThresholdMs]
   );
+
+  // বাংলা মন্তব্য: ওয়ার্কফ্লো রানের আউটকাম অনুযায়ী ফিল্টার এবং Recharts ডিউরেশন চার্ট ডেটা।
+  const { outcomeCounts, filteredRuns, runChartData } = useMemo(() => {
+    let success = 0;
+    let failure = 0;
+    let active = 0;
+    const filtered: Run[] = [];
+
+    for (const r of runs) {
+      const activeRun = isRunActive(r);
+      const outcome = classifyRunOutcome(r);
+      const bucket: Exclude<RunOutcomeFilter, 'all'> = activeRun
+        ? 'active'
+        : outcome === 'failure'
+          ? 'failure'
+          : 'success';
+      if (bucket === 'active') active += 1;
+      else if (bucket === 'failure') failure += 1;
+      else if (r.conclusion === 'success') success += 1;
+
+      if (
+        outcomeFilter === 'all' ||
+        (outcomeFilter === 'active' && activeRun) ||
+        (outcomeFilter === 'failure' && !activeRun && outcome === 'failure') ||
+        (outcomeFilter === 'success' && !activeRun && r.conclusion === 'success')
+      ) {
+        filtered.push(r);
+      }
+    }
+
+    const chart = runs
+      .slice(0, 12)
+      .reverse()
+      .map((r) => {
+        const activeRun = isRunActive(r);
+        const outcome = classifyRunOutcome(r);
+        const durationSec = Math.max(1, Math.round((computeRunDurationMs(r, nowMs) ?? 0) / 1000));
+        const bucket: Exclude<RunOutcomeFilter, 'all'> = activeRun
+          ? 'active'
+          : outcome === 'failure'
+            ? 'failure'
+            : 'success';
+        const fill = activeRun
+          ? '#0284c7'
+          : outcome === 'failure'
+            ? '#f43f5e'
+            : r.conclusion === 'success'
+              ? '#10b981'
+              : '#f59e0b';
+        return {
+          id: String(r.id),
+          label: `#${r.run_number || r.id}`,
+          name: r.name,
+          durationSec,
+          bucket,
+          fill,
+          outcomeLabel: activeRun ? 'running' : r.conclusion || r.status,
+        };
+      });
+
+    return {
+      outcomeCounts: { total: runs.length, success, failure, active },
+      filteredRuns: filtered,
+      runChartData: chart,
+    };
+  }, [runs, outcomeFilter, nowMs]);
 
   const handleChangeDurationThreshold = useCallback((nextMs: number) => {
     if (!Number.isFinite(nextMs) || nextMs <= 0) return;
@@ -638,14 +720,127 @@ export const AdminGitHubPipelineView: React.FC = () => {
         onToggleAcknowledgeAlert={() => setAlertAcknowledged((prev) => !prev)}
       />
 
+      {/* Interactive CI Workflow Duration & Outcome BarChart */}
+      {runChartData.length > 0 && (
+        <section
+          data-testid="github-pipeline-visual-chart"
+          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                Workflow Run Duration &amp; Outcome Distribution
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Click any bar or status filter to slice the workflow runs list below
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums">
+              {(
+                [
+                  { id: 'all', label: `All (${outcomeCounts.total})` },
+                  { id: 'success', label: `Pass (${outcomeCounts.success})` },
+                  { id: 'failure', label: `Fail (${outcomeCounts.failure})` },
+                  { id: 'active', label: `Active (${outcomeCounts.active})` },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`pipeline-outcome-filter-${opt.id}`}
+                  aria-pressed={outcomeFilter === opt.id}
+                  onClick={() => setOutcomeFilter(opt.id)}
+                  className={`px-2 py-1 rounded-md border transition-colors cursor-pointer ${
+                    outcomeFilter === opt.id
+                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:border-slate-100 font-semibold'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="h-44 w-full">
+            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 176 }}>
+              <BarChart data={runChartData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
+                <XAxis
+                  dataKey="label"
+                  tick={ADMIN_AXIS_TICK_SM}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={ADMIN_AXIS_TICK_SM}
+                  axisLine={false}
+                  tickLine={false}
+                  unit="s"
+                />
+                <Tooltip
+                  cursor={ADMIN_TOOLTIP_CURSOR}
+                  content={
+                    <AdminChartTooltip
+                      titleFormatter={(_l, items) => {
+                        const p = items[0]?.payload as { name?: string } | undefined;
+                        return p?.name ?? 'Workflow Run';
+                      }}
+                      valueFormatter={(val, _name, item) => {
+                        const p = item.payload as { outcomeLabel?: string } | undefined;
+                        return [
+                          `${Number(val ?? 0)}s (${p?.outcomeLabel ?? 'completed'})`,
+                          'Duration',
+                        ];
+                      }}
+                      footerHint="Click bar to filter outcome"
+                    />
+                  }
+                />
+                <Bar
+                  dataKey="durationSec"
+                  radius={[5, 5, 0, 0]}
+                  isAnimationActive={false}
+                  cursor="pointer"
+                  onClick={(barData) => {
+                    const bucket = (
+                      barData as unknown as { payload?: { bucket?: Exclude<RunOutcomeFilter, 'all'> } }
+                    )?.payload?.bucket;
+                    if (bucket) {
+                      setOutcomeFilter((curr) => (curr === bucket ? 'all' : bucket));
+                    }
+                  }}
+                >
+                  {runChartData.map((entry) => (
+                    <Cell
+                      key={entry.id}
+                      fill={entry.fill}
+                      fillOpacity={
+                        outcomeFilter === 'all' || outcomeFilter === entry.bucket ? 1 : 0.3
+                      }
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+      )}
+
       {/* Workflow Runs Section */}
       <div className="space-y-3">
-        <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <Play className="w-4 h-4 text-cyan-500" />
-          Recent GitHub Actions Workflow Runs
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Play className="w-4 h-4 text-cyan-500" />
+            Recent GitHub Actions Workflow Runs
+            {outcomeFilter !== 'all' && (
+              <span className="text-xs font-mono font-normal text-slate-500 dark:text-slate-400">
+                · filtered: {outcomeFilter} ({filteredRuns.length}/{runs.length})
+              </span>
+            )}
+          </h3>
+        </div>
         <div className="grid gap-3">
-          {runs.map((run) => {
+          {filteredRuns.map((run) => {
             const runRepo = run.repo || GITHUB_MONOREPO_SLUG;
             const isPublicRepo =
               runRepo.toLowerCase() === GITHUB_PUBLIC_REPO_SLUG.toLowerCase();
@@ -955,9 +1150,11 @@ export const AdminGitHubPipelineView: React.FC = () => {
               </div>
             );
           })}
-          {runs.length === 0 && (
+          {filteredRuns.length === 0 && (
             <div className="p-4 rounded-xl border border-dashed border-slate-300 dark:border-slate-800 text-center text-xs text-slate-500">
-              No workflow runs found for {activeScopeLabel}.
+              {runs.length === 0
+                ? `No workflow runs found for ${activeScopeLabel}.`
+                : `No ${outcomeFilter} workflow runs in ${activeScopeLabel}.`}
             </div>
           )}
         </div>

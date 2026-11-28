@@ -70,6 +70,11 @@ function attachPreferenceSyncListeners(retries = 5): void {
     if (useAppPreferencesStore.getState().language !== nextLang) {
       useAppPreferencesStore.setState({ language: nextLang });
     }
+    const nextName = state.userSettings.name?.trim();
+    const authState = useAuthStore.getState();
+    if (nextName && authState.authUser && authState.authUser.name !== nextName) {
+      authState.updateAuthUserProfile({ name: nextName });
+    }
   });
 
   useAuthStore.subscribe((state) => {

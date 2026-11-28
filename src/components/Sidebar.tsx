@@ -19,20 +19,35 @@ import {
   X,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Eye,
   EyeOff,
+  Globe,
 } from 'lucide-react';
-import { ChatSession, AuthUser } from '../types';
+import { AppLanguage, ChatSession, AuthUser } from '../types';
 import { ThemeControlPopover } from './theme/ThemeControlPopover';
 import { PlatformDownloadsCard } from './common/PlatformDownloadsCard';
 import { useI18n } from '../utils/i18n';
 import { useAuthStore } from '../stores/useAuthStore';
+import { useCustomerStore } from '../stores/useCustomerStore';
+import { useAppPreferencesStore } from '../stores/useAppPreferencesStore';
 import { isAuthorizedAdminEmail } from '../services/authService';
+import { ttsService } from '../services/ttsService';
+import {
+  applyBanglaVariant,
+  banglaVariantOf,
+  banglaVariantOptions,
+  isBanglaLanguage,
+  primaryLanguageOf,
+  primaryLanguageOptions,
+  type BanglaVariantId,
+} from '../config/languageVoiceOptions';
 import { AiMemoryPanel } from './user/AiMemoryPanel';
 import { FOCUS_CHAT_SEARCH_EVENT, searchChatSessions } from '../utils/chatSearch';
 
-// বাংলা মন্তব্য: সাইডবারে প্রথমে এতগুলো সাম্প্রতিক চ্যাট; বাকিগুলো "Show all" চাপলে (আলাদা ট্যাব নেই)
-const RECENT_CHATS_INITIAL = 25;
+// বাংলা মন্তব্য: সাইডবার পরিচ্ছন্ন রাখতে প্রথমে ৬টি সাম্প্রতিক চ্যাট; বাকিগুলো "Show all" অথবা Hide/Unhide করা যায়
+const RECENT_CHATS_INITIAL = 6;
+const RECENT_HIDDEN_KEY = 'supremeai_sidebar_recent_hidden';
 
 interface SidebarProps {
   sessions: ChatSession[];
@@ -88,9 +103,94 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // বাংলা মন্তব্য: "All Conversations" ট্যাবের বদলে সাইডবারেই চ্যাট সার্চ (শিরোনাম + মেসেজ)
   const [chatQuery, setChatQuery] = useState('');
   const [showAllRecent, setShowAllRecent] = useState(false);
+  // বাংলা মন্তব্য: সাম্প্রতিক চ্যাটগুলো Hide/Unhide করে সাইডবার আরও পরিচ্ছন্ন রাখা যায়
+  const [recentChatsHidden, setRecentChatsHidden] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(RECENT_HIDDEN_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const chatSearchRef = useRef<HTMLInputElement | null>(null);
   const authLogin = useAuthStore((s) => s.login);
   const authLoading = useAuthStore((s) => s.isLoading);
+  const settingsUserName = useCustomerStore((s) => s.userSettings.name);
+  const appLanguage = useAppPreferencesStore((s) => s.language);
+  const setAppLanguage = useAppPreferencesStore((s) => s.setLanguage);
+  const [ttsCfg, setTtsCfg] = useState(() => ttsService.getConfig());
+
+  useEffect(() => ttsService.subscribe(setTtsCfg), []);
+
+  const primaryLanguage = primaryLanguageOf(appLanguage);
+  const isBanglaActive = isBanglaLanguage(appLanguage);
+  const activeBanglaVariant = banglaVariantOf(appLanguage, ttsCfg.banglaAccent);
+
+  const handlePrimaryLanguageChange = (next: AppLanguage) => {
+    if (next === 'bn') {
+      if (!isBanglaLanguage(appLanguage)) setAppLanguage('bn');
+    } else {
+      setAppLanguage(next);
+    }
+  };
+
+  const handleBanglaVariantChange = (id: BanglaVariantId) => {
+    const next = applyBanglaVariant(id);
+    if (next.accent !== ttsCfg.banglaAccent) {
+      setTtsCfg(ttsService.setBanglaAccent(next.accent));
+    }
+    if (next.language !== appLanguage) {
+      setAppLanguage(next.language);
+    }
+  };
+
+  const toggleRecentChatsHidden = () => {
+    setRecentChatsHidden((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(RECENT_HIDDEN_KEY, String(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  // বাংলা মন্তব্য: সেটিংস থেকে নাম বদলালে সাইডবারে সাথে সাথে প্রতিফলিত হয়
+  const resolvedUserName =
+    (!isGuest && settingsUserName?.trim()) || authUser?.name?.trim() || 'User';
+  const resolvedAvatar =
+    authUser?.avatar && authUser.avatar.length > 2
+      ? authUser.avatar
+      : resolvedUserName.charAt(0).toUpperCase();
+  const isAdminAccount = Boolean(
+    authUser &&
+      (isAuthorizedAdminEmail(authUser.email) ||
+        authUser.isAdminEligible ||
+        authUser.role === 'admin')
+  );
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      // বাংলা মন্তব্য: ThemeControlPopover পোর্টালে ক্লিক করলে প্রোফাইল পপআপ বন্ধ হবে না
+      if (target?.closest('[data-theme-popover-portal="true"]')) return;
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setProfileMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [profileMenuOpen]);
 
   const handleInlineGuestLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -281,7 +381,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         aria-hidden="true"
         className="md:hidden fixed inset-0 z-30 bg-slate-950/45 backdrop-blur-[1px]"
       />
-      <aside className="fixed md:static inset-y-0 left-0 z-40 md:z-auto w-64 max-w-[82vw] h-full min-h-0 border-r theme-sidebar-surface flex flex-col shrink-0 transition-all text-slate-800 dark:text-slate-200 select-none overflow-hidden shadow-2xl md:shadow-none">
+      <aside className="fixed md:static inset-y-0 left-0 z-40 md:z-auto w-64 max-w-[82vw] h-full min-h-0 border-r theme-sidebar-surface theme-ink-scope flex flex-col shrink-0 transition-all select-none overflow-hidden shadow-2xl md:shadow-none">
         {/* Top Studio Brand Header */}
         <div className="px-3.5 pt-3.5 pb-1 flex items-center justify-between gap-2">
           <button
@@ -323,7 +423,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onToggleOpen}
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
-            className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+            className="p-1.5 text-slate-500 hover:bg-[var(--theme-accent-soft)] rounded-lg transition-colors cursor-pointer shrink-0"
           >
             <PanelLeft className="w-4 h-4" />
           </button>
@@ -337,9 +437,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onNewSession();
               onSelectTab('chat');
             }}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full bg-slate-200/80 hover:bg-slate-300/80 dark:bg-slate-800 dark:hover:bg-slate-700/80 text-slate-900 dark:text-slate-100 text-xs font-medium transition-colors cursor-pointer shadow-xs"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-full border theme-admin-subtle hover:border-[var(--theme-accent)] text-xs font-medium transition-colors cursor-pointer"
           >
-            <Plus className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+            <Plus className="w-4 h-4 theme-accent-text" />
             <span>{t.newChat}</span>
           </button>
         </div>
@@ -360,7 +460,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }}
               placeholder={t.sidebarSearchChats}
               aria-label={t.sidebarSearchChats}
-              className="w-full pl-8 pr-7 py-2 text-xs rounded-lg bg-slate-100/80 dark:bg-slate-800/60 border border-transparent focus:border-[var(--theme-accent)] text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none transition-colors"
+              className="w-full pl-8 pr-7 py-2 text-xs rounded-lg border theme-admin-subtle focus:border-[var(--theme-accent)] placeholder:opacity-65 focus:outline-none transition-colors"
             />
             {isSearching && (
               <button
@@ -394,37 +494,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {isGuest && <Lock className="w-3 h-3 text-slate-400" />}
           </button>
 
-          {/* Direct Admin Studio Switcher for Authorized Admins */}
-          {Boolean(
-            authUser &&
-              (isAuthorizedAdminEmail(authUser.email) ||
-                authUser.isAdminEligible ||
-                authUser.role === 'admin')
-          ) && (
-            <button
-              type="button"
-              data-testid="sidebar-admin-console-btn"
-              onClick={() => {
-                useAuthStore.setState({ currentRole: 'admin' });
-                localStorage.setItem('supremeai_studio_user_role', 'admin');
-                onSelectTab('admin-overview');
-              }}
-              className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors cursor-pointer ${
-                activeTab.startsWith('admin-') || activeTab === 'admin-overview'
-                  ? 'bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-semibold'
-                  : 'hover:bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <ShieldCheck className="w-4 h-4 text-amber-500" />
-                <span>অ্যাডমিন কনসোল</span>
-              </div>
-              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400">
-                Admin
-              </span>
-            </button>
-          )}
-
           {/* বাংলা মন্তব্য: নিজের Gmail দিয়ে বানানো ফ্রি AI কী যোগ করে দৈনিক লিমিট বাড়ানোর ট্যাব (#65-এর ফিচার, নতুন ডিজাইনে ফেরত) */}
           <button
             type="button"
@@ -439,22 +508,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="flex items-center gap-3">
               <Zap className="w-4 h-4 text-amber-500" />
               <span>{t.boostLimit}</span>
-            </div>
-            {isGuest && <Lock className="w-3 h-3 text-slate-400" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSelectTab('user-settings')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors cursor-pointer ${
-              activeTab === 'user-settings'
-                ? 'bg-slate-200/60 dark:bg-slate-800 text-slate-900 dark:text-white font-medium'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Settings className="w-4 h-4 text-slate-500" />
-              <span>{t.settings}</span>
             </div>
             {isGuest && <Lock className="w-3 h-3 text-slate-400" />}
           </button>
@@ -546,41 +599,224 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
 
               <div className="space-y-0.5">
-                <div className="px-2 py-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <button
+                  type="button"
+                  data-testid="sidebar-recent-chats-toggle"
+                  aria-expanded={!recentChatsHidden}
+                  onClick={toggleRecentChatsHidden}
+                  className="w-full px-2 py-1 rounded-md flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                >
                   <span className="inline-flex items-center gap-1.5">
-                    <MessageSquare className="w-3 h-3 text-cyan-500" />
+                    {recentChatsHidden ? (
+                      <ChevronRight className="w-3 h-3 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-3 h-3 shrink-0" />
+                    )}
+                    <MessageSquare className="w-3 h-3 text-cyan-500 shrink-0" />
                     <span>{t.recentChats}</span>
                   </span>
-                  <span className="font-mono tabular-nums">{allRecentSessions.length}</span>
-                </div>
+                  <span className="inline-flex items-center gap-1.5 shrink-0">
+                    <span className="font-mono tabular-nums">{allRecentSessions.length}</span>
+                    <span className="text-[9px] font-medium normal-case text-slate-400">
+                      {recentChatsHidden ? 'Show' : 'Hide'}
+                    </span>
+                  </span>
+                </button>
 
-                {allRecentSessions.length === 0 ? (
-                  <div className="mx-1 px-3 py-2.5 rounded-xl border border-dashed border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 text-[11px] text-slate-500 dark:text-slate-400">
-                    <p className="leading-relaxed">{t.emptySidebarHint}</p>
+                {!recentChatsHidden && (
+                  <div data-testid="sidebar-recent-chats-list" className="space-y-0.5">
+                    {allRecentSessions.length === 0 ? (
+                      <div className="mx-1 px-3 py-2.5 rounded-xl border border-dashed border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 text-[11px] text-slate-500 dark:text-slate-400">
+                        <p className="leading-relaxed">{t.emptySidebarHint}</p>
+                      </div>
+                    ) : (
+                      recentSessions.map((s) => renderSessionRow(s))
+                    )}
+                    {allRecentSessions.length > RECENT_CHATS_INITIAL && (
+                      <button
+                        type="button"
+                        data-testid="sidebar-show-all-chats"
+                        onClick={() => setShowAllRecent((v) => !v)}
+                        className="w-full px-3 py-1.5 text-left text-[11px] text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        {showAllRecent
+                          ? t.sidebarShowFewerChats
+                          : `${t.sidebarShowAllChats} (${allRecentSessions.length})`}
+                      </button>
+                    )}
                   </div>
-                ) : (
-                  recentSessions.map((s) => renderSessionRow(s))
-                )}
-                {allRecentSessions.length > RECENT_CHATS_INITIAL && (
-                  <button
-                    type="button"
-                    data-testid="sidebar-show-all-chats"
-                    onClick={() => setShowAllRecent((v) => !v)}
-                    className="w-full px-3 py-1.5 text-left text-[11px] text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
-                  >
-                    {showAllRecent
-                      ? t.sidebarShowFewerChats
-                      : `${t.sidebarShowAllChats} (${allRecentSessions.length})`}
-                  </button>
                 )}
               </div>
             </>
           )}
         </div>
 
-        {/* Streamlined Profile, Theme & Ops Console Footer */}
-        <div className="p-2.5 border-t border-slate-200/80 dark:border-slate-800/80 bg-white/40 dark:bg-slate-900/40 space-y-2">
-          <PlatformDownloadsCard variant="compact" />
+        {/* Streamlined Profile Popup, Theme & Account Footer */}
+        <div
+          ref={profileMenuRef}
+          className="relative p-2.5 border-t border-[var(--theme-admin-border)] bg-transparent space-y-2"
+        >
+          {/* User / Guest Profile Popup Menu (Shortcuts, Language, Admin Console, Settings, Get Apps & IDE) */}
+          {profileMenuOpen && (
+            <div
+              data-testid="sidebar-user-menu-popover"
+              role="menu"
+              aria-label="Account and quick controls"
+              className="absolute bottom-full left-2 right-2 mb-2 z-50 rounded-xl border theme-surface-strong shadow-xl p-2.5 space-y-2.5"
+            >
+              {/* Identity header */}
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--theme-admin-border)]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-7 h-7 rounded-full theme-btn-primary flex items-center justify-center text-xs font-semibold shrink-0">
+                    {isGuest ? 'G' : resolvedAvatar}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      {isGuest ? t.guestPreview : resolvedUserName}
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                      {isGuest ? 'Guest session' : authUser?.email || authUser?.plan || 'Pro'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setProfileMenuOpen(false)}
+                  aria-label="Close profile menu"
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Language & Local Language Hierarchy + Theme Switcher */}
+              <div className="space-y-2">
+                <div className="rounded-lg border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 p-2 space-y-1.5">
+                  <label
+                    htmlFor="sidebar-profile-language-select"
+                    className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                  >
+                    <Globe className="w-3 h-3 theme-accent-text shrink-0" />
+                    <span>{t.languageSelectLabel}</span>
+                  </label>
+                  <select
+                    id="sidebar-profile-language-select"
+                    data-testid="profile-menu-language-select"
+                    aria-label={t.languageSelectLabel}
+                    value={primaryLanguage}
+                    onChange={(e) => handlePrimaryLanguageChange(e.target.value as AppLanguage)}
+                    className="w-full px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[var(--theme-accent)] cursor-pointer"
+                  >
+                    {primaryLanguageOptions().map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                        {opt.description && opt.description !== opt.label
+                          ? ` · ${opt.description}`
+                          : ''}
+                      </option>
+                    ))}
+                  </select>
+
+                  {isBanglaActive && (
+                    <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800/80 space-y-1">
+                      <label
+                        htmlFor="sidebar-profile-local-language-select"
+                        className="block text-[10px] font-medium text-slate-500 dark:text-slate-400"
+                      >
+                        ↳ {t.banglaVariantLabel}
+                      </label>
+                      <select
+                        id="sidebar-profile-local-language-select"
+                        data-testid="profile-menu-local-language-select"
+                        aria-label={t.banglaVariantLabel}
+                        value={activeBanglaVariant}
+                        onChange={(e) =>
+                          handleBanglaVariantChange(e.target.value as BanglaVariantId)
+                        }
+                        className="w-full px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[var(--theme-accent)] cursor-pointer"
+                      >
+                        {banglaVariantOptions().map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                {/* Theme Picker moved cleanly inside profile popup */}
+                <div data-testid="profile-menu-theme-row">
+                  <ThemeControlPopover
+                    fullWidth
+                    align="left"
+                    placement="top"
+                    triggerLabel={t.themeShort}
+                    onOpenSettings={() => {
+                      setProfileMenuOpen(false);
+                      onSelectTab('user-settings');
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Admin Console & Settings actions */}
+              <div className="space-y-1">
+                {isAdminAccount && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="sidebar-admin-console-btn"
+                    onClick={() => {
+                      useAuthStore.setState({ currentRole: 'admin' });
+                      localStorage.setItem('supremeai_studio_user_role', 'admin');
+                      setProfileMenuOpen(false);
+                      onSelectTab('admin-overview');
+                    }}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                      activeTab.startsWith('admin-') || activeTab === 'admin-overview'
+                        ? 'bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-400 font-semibold'
+                        : 'hover:bg-amber-500/10 text-amber-700 dark:text-amber-400 font-medium'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span>অ্যাডমিন কনসোল</span>
+                    </span>
+                    <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20">
+                      Admin
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="profile-menu-settings-btn"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    onSelectTab('user-settings');
+                  }}
+                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                    activeTab === 'user-settings'
+                      ? 'bg-slate-200/70 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
+                      : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 font-medium'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Settings className="w-4 h-4 text-slate-500 shrink-0" />
+                    <span>{t.settings}</span>
+                  </span>
+                  {isGuest && <Lock className="w-3 h-3 text-slate-400" />}
+                </button>
+              </div>
+
+              {/* Get Apps & IDE Card inside popup */}
+              <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
+                <PlatformDownloadsCard variant="compact" />
+              </div>
+            </div>
+          )}
           {isGuest ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-1.5">
@@ -606,13 +842,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
                 </button>
                 <div className="flex items-center gap-1 shrink-0">
-                  <ThemeControlPopover
-                    compact
-                    align="left"
-                    placement="top"
-                    triggerLabel={t.themeShort}
-                    onOpenSettings={() => onSelectTab('user-settings')}
-                  />
+                  <button
+                    type="button"
+                    data-testid="sidebar-guest-menu-trigger"
+                    aria-expanded={profileMenuOpen}
+                    aria-label="Open quick menu"
+                    title="Theme, Language & Apps"
+                    onClick={() => setProfileMenuOpen((v) => !v)}
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  </button>
                   {inlineLoginOpen && (
                     <button
                       type="button"
@@ -698,12 +938,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           ) : (
             <>
-              {/* Slim Monthly Quota Mini-Bar */}
+              {/* Slim Monthly Quota Mini-Bar — redirects to Boost your limit (Free + Paid options) */}
               <button
                 type="button"
-                onClick={() => onSelectTab('user-billing')}
+                data-testid="sidebar-monthly-credits-btn"
+                onClick={() => onSelectTab('boost-limit')}
                 className="w-full text-left px-1 py-0.5 rounded-md hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors cursor-pointer space-y-1"
-                title={t.planUsage}
+                title={t.boostLimit}
               >
                 <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
                   <span>{t.monthlyCredits}</span>
@@ -721,38 +962,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
               </button>
 
-              {/* Clean Profile + Theme + Sign Out (Role & Language managed in User Settings) */}
+              {/* Clean Profile Trigger (opens Popup Menu with Theme, Language, Admin & Settings) + Sign Out */}
               <div className="flex items-center justify-between gap-1.5 pt-0.5">
-                <div
-                  onClick={() => onSelectTab('user-settings')}
-                  className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer group"
-                  title={t.settings}
+                <button
+                  type="button"
+                  data-testid="sidebar-user-menu-trigger"
+                  aria-haspopup="menu"
+                  aria-expanded={profileMenuOpen}
+                  onClick={() => setProfileMenuOpen((v) => !v)}
+                  className="flex items-center gap-2 min-w-0 flex-1 text-left px-1.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 cursor-pointer group transition-colors"
+                  title="Account menu, theme, language & settings"
                 >
-                  <div className="w-7 h-7 rounded-full bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 flex items-center justify-center text-xs font-semibold shrink-0">
-                    {authUser?.avatar || authUser?.name?.charAt(0)?.toUpperCase() || 'U'}
+                  <div className="w-7 h-7 rounded-full theme-btn-primary flex items-center justify-center text-xs font-semibold shrink-0">
+                    {resolvedAvatar}
                   </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate group-hover:text-[var(--theme-accent)] transition-colors">
-                      {authUser?.name || 'User'}
+                  <div className="min-w-0 flex-1">
+                    <div
+                      data-testid="sidebar-user-name"
+                      className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate group-hover:text-[var(--theme-accent)] transition-colors"
+                    >
+                      {resolvedUserName}
                     </div>
                     <div className="text-[10px] theme-accent-text font-medium truncate">
-                      {isAuthorizedAdminEmail(authUser?.email) || authUser?.isAdminEligible
-                        ? 'Admin · Enterprise'
-                        : authUser?.plan || 'Pro'}
+                      {isAdminAccount ? 'Admin · Enterprise' : authUser?.plan || 'Pro'}
                     </div>
                   </div>
-                </div>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  <ThemeControlPopover
-                    compact
-                    align="left"
-                    placement="top"
-                    triggerLabel={t.themeShort}
-                    onOpenSettings={() => onSelectTab('user-settings')}
+                  <ChevronUp
+                    className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
+                      profileMenuOpen ? 'rotate-180 text-slate-700 dark:text-slate-200' : ''
+                    }`}
                   />
+                </button>
 
-                  {onSignOut && (
+                {onSignOut && (
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={onSignOut}
@@ -762,8 +1005,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     >
                       <LogOut className="w-3.5 h-3.5" />
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             </>
           )}

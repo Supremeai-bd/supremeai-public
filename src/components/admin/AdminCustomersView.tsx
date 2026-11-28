@@ -1,11 +1,28 @@
-import React, { useState } from 'react';
-import { Search, Download, Plus, X, Edit2, Trash2, UserCheck } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Search, Download, Plus, X, Edit2, Trash2, UserCheck, BarChart3 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Cell,
+  CartesianGrid,
+} from 'recharts';
 import { CustomerRecord } from '../../types';
 import { PLAN_CATALOG, getPlanSpec } from '../../config/plans';
 import { useI18n } from '../../utils/i18n';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { guardAdminAction } from '../../utils/adminGuard';
+import {
+  ADMIN_AXIS_TICK,
+  ADMIN_AXIS_TICK_SM,
+  ADMIN_GRID_STROKE,
+  ADMIN_TOOLTIP_CURSOR,
+  AdminChartTooltip,
+} from './AdminChartTooltip';
 
 interface AdminCustomersViewProps {
   customers: CustomerRecord[];
@@ -30,7 +47,9 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
     'কাস্টমার রেকর্ড এখনো লাইভ সিঙ্ক হয়নি — localStorage ক্যাশ/ফলব্যাক ডেটা দেখানো হচ্ছে।'
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [tierFilter, setTierFilter] = useState<'all' | 'Paid' | 'Enterprise' | 'Free'>('all');
+  const [tierFilter, setTierFilter] = useState<'all' | 'Paid' | 'Pro' | 'Enterprise' | 'Free'>(
+    'all'
+  );
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'past_due' | 'suspended'>(
     'all'
   );
@@ -74,6 +93,66 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
   const freeCount = customers.filter((c) => c.tier === 'Free').length;
   const totalMRR = customers.reduce((acc, c) => acc + c.mrr, 0);
   const totalTokens = customers.reduce((acc, c) => acc + c.tokensUsed, 0);
+
+  // বাংলা মন্তব্য: কাস্টমার টিয়ার ও অ্যাকাউন্ট স্ট্যাটাস ডিস্ট্রিবিউশন — ক্লিক করলেই নিচের টেবিল ফিল্টার হয়।
+  const tierChartData = useMemo(
+    () => [
+      {
+        tier: 'Free' as const,
+        label: 'Free',
+        count: customers.filter((c) => c.tier === 'Free').length,
+        mrr: customers.filter((c) => c.tier === 'Free').reduce((sum, c) => sum + c.mrr, 0),
+        color: '#64748b',
+      },
+      {
+        tier: 'Pro' as const,
+        label: 'Pro',
+        count: customers.filter((c) => c.tier === 'Pro').length,
+        mrr: customers.filter((c) => c.tier === 'Pro').reduce((sum, c) => sum + c.mrr, 0),
+        color: '#2563eb',
+      },
+      {
+        tier: 'Enterprise' as const,
+        label: 'Enterprise',
+        count: customers.filter((c) => c.tier === 'Enterprise').length,
+        mrr: customers.filter((c) => c.tier === 'Enterprise').reduce((sum, c) => sum + c.mrr, 0),
+        color: '#9333ea',
+      },
+    ],
+    [customers]
+  );
+
+  const statusChartData = useMemo(
+    () => [
+      {
+        status: 'active' as const,
+        label: 'Active',
+        count: customers.filter((c) => c.status === 'active').length,
+        color: '#10b981',
+      },
+      {
+        status: 'past_due' as const,
+        label: 'Past Due',
+        count: customers.filter((c) => c.status === 'past_due').length,
+        color: '#f59e0b',
+      },
+      {
+        status: 'suspended' as const,
+        label: 'Suspended',
+        count: customers.filter((c) => c.status === 'suspended').length,
+        color: '#e11d48',
+      },
+    ],
+    [customers]
+  );
+
+  const toggleTierChartFilter = (tier: 'Free' | 'Pro' | 'Enterprise') => {
+    setTierFilter((prev) => (prev === tier ? 'all' : tier));
+  };
+
+  const toggleStatusChartFilter = (status: 'active' | 'past_due' | 'suspended') => {
+    setStatusFilter((prev) => (prev === status ? 'all' : status));
+  };
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -233,6 +312,215 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
             {(totalTokens / 1000000).toFixed(1)}M
           </div>
           <span className="text-[10px] text-slate-400">{t.tokensConsumedLabel}</span>
+        </div>
+      </div>
+
+      {/* Interactive Recharts Breakdown: Plan Tier & Account Status (Click bar to filter) */}
+      <div
+        data-testid="customers-visual-charts"
+        className="grid grid-cols-1 lg:grid-cols-2 gap-4"
+      >
+        <div className="p-4 rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <div>
+                <h2 className="text-xs font-bold text-slate-900 dark:text-white">
+                  Customers by Plan Tier
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Click any bar to filter directory by tier
+                </p>
+              </div>
+            </div>
+            {tierFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setTierFilter('all')}
+                className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+              >
+                Clear ({tierFilter})
+              </button>
+            )}
+          </div>
+
+          <div className="h-36 w-full">
+            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 144 }}>
+              <BarChart data={tierChartData} margin={{ top: 6, right: 10, left: -20, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tick={ADMIN_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tick={ADMIN_AXIS_TICK_SM}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={ADMIN_TOOLTIP_CURSOR}
+                  content={
+                    <AdminChartTooltip
+                      subtitleFormatter={(_l, items) => {
+                        const mrr = Number(items[0]?.payload?.mrr ?? 0);
+                        return `MRR: $${mrr.toLocaleString()}/mo`;
+                      }}
+                      valueFormatter={(val) => [`${Number(val ?? 0).toLocaleString()} accounts`, 'Customers']}
+                      footerHint="Click bar to filter tier"
+                    />
+                  }
+                />
+                <Bar
+                  dataKey="count"
+                  name="Customers"
+                  radius={[5, 5, 0, 0]}
+                  isAnimationActive={false}
+                  cursor="pointer"
+                  onClick={(entry) => {
+                    const tier = (entry?.payload as { tier?: 'Free' | 'Pro' | 'Enterprise' } | undefined)
+                      ?.tier;
+                    if (tier) toggleTierChartFilter(tier);
+                  }}
+                >
+                  {tierChartData.map((item) => (
+                    <Cell
+                      key={item.tier}
+                      fill={item.color}
+                      fillOpacity={tierFilter === 'all' || tierFilter === item.tier ? 1 : 0.3}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {tierChartData.map((item) => {
+              const active = tierFilter === item.tier;
+              return (
+                <button
+                  key={item.tier}
+                  type="button"
+                  data-testid={`customers-chart-tier-${item.tier}`}
+                  aria-pressed={active}
+                  onClick={() => toggleTierChartFilter(item.tier)}
+                  className={`px-2.5 py-1.5 rounded-lg border text-left cursor-pointer transition-colors ${
+                    active
+                      ? 'border-blue-600 dark:border-blue-400 bg-blue-50/70 dark:bg-blue-950/30'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600'
+                  }`}
+                >
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">{item.label}</div>
+                  <div className="text-xs font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {item.count} · ${item.mrr.toLocaleString()}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <div>
+                <h2 className="text-xs font-bold text-slate-900 dark:text-white">
+                  Account Health Distribution
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Click any status to filter active, past-due or suspended accounts
+                </p>
+              </div>
+            </div>
+            {statusFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('all')}
+                className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+              >
+                Clear ({statusFilter})
+              </button>
+            )}
+          </div>
+
+          <div className="h-36 w-full">
+            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 144 }}>
+              <BarChart data={statusChartData} margin={{ top: 6, right: 10, left: -20, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tick={ADMIN_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tick={ADMIN_AXIS_TICK_SM}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={ADMIN_TOOLTIP_CURSOR}
+                  content={
+                    <AdminChartTooltip
+                      valueFormatter={(val) => [`${Number(val ?? 0).toLocaleString()} accounts`, 'Status count']}
+                      footerHint="Click bar to filter status"
+                    />
+                  }
+                />
+                <Bar
+                  dataKey="count"
+                  name="Accounts"
+                  radius={[5, 5, 0, 0]}
+                  isAnimationActive={false}
+                  cursor="pointer"
+                  onClick={(entry) => {
+                    const st = (
+                      entry?.payload as { status?: 'active' | 'past_due' | 'suspended' } | undefined
+                    )?.status;
+                    if (st) toggleStatusChartFilter(st);
+                  }}
+                >
+                  {statusChartData.map((item) => (
+                    <Cell
+                      key={item.status}
+                      fill={item.color}
+                      fillOpacity={statusFilter === 'all' || statusFilter === item.status ? 1 : 0.3}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {statusChartData.map((item) => {
+              const active = statusFilter === item.status;
+              return (
+                <button
+                  key={item.status}
+                  type="button"
+                  data-testid={`customers-chart-status-${item.status}`}
+                  aria-pressed={active}
+                  onClick={() => toggleStatusChartFilter(item.status)}
+                  className={`px-2.5 py-1.5 rounded-lg border text-left cursor-pointer transition-colors ${
+                    active
+                      ? 'border-emerald-600 dark:border-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/30'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600'
+                  }`}
+                >
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">{item.label}</div>
+                  <div className="text-xs font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {item.count}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

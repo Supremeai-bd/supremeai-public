@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import {
   Database,
   GitCompare,
@@ -11,12 +11,29 @@ import {
   Check,
   FileCode2,
   X,
+  BarChart3,
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+} from 'recharts';
 import { SchemaParityTable } from '../../types';
 import { adminService } from '../../services/adminService';
 import { useI18n } from '../../utils/i18n';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
+import {
+  ADMIN_AXIS_TICK,
+  ADMIN_AXIS_TICK_SM,
+  ADMIN_GRID_STROKE,
+  ADMIN_TOOLTIP_CURSOR,
+  AdminChartTooltip,
+} from './AdminChartTooltip';
 
 interface TableDetailItem {
   name: string;
@@ -74,6 +91,25 @@ export const AdminSchemaParityView: React.FC<AdminSchemaParityViewProps> = ({
   const driftCount = tableList.filter((item) => item.driftDetected).length;
   const rlsCount = tableList.filter((item) => item.rlsEnabled).length;
   const rlsPercent = tableList.length > 0 ? Math.round((rlsCount / tableList.length) * 100) : 0;
+
+  // বাংলা মন্তব্য: Local, Staging ও Production কলাম সংখ্যার তুলনামূলক চার্ট — ক্লিক করলে টেবিল ইনস্পেক্টর খোলে।
+  const schemaChartData = useMemo(
+    () =>
+      tableList.map((row) => ({
+        name: row.name,
+        shortName: row.name.length > 14 ? `${row.name.slice(0, 12)}…` : row.name,
+        local: row.localColumns,
+        staging: row.stagingColumns,
+        prod: row.prodColumns,
+        driftDetected: row.driftDetected,
+      })),
+    [tableList]
+  );
+
+  const selectTableByName = (name: string) => {
+    const found = tableList.find((item) => item.name === name);
+    if (found) setSelectedTable(found);
+  };
 
   const handleSync = async () => {
     setSyncing(true);
@@ -207,6 +243,131 @@ export const AdminSchemaParityView: React.FC<AdminSchemaParityViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Interactive Recharts Environment Column Parity Comparison */}
+      {schemaChartData.length > 0 && (
+        <div
+          data-testid="schema-visual-chart"
+          className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+              <div>
+                <h2 className="text-xs font-bold text-slate-900 dark:text-white">
+                  Environment Column Parity (Local vs Staging vs Production)
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Click any table bar to inspect migration &amp; drift details
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 text-[10.5px] text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-xs bg-blue-600" /> Local
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-xs bg-amber-500" /> Staging
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-xs bg-emerald-500" /> Prod
+              </span>
+            </div>
+          </div>
+
+          <div className="h-44 w-full">
+            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 176 }}>
+              <BarChart data={schemaChartData} margin={{ top: 6, right: 12, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
+                <XAxis
+                  dataKey="shortName"
+                  tick={ADMIN_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tick={ADMIN_AXIS_TICK_SM}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={ADMIN_TOOLTIP_CURSOR}
+                  content={
+                    <AdminChartTooltip
+                      titleFormatter={(_l, items) =>
+                        String(items[0]?.payload?.name ?? items[0]?.payload?.shortName ?? 'Table')
+                      }
+                      valueFormatter={(val, name) => [`${Number(val ?? 0)} cols`, name || 'Columns']}
+                      footerHint="Click bar to inspect table schema"
+                    />
+                  }
+                />
+                <Bar
+                  dataKey="local"
+                  name="Local Cols"
+                  fill="#2563eb"
+                  radius={[4, 4, 0, 0]}
+                  isAnimationActive={false}
+                  cursor="pointer"
+                  onClick={(entry) => {
+                    const name = (entry?.payload as { name?: string } | undefined)?.name;
+                    if (name) selectTableByName(name);
+                  }}
+                />
+                <Bar
+                  dataKey="staging"
+                  name="Staging Cols"
+                  fill="#f59e0b"
+                  radius={[4, 4, 0, 0]}
+                  isAnimationActive={false}
+                  cursor="pointer"
+                  onClick={(entry) => {
+                    const name = (entry?.payload as { name?: string } | undefined)?.name;
+                    if (name) selectTableByName(name);
+                  }}
+                />
+                <Bar
+                  dataKey="prod"
+                  name="Prod Cols"
+                  fill="#10b981"
+                  radius={[4, 4, 0, 0]}
+                  isAnimationActive={false}
+                  cursor="pointer"
+                  onClick={(entry) => {
+                    const name = (entry?.payload as { name?: string } | undefined)?.name;
+                    if (name) selectTableByName(name);
+                  }}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {schemaChartData.map((row) => {
+              const active = selectedTable?.name === row.name;
+              return (
+                <button
+                  key={row.name}
+                  type="button"
+                  data-testid={`schema-chart-table-${row.name}`}
+                  aria-pressed={active}
+                  onClick={() => selectTableByName(row.name)}
+                  className={`px-2 py-1 rounded-md border text-[10.5px] font-mono tabular-nums cursor-pointer transition-colors ${
+                    active
+                      ? 'border-blue-600 dark:border-blue-400 bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300'
+                      : row.driftDetected
+                        ? 'border-rose-300 dark:border-rose-800 bg-rose-50/60 dark:bg-rose-950/20 text-rose-700 dark:text-rose-300'
+                        : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600'
+                  }`}
+                >
+                  {row.name} ({row.local}/{row.staging}/{row.prod})
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Interactive Schema Parity Visual Tree */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 overflow-hidden">

@@ -7,6 +7,7 @@ import { ThemeAppearanceControls } from './ThemeAppearanceControls';
 
 interface ThemeControlPopoverProps {
   compact?: boolean;
+  fullWidth?: boolean;
   onOpenSettings?: () => void;
   align?: 'left' | 'right';
   placement?: 'top' | 'bottom';
@@ -15,6 +16,7 @@ interface ThemeControlPopoverProps {
 
 export const ThemeControlPopover: React.FC<ThemeControlPopoverProps> = ({
   compact = false,
+  fullWidth = false,
   onOpenSettings,
   align = 'right',
   placement = 'bottom',
@@ -81,7 +83,7 @@ export const ThemeControlPopover: React.FC<ThemeControlPopoverProps> = ({
   const popoverNode =
     isOpen && typeof document !== 'undefined'
       ? createPortal(
-          <>
+          <div data-theme-popover-portal="true">
             <div className="fixed inset-0 z-[90]" onClick={() => setIsOpen(false)} />
             <div
               role="dialog"
@@ -119,13 +121,13 @@ export const ThemeControlPopover: React.FC<ThemeControlPopoverProps> = ({
                 </button>
               )}
             </div>
-          </>,
+          </div>,
           document.body
         )
       : null;
 
   return (
-    <div className="relative">
+    <div className={fullWidth ? 'relative w-full' : 'relative'}>
       <button
         ref={triggerRef}
         type="button"
@@ -134,27 +136,45 @@ export const ThemeControlPopover: React.FC<ThemeControlPopoverProps> = ({
         aria-expanded={isOpen}
         title={`Theme: ${activeThemeMeta.name} · Auto (${resolvedScheme}) — Click to switch`}
         className={
-          compact
-            ? `p-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 ${
+          fullWidth
+            ? `w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                 isOpen
                   ? 'theme-accent-active'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 hover:border-[var(--theme-accent)]'
               }`
-            : `inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium backdrop-blur-md border transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 ${
-                isOpen
-                  ? 'theme-accent-active'
-                  : 'bg-white/75 dark:bg-slate-900/75 border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
-              }`
+            : compact
+              ? `p-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  isOpen
+                    ? 'theme-accent-active'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                }`
+              : `inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium backdrop-blur-md border transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 ${
+                  isOpen
+                    ? 'theme-accent-active'
+                    : 'bg-white/75 dark:bg-slate-900/75 border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
+                }`
         }
       >
-        <TriggerIcon className="w-3.5 h-3.5 theme-accent-text shrink-0" />
-        {compact && triggerLabel ? (
-          <span className="text-[11px] font-medium truncate max-w-[96px]">{triggerLabel}</span>
-        ) : !compact ? (
-          <span className="hidden sm:inline">
-            {t.themeModeAuto}
-          </span>
-        ) : null}
+        {fullWidth ? (
+          <>
+            <span className="inline-flex items-center gap-2 min-w-0 truncate">
+              <TriggerIcon className="w-3.5 h-3.5 theme-accent-text shrink-0" />
+              <span className="truncate">{triggerLabel || t.themeShort}</span>
+            </span>
+            <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-[110px]">
+              {activeThemeMeta.name}
+            </span>
+          </>
+        ) : (
+          <>
+            <TriggerIcon className="w-3.5 h-3.5 theme-accent-text shrink-0" />
+            {compact && triggerLabel ? (
+              <span className="text-[11px] font-medium truncate max-w-[96px]">{triggerLabel}</span>
+            ) : !compact ? (
+              <span className="hidden sm:inline">{t.themeModeAuto}</span>
+            ) : null}
+          </>
+        )}
       </button>
 
       {popoverNode}

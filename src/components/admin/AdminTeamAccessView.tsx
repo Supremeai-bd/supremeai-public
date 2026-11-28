@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Crown, Mail, Search, ShieldCheck, UserX, Users } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useI18n } from '../../utils/i18n';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { guardAdminAction } from '../../utils/adminGuard';
@@ -11,6 +21,13 @@ import {
   type TeamRole,
   type TeamSummary,
 } from '../../services/adminTeamService';
+import {
+  ADMIN_AXIS_TICK,
+  ADMIN_AXIS_TICK_SM,
+  ADMIN_GRID_STROKE,
+  ADMIN_TOOLTIP_CURSOR,
+  AdminChartTooltip,
+} from './AdminChartTooltip';
 
 /**
  * বাংলা মন্তব্য: Team & Access — আসল Supabase ইউজার, রোল আর সাসপেন্ড।
@@ -37,6 +54,7 @@ export const AdminTeamAccessView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [segmentFilter, setSegmentFilter] = useState<'all' | 'admins' | 'active' | 'invited' | 'suspended'>('all');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<TeamRole>('user');
   const [inviting, setInviting] = useState(false);
@@ -68,9 +86,15 @@ export const AdminTeamAccessView: React.FC = () => {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return members;
-    return members.filter((m) => m.email.includes(q) || m.name.toLowerCase().includes(q));
-  }, [members, search]);
+    return members.filter((m) => {
+      if (segmentFilter === 'admins' && m.role !== 'admin') return false;
+      if (segmentFilter === 'active' && m.status !== 'active') return false;
+      if (segmentFilter === 'invited' && m.status !== 'invited') return false;
+      if (segmentFilter === 'suspended' && m.status !== 'suspended') return false;
+      if (!q) return true;
+      return m.email.includes(q) || m.name.toLowerCase().includes(q);
+    });
+  }, [members, search, segmentFilter]);
 
   const requestRoleChange = (member: TeamMember, role: TeamRole) => {
     if (role === member.role) return;
@@ -190,12 +214,145 @@ export const AdminTeamAccessView: React.FC = () => {
               {s.icon}
               <span>{s.label}</span>
             </div>
-            <div className="text-2xl font-semibold mt-1 text-slate-900 dark:text-white">
+            <div className="text-2xl font-semibold font-mono tabular-nums mt-1 text-slate-900 dark:text-white">
               {loading ? '—' : s.value}
             </div>
           </div>
         ))}
       </div>
+
+      {!loading && summary && (
+        <section
+          data-testid="team-visual-chart"
+          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-semibold text-slate-900 dark:text-white">
+                Access Role &amp; Account Status Distribution
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Click any segment to filter the member directory below
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'All', count: summary.total },
+                  { id: 'admins', label: t.teamStatAdmins, count: summary.admins },
+                  {
+                    id: 'active',
+                    label: t.teamStatusActive,
+                    count: members.filter((m) => m.status === 'active').length,
+                  },
+                  { id: 'invited', label: t.teamStatInvited, count: summary.invited },
+                  { id: 'suspended', label: t.teamStatSuspended, count: summary.suspended },
+                ] as const
+              ).map((seg) => (
+                <button
+                  key={seg.id}
+                  type="button"
+                  data-testid={`team-chart-filter-${seg.id}`}
+                  aria-pressed={segmentFilter === seg.id}
+                  onClick={() =>
+                    setSegmentFilter((prev) =>
+                      seg.id === 'all' ? 'all' : prev === seg.id ? 'all' : seg.id
+                    )
+                  }
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium font-mono tabular-nums cursor-pointer transition-colors ${
+                    segmentFilter === seg.id
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 font-semibold'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {seg.label} ({seg.count})
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="h-32 w-full min-w-0">
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              initialDimension={{ width: 520, height: 128 }}
+            >
+              <BarChart
+                data={[
+                  { key: 'admins', label: t.teamStatAdmins, value: summary.admins, color: '#6366f1' },
+                  {
+                    key: 'active',
+                    label: t.teamStatusActive,
+                    value: members.filter((m) => m.status === 'active').length,
+                    color: '#10b981',
+                  },
+                  { key: 'invited', label: t.teamStatInvited, value: summary.invited, color: '#0ea5e9' },
+                  {
+                    key: 'suspended',
+                    label: t.teamStatSuspended,
+                    value: summary.suspended,
+                    color: '#f43f5e',
+                  },
+                ]}
+                margin={{ top: 4, right: 12, left: -24, bottom: 0 }}
+              >
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                  stroke={ADMIN_GRID_STROKE}
+                />
+                <XAxis
+                  dataKey="label"
+                  tick={ADMIN_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tick={ADMIN_AXIS_TICK_SM}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={ADMIN_TOOLTIP_CURSOR}
+                  content={
+                    <AdminChartTooltip
+                      valueFormatter={(val) => [`${Number(val ?? 0).toLocaleString()} members`, 'Count']}
+                      footerHint="Click bar to filter segment"
+                    />
+                  }
+                />
+                <Bar
+                  dataKey="value"
+                  radius={[5, 5, 0, 0]}
+                  isAnimationActive={false}
+                  onClick={(barData) => {
+                    const key = (
+                      barData as unknown as {
+                        payload?: { key?: 'admins' | 'active' | 'invited' | 'suspended' };
+                      }
+                    )?.payload?.key;
+                    if (key) setSegmentFilter((prev) => (prev === key ? 'all' : key));
+                  }}
+                >
+                  {[
+                    { key: 'admins', color: '#6366f1' },
+                    { key: 'active', color: '#10b981' },
+                    { key: 'invited', color: '#0ea5e9' },
+                    { key: 'suspended', color: '#f43f5e' },
+                  ].map((entry) => (
+                    <Cell
+                      key={entry.key}
+                      cursor="pointer"
+                      fill={entry.color}
+                      fillOpacity={segmentFilter === 'all' || segmentFilter === entry.key ? 0.95 : 0.3}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+      )}
 
       <form
         onSubmit={handleInvite}

@@ -28,6 +28,7 @@ import { useI18n } from '../../utils/i18n';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { guardAdminAction } from '../../utils/adminGuard';
+import { ADMIN_SUBVIEW_EVENT, consumeAdminSubView } from '../../config/adminSections';
 
 interface AdminMcpTowerViewProps {
   services: McpTowerService[];
@@ -55,7 +56,31 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
     useControlCenterStore();
   const authUser = useAuthStore((s) => s.authUser);
 
-  const [towerTab, setTowerTab] = useState<'mesh' | 'tools' | 'models'>('mesh');
+  const [towerTab, setTowerTab] = useState<'mesh' | 'tools' | 'models'>(() => {
+    const requested = consumeAdminSubView('mcp-tower');
+    if (requested === 'tools' || requested === 'models' || requested === 'mesh') {
+      return requested;
+    }
+    return 'mesh';
+  });
+
+  useEffect(() => {
+    const onSubView = (e: Event) => {
+      const detail = (e as CustomEvent<{ tabId?: string; subViewId?: string }>).detail;
+      if (detail?.tabId === 'mcp-tower') {
+        if (
+          detail.subViewId === 'mesh' ||
+          detail.subViewId === 'tools' ||
+          detail.subViewId === 'models'
+        ) {
+          setTowerTab(detail.subViewId);
+        }
+        consumeAdminSubView('mcp-tower');
+      }
+    };
+    window.addEventListener(ADMIN_SUBVIEW_EVENT, onSubView);
+    return () => window.removeEventListener(ADMIN_SUBVIEW_EVENT, onSubView);
+  }, []);
   const [toolSearch, setToolSearch] = useState('');
   const [toolCategory, setToolCategory] = useState<string>('all');
   const [selectedToolName, setSelectedToolName] = useState<string>('status');

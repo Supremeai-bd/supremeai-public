@@ -200,4 +200,34 @@ describe('BoostLimitView — লিমিট বাড়ান ট্যাব'
     render(<BoostLimitView />);
     expect(await screen.findByTestId('boost-packages-unavailable')).toBeTruthy();
   });
+
+  it('shows Monthly Credits summary and switches cleanly between All, Totally Free Boost, and Paid Plans', async () => {
+    render(
+      <BoostLimitView
+        planTier="Pro"
+        currentTokensUsed={250000}
+        tokensLimit={1000000}
+      />
+    );
+    const summary = screen.getByTestId('boost-monthly-credits-summary');
+    expect(summary.textContent).toContain('Pro');
+    expect(summary.textContent).toContain('250K');
+    expect(summary.textContent).toContain('1.0M');
+
+    await screen.findByTestId('boost-package-p-growth');
+    expect(screen.getByTestId('boost-part-free')).toBeTruthy();
+    expect(screen.getByTestId('boost-part-paid')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('boost-mode-free'));
+    expect(screen.getByTestId('boost-part-free')).toBeTruthy();
+    expect(screen.queryByTestId('boost-part-paid')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('boost-mode-paid'));
+    expect(screen.queryByTestId('boost-part-free')).toBeNull();
+    expect(screen.getByTestId('boost-part-paid')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('boost-mode-all'));
+    expect(screen.getByTestId('boost-part-free')).toBeTruthy();
+    expect(screen.getByTestId('boost-part-paid')).toBeTruthy();
+  });
 });
