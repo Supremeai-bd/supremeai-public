@@ -52,6 +52,10 @@ interface BoostLimitViewProps {
   advanced?: React.ReactNode;
   /** Open the advanced section on first render (old `user-api-keys` deep links). */
   advancedOpen?: boolean;
+  /** Current user plan & monthly credits usage (shown when opened via Monthly Credits). */
+  planTier?: string;
+  currentTokensUsed?: number;
+  tokensLimit?: number;
   /**
    * Part 2 (paid): buy a plan or credit package that the admin configured in the DB.
    * Not passed → the paid cards are still shown, the button opens nothing.
@@ -67,17 +71,20 @@ const formatTokens = (n: number): string =>
       : `${n}`;
 
 /**
- * বাংলা মন্তব্য: "লিমিট বাড়ান" — নিজের Gmail দিয়ে বানানো ফ্রি AI কী যোগ করার ট্যাব (#65-এর ফিচার,
- * নতুন ডিজাইনে ফেরত)। ইউজারকে প্রোভাইডার বাছতে হয় না: কী পেস্ট করলেই ফরম্যাট দেখে নিজে চিনে নেয়,
- * সার্ভার যাচাই করে, তারপর দৈনিক বোনাস যোগ হয়। কাঁচা কী ব্রাউজারে কোথাও জমা থাকে না।
+ * বাংলা মন্তব্য: "লিমিট বাড়ান" — একই জায়গায় (১) একদম ফ্রি বুস্ট (নিজের Gmail ফ্রি AI কী যোগ করে
+ * দৈনিক বোনাস) এবং (২) পেইড প্ল্যান ও ক্রেডিট প্যাকেজ — দুটি অপশনই স্পষ্টভাবে থাকে।
  */
 export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
   isGuest = false,
   advanced,
   advancedOpen = false,
+  planTier,
+  currentTokensUsed,
+  tokensLimit,
   onBuyPackage,
 }) => {
   const [showAdvanced, setShowAdvanced] = useState(advancedOpen);
+  const [boostMode, setBoostMode] = useState<'all' | 'free' | 'paid'>('all');
   const { lang } = useI18n();
   const bn = lang === 'bn';
   const L = (bnText: string, enText: string) => (bn ? bnText : enText);
@@ -263,24 +270,33 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
     );
   }
 
+  const monthlyUsed = currentTokensUsed ?? 0;
+  const monthlyLimit = tokensLimit ?? 0;
+  const hasMonthlyQuota = typeof tokensLimit === 'number' && tokensLimit > 0;
+  const monthlyUsagePct = hasMonthlyQuota
+    ? Math.min(100, Math.round((monthlyUsed / Math.max(1, monthlyLimit)) * 100))
+    : 0;
+  const showFreeSection = boostMode === 'all' || boostMode === 'free';
+  const showPaidSection = boostMode === 'all' || boostMode === 'paid';
+
   return (
-    <div data-testid="boost-limit-view" className="max-w-4xl mx-auto p-4 sm:p-6 space-y-5">
-      {/* ১. হিরো: আজকের বোনাস ও সক্রিয় কী */}
-      <section className="rounded-2xl border border-amber-200/70 dark:border-amber-500/20 bg-gradient-to-br from-amber-50 via-white to-cyan-50 dark:from-amber-500/10 dark:via-slate-900 dark:to-cyan-500/10 p-5">
+    <div data-testid="boost-limit-view" className="max-w-4xl mx-auto p-4 sm:p-6 space-y-5 overflow-y-auto h-full">
+      {/* ১. হিরো: মাসিক ক্রেডিট, দৈনিক ফ্রি বোনাস ও ফ্রি/পেইড সুইচার */}
+      <section className="rounded-2xl border theme-admin-card p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
           <div className="space-y-1">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Zap className="w-5 h-5 text-amber-500" />
               {L('লিমিট বাড়ান', 'Boost your limit')}
             </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md">
+            <p className="text-xs text-slate-600 dark:text-slate-300 max-w-lg">
               {L(
-                'নিজের Gmail দিয়ে ফ্রি AI কী বানান, এখানে পেস্ট করুন। প্রতিটি বৈধ কী-তে প্রতিদিন বোনাস টোকেন যোগ হয়।',
-                'Create free AI keys with your own Gmail and paste them here. Every valid key adds bonus tokens every day.'
+                'একদম ফ্রি-তে নিজের Gmail AI কী যোগ করে দৈনিক বোনাস নিন অথবা প্রয়োজনমতো পেইড প্ল্যান ও ক্রেডিট প্যাক বেছে নিন।',
+                'Boost for free with your own Gmail AI keys for daily bonus tokens, or upgrade with paid plans and credit packages.'
               )}
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 shrink-0">
             <div className="text-right">
               <div className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 {L('দৈনিক বোনাস', 'Daily bonus')}
@@ -296,58 +312,123 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
               type="button"
               onClick={() => void loadData()}
               aria-label={L('রিফ্রেশ', 'Refresh')}
-              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              className="p-2 rounded-lg border theme-admin-subtle hover:border-[var(--theme-accent)] cursor-pointer transition-colors"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
-        <div className="mt-4">
+
+        {/* Monthly Credits & Plan Progress Bar (when opened from Monthly Credits or logged-in account) */}
+        {hasMonthlyQuota && (
+          <div
+            data-testid="boost-monthly-credits-summary"
+            className="rounded-xl border theme-admin-subtle p-3 space-y-1.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <span>{L('মাসিক ক্রেডিট ব্যবহার', 'Monthly Credits Usage')}</span>
+                {planTier && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--theme-accent-soft)] theme-accent-text">
+                    {planTier}
+                  </span>
+                )}
+              </span>
+              <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                {formatTokens(monthlyUsed)} / {formatTokens(monthlyLimit)} ({monthlyUsagePct}%)
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-slate-200/60 dark:bg-slate-800/70 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  monthlyUsagePct > 85 ? 'bg-amber-500' : 'bg-[var(--theme-accent)]'
+                }`}
+                style={{ width: `${monthlyUsagePct}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        <div>
           <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400 mb-1">
-            <span>{L('সক্রিয় কী', 'Active keys')}</span>
+            <span>{L('সক্রিয় ফ্রি কী', 'Active free keys')}</span>
             <span className="tabular-nums">
               {activeCount}/{MAX_ACTIVE_POOL_KEYS}
             </span>
           </div>
-          <div className="h-2 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+          <div className="h-2 rounded-full bg-slate-200/60 dark:bg-slate-800/70 overflow-hidden">
             <div
               className="h-full rounded-full bg-gradient-to-r from-amber-400 to-cyan-400 transition-all"
               style={{ width: `${progressPct}%` }}
             />
           </div>
         </div>
-      </section>
 
-      {/* Part 1 (Free / BYOK): পেইড প্ল্যানের আগে — নিজের ফ্রি কী দিয়ে লিমিট বাড়ানোর উৎসাহ */}
-      <section
-        data-testid="boost-part-free"
-        className="rounded-2xl border border-emerald-200 dark:border-emerald-500/25 bg-emerald-50/70 dark:bg-emerald-500/10 p-4 flex items-start gap-3"
-      >
-        <Gift className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-        <div className="space-y-0.5">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-            {L('ধাপ ১ · একদম ফ্রি', 'Step 1 · Totally free')}
-          </div>
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-            {L(
-              `টাকা ছাড়াই লিমিট বাড়ান — ২ মিনিটে একটা কী, প্রতিদিন +${formatTokens(firstBonus)} টোকেন`,
-              `Boost for free — one key in 2 minutes, +${formatTokens(firstBonus)} tokens every day`
-            )}
-          </h3>
-          <p className="text-xs text-slate-600 dark:text-slate-300">
-            {L(
-              'কার্ড লাগে না। নিজের Gmail দিয়ে নিচের যেকোনো প্রোভাইডারের ফ্রি কী নিন — যত বেশি কী, তত বেশি লিমিট।',
-              'No card needed. Grab a free key from any provider below with your Gmail — more keys, bigger limit.'
-            )}
-          </p>
+        {/* Free Boost vs Paid Plans Quick Filter */}
+        <div
+          data-testid="boost-mode-switcher"
+          role="tablist"
+          aria-label={L('বুস্ট অপশন বাছাই করুন', 'Choose boost option')}
+          className="flex flex-wrap items-center gap-1.5 pt-1"
+        >
+          {(
+            [
+              { id: 'all', label: L('সব অপশন (ফ্রি + পেইড)', 'All Options (Free + Paid)') },
+              { id: 'free', label: L('একদম ফ্রি বুস্ট', 'Totally Free Boost') },
+              { id: 'paid', label: L('পেইড প্ল্যান ও ক্রেডিট', 'Paid Plans & Credits') },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={boostMode === tab.id}
+              data-testid={`boost-mode-${tab.id}`}
+              onClick={() => setBoostMode(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                boostMode === tab.id
+                  ? 'theme-btn-primary'
+                  : 'border theme-admin-subtle hover:border-[var(--theme-accent)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </section>
 
-      {/* ২. একটাই বক্স: কী পেস্ট করুন — প্রোভাইডার নিজে থেকেই চেনা হবে */}
-      <form
-        onSubmit={handleSubmit}
-        className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4 sm:p-5 space-y-3"
-      >
+      {showFreeSection && (
+        <>
+          {/* Part 1 (Free / BYOK): পেইড প্ল্যানের আগে — নিজের ফ্রি কী দিয়ে লিমিট বাড়ানোর উৎসাহ */}
+          <section
+            data-testid="boost-part-free"
+            className="rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.08] backdrop-blur-sm p-4 flex items-start gap-3"
+          >
+            <Gift className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                {L('ধাপ ১ · একদম ফ্রি', 'Step 1 · Totally free')}
+              </div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                {L(
+                  `টাকা ছাড়াই লিমিট বাড়ান — ২ মিনিটে একটা কী, প্রতিদিন +${formatTokens(firstBonus)} টোকেন`,
+                  `Boost for free — one key in 2 minutes, +${formatTokens(firstBonus)} tokens every day`
+                )}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                {L(
+                  'কার্ড লাগে না। নিজের Gmail দিয়ে নিচের যেকোনো প্রোভাইডারের ফ্রি কী নিন — যত বেশি কী, তত বেশি লিমিট।',
+                  'No card needed. Grab a free key from any provider below with your Gmail — more keys, bigger limit.'
+                )}
+              </p>
+            </div>
+          </section>
+
+          {/* ২. একটাই বক্স: কী পেস্ট করুন — প্রোভাইডার নিজে থেকেই চেনা হবে */}
+          <form
+            onSubmit={handleSubmit}
+            className="rounded-2xl border theme-admin-card p-4 sm:p-5 space-y-3"
+          >
         <label
           htmlFor="boost-key-input"
           className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2"
@@ -477,8 +558,8 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
                 data-testid={`boost-provider-${m.id}`}
                 className={`rounded-xl border p-3 flex flex-col gap-2 transition-colors ${
                   selected
-                    ? 'border-cyan-400 bg-cyan-50/60 dark:bg-cyan-500/10'
-                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60'
+                    ? 'border-[var(--theme-accent)] bg-[var(--theme-accent-soft)]'
+                    : 'theme-admin-card'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -514,7 +595,7 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
                       rel="noopener noreferrer"
                       onClick={() => setTipsProviderId(m.id)}
                       data-testid={`boost-get-key-${m.id}`}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg theme-btn-primary hover:opacity-90"
                     >
                       {L('কী নিন', 'Get key')}
                       <ExternalLink className="w-3 h-3" />
@@ -590,7 +671,7 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
       </section>
 
       {/* ৪. আমার যোগ করা কী */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4 space-y-2">
+      <section className="rounded-2xl border theme-admin-card p-4 space-y-2">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
           {L('আমার যোগ করা কী', 'My added keys')}
         </h3>
@@ -657,9 +738,15 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
           </ul>
         )}
       </section>
+        </>
+      )}
 
       {/* Part 2 (Paid): প্ল্যান ও ক্রেডিট প্যাকেজ — নাম/ক্রেডিট/দাম অ্যাডমিন ড্যাশবোর্ড থেকে (DB) */}
-      <section data-testid="boost-part-paid" className="space-y-3">
+      {showPaidSection && (
+      <section
+        data-testid="boost-part-paid"
+        className="rounded-2xl border theme-admin-card p-4 sm:p-5 space-y-3"
+      >
         <div>
           <div className="text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-300">
             {L('ধাপ ২ · আরও দরকার?', 'Step 2 · Need more?')}
@@ -693,8 +780,8 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
                 data-testid={`boost-package-${pkg.id}`}
                 className={`rounded-xl border p-3.5 flex flex-col gap-2 ${
                   pkg.badge
-                    ? 'border-violet-300 dark:border-violet-500/40 bg-violet-50/60 dark:bg-violet-500/10'
-                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60'
+                    ? 'border-[var(--theme-accent)] bg-[var(--theme-accent-soft)]'
+                    : 'theme-admin-subtle'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -755,10 +842,11 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {advanced && (
         <section
-          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70"
+          className="rounded-2xl border theme-admin-card"
           data-testid="boost-advanced"
         >
           <button

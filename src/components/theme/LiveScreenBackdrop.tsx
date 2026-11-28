@@ -1709,7 +1709,10 @@ export const LiveScreenBackdrop: React.FC<LiveScreenBackdropProps> = ({
     if (!shouldAnimate || liveTheme !== 'cyber-studio') return;
     let timer: ReturnType<typeof setTimeout>;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter') {
+      if (
+        typeof e.key === 'string' &&
+        (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter')
+      ) {
         setKeyPulse((p) => p + 1);
         if (wavePathRef.current) {
           const qx = 300 + (mouseRef.current.nx - 0.5) * 40;

@@ -1,5 +1,15 @@
-import React, { useEffect, useState } from 'react';
-import { Route, ToggleLeft, ToggleRight, Cpu } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Route, ToggleLeft, ToggleRight, Cpu, BarChart3 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Cell,
+  CartesianGrid,
+} from 'recharts';
 import { LlmGatewayRoute, GatewayProviderLatency, ModelDetail } from '../../types';
 import { apiKeyService } from '../../services/apiKeyService';
 import { useI18n } from '../../utils/i18n';
@@ -7,6 +17,13 @@ import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { ModelMatrix } from '../ModelMatrix';
 import { ModelRouterOverrideCard } from './ModelRouterOverrideCard';
+import { ADMIN_SUBVIEW_EVENT, consumeAdminSubView } from '../../config/adminSections';
+import {
+  ADMIN_AXIS_TICK_SM,
+  ADMIN_GRID_STROKE,
+  ADMIN_TOOLTIP_CURSOR,
+  AdminChartTooltip,
+} from './AdminChartTooltip';
 
 interface AdminLlmGatewayViewProps {
   routes: LlmGatewayRoute[];
@@ -27,8 +44,27 @@ export const AdminLlmGatewayView: React.FC<AdminLlmGatewayViewProps> = ({
 }) => {
   const { t } = useI18n();
   // বাংলা মন্তব্য: আগে আলাদা models ট্যাবে থাকা ModelMatrix এখন এই গেটওয়ে ভিউর
-  // একটি সাব-ট্যাব হিসেবে মেরামত করা হয়েছে — Routes ও Model Matrix এর মধ্যে স্বচ্ছ স্বিচ্ছায় চলা যায়।
-  const [subview, setSubview] = useState<'routes' | 'matrix'>('routes');
+  // একটি সাব-সাব-ট্যাব হিসেবে মেরামত করা হয়েছে — All Tabs Map থেকেও সরাসরি খোলা যায়।
+  const [subview, setSubview] = useState<'routes' | 'matrix'>(() => {
+    const requested = consumeAdminSubView('llm-gateway');
+    return requested === 'matrix' || requested === 'routes' ? requested : 'routes';
+  });
+  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onSubView = (e: Event) => {
+      const detail = (e as CustomEvent<{ tabId: string; subViewId: string }>).detail;
+      if (
+        detail?.tabId === 'llm-gateway' &&
+        (detail.subViewId === 'routes' || detail.subViewId === 'matrix')
+      ) {
+        consumeAdminSubView('llm-gateway');
+        setSubview(detail.subViewId);
+      }
+    };
+    window.addEventListener(ADMIN_SUBVIEW_EVENT, onSubView);
+    return () => window.removeEventListener(ADMIN_SUBVIEW_EVENT, onSubView);
+  }, []);
   // বাংলা মন্তব্য: আগে onUpdatePrice প্রপ পাওয়া গেছে কিন্তু UI-তে ব্যবহার হয়নি।
   // এখন রিটেইল প্রাইস ভেতরে সরাসরি edit করার সুবিধা যুক্ত করা হচ্ছে —
   // বাটন ক্লিক করলেই PATCH /api/admin/llm-gateway/:id/price endpoint-তে পাঠানো হবে।
@@ -110,6 +146,50 @@ export const AdminLlmGatewayView: React.FC<AdminLlmGatewayViewProps> = ({
             providerLatencies.length
         )
       : null;
+
+  // বাংলা মন্তব্য: রাউট অনুযায়ী লাইভ RPM ও ল্যাটেন্সি চার্ট ডেটা — ক্লিক করলে নির্দিষ্ট রাউট ফোকাস হয়।
+  const routeChartData = useMemo(
+    () =>
+      routes.map((r) => {
+        const label = r.displayName || r.modelId;
+        return {
+          id: r.id,
+          name: label.length > 14 ? `${label.slice(0, 12)}…` : label,
+          fullName: label,
+          rpm: Number(r.requestsPerMin) || 0,
+          latencyMs: Number(r.currentLatencyMs) || 0,
+          failover: Boolean(r.autoFailoverActive),
+        };
+      }),
+    [routes]
+  );
+
+  const latencyChartData = useMemo(() => {
+    if (providerLatencies.length > 0) {
+      return providerLatencies.map((p) => {
+        const label = p.displayName || p.provider;
+        return {
+          id: p.provider,
+          name: label.length > 14 ? `${label.slice(0, 12)}…` : label,
+          latencyMs: Math.round(Number(p.avgLatencyMs) || 0),
+        };
+      });
+    }
+    return routeChartData.map((r) => ({
+      id: r.id,
+      name: r.name,
+      latencyMs: r.latencyMs,
+    }));
+  }, [providerLatencies, routeChartData]);
+
+  const visibleRoutes = useMemo(
+    () => (selectedRouteId ? routes.filter((r) => r.id === selectedRouteId) : routes),
+    [routes, selectedRouteId]
+  );
+
+  const toggleRouteSelection = (routeId: string) => {
+    setSelectedRouteId((prev) => (prev === routeId ? null : routeId));
+  };
 
   return (
     <div className="flex-1 overflow-y-auto px-6 py-8 max-w-6xl mx-auto space-y-8 text-slate-800 dark:text-slate-200">
@@ -212,11 +292,185 @@ export const AdminLlmGatewayView: React.FC<AdminLlmGatewayViewProps> = ({
         </div>
       </div>
 
+      {/* Interactive Recharts Gateway Telemetry: RPM & Latency */}
+      {(routeChartData.length > 0 || latencyChartData.length > 0) && (
+        <div
+          data-testid="gateway-visual-charts"
+          className="grid grid-cols-1 lg:grid-cols-2 gap-4"
+        >
+          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                <div>
+                  <h2 className="text-xs font-bold text-slate-900 dark:text-white">
+                    Gateway Traffic by Route (RPM)
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Click any route bar to isolate its routing &amp; pricing card
+                  </p>
+                </div>
+              </div>
+              {selectedRouteId && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedRouteId(null)}
+                  className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  Show all ({routes.length})
+                </button>
+              )}
+            </div>
+
+            <div className="h-40 w-full">
+              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 160 }}>
+                <BarChart data={routeChartData} margin={{ top: 6, right: 10, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    tick={ADMIN_AXIS_TICK_SM}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={ADMIN_AXIS_TICK_SM}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={ADMIN_TOOLTIP_CURSOR}
+                    content={
+                      <AdminChartTooltip
+                        titleFormatter={(_l, items) =>
+                          String(items[0]?.payload?.fullName ?? items[0]?.payload?.name ?? 'Route')
+                        }
+                        valueFormatter={(val) => [`${Number(val ?? 0).toLocaleString()} RPM`, 'Requests/min']}
+                        footerHint="Click bar to filter route"
+                      />
+                    }
+                  />
+                  <Bar
+                    dataKey="rpm"
+                    name="Requests/min"
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={false}
+                    cursor="pointer"
+                    onClick={(entry) => {
+                      const id = (entry?.payload as { id?: string } | undefined)?.id;
+                      if (id) toggleRouteSelection(id);
+                    }}
+                  >
+                    {routeChartData.map((r) => (
+                      <Cell
+                        key={r.id}
+                        fill={r.failover ? '#2563eb' : '#64748b'}
+                        fillOpacity={!selectedRouteId || selectedRouteId === r.id ? 1 : 0.3}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {routeChartData.map((r) => {
+                const active = selectedRouteId === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    data-testid={`gateway-chart-route-${r.id}`}
+                    aria-pressed={active}
+                    onClick={() => toggleRouteSelection(r.id)}
+                    className={`px-2 py-1 rounded-md border text-[10.5px] font-medium font-mono tabular-nums cursor-pointer transition-colors ${
+                      active
+                        ? 'border-blue-600 dark:border-blue-400 bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300'
+                        : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    {r.fullName}: {r.rpm} RPM
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 space-y-3">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <div>
+                <h2 className="text-xs font-bold text-slate-900 dark:text-white">
+                  Provider &amp; Route Latency (ms)
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {providerLatencies.length > 0
+                    ? 'Live gateway probe latency per provider'
+                    : 'Configured route response latency'}
+                </p>
+              </div>
+            </div>
+
+            <div className="h-40 w-full">
+              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 160 }}>
+                <BarChart data={latencyChartData} margin={{ top: 6, right: 10, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    tick={ADMIN_AXIS_TICK_SM}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={ADMIN_AXIS_TICK_SM}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={ADMIN_TOOLTIP_CURSOR}
+                    content={
+                      <AdminChartTooltip
+                        valueFormatter={(val) => [`${Number(val ?? 0).toLocaleString()} ms`, 'Latency']}
+                      />
+                    }
+                  />
+                  <Bar
+                    dataKey="latencyMs"
+                    name="Latency (ms)"
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={false}
+                  >
+                    {latencyChartData.map((item) => (
+                      <Cell
+                        key={item.id}
+                        fill={
+                          item.latencyMs > 1200
+                            ? '#e11d48'
+                            : item.latencyMs > 600
+                              ? '#f59e0b'
+                              : '#10b981'
+                        }
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Model Routes List */}
       <div className="space-y-4">
         <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
           <Route className="w-4 h-4 text-blue-600" />
           {t.activeRoutingPolicies}
+          {selectedRouteId && (
+            <span className="text-xs font-mono font-normal text-slate-500 dark:text-slate-400">
+              · filtered ({visibleRoutes.length})
+            </span>
+          )}
         </h2>
 
         {routes.length === 0 ? (
@@ -225,7 +479,7 @@ export const AdminLlmGatewayView: React.FC<AdminLlmGatewayViewProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {routes.map((route) => {
+            {visibleRoutes.map((route) => {
               const costIn = Number(route.costPer1MIn) || 0;
               const costOut = Number(route.costPer1MOut) || 0;
               const retailPrice = Number(route.customerPricePer1M) || 0;

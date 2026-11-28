@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, Gauge, Loader2, Users, Wallet } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useI18n } from '../../utils/i18n';
 import { adminWriteErrorMessage } from '../../utils/adminWriteError';
 import { toast } from '../../stores/useToastStore';
@@ -11,6 +21,13 @@ import {
   type FinOpsPatch,
   type FinOpsState,
 } from '../../services/adminFinOpsService';
+import {
+  ADMIN_AXIS_TICK,
+  ADMIN_AXIS_TICK_SM,
+  ADMIN_GRID_STROKE,
+  ADMIN_TOOLTIP_CURSOR,
+  AdminChartTooltip,
+} from './AdminChartTooltip';
 
 /**
  * বাংলা মন্তব্য: Admin → AI & Providers → Usage Limits (FinOps)।
@@ -236,14 +253,81 @@ export const AdminFinOpsView: React.FC = () => {
                 {usage.topUsers.length === 0 ? (
                   <p className="text-sm text-slate-500">{t.foNoUsage}</p>
                 ) : (
-                  <ul className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-                    {usage.topUsers.map((u) => (
-                      <li key={u.userId} className="flex justify-between py-1.5">
-                        <span className="font-mono text-xs truncate">{u.userId}</span>
-                        <span className="font-mono">{formatTokens(u.tokens)}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    <div
+                      data-testid="finops-visual-chart"
+                      className="h-36 w-full min-w-0 pt-2 border-t border-slate-100 dark:border-slate-800"
+                    >
+                      <ResponsiveContainer
+                        width="100%"
+                        height="100%"
+                        initialDimension={{ width: 520, height: 144 }}
+                      >
+                        <BarChart
+                          data={usage.topUsers.slice(0, 8).map((u, idx) => ({
+                            rank: `#${idx + 1}`,
+                            fullUser: u.userId,
+                            tokens: u.tokens,
+                          }))}
+                          margin={{ top: 6, right: 12, left: -10, bottom: 0 }}
+                        >
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            vertical={false}
+                            stroke={ADMIN_GRID_STROKE}
+                          />
+                          <XAxis
+                            dataKey="rank"
+                            tick={ADMIN_AXIS_TICK}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <YAxis
+                            tickFormatter={(v) => formatTokens(Number(v))}
+                            tick={ADMIN_AXIS_TICK_SM}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <Tooltip
+                            cursor={ADMIN_TOOLTIP_CURSOR}
+                            content={
+                              <AdminChartTooltip
+                                titleFormatter={(_l, items) => {
+                                  const first = items[0]?.payload as { fullUser?: string } | undefined;
+                                  return first?.fullUser ?? 'User';
+                                }}
+                                valueFormatter={(val) => [formatTokens(Number(val ?? 0)), 'Tokens today']}
+                              />
+                            }
+                          />
+                          <Bar dataKey="tokens" radius={[5, 5, 0, 0]} isAnimationActive={false}>
+                            {usage.topUsers.slice(0, 8).map((u) => {
+                              const pct =
+                                settings.userDailyTokens > 0
+                                  ? u.tokens / settings.userDailyTokens
+                                  : 0;
+                              return (
+                                <Cell
+                                  key={u.userId}
+                                  fill={
+                                    pct >= 0.9 ? '#f43f5e' : pct >= 0.7 ? '#f59e0b' : '#2563eb'
+                                  }
+                                />
+                              );
+                            })}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <ul className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                      {usage.topUsers.map((u) => (
+                        <li key={u.userId} className="flex justify-between py-1.5">
+                          <span className="font-mono text-xs truncate">{u.userId}</span>
+                          <span className="font-mono">{formatTokens(u.tokens)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
                 )}
               </>
             )}

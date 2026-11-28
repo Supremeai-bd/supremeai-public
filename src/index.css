@@ -8,13 +8,13 @@
 }
 
 :root {
-  --theme-accent: #0284c7;
-  --theme-accent-hover: #0369a1;
-  --theme-accent-soft: rgba(2, 132, 199, 0.12);
-  --theme-accent-ring: rgba(2, 132, 199, 0.36);
+  --theme-accent: #0369a1;
+  --theme-accent-hover: #075985;
+  --theme-accent-soft: rgba(3, 105, 161, 0.13);
+  --theme-accent-ring: rgba(3, 105, 161, 0.38);
   --theme-accent-contrast: #ffffff;
-  --theme-accent-gradient: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
-  --theme-accent-secondary: #2563eb;
+  --theme-accent-gradient: linear-gradient(135deg, #0369a1 0%, #1d4ed8 100%);
+  --theme-accent-secondary: #1d4ed8;
   --theme-surface-glass: rgba(244, 249, 255, 0.78);
   --theme-surface-strong: rgba(248, 252, 255, 0.92);
   --theme-surface-sidebar: rgba(238, 246, 253, 0.74);
@@ -32,17 +32,24 @@
   --theme-motion-speed: 1;
   --theme-gradient-duration: 18s;
   --theme-grid-duration: 6s;
-  --theme-chat-text: #081c33;
-  --theme-chat-text-secondary: #163554;
-  --theme-chat-text-muted: #3b5c7d;
+  --theme-chat-text: #0c3c6e;
+  --theme-chat-text-secondary: #15528a;
+  --theme-chat-text-muted: #26659e;
   --theme-chat-text-shadow: 0 1px 6px rgba(255, 255, 255, 0.55);
-  --theme-chat-user-bg: rgba(2, 132, 199, 0.035);
-  --theme-chat-user-border: rgba(2, 132, 199, 0.16);
-  --theme-chat-inline-code-bg: rgba(2, 132, 199, 0.12);
+  --theme-chat-user-bg: rgba(3, 105, 161, 0.045);
+  --theme-chat-user-border: rgba(3, 105, 161, 0.22);
+  --theme-chat-inline-code-bg: rgba(3, 105, 161, 0.12);
   --theme-chat-inline-code-text: #0369a1;
-  --theme-chat-blockquote-bg: rgba(2, 132, 199, 0.1);
-  --theme-chat-table-header-bg: rgba(2, 132, 199, 0.1);
-  --theme-chat-hover-bg: rgba(2, 132, 199, 0.1);
+  --theme-chat-blockquote-bg: rgba(3, 105, 161, 0.09);
+  --theme-chat-table-header-bg: rgba(3, 105, 161, 0.09);
+  --theme-chat-hover-bg: rgba(3, 105, 161, 0.09);
+  --theme-ui-text: #0c3c6e;
+  --theme-ui-text-secondary: #15528a;
+  --theme-ui-text-muted: #26659e;
+  --theme-admin-card: rgba(246, 250, 255, 0.2);
+  --theme-admin-card-subtle: rgba(235, 245, 255, 0.12);
+  --theme-admin-header: rgba(244, 249, 255, 0.18);
+  --theme-admin-border: rgba(3, 105, 161, 0.24);
 }
 
 .dark {
@@ -67,17 +74,24 @@
     transparent 50%,
     rgba(4, 10, 24, 0.55) 100%
   );
-  --theme-chat-text: #f0f9ff;
-  --theme-chat-text-secondary: #cfe8fa;
-  --theme-chat-text-muted: #94b8d6;
+  --theme-chat-text: #bae6fd;
+  --theme-chat-text-secondary: #7dd3fc;
+  --theme-chat-text-muted: #5cc2f5;
   --theme-chat-text-shadow: 0 1px 10px rgba(0, 0, 0, 0.78), 0 1px 2px rgba(0, 0, 0, 0.9);
-  --theme-chat-user-bg: rgba(56, 189, 248, 0.045);
-  --theme-chat-user-border: rgba(56, 189, 248, 0.18);
-  --theme-chat-inline-code-bg: rgba(15, 29, 54, 0.55);
+  --theme-chat-user-bg: rgba(56, 189, 248, 0.05);
+  --theme-chat-user-border: rgba(56, 189, 248, 0.24);
+  --theme-chat-inline-code-bg: rgba(15, 29, 54, 0.5);
   --theme-chat-inline-code-text: #7dd3fc;
-  --theme-chat-blockquote-bg: rgba(56, 189, 248, 0.12);
-  --theme-chat-table-header-bg: rgba(56, 189, 248, 0.12);
+  --theme-chat-blockquote-bg: rgba(56, 189, 248, 0.1);
+  --theme-chat-table-header-bg: rgba(56, 189, 248, 0.1);
   --theme-chat-hover-bg: rgba(56, 189, 248, 0.12);
+  --theme-ui-text: #bae6fd;
+  --theme-ui-text-secondary: #7dd3fc;
+  --theme-ui-text-muted: #5cc2f5;
+  --theme-admin-card: rgba(11, 22, 42, 0.24);
+  --theme-admin-card-subtle: rgba(15, 29, 54, 0.16);
+  --theme-admin-header: rgba(9, 18, 36, 0.22);
+  --theme-admin-border: rgba(56, 189, 248, 0.24);
 }
 
 html,
@@ -215,10 +229,11 @@ html.theme-transitioning *::after {
 }
 
 .theme-sidebar-surface {
-  background-color: var(--theme-surface-sidebar);
-  border-color: var(--theme-surface-border);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  background-color: color-mix(in srgb, var(--theme-surface-sidebar) 36%, transparent);
+  border-color: var(--theme-admin-border);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--theme-ui-text);
 }
 
 .theme-input-surface {
@@ -226,6 +241,131 @@ html.theme-transitioning *::after {
   border-color: var(--theme-surface-border);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
+}
+
+/* Seamless Ultra-Transparent Glass Surfaces — Matches Chat Tab Airy Continuity */
+.theme-admin-header {
+  background-color: var(--theme-admin-header);
+  border-color: var(--theme-admin-border);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--theme-ui-text);
+}
+
+.theme-admin-card {
+  background-color: var(--theme-admin-card);
+  border-color: var(--theme-admin-border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--theme-ui-text);
+}
+
+.theme-admin-subtle {
+  background-color: var(--theme-admin-card-subtle);
+  border-color: var(--theme-admin-border);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: var(--theme-ui-text);
+}
+
+/* High-Visibility Frosted Glass Chart Tooltips (Paired with .theme-ink-scope) */
+.theme-chart-tooltip {
+  background-color: var(--theme-surface-strong);
+  border: 1px solid var(--theme-accent-ring);
+  box-shadow:
+    0 14px 32px -8px rgba(15, 23, 42, 0.28),
+    0 0 0 1px var(--theme-admin-border);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  color: var(--theme-ui-text);
+}
+
+.dark .theme-chart-tooltip {
+  box-shadow:
+    0 16px 36px -6px rgba(2, 6, 23, 0.56),
+    0 0 0 1px var(--theme-admin-border);
+}
+
+/* Harmonize neutral black/white Tailwind text into each theme's rich colored ink */
+.theme-ink-scope,
+.admin-theme-scope {
+  color: var(--theme-ui-text);
+}
+
+.theme-ink-scope .text-slate-900,
+.theme-ink-scope .text-slate-800,
+.admin-theme-scope .text-slate-900,
+.admin-theme-scope .text-slate-800,
+.dark .theme-ink-scope .dark\:text-slate-100,
+.dark .admin-theme-scope .dark\:text-slate-100,
+.dark .theme-ink-scope .dark\:text-white:not(.theme-btn-primary):not(.bg-rose-600):not(.bg-blue-600):not(.bg-emerald-600):not(.bg-amber-600):not(.bg-cyan-600),
+.dark .admin-theme-scope .dark\:text-white:not(.theme-btn-primary):not(.bg-rose-600):not(.bg-blue-600):not(.bg-emerald-600):not(.bg-amber-600):not(.bg-cyan-600) {
+  color: var(--theme-ui-text);
+}
+
+.theme-ink-scope .text-slate-700,
+.theme-ink-scope .text-slate-600,
+.admin-theme-scope .text-slate-700,
+.admin-theme-scope .text-slate-600,
+.dark .theme-ink-scope .dark\:text-slate-200,
+.dark .theme-ink-scope .dark\:text-slate-300,
+.dark .admin-theme-scope .dark\:text-slate-200,
+.dark .admin-theme-scope .dark\:text-slate-300 {
+  color: var(--theme-ui-text-secondary);
+}
+
+.theme-ink-scope .text-slate-500,
+.theme-ink-scope .text-slate-400,
+.admin-theme-scope .text-slate-500,
+.admin-theme-scope .text-slate-400,
+.dark .theme-ink-scope .dark\:text-slate-400,
+.dark .theme-ink-scope .dark\:text-slate-500,
+.dark .admin-theme-scope .dark\:text-slate-400,
+.dark .admin-theme-scope .dark\:text-slate-500 {
+  color: var(--theme-ui-text-muted);
+}
+
+.admin-theme-scope {
+  background-color: transparent;
+}
+
+/* Make opaque outer admin pages transparent so the live theme backdrop flows seamlessly */
+.admin-theme-scope .bg-\[\#f6f8fb\],
+.admin-theme-scope .bg-slate-50.overflow-y-auto,
+.admin-theme-scope .bg-slate-50\/50.overflow-y-auto,
+.dark .admin-theme-scope .dark\:bg-slate-950.overflow-y-auto,
+.dark .admin-theme-scope .dark\:bg-\[\#080b11\] {
+  background-color: transparent !important;
+}
+
+/* Turn opaque admin sub-tab cards & inner boxes into ultra-transparent theme glass */
+.admin-theme-scope section.bg-white,
+.admin-theme-scope article.bg-white,
+.admin-theme-scope div.bg-white.border,
+.admin-theme-scope div.bg-white.rounded-xl,
+.admin-theme-scope div.bg-white.rounded-2xl,
+.admin-theme-scope div.bg-slate-50.border,
+.admin-theme-scope div.bg-slate-50.rounded-xl,
+.admin-theme-scope div.bg-slate-50\/80.border {
+  background-color: var(--theme-admin-card);
+  border-color: var(--theme-admin-border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.dark .admin-theme-scope section.dark\:bg-slate-900,
+.dark .admin-theme-scope article.dark\:bg-slate-900,
+.dark .admin-theme-scope div.dark\:bg-slate-900.border,
+.dark .admin-theme-scope div.dark\:bg-slate-900.rounded-xl,
+.dark .admin-theme-scope div.dark\:bg-slate-900.rounded-2xl,
+.dark .admin-theme-scope div.dark\:bg-slate-900\/80,
+.dark .admin-theme-scope div.dark\:bg-slate-900\/60,
+.dark .admin-theme-scope div.dark\:bg-slate-950.rounded-xl,
+.dark .admin-theme-scope div.dark\:bg-slate-950.rounded-2xl {
+  background-color: var(--theme-admin-card);
+  border-color: var(--theme-admin-border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 /* Transparent Chat Message Surfaces & Theme-Adaptive Contrast Text */

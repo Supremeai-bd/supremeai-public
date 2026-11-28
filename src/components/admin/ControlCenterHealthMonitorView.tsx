@@ -31,6 +31,11 @@ import { ControlCenterSafetyBar } from './ControlCenterSafetyGateModal';
 import type { McpServiceHealthMetric } from '../../types/controlCenter';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useControlCenterDomainSource } from '../../hooks/useControlCenterDomainSource';
+import {
+  ADMIN_AXIS_TICK,
+  ADMIN_LINE_CURSOR,
+  AdminChartTooltip,
+} from './AdminChartTooltip';
 
 export const ControlCenterHealthMonitorView: React.FC = () => {
   // বাংলা মন্তব্য: হেলথ স্ন্যাপশট লাইভ /api/admin/control-plane/service-health থেকে
@@ -525,16 +530,15 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
                           <stop stopColor="#2563eb" stopOpacity={0} />
                         </linearGradient>
                       </defs>
-                      <XAxis dataKey="ts" stroke="#94a3b8" fontSize={11} tickLine={false} />
-                      <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} unit="ms" />
+                      <XAxis dataKey="ts" stroke="var(--theme-ui-text-muted)" tick={ADMIN_AXIS_TICK} tickLine={false} />
+                      <YAxis stroke="var(--theme-ui-text-muted)" tick={ADMIN_AXIS_TICK} tickLine={false} unit="ms" />
                       <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0f172a',
-                          borderColor: '#334155',
-                          borderRadius: '0.5rem',
-                          fontSize: '12px',
-                          color: '#f8fafc',
-                        }}
+                        cursor={ADMIN_LINE_CURSOR}
+                        content={
+                          <AdminChartTooltip
+                            valueFormatter={(val, name) => [`${Number(val ?? 0).toLocaleString()} ms`, name || 'Latency']}
+                          />
+                        }
                       />
                       <Area
                         type="monotone"
@@ -573,22 +577,21 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
                 {(healthSnapshot?.hostHistory?.length || 0) > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={healthSnapshot?.hostHistory || []}>
-                      <XAxis dataKey="ts" stroke="#94a3b8" fontSize={11} tickLine={false} />
+                      <XAxis dataKey="ts" stroke="var(--theme-ui-text-muted)" tick={ADMIN_AXIS_TICK} tickLine={false} />
                       <YAxis
-                        stroke="#94a3b8"
-                        fontSize={11}
+                        stroke="var(--theme-ui-text-muted)"
+                        tick={ADMIN_AXIS_TICK}
                         tickLine={false}
                         domain={[0, 100]}
                         unit="%"
                       />
                       <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0f172a',
-                          borderColor: '#334155',
-                          borderRadius: '0.5rem',
-                          fontSize: '12px',
-                          color: '#f8fafc',
-                        }}
+                        cursor={ADMIN_LINE_CURSOR}
+                        content={
+                          <AdminChartTooltip
+                            valueFormatter={(val, name) => [`${Number(val ?? 0).toFixed(1)}%`, name || 'Utilization']}
+                          />
+                        }
                       />
                       <Line
                         type="monotone"
@@ -794,16 +797,15 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
               <div className="h-44 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={activeSelectedService.history || []}>
-                    <XAxis dataKey="ts" stroke="#94a3b8" fontSize={11} tickLine={false} />
-                    <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} unit="ms" />
+                    <XAxis dataKey="ts" stroke="var(--theme-ui-text-muted)" tick={ADMIN_AXIS_TICK} tickLine={false} />
+                    <YAxis stroke="var(--theme-ui-text-muted)" tick={ADMIN_AXIS_TICK} tickLine={false} unit="ms" />
                     <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0f172a',
-                        borderColor: '#334155',
-                        borderRadius: '0.5rem',
-                        fontSize: '12px',
-                        color: '#f8fafc',
-                      }}
+                      cursor={ADMIN_LINE_CURSOR}
+                      content={
+                        <AdminChartTooltip
+                          valueFormatter={(val, name) => [`${Number(val ?? 0).toLocaleString()} ms`, name || 'Latency']}
+                        />
+                      }
                     />
                     <Line
                       type="monotone"

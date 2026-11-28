@@ -63,6 +63,7 @@ interface AuthState {
   setIsTwoFactorModalOpen: (open: boolean) => void;
   setIsAdminAuthModalOpen: (open: boolean) => void;
   revokeTrustedBrowser: () => void;
+  updateAuthUserProfile: (patch: Partial<Pick<AuthUser, 'name' | 'avatar'>>) => void;
   impersonateCustomer: (customer: CustomerRecord) => void;
   exitImpersonation: () => void;
 }
@@ -471,6 +472,33 @@ export const useAuthStore = create<AuthState>((set, get) => {
         'Trusted Device Revoked',
         'Next time you switch to Admin, 2-step verification will be required.'
       );
+    },
+
+    // বাংলা মন্তব্য: সেটিংস থেকে ইউজারনেম পরিবর্তন করলে authUser ও localStorage একসাথে আপডেট হয়,
+    // ফলে বাঁ-পাশের সাইডবার ও গ্রিটিং সাথে সাথে নতুন নাম দেখায়।
+    updateAuthUserProfile: (patch) => {
+      const current = get().authUser;
+      if (!current) return;
+      const nextName =
+        typeof patch.name === 'string' && patch.name.trim() ? patch.name.trim() : current.name;
+      const nextAvatar =
+        patch.avatar !== undefined
+          ? patch.avatar
+          : !current.avatar || current.avatar.length <= 2
+            ? nextName.charAt(0).toUpperCase()
+            : current.avatar;
+      if (nextName === current.name && nextAvatar === current.avatar) return;
+      const updatedUser: AuthUser = {
+        ...current,
+        name: nextName,
+        avatar: nextAvatar,
+      };
+      try {
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(updatedUser));
+      } catch {
+        // Ignore storage quota errors
+      }
+      set({ authUser: updatedUser });
     },
 
     impersonateCustomer: (customer: CustomerRecord) => {

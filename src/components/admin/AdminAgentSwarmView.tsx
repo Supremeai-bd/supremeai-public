@@ -1,11 +1,28 @@
-import React, { useState } from 'react';
-import { Bot, Play, Pause, Terminal, Minus, Plus } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Bot, Play, Pause, Terminal, Minus, Plus, BarChart3 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Cell,
+  CartesianGrid,
+} from 'recharts';
 import { SwarmWorker } from '../../types';
 import { toast } from '../../stores/useToastStore';
 import { useI18n } from '../../utils/i18n';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { guardAdminAction } from '../../utils/adminGuard';
+import {
+  ADMIN_AXIS_TICK,
+  ADMIN_AXIS_TICK_SM,
+  ADMIN_GRID_STROKE,
+  ADMIN_TOOLTIP_CURSOR,
+  AdminChartTooltip,
+} from './AdminChartTooltip';
 
 interface AdminAgentSwarmViewProps {
   workers: SwarmWorker[];
@@ -56,6 +73,35 @@ export const AdminAgentSwarmView: React.FC<AdminAgentSwarmViewProps> = ({
         )
       : '0.0';
   const totalMemoryMb = workers.reduce((acc, w) => acc + (Number(w.memoryMb) || 0), 0);
+  const [chartMetric, setChartMetric] = useState<'processed' | 'success' | 'cpu'>('processed');
+
+  // বাংলা মন্তব্য: ওয়ার্কারদের টাস্ক/সাফল্যের হার/CPU তুলনা — যেকোনো বারে ক্লিক করলে সেই ওয়ার্কার ইনস্পেক্টর ওপেন হয়।
+  const workerChartData = useMemo(
+    () =>
+      workers.map((w) => ({
+        id: w.id,
+        name: w.name.length > 16 ? `${w.name.slice(0, 14)}…` : w.name,
+        fullName: w.name,
+        processed: Number(w.processedCount) || 0,
+        success: Number(w.successRate) || 0,
+        cpu: Number(w.cpuPercent) || 0,
+        status: w.status,
+        color:
+          w.status === 'active'
+            ? '#10b981'
+            : w.status === 'paused'
+              ? '#f59e0b'
+              : '#e11d48',
+      })),
+    [workers]
+  );
+
+  const metricLabel =
+    chartMetric === 'processed'
+      ? 'Tasks Processed'
+      : chartMetric === 'success'
+        ? 'Success Rate (%)'
+        : 'CPU Usage (%)';
 
   // বাংলা মন্তব্য: গ্লোবাল Pause/Resume আগে ফেইক ছিল — এখন সব ওয়ার্কারের আসল
   // toggle endpoint (POST /api/admin/swarm/:id/toggle) ডাকে সবাই একসাথে প্রতিক্রিয় করা হচ্ছে।
@@ -164,6 +210,132 @@ export const AdminAgentSwarmView: React.FC<AdminAgentSwarmViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Interactive Recharts Worker Telemetry Chart (Click any worker bar to inspect) */}
+      {workers.length > 0 && (
+        <div
+          data-testid="swarm-visual-chart"
+          className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+              <div>
+                <h2 className="text-xs font-bold text-slate-900 dark:text-white">
+                  Worker Telemetry Comparison ({metricLabel})
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Click any worker bar to inspect live stdout logs &amp; concurrency controls
+                </p>
+              </div>
+            </div>
+
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden text-[11px]">
+              {(
+                [
+                  { id: 'processed', label: 'Tasks' },
+                  { id: 'success', label: 'Success %' },
+                  { id: 'cpu', label: 'CPU %' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  data-testid={`swarm-metric-${m.id}`}
+                  aria-pressed={chartMetric === m.id}
+                  onClick={() => setChartMetric(m.id)}
+                  className={`px-2.5 py-1 font-medium cursor-pointer transition-colors ${
+                    chartMetric === m.id
+                      ? 'theme-btn-primary'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-[var(--theme-accent-soft)]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="h-44 w-full">
+            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 176 }}>
+              <BarChart data={workerChartData} margin={{ top: 6, right: 12, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
+                <XAxis
+                  dataKey="name"
+                  tick={ADMIN_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tick={ADMIN_AXIS_TICK_SM}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={ADMIN_TOOLTIP_CURSOR}
+                  content={
+                    <AdminChartTooltip
+                      valueFormatter={(val, name) => [
+                        chartMetric === 'success' || chartMetric === 'cpu'
+                          ? `${Number(val ?? 0)}%`
+                          : Number(val ?? 0).toLocaleString(),
+                        name || metricLabel,
+                      ]}
+                      footerHint="Click bar to inspect worker"
+                    />
+                  }
+                />
+                <Bar
+                  dataKey={chartMetric}
+                  name={metricLabel}
+                  radius={[5, 5, 0, 0]}
+                  isAnimationActive={false}
+                  cursor="pointer"
+                  onClick={(entry) => {
+                    const id = (entry?.payload as { id?: string } | undefined)?.id;
+                    if (id) setSelectedWorkerId(id);
+                  }}
+                >
+                  {workerChartData.map((w) => (
+                    <Cell
+                      key={w.id}
+                      fill={w.color}
+                      fillOpacity={!selectedWorker || selectedWorker.id === w.id ? 1 : 0.4}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {workerChartData.map((w) => {
+              const active = selectedWorker?.id === w.id;
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  data-testid={`swarm-chart-worker-${w.id}`}
+                  aria-pressed={active}
+                  onClick={() => setSelectedWorkerId(w.id)}
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer transition-colors ${
+                    active
+                      ? 'border-purple-600 dark:border-purple-400 bg-purple-50 dark:bg-purple-950/30 text-purple-700 dark:text-purple-300'
+                      : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600'
+                  }`}
+                >
+                  {w.fullName}{' '}
+                  <span className="font-mono tabular-nums text-[10px] opacity-80">
+                    ({w[chartMetric]}
+                    {chartMetric === 'processed' ? '' : '%'})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Workers Grid & Inspector */}
       {workers.length === 0 ? (

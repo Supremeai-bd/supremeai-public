@@ -6,6 +6,7 @@ import {
   getThemeChatTokens,
   getThemeSurfaces,
   getThemeTokens,
+  getThemeUiTokens,
   LIVE_THEMES,
   MOTION_SPEED_MULTIPLIER,
   type DomThemeMotionOptions,
@@ -197,6 +198,15 @@ export const applyThemeToDom = (
   root.style.setProperty('--theme-chat-blockquote-bg', chatTokens.blockquoteBg);
   root.style.setProperty('--theme-chat-table-header-bg', chatTokens.tableHeaderBg);
   root.style.setProperty('--theme-chat-hover-bg', chatTokens.hoverBg);
+
+  const uiTokens = getThemeUiTokens(liveTheme, resolvedScheme, surfaceTone);
+  root.style.setProperty('--theme-ui-text', uiTokens.uiTextPrimary);
+  root.style.setProperty('--theme-ui-text-secondary', uiTokens.uiTextSecondary);
+  root.style.setProperty('--theme-ui-text-muted', uiTokens.uiTextMuted);
+  root.style.setProperty('--theme-admin-card', uiTokens.adminCard);
+  root.style.setProperty('--theme-admin-card-subtle', uiTokens.adminCardSubtle);
+  root.style.setProperty('--theme-admin-header', uiTokens.adminHeader);
+  root.style.setProperty('--theme-admin-border', uiTokens.adminBorder);
 
   // Inject backdrop gradients & animation speeds directly onto :root
   root.style.setProperty('--theme-backdrop-base', backdropConfig.baseGradient[resolvedScheme]);

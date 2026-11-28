@@ -32,7 +32,7 @@ export const GuestOnboardingCard: React.FC<GuestOnboardingCardProps> = ({
   useEffect(() => {
     if (!visible) return undefined;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (typeof e.key === 'string' && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
         setDismissed(true);
       }
     };

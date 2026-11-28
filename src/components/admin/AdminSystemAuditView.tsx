@@ -25,9 +25,16 @@ import { federationFindings, buildMarkdownAuditReport, surfaces } from '../../da
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { AdminTowerAuditPanel } from './AdminTowerAuditPanel';
+import { ADMIN_SUBVIEW_EVENT, consumeAdminSubView } from '../../config/adminSections';
 
 interface AdminSystemAuditViewProps {
   auditRecords: SystemAuditRecord[];
+}
+
+type AuditSubTab = 'trail' | 'federation' | 'tower-audit';
+
+function isAuditSubTab(value: string | null): value is AuditSubTab {
+  return value === 'trail' || value === 'federation' || value === 'tower-audit';
 }
 
 export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ auditRecords }) => {
@@ -39,7 +46,22 @@ export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ audi
     'audit',
     'অডিট রেকর্ড এখনো লাইভ সিঙ্ক হয়নি — localStorage ক্যাশ দেখানো হচ্ছে; Federation সাব-ট্যাব স্ট্যাটিক ডেমো (src/data/mcpAuditData)।'
   );
-  const [activeTab, setActiveTab] = useState<'trail' | 'federation' | 'tower-audit'>('trail');
+  const [activeTab, setActiveTab] = useState<AuditSubTab>(() => {
+    const requested = consumeAdminSubView('system-audit');
+    return isAuditSubTab(requested) ? requested : 'trail';
+  });
+
+  useEffect(() => {
+    const onSubView = (e: Event) => {
+      const detail = (e as CustomEvent<{ tabId: string; subViewId: string }>).detail;
+      if (detail?.tabId === 'system-audit' && isAuditSubTab(detail.subViewId)) {
+        consumeAdminSubView('system-audit');
+        setActiveTab(detail.subViewId);
+      }
+    };
+    window.addEventListener(ADMIN_SUBVIEW_EVENT, onSubView);
+    return () => window.removeEventListener(ADMIN_SUBVIEW_EVENT, onSubView);
+  }, []);
   const [searchTerm, setSearchTerm] = useState('');
   const latestGithubCommit = useControlCenterStore((s) => s.latestGithubCommit);
   const loadOverview = useControlCenterStore((s) => s.loadOverview);

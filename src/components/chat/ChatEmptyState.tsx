@@ -34,7 +34,7 @@ export const ChatEmptyState: React.FC<ChatEmptyStateProps> = ({
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout>;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key.length === 1 || e.key === 'Backspace') {
+      if (typeof e.key === 'string' && (e.key.length === 1 || e.key === 'Backspace')) {
         setIsKeyPulse(true);
         clearTimeout(timeout);
         timeout = setTimeout(() => setIsKeyPulse(false), 260);
