@@ -31,15 +31,23 @@ const BENGALI_CHAR_RE = /[\u0980-\u09FF]/;
 const TECH_OR_CODE_QUERY_RE =
   /\b(ai|llm|agent|model|framework|library|sdk|api|python|rust|typescript|javascript|react|nextjs|vite|tauri|supabase|cloudflare|docker|kubernetes|database|sql|vector|rag|mcp|github|open[\s-]?source|benchmark|compiler|algorithm|security|architecture)\b/i;
 
+const HTML_ENTITY_MAP: Record<string, string> = {
+  nbsp: ' ',
+  quot: '"',
+  '#39': "'",
+  apos: "'",
+  lt: '<',
+  gt: '>',
+  amp: '&',
+};
+
 function stripHtmlTags(raw: string): string {
   return String(raw || '')
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
+    .replace(/&(nbsp|quot|#39|apos|lt|gt|amp);/gi, (_, entity: string) => {
+      return HTML_ENTITY_MAP[entity.toLowerCase()] ?? '';
+    })
     .replace(/\s+/g, ' ')
     .trim();
 }

@@ -204,7 +204,7 @@ export function parseDelimitedTableSummary(raw: string, delimiter: ',' | '\t'): 
     mdLines.push(`Numeric Column Stats:\n${colStats.join('\n')}`);
   }
   if (previewRows.length > 0) {
-    const safeCell = (s: string) => s.replace(/\|/g, '\\|').slice(0, 80);
+    const safeCell = (s: string) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').slice(0, 80);
     mdLines.push('');
     mdLines.push(`| ${headers.map(safeCell).join(' | ')} |`);
     mdLines.push(`| ${headers.map(() => '---').join(' | ')} |`);

@@ -26,13 +26,13 @@ describe('Cloudflare Edge /api/research/deep multi-hop handler', () => {
 
   it('synthesizes multi-source research report using injected fetchImpl with zero live network calls', async () => {
     const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('wikipedia.org')) {
+      const host = new URL(String(input)).hostname;
+      if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) {
         return Response.json({
           query: { search: [{ title: 'WebAssembly', snippet: 'Portable binary-code format.' }] },
         });
       }
-      if (url.includes('export.arxiv.org')) {
+      if (host === 'export.arxiv.org') {
         return new Response(
           '<feed><entry><id>https://arxiv.org/abs/2401.12345</id><title>WASM Sandboxing</title><summary>Zero-cost isolation.</summary></entry></feed>',
           { status: 200 }
@@ -61,6 +61,11 @@ describe('Cloudflare Edge /api/research/deep multi-hop handler', () => {
     };
     expect(data.source).toBe('edge-deep-research-multihop');
     expect(data.total_sources).toBeGreaterThanOrEqual(2);
-    expect(data.report.sources.some((s) => s.url.includes('arxiv.org'))).toBe(true);
+    expect(
+      data.report.sources.some((s) => {
+        const host = new URL(s.url).hostname;
+        return host === 'arxiv.org' || host.endsWith('.arxiv.org');
+      })
+    ).toBe(true);
   });
 });

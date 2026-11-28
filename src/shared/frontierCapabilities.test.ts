@@ -39,8 +39,9 @@ describe('Multi-Hop Deep Research Engine', () => {
 
   it('gathers parallel sources from Wikipedia EN/BN, arXiv, HN, GitHub, DDG and crawls excerpts', async () => {
     const mockFetch: typeof fetch = vi.fn(async (input) => {
-      const url = String(input);
-      if (url.includes('en.wikipedia.org')) {
+      const parsed = new URL(String(input));
+      const host = parsed.hostname;
+      if (host === 'en.wikipedia.org') {
         return Response.json({
           query: {
             search: [
@@ -49,20 +50,20 @@ describe('Multi-Hop Deep Research Engine', () => {
           },
         });
       }
-      if (url.includes('bn.wikipedia.org')) {
+      if (host === 'bn.wikipedia.org') {
         return Response.json({
           query: {
             search: [{ title: 'কৃত্রিম বুদ্ধিমত্তা', snippet: 'আধুনিক এআই প্রযুক্তি।' }],
           },
         });
       }
-      if (url.includes('export.arxiv.org')) {
+      if (host === 'export.arxiv.org') {
         return new Response(
           `<feed><entry><id>http://arxiv.org/abs/2501.00001</id><title>Autonomous Agent Benchmarks</title><summary>Empirical study of tool calling.</summary></entry></feed>`,
           { status: 200 }
         );
       }
-      if (url.includes('hn.algolia.com')) {
+      if (host === 'hn.algolia.com') {
         return Response.json({
           hits: [
             {
@@ -75,7 +76,7 @@ describe('Multi-Hop Deep Research Engine', () => {
           ],
         });
       }
-      if (url.includes('api.github.com/search/repositories')) {
+      if (host === 'api.github.com' && parsed.pathname === '/search/repositories') {
         return Response.json({
           items: [
             {
@@ -88,7 +89,7 @@ describe('Multi-Hop Deep Research Engine', () => {
           ],
         });
       }
-      if (url.includes('api.duckduckgo.com')) {
+      if (host === 'api.duckduckgo.com') {
         return Response.json({
           Heading: 'Agentic AI',
           AbstractText: 'Agentic AI executes multi-step workflows.',
