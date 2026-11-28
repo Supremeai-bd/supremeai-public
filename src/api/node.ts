@@ -19,6 +19,9 @@ export interface MountApiOptions {
   api?: Hono<ApiEnv>;
   fetchGatewayJson?: ApiDeps['fetchGatewayJson'];
   getPlatformConfig?: ApiDeps['getPlatformConfig'];
+  verifyAdminWebRequest?: ApiDeps['verifyAdminWebRequest'];
+  resolveWebCallerEmail?: ApiDeps['resolveWebCallerEmail'];
+  recordWebAudit?: ApiDeps['recordWebAudit'];
   /** ডিফল্ট `process.env` — হ্যান্ডলার `readEnv()` দিয়ে পড়ে। */
   env?: ApiBindings;
 }
@@ -30,6 +33,9 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
     createApiApp({
       fetchGatewayJson: options.fetchGatewayJson ?? (async () => null),
       getPlatformConfig: options.getPlatformConfig,
+      verifyAdminWebRequest: options.verifyAdminWebRequest,
+      resolveWebCallerEmail: options.resolveWebCallerEmail,
+      recordWebAudit: options.recordWebAudit,
     });
   const env = options.env ?? (process.env as ApiBindings);
   const paths = listApiPaths(api);

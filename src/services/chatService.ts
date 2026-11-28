@@ -389,6 +389,9 @@ export const chatService = {
                 ? false
                 : Boolean(runConfig.enableSearchGrounding),
             response_mime_type: runConfig.responseMimeType,
+            ...(typeof runConfig.moaVerify === 'boolean'
+              ? { moa_verify: runConfig.moaVerify }
+              : {}),
             ...(runConfig.responseMimeType === 'application/json' &&
             schemaCheck.valid &&
             schemaCheck.parsed

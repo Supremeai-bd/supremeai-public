@@ -183,6 +183,8 @@ interface ChatState {
     extraAttachments?: ChatAttachment[],
     precomputedIntent?: IntentOrchestrationResult
   ) => Promise<void>;
+  regenerateMessage: (assistantMessageId: string) => Promise<void>;
+  editAndResendMessage: (userMessageId: string, newText: string) => Promise<void>;
   appendVoiceTurn: (userText: string, assistantText: string, voiceName?: string) => void;
   stopStreaming: () => void;
   clearInferenceError: () => void;
@@ -394,6 +396,80 @@ export const useChatStore = create<ChatState>((set, get) => {
 
       toast.success('Session Branched', `Created new branch "${newBranch.title}".`);
       return newBranch.id;
+    },
+
+    regenerateMessage: async (assistantMessageId: string) => {
+      const { sessions, activeSessionId, isStreaming } = get();
+      if (isStreaming) return;
+      const current = sessions.find((s) => s.id === activeSessionId);
+      if (!current) return;
+      const targetIdx = current.messages.findIndex((m) => m.id === assistantMessageId);
+      if (targetIdx <= 0) return;
+
+      let userIdx = -1;
+      for (let i = targetIdx - 1; i >= 0; i--) {
+        if (current.messages[i].role === 'user') {
+          userIdx = i;
+          break;
+        }
+      }
+      if (userIdx === -1) return;
+
+      const userMsg = current.messages[userIdx];
+      const msgAttachments = getMessageAttachments(userMsg);
+      const truncated = current.messages.slice(0, userIdx);
+
+      const updatedSessions = sessions.map((s) =>
+        s.id === activeSessionId ? { ...s, messages: truncated, updatedAt: Date.now() } : s
+      );
+      persistSessionsSafely(updatedSessions);
+      set({
+        sessions: updatedSessions,
+        inferenceError: null,
+        inferenceErrorMeta: null,
+      });
+
+      await get().sendMessage(
+        userMsg.content,
+        msgAttachments[0],
+        useCustomerStore.getState().knowledgeDocs,
+        Boolean(current.messages[targetIdx]?.researchReport),
+        msgAttachments.length > 0 ? msgAttachments : undefined
+      );
+    },
+
+    editAndResendMessage: async (userMessageId: string, newText: string) => {
+      const cleanText = newText.trim();
+      const { sessions, activeSessionId, isStreaming } = get();
+      if (isStreaming || !cleanText) return;
+      const current = sessions.find((s) => s.id === activeSessionId);
+      if (!current) return;
+      const userIdx = current.messages.findIndex(
+        (m) => m.id === userMessageId && m.role === 'user'
+      );
+      if (userIdx === -1) return;
+
+      const originalMsg = current.messages[userIdx];
+      const msgAttachments = getMessageAttachments(originalMsg);
+      const truncated = current.messages.slice(0, userIdx);
+
+      const updatedSessions = sessions.map((s) =>
+        s.id === activeSessionId ? { ...s, messages: truncated, updatedAt: Date.now() } : s
+      );
+      persistSessionsSafely(updatedSessions);
+      set({
+        sessions: updatedSessions,
+        inferenceError: null,
+        inferenceErrorMeta: null,
+      });
+
+      await get().sendMessage(
+        cleanText,
+        msgAttachments[0],
+        useCustomerStore.getState().knowledgeDocs,
+        undefined,
+        msgAttachments.length > 0 ? msgAttachments : undefined
+      );
     },
 
     clearCurrentThread: () => {

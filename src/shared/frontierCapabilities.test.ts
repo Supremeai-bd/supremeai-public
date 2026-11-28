@@ -282,4 +282,25 @@ describe('Mixture-of-Agents (MoA) Critic Verifier', () => {
       refinedByCritic: true,
     });
   });
+
+  it('injects extractedText for Office/spreadsheet attachments in Node buildGeminiPartsFromMessage', async () => {
+    const { buildGeminiPartsFromMessage } = await import('../server/geminiVision');
+    const parts = buildGeminiPartsFromMessage({
+      role: 'user',
+      content: 'Summarize Q4 sheet',
+      attachment: {
+        name: 'q4-revenue.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        data: 'data:application/octet-stream;base64,UEsDBBQAAAA=',
+        extractedText: '[xl/worksheets/sheet1.xml]\nQuarter | Revenue\nQ4 | 145000',
+      },
+    });
+
+    expect(parts).toHaveLength(2);
+    expect(parts[0]).toEqual({ text: 'Summarize Q4 sheet' });
+    expect((parts[1] as { text?: string }).text).toContain(
+      '[ATTACHED DOCUMENT/DATASET: q4-revenue.xlsx'
+    );
+    expect((parts[1] as { text?: string }).text).toContain('Q4 | 145000');
+  });
 });

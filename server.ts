@@ -29,7 +29,6 @@ import { registerBillingRoutes } from './src/server/routes/billing';
 import { registerGitOauthRoutes } from './src/server/routes/gitOauth';
 import { registerMediaRoutes } from './src/server/routes/media';
 import { registerAuthRoutes } from './src/server/routes/auth';
-import { registerFeedbackRoutes } from './src/server/routes/feedback';
 import { mountApiOnExpress } from './src/api/node';
 import { createGatewayCatalogFetcher } from './src/server/routes/telemetry';
 import { registerStreamRoutes } from './src/server/routes/stream';
@@ -155,6 +154,8 @@ async function startServer() {
   mountApiOnExpress(app, {
     fetchGatewayJson: (p, t) => fetchGatewayJson(p, t),
     getPlatformConfig: () => ({ ...platformConfig, featureFlags: runtimeFeatureFlags }),
+    recordWebAudit: (actor, action, resource, details) =>
+      recordAudit(actor, action, resource, details),
   });
   app.use(express.json({ limit: '15mb' }));
 
@@ -311,12 +312,6 @@ async function startServer() {
     setRefreshTokenCookie,
     setAdminSessionCookie,
     resolveRbacUserProfile,
-    recordAudit,
-  });
-
-  registerFeedbackRoutes(app, {
-    verifyAdminAuthorization,
-    resolveAuthenticatedEmail,
     recordAudit,
   });
 

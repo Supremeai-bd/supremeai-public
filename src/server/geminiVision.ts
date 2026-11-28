@@ -29,6 +29,7 @@ export interface ChatAttachment {
   data: string;
   mimeType?: string;
   name?: string;
+  extractedText?: string;
 }
 
 /** OpenAI-style content part (`{type:'text'}` / `{type:'image_url'}`) as sent by any client. */
@@ -305,9 +306,22 @@ export function buildGeminiPartsFromMessage(msg: MaybeMessage): Part[] {
 
   const existingText = extractTextFromMessageContent(msg?.content);
   for (const att of rawAttachments) {
-    if (!att || typeof att.data !== 'string' || att.data.length === 0) continue;
+    if (!att) continue;
     const mime = String(att.mimeType || 'application/octet-stream');
     const name = String(att.name || 'attachment');
+    if (typeof att.extractedText === 'string' && att.extractedText.trim()) {
+      if (
+        !existingText.includes(`[ATTACHED FILE: ${name}]`) &&
+        !existingText.includes(`[ATTACHED DOCUMENT/DATASET: ${name}]`) &&
+        !existingText.includes(`[Attached Document: ${name}`)
+      ) {
+        parts.push({
+          text: `[ATTACHED DOCUMENT/DATASET: ${name} (${mime})]\n${att.extractedText.trim().slice(0, 16000)}`,
+        });
+      }
+      if (!mime.toLowerCase().startsWith('image/')) continue;
+    }
+    if (typeof att.data !== 'string' || att.data.length === 0) continue;
     if (isTextReadableMimeOrFilename(mime, name)) {
       if (
         !existingText.includes(`[ATTACHED FILE: ${name}]`) &&

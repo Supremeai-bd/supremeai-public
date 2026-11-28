@@ -69,6 +69,58 @@ export interface BrowserAgentEvent {
   status: 'ok' | 'pending' | 'error';
 }
 
+export interface ArtifactVersionSnapshot {
+  id: string;
+  versionNumber: number;
+  label: string;
+  code: string;
+  lang: string;
+  projectTitle?: string;
+  projectRuntime?: ProjectRuntime;
+  projectEntryFile?: string;
+  projectFiles?: VirtualProjectFile[];
+  createdAt: number;
+}
+
+const MAX_ARTIFACT_VERSIONS = 12;
+
+function pushArtifactSnapshot(
+  existing: ArtifactVersionSnapshot[],
+  candidate: Omit<ArtifactVersionSnapshot, 'id' | 'versionNumber' | 'createdAt'>
+): { versions: ArtifactVersionSnapshot[]; activeId: string } {
+  const cleanCode = candidate.code.trim();
+  const hasProject = Boolean(candidate.projectFiles && candidate.projectFiles.length > 0);
+  if (!cleanCode && !hasProject) {
+    return {
+      versions: existing,
+      activeId: existing[existing.length - 1]?.id || '',
+    };
+  }
+  const last = existing[existing.length - 1];
+  const sameFiles =
+    hasProject &&
+    last?.projectFiles &&
+    last.projectFiles.length === candidate.projectFiles!.length &&
+    last.projectFiles.every(
+      (f, idx) =>
+        f.path === candidate.projectFiles![idx].path &&
+        f.content === candidate.projectFiles![idx].content
+    );
+  if (last && ((!hasProject && !last.projectFiles && last.code === candidate.code && last.lang === candidate.lang) || sameFiles)) {
+    return { versions: existing, activeId: last.id };
+  }
+  const nextNum = (last?.versionNumber || 0) + 1;
+  const id = `aver_${Date.now()}_v${nextNum}`;
+  const created: ArtifactVersionSnapshot = {
+    ...candidate,
+    id,
+    versionNumber: nextNum,
+    createdAt: Date.now(),
+  };
+  const nextList = [...existing, created].slice(-MAX_ARTIFACT_VERSIONS);
+  return { versions: nextList, activeId: id };
+}
+
 export interface BrowserTabSession {
   id: string;
   url: string;
@@ -302,6 +354,8 @@ interface WorkspaceState {
   // Automatic Live Artifact Sync (v0 / Claude Artifacts-style streaming)
   liveArtifactSync: boolean;
   isArtifactStreaming: boolean;
+  artifactVersions: ArtifactVersionSnapshot[];
+  activeArtifactVersionId: string;
 
   // Terminal Stream State (disabled by default to avoid interrupting typing)
   isAgentStreamEnabled: boolean;
@@ -373,6 +427,11 @@ interface WorkspaceState {
   setLiveArtifactSync: (enabled: boolean) => void;
   toggleLiveArtifactSync: () => void;
   setArtifactStreaming: (streaming: boolean) => void;
+  recordArtifactVersion: (
+    snapshot: Omit<ArtifactVersionSnapshot, 'id' | 'versionNumber' | 'createdAt'>
+  ) => void;
+  selectArtifactVersion: (versionId: string) => void;
+  clearArtifactVersions: () => void;
   updatePreviewCode: (code: string, lang?: string) => void;
   acceptPreviewDiff: () => void;
   revertPreviewDiff: () => void;
@@ -460,6 +519,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   liveArtifactSync: loadLiveArtifactSyncPref(),
   isArtifactStreaming: false,
+  artifactVersions: [],
+  activeArtifactVersionId: '',
 
   isAgentStreamEnabled: false,
 
@@ -566,26 +627,38 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return;
     }
 
-    set((s) => ({
-      previousPreviewCode:
-        captureDiffBaseline && s.previewCode && s.previewCode !== code
-          ? s.previewCode
-          : s.previousPreviewCode,
-      previewCode: code,
-      previewLang: cleanLang,
-      previewTitle: `${String(cleanLang || 'code').toUpperCase()} Buffer`,
-      mermaidGraphSource: cleanLang === 'mermaid' ? code : s.mermaidGraphSource,
-      isArtifactStreaming: !isFinal,
-      ...(autoOpenDock
-        ? {
-            isDockOpen: true,
-            activeDockTab:
-              cleanLang === 'mermaid' && s.activeDockTab === 'graph'
-                ? ('graph' as const)
-                : ('preview' as const),
-          }
-        : {}),
-    }));
+    set((s) => {
+      const nextTitle = `${String(cleanLang || 'code').toUpperCase()} Buffer`;
+      const snap = isFinal
+        ? pushArtifactSnapshot(s.artifactVersions, {
+            label: nextTitle,
+            code,
+            lang: cleanLang,
+          })
+        : { versions: s.artifactVersions, activeId: s.activeArtifactVersionId };
+      return {
+        previousPreviewCode:
+          captureDiffBaseline && s.previewCode && s.previewCode !== code
+            ? s.previewCode
+            : s.previousPreviewCode,
+        previewCode: code,
+        previewLang: cleanLang,
+        previewTitle: nextTitle,
+        mermaidGraphSource: cleanLang === 'mermaid' ? code : s.mermaidGraphSource,
+        isArtifactStreaming: !isFinal,
+        artifactVersions: snap.versions,
+        activeArtifactVersionId: snap.activeId,
+        ...(autoOpenDock
+          ? {
+              isDockOpen: true,
+              activeDockTab:
+                cleanLang === 'mermaid' && s.activeDockTab === 'graph'
+                  ? ('graph' as const)
+                  : ('preview' as const),
+            }
+          : {}),
+      };
+    });
   },
 
   syncVirtualProject: (project, options = {}) => {
@@ -601,6 +674,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const nextActivePath = keepActive
         ? s.activeProjectFilePath
         : entry?.path || project.files[0]?.path || '';
+      const snap = isFinal
+        ? pushArtifactSnapshot(s.artifactVersions, {
+            label: project.title || `${String(project.runtime || 'app').toUpperCase()} Project`,
+            code: entry?.content || '',
+            lang: entry?.lang || 'html',
+            projectTitle: project.title,
+            projectRuntime: project.runtime,
+            projectEntryFile: project.entryFile,
+            projectFiles: project.files,
+          })
+        : { versions: s.artifactVersions, activeId: s.activeArtifactVersionId };
 
       return {
         previousProjectFiles:
@@ -611,6 +695,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         projectFiles: project.files,
         activeProjectFilePath: nextActivePath,
         projectServerRunResult: captureDiffBaseline ? null : s.projectServerRunResult,
+        artifactVersions: snap.versions,
+        activeArtifactVersionId: snap.activeId,
         ...(entry
           ? {
               previousPreviewCode:
@@ -804,6 +890,51 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   setArtifactStreaming: (streaming) => set({ isArtifactStreaming: streaming }),
+
+  recordArtifactVersion: (snapshot) =>
+    set((s) => {
+      const snap = pushArtifactSnapshot(s.artifactVersions, snapshot);
+      return {
+        artifactVersions: snap.versions,
+        activeArtifactVersionId: snap.activeId,
+      };
+    }),
+
+  selectArtifactVersion: (versionId) =>
+    set((s) => {
+      const target = s.artifactVersions.find((v) => v.id === versionId);
+      if (!target) return s;
+      if (target.projectFiles && target.projectFiles.length > 0) {
+        const entry =
+          target.projectFiles.find((f) => f.path === target.projectEntryFile) ||
+          target.projectFiles[0];
+        return {
+          activeArtifactVersionId: target.id,
+          previousProjectFiles: s.projectFiles,
+          projectTitle: target.projectTitle || target.label,
+          projectRuntime: target.projectRuntime || s.projectRuntime,
+          projectEntryFile: target.projectEntryFile || entry?.path || '',
+          projectFiles: target.projectFiles,
+          activeProjectFilePath: entry?.path || '',
+          previousPreviewCode: s.previewCode,
+          previewCode: entry?.content || target.code,
+          previewLang: entry?.lang || target.lang,
+          previewTitle: target.label,
+          previewRefreshKey: s.previewRefreshKey + 1,
+        };
+      }
+      return {
+        activeArtifactVersionId: target.id,
+        previousPreviewCode: s.previewCode,
+        previewCode: target.code,
+        previewLang: target.lang,
+        previewTitle: target.label,
+        mermaidGraphSource: target.lang === 'mermaid' ? target.code : s.mermaidGraphSource,
+        previewRefreshKey: s.previewRefreshKey + 1,
+      };
+    }),
+
+  clearArtifactVersions: () => set({ artifactVersions: [], activeArtifactVersionId: '' }),
 
   updatePreviewCode: (code, lang) =>
     set((s) => {

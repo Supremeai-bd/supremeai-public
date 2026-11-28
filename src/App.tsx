@@ -932,7 +932,8 @@ export default function App() {
     attachment?: ChatAttachment,
     attachments?: ChatAttachment[],
     skipClarification = false,
-    fromVoiceCommand = false
+    fromVoiceCommand = false,
+    deepResearchOverride?: boolean
   ) => {
     setPendingClarification(null);
     const trimmed = text.trim();
@@ -1024,7 +1025,7 @@ export default function App() {
       return;
     }
 
-    await sendMessage(text, attachment, knowledgeDocs, undefined, attachments, intent);
+    await sendMessage(text, attachment, knowledgeDocs, deepResearchOverride, attachments, intent);
     if (isLiveVoiceOpen) {
       const updatedSession = useChatStore.getState().sessions.find((s) => s.id === activeSessionId);
       const lastMsg = updatedSession?.messages?.[updatedSession.messages.length - 1];
@@ -1585,7 +1586,9 @@ export default function App() {
                       )}
                       <div className="workspace-input-container mt-2">
                         <ChatInput
-                          onSendMessage={handleSendMessageWrapper}
+                          onSendMessage={(txt, att, atts, deepResearch) =>
+                            void handleSendMessageWrapper(txt, att, atts, false, false, deepResearch)
+                          }
                           onStopStreaming={stopStreaming}
                           isStreaming={isStreaming}
                           activeModel={activeModel}
@@ -1640,7 +1643,9 @@ export default function App() {
                     )}
 
                     <ChatInput
-                      onSendMessage={handleSendMessageWrapper}
+                      onSendMessage={(txt, att, atts, deepResearch) =>
+                        void handleSendMessageWrapper(txt, att, atts, false, false, deepResearch)
+                      }
                       onStopStreaming={stopStreaming}
                       isStreaming={isStreaming}
                       activeModel={activeModel}

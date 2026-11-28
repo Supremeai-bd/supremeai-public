@@ -94,8 +94,33 @@ export interface FileValidationResult {
 }
 
 export function validateKnowledgeFile(file: File): FileValidationResult {
-  const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
-  const ALLOWED_EXTENSIONS = ['.md', '.txt', '.json', '.pdf', '.ts', '.js', '.py', '.html', '.css'];
+  const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+  const ALLOWED_EXTENSIONS = [
+    '.md',
+    '.txt',
+    '.json',
+    '.jsonl',
+    '.pdf',
+    '.csv',
+    '.tsv',
+    '.docx',
+    '.xlsx',
+    '.pptx',
+    '.zip',
+    '.sql',
+    '.yaml',
+    '.yml',
+    '.ts',
+    '.tsx',
+    '.js',
+    '.jsx',
+    '.py',
+    '.rs',
+    '.go',
+    '.sh',
+    '.html',
+    '.css',
+  ];
 
   const extension = '.' + (file.name.split('.').pop() || '').toLowerCase();
   const fileSizeBytes = file.size;
@@ -120,7 +145,7 @@ export function validateKnowledgeFile(file: File): FileValidationResult {
   if (fileSizeBytes > MAX_FILE_SIZE) {
     return {
       isValid: false,
-      error: `File exceeds maximum allowed size of 5 MB (current: ${formattedSize}).`,
+      error: `File exceeds maximum allowed size of 10 MB (current: ${formattedSize}).`,
       fileSizeBytes,
       estimatedTokens: 0,
       formattedSize,
