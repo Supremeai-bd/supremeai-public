@@ -190,6 +190,7 @@ export const authService = {
         username: email,
         email,
         password,
+        ...(captchaToken ? { captcha_token: captchaToken } : {}),
       },
       { headers: captchaHeaders(captchaToken) }
     );
@@ -249,6 +250,7 @@ export const authService = {
         plan,
         isDeveloperEligible,
         workspaceFocus: isDeveloperEligible ? 'developer' : 'everyday',
+        ...(captchaToken ? { captcha_token: captchaToken } : {}),
       },
       { headers: captchaHeaders(captchaToken) }
     );

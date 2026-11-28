@@ -35,6 +35,9 @@ import { createShareRoutes } from './routes/share';
 import { createI18nRoutes } from './routes/i18n';
 import { createResearchRoutes } from './routes/research';
 import { createFeedbackRoutes } from './routes/feedback';
+import { createPasskeyRoutes } from './routes/passkey';
+import { createMcpMemoryRoutes } from './routes/mcpMemory';
+import { createMcpModelRegistryRoutes } from './routes/mcpModelRegistry';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -85,6 +88,9 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createI18nRoutes(deps));
   app.route('/', createResearchRoutes(deps));
   app.route('/', createFeedbackRoutes(deps));
+  app.route('/', createPasskeyRoutes(deps));
+  app.route('/', createMcpMemoryRoutes(deps));
+  app.route('/', createMcpModelRegistryRoutes(deps));
 
   return app;
 }

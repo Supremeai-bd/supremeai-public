@@ -166,6 +166,27 @@ export const MEMORY_SOURCES: MemorySource[] = [
     tone: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300',
     importable: false,
   },
+  {
+    id: 'claude-code',
+    label: 'Claude Code (MCP)',
+    icon: '🟠',
+    tone: 'bg-orange-500/10 text-orange-700 dark:text-orange-300',
+    importable: false,
+  },
+  {
+    id: 'codex',
+    label: 'OpenAI Codex (MCP)',
+    icon: '🟢',
+    tone: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+    importable: false,
+  },
+  {
+    id: 'cursor',
+    label: 'Cursor IDE (MCP)',
+    icon: '💠',
+    tone: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300',
+    importable: false,
+  },
 ];
 
 const BY_ID = new Map(MEMORY_SOURCES.map((s) => [s.id, s]));

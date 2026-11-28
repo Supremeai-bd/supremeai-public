@@ -32,11 +32,21 @@ afterEach(() => {
 describe('createApiApp — route registry', () => {
   it('lists every concrete migrated path (used by the Express mount)', () => {
     expect(listApiPaths(createApiApp())).toEqual([
+      '/api/admin/mcp-models',
+      '/api/admin/mcp-models/:id',
       '/api/auth/captcha-config',
+      '/api/auth/passkey/devices',
+      '/api/auth/passkey/devices/:credentialId',
+      '/api/auth/passkey/login/options',
+      '/api/auth/passkey/login/verify',
+      '/api/auth/passkey/register/options',
+      '/api/auth/passkey/register/verify',
       '/api/feedback',
       '/api/health',
       '/api/i18n/:lang',
       '/api/internal/alerts',
+      '/api/mcp/memory',
+      '/api/mcp/memory/:token',
       '/api/models',
       '/api/packages',
       '/api/platform/config',
@@ -48,6 +58,11 @@ describe('createApiApp — route registry', () => {
       '/api/share/artifact',
       '/api/share/generate',
       '/api/telemetry/client-error',
+      '/api/user/mcp-sync',
+      '/api/user/mcp-sync/clients',
+      '/api/user/mcp-sync/clients/:id',
+      '/api/user/mcp-sync/policy',
+      '/api/user/mcp-sync/slug',
     ]);
   });
 
@@ -371,5 +386,297 @@ describe('GET /api/auth/captcha-config & GET /api/platform/config', () => {
     expect(adminGet.status).toBe(200);
     const listBody = (await adminGet.json()) as { feedback: Array<{ suggestion: string }> };
     expect(listBody.feedback[0]?.suggestion).toContain('Artifact version switcher');
+  });
+
+  it('completes stateless W3C WebAuthn passkey registration, device listing, ECDSA P-256 login, and revocation', async () => {
+    const toB64u = (bytes: Uint8Array) =>
+      Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+
+    const app = createApiApp({
+      resolveWebCallerEmail: async () => 'passkey-user@supremeai.local',
+    });
+
+    // 1. Register options
+    const optRes = await app.request('http://localhost/api/auth/passkey/register/options', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'passkey-user@supremeai.local', display_name: 'Niloy' }),
+    });
+    expect(optRes.status).toBe(200);
+    const options = (await optRes.json()) as { challenge: string; rp: { id: string } };
+    expect(options.rp.id).toBe('localhost');
+
+    // 2. Generate real WebCrypto ECDSA P-256 keypair + CBOR attestationObject (`{"authData": <bytes>}`)
+    const keyPair = await crypto.subtle.generateKey(
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      true,
+      ['sign', 'verify']
+    );
+    const spkiBuf = new Uint8Array(await crypto.subtle.exportKey('spki', keyPair.publicKey));
+    const rpIdHash = new Uint8Array(
+      await crypto.subtle.digest('SHA-256', new TextEncoder().encode('localhost'))
+    );
+    const credIdBytes = new TextEncoder().encode('cred_win_hello_01');
+    const authData = new Uint8Array(55 + credIdBytes.length);
+    authData.set(rpIdHash, 0);
+    authData[32] = 0x41; // UP (0x01) + AT (0x40)
+    new DataView(authData.buffer).setUint32(33, 1, false);
+    authData[53] = 0;
+    authData[54] = credIdBytes.length;
+    authData.set(credIdBytes, 55);
+
+    // Minimal CBOR map `{ "authData": <bstr> }`: 0xa1 (map 1), 0x68 + "authData", 0x58 <len> + bytes
+    const keyStr = new TextEncoder().encode('authData');
+    const cborAtt = new Uint8Array(1 + 1 + keyStr.length + 2 + authData.length);
+    cborAtt[0] = 0xa1;
+    cborAtt[1] = 0x60 + keyStr.length;
+    cborAtt.set(keyStr, 2);
+    cborAtt[2 + keyStr.length] = 0x58;
+    cborAtt[3 + keyStr.length] = authData.length;
+    cborAtt.set(authData, 4 + keyStr.length);
+
+    const clientDataReg = new TextEncoder().encode(
+      JSON.stringify({
+        type: 'webauthn.create',
+        challenge: options.challenge,
+        origin: 'http://localhost:3000',
+      })
+    );
+
+    const verifyRegRes = await app.request('http://localhost/api/auth/passkey/register/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientDataJSON: toB64u(clientDataReg),
+        attestationObject: toB64u(cborAtt),
+        publicKey: toB64u(spkiBuf),
+        device_name: 'Windows Hello (Chrome)',
+      }),
+    });
+    expect(verifyRegRes.status).toBe(200);
+    const regBody = (await verifyRegRes.json()) as { passkey: { credential_id: string; device_name: string } };
+    expect(regBody.passkey.device_name).toBe('Windows Hello (Chrome)');
+
+    // 3. Device list shows the newly saved passkey immediately
+    const listRes = await app.request('http://localhost/api/auth/passkey/devices');
+    expect(listRes.status).toBe(200);
+    const listJson = (await listRes.json()) as { devices: Array<{ credential_id: string }> };
+    expect(listJson.devices).toHaveLength(1);
+    expect(listJson.devices[0].credential_id).toBe(regBody.passkey.credential_id);
+
+    // 4. Biometric login assertion round-trip
+    const loginOptRes = await app.request('http://localhost/api/auth/passkey/login/options', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'passkey-user@supremeai.local' }),
+    });
+    const loginOpts = (await loginOptRes.json()) as { challenge: string };
+
+    const loginAuthData = new Uint8Array(37);
+    loginAuthData.set(rpIdHash, 0);
+    loginAuthData[32] = 0x01;
+    new DataView(loginAuthData.buffer).setUint32(33, 2, false);
+
+    const clientDataGet = new TextEncoder().encode(
+      JSON.stringify({
+        type: 'webauthn.get',
+        challenge: loginOpts.challenge,
+        origin: 'http://localhost:3000',
+      })
+    );
+    const clientHash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataGet));
+    const toSign = new Uint8Array(loginAuthData.length + clientHash.length);
+    toSign.set(loginAuthData, 0);
+    toSign.set(clientHash, loginAuthData.length);
+
+    const p1363Sig = new Uint8Array(
+      await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keyPair.privateKey, toSign)
+    );
+
+    const loginVerifyRes = await app.request('http://localhost/api/auth/passkey/login/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: regBody.passkey.credential_id,
+        rawId: regBody.passkey.credential_id,
+        response: {
+          clientDataJSON: toB64u(clientDataGet),
+          authenticatorData: toB64u(loginAuthData),
+          signature: toB64u(p1363Sig),
+        },
+      }),
+    });
+    expect(loginVerifyRes.status).toBe(200);
+    const loginJson = (await loginVerifyRes.json()) as { access_token: string; device_name: string };
+    expect(loginJson.access_token.split('.')).toHaveLength(3);
+    expect(loginJson.device_name).toBe('Windows Hello (Chrome)');
+
+    // 5. Revoke device
+    const delRes = await app.request(
+      `http://localhost/api/auth/passkey/devices/${regBody.passkey.credential_id}`,
+      { method: 'DELETE' }
+    );
+    expect(delRes.status).toBe(200);
+    const afterDel = (await (await app.request('http://localhost/api/auth/passkey/devices')).json()) as {
+      devices: unknown[];
+    };
+    expect(afterDel.devices).toHaveLength(0);
+  });
+
+  it('syncs Cross-AI memories live over Streamable HTTP Remote MCP (#208) with quarantine & revocation', async () => {
+    const ownerUuid = '11111111-2222-4333-8444-555555555555';
+    const app = createApiApp({
+      resolveWebCallerEmail: async () => ownerUuid,
+    });
+
+    // 1. Mint Claude Code Remote MCP client token
+    const createRes = await app.request('http://localhost/api/user/mcp-sync/clients', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'claude-code', name: 'Claude Code CLI' }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      token: string;
+      connectorUrl: string;
+      client: { id: string };
+    };
+    expect(created.token).toMatch(/^smcp_/);
+
+    // 2. External AI calls MCP `initialize` & `tools/call` (`save_memory` + `search_memories`)
+    const initRes = await app.request(created.connectorUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+    });
+    expect(initRes.status).toBe(200);
+
+    const saveRes = await app.request(created.connectorUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'save_memory',
+          arguments: {
+            content: 'User prefers Bengali explanations with TypeScript strict code.',
+            kind: 'preference',
+          },
+        },
+      }),
+    });
+    expect(saveRes.status).toBe(200);
+
+    const searchRes = await app.request('http://localhost/api/mcp/memory', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${created.token}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'search_memories', arguments: { query: 'Bengali TypeScript' } },
+      }),
+    });
+    expect(searchRes.status).toBe(200);
+    const searchJson = (await searchRes.json()) as {
+      result: { structuredContent: { count: number } };
+    };
+    expect(searchJson.result.structuredContent.count).toBe(1);
+
+    // 3. Enable Quarantine policy -> new external writes enter candidate review queue
+    await app.request('http://localhost/api/user/mcp-sync/policy', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ quarantineEnabled: true }),
+    });
+    const quarantinedSave = await app.request(created.connectorUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'save_memory', arguments: { content: 'Unreviewed external fact' } },
+      }),
+    });
+    const qBody = (await quarantinedSave.json()) as {
+      result: { structuredContent: { status: string } };
+    };
+    expect(qBody.result.structuredContent.status).toBe('candidate');
+
+    // 4. Revoke token -> subsequent MCP calls return 401
+    const revRes = await app.request(
+      `http://localhost/api/user/mcp-sync/clients/${created.client.id}`,
+      { method: 'DELETE' }
+    );
+    expect(revRes.status).toBe(200);
+
+    const rejected = await app.request(created.connectorUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'ping' }),
+    });
+    expect(rejected.status).toBe(401);
+  });
+
+  it('enforces admin RBAC and SSRF-safe HTTPS authUrl on MCP Tower AI Model Registry CRUD', async () => {
+    const app = createApiApp({
+      verifyAdminWebRequest: async (req) => ({
+        ok: req.headers.get('X-Test-Admin') === '1',
+      }),
+    });
+
+    expect((await app.request('/api/admin/mcp-models')).status).toBe(401);
+
+    // Rejects private/loopback authUrl
+    const badUrl = await app.request('/api/admin/mcp-models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Test-Admin': '1' },
+      body: JSON.stringify({
+        modelKey: 'bad-local',
+        displayName: 'Local',
+        provider: 'local',
+        authUrl: 'https://127.0.0.1/login',
+        role: 'coder',
+      }),
+    });
+    expect(badUrl.status).toBe(400);
+
+    // Creates, updates, lists, and deletes valid model entry
+    const createOk = await app.request('/api/admin/mcp-models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Test-Admin': '1' },
+      body: JSON.stringify({
+        modelKey: 'claude-opus-mcp',
+        displayName: 'Claude Opus MCP',
+        provider: 'anthropic',
+        authUrl: 'https://claude.ai/login',
+        role: 'coder',
+        authMethod: 'oauth_session',
+      }),
+    });
+    expect(createOk.status).toBe(201);
+    const created = (await createOk.json()) as { model: { id: string; role: string } };
+    expect(created.model.role).toBe('coder');
+
+    const patchOk = await app.request(`/api/admin/mcp-models/${created.model.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'X-Test-Admin': '1' },
+      body: JSON.stringify({ role: 'orchestrator' }),
+    });
+    expect(patchOk.status).toBe(200);
+    const patched = (await patchOk.json()) as { model: { role: string } };
+    expect(patched.model.role).toBe('orchestrator');
+
+    const delOk = await app.request(`/api/admin/mcp-models/${created.model.id}`, {
+      method: 'DELETE',
+      headers: { 'X-Test-Admin': '1' },
+    });
+    expect(delOk.status).toBe(200);
   });
 });

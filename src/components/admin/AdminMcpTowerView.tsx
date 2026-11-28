@@ -16,7 +16,9 @@ import {
   Radio,
   Play,
   Wrench,
+  KeyRound,
 } from 'lucide-react';
+import { McpModelRegistryPanel } from './McpModelRegistryPanel';
 import { McpTowerService } from '../../types';
 import { useControlCenterStore } from '../../stores/useControlCenterStore';
 import { useAuthStore } from '../../stores/useAuthStore';
@@ -53,7 +55,7 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
     useControlCenterStore();
   const authUser = useAuthStore((s) => s.authUser);
 
-  const [towerTab, setTowerTab] = useState<'mesh' | 'tools'>('mesh');
+  const [towerTab, setTowerTab] = useState<'mesh' | 'tools' | 'models'>('mesh');
   const [toolSearch, setToolSearch] = useState('');
   const [toolCategory, setToolCategory] = useState<string>('all');
   const [selectedToolName, setSelectedToolName] = useState<string>('status');
@@ -250,6 +252,19 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
                 <Wrench className="w-3.5 h-3.5" />
                 <span>Live MCP Tools ({mcpTools.length})</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setTowerTab('models')}
+                data-testid="mcp-tower-tab-models"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                  towerTab === 'models'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>AI Model Registry</span>
+              </button>
             </div>
 
             <button
@@ -378,7 +393,9 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
         </div>
       </div>
 
-      {towerTab === 'tools' ? (
+      {towerTab === 'models' ? (
+        <McpModelRegistryPanel />
+      ) : towerTab === 'tools' ? (
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
           <ControlCenterSafetyBar
             provenance={mcpToolsProvenance}

@@ -374,7 +374,8 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
       body.language === 'bn' || userWroteBengali
         ? '\n\n[DEFAULT RESPONSE LANGUAGE]: Always reply in clear, natural Bengali (বাংলা script, not Romanized Banglish unless requested) by default, keeping code/technical identifiers in English unless the user explicitly asks for another language.'
         : '\n\n[DEFAULT RESPONSE LANGUAGE]: Reply in clear English by default unless the user writes in Bengali (বাংলা) or Romanized Bengali (Banglish), in which case reply in natural Bengali (বাংলা).';
-    const combinedSystem = `${systemMsg || 'You are SupremeAI Studio, a helpful and authoritative AI assistant.'}${serverIntentDirective}${serverGroundingBlock}${langDirective}`;
+    const liveDateDirective = `\n\n[RUNTIME CONTEXT]: Today's UTC date is ${new Date().toISOString().slice(0, 10)} (Bangladesh Standard Time UTC+6). Trust this live date over any training cutoff.`;
+    const combinedSystem = `${systemMsg || 'You are SupremeAI Studio, a helpful and authoritative AI assistant.'}${liveDateDirective}${serverIntentDirective}${serverGroundingBlock}${langDirective}`;
 
     if (hasImageInRequest) {
       const imageCount = Math.max(1, ctx.countImagesInMessages(messages));

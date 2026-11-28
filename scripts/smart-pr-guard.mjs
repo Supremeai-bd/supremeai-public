@@ -265,7 +265,15 @@ function main() {
     process.exit(1);
   }
 
-  // 6. Risk Classification
+  // 6. Canonical & Cross-Repo Contract Schema Verification
+  try {
+    execSync('node scripts/verify-cross-repo-contracts.mjs', { stdio: 'inherit' });
+  } catch {
+    console.error('\n❌ REJECTED: Canonical/cross-repo contract schema verification failed.');
+    process.exit(1);
+  }
+
+  // 7. Risk Classification
   const riskTier = classifyRisk(files);
   console.log(`\n✅ All preflight guards PASSED!`);
   console.log(`Risk Classification: [${riskTier}]`);

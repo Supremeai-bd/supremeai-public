@@ -9,10 +9,18 @@ import {
   Loader2,
   Pencil,
   Plus,
+  Radio,
+  RefreshCw,
   Search,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
+import {
+  mcpMemorySyncService,
+  type CreatedMcpClientResponse,
+  type McpSyncClient,
+} from '../../services/mcpMemorySyncService';
 import { useI18n } from '../../utils/i18n';
 import { toast } from '../../stores/useToastStore';
 import { OptionSelect } from '../ui/OptionSelect';
@@ -169,6 +177,94 @@ export const AiMemoryView: React.FC<AiMemoryViewProps> = ({ isGuest = false }) =
     }
   };
 
+  // ── লাইভ অটো-সিঙ্ক (Remote MCP — #208, কোনো কপি-পেস্ট ছাড়াই) ───────────
+  const [mcpSyncOpen, setMcpSyncOpen] = useState(false);
+  const [mcpLoading, setMcpLoading] = useState(false);
+  const [mcpProvider, setMcpProvider] = useState('claude');
+  const [mcpClients, setMcpClients] = useState<McpSyncClient[]>([]);
+  const [mcpQuarantine, setMcpQuarantine] = useState(false);
+  const [createdMcp, setCreatedMcp] = useState<CreatedMcpClientResponse | null>(null);
+
+  const loadMcpSync = useCallback(async () => {
+    if (isGuest) return;
+    setMcpLoading(true);
+    try {
+      const state = await mcpMemorySyncService.getState();
+      setMcpClients(Array.isArray(state.clients) ? state.clients : []);
+      setMcpQuarantine(Boolean(state.quarantineEnabled));
+    } catch {
+      // Quietly degrade when signed out or offline
+    } finally {
+      setMcpLoading(false);
+    }
+  }, [isGuest]);
+
+  useEffect(() => {
+    if (!mcpSyncOpen || isGuest) return;
+    void loadMcpSync();
+    const onWinFocus = () => {
+      void load();
+      void loadMcpSync();
+    };
+    window.addEventListener('focus', onWinFocus);
+    return () => window.removeEventListener('focus', onWinFocus);
+  }, [mcpSyncOpen, isGuest, load, loadMcpSync]);
+
+  const handleCreateMcpConnector = async () => {
+    const labels: Record<string, string> = {
+      chatgpt: 'ChatGPT Connector',
+      claude: 'Claude Web & Desktop',
+      'claude-code': 'Claude Code CLI',
+      codex: 'OpenAI Codex',
+      cursor: 'Cursor IDE',
+      gemini: 'Gemini CLI',
+    };
+    setMcpLoading(true);
+    try {
+      const res = await mcpMemorySyncService.createClient(
+        mcpProvider,
+        labels[mcpProvider] || 'External AI Connector'
+      );
+      setCreatedMcp(res);
+      setMcpClients((prev) => [res.client, ...prev.filter((c) => c.id !== res.client.id)]);
+      toast.success(
+        L('লাইভ MCP সিঙ্ক লিংক তৈরি হয়েছে', 'Live MCP sync link created'),
+        L('একবার কপি করে আপনার AI অ্যাপে যুক্ত করুন', 'Copy once and paste into your AI app')
+      );
+    } catch (err) {
+      fail(L('লিঙ্ক তৈরি হয়নি', 'Could not create MCP link'), err);
+    } finally {
+      setMcpLoading(false);
+    }
+  };
+
+  const handleToggleQuarantine = async () => {
+    const next = !mcpQuarantine;
+    setMcpQuarantine(next);
+    try {
+      await mcpMemorySyncService.updateQuarantinePolicy(next);
+      toast.info(
+        next
+          ? L('কোয়ারেন্টিন রিভিউ চালু', 'Quarantine review enabled')
+          : L('তাৎক্ষণিক অটো-সিঙ্ক চালু', 'Instant auto-confirm enabled')
+      );
+    } catch (err) {
+      setMcpQuarantine(!next);
+      fail(L('পলিসি আপডেট হয়নি', 'Policy update failed'), err);
+    }
+  };
+
+  const handleRevokeMcpClient = async (id: string) => {
+    try {
+      await mcpMemorySyncService.revokeClient(id);
+      setMcpClients((prev) => prev.filter((c) => c.id !== id));
+      if (createdMcp?.client.id === id) setCreatedMcp(null);
+      toast.success(L('সংযোগ বিচ্ছিন্ন হয়েছে', 'Connector revoked'));
+    } catch (err) {
+      fail(L('বিচ্ছিন্ন করা যায়নি', 'Could not revoke connector'), err);
+    }
+  };
+
   // ── অন্য AI থেকে আনুন ───────────────────────────────────────────
   const [importOpen, setImportOpen] = useState(false);
   const [importSource, setImportSource] = useState<string>('chatgpt');
@@ -270,18 +366,222 @@ export const AiMemoryView: React.FC<AiMemoryViewProps> = ({ isGuest = false }) =
             )}
           </p>
         </div>
-        {!isGuest && !importOpen && (
-          <button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            data-testid="memory-import-open"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 text-white hover:bg-cyan-700 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            {L('অন্য AI থেকে আনুন', 'Import from another AI')}
-          </button>
+        {!isGuest && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMcpSyncOpen((v) => !v)}
+              data-testid="memory-mcp-sync-open"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+            >
+              <Radio className="w-3.5 h-3.5 text-emerald-500" />
+              {L('লাইভ অটো-সিঙ্ক (MCP)', 'Live Auto-Sync (MCP)')}
+            </button>
+            {!importOpen && (
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                data-testid="memory-import-open"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 text-white hover:bg-cyan-700 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {L('অন্য AI থেকে আনুন', 'Import from another AI')}
+              </button>
+            )}
+          </div>
         )}
       </header>
+
+      {/* ── রিমোট MCP দিয়ে লাইভ অটো-সিঙ্ক (#208 — কপি-পেস্ট ছাড়াই) ── */}
+      {mcpSyncOpen && !isGuest && (
+        <section
+          data-testid="memory-mcp-sync-panel"
+          className="rounded-2xl border border-emerald-400/50 dark:border-emerald-500/30 bg-emerald-50/40 dark:bg-emerald-500/5 p-4 space-y-3.5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Radio className="w-4 h-4 text-emerald-500" />
+                {L(
+                  'লাইভ ক্রস-এআই মেমরি অটো-সিঙ্ক (Remote MCP)',
+                  'Live Cross-AI Memory Auto-Sync (Remote MCP)'
+                )}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                {L(
+                  'কোনো কপি-পেস্ট ছাড়াই ChatGPT, Claude, Claude Code, Codex বা Cursor সরাসরি আপনার একই মেমরিতে পড়বে ও লিখবে।',
+                  'Connect ChatGPT, Claude, Claude Code, Codex, or Cursor once — they read & write directly to your unified memory with zero copy-paste.'
+                )}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void load();
+                  void loadMcpSync();
+                }}
+                title={L('রিফ্রেশ করুন', 'Refresh synced memories')}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${mcpLoading ? 'animate-spin' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMcpSyncOpen(false)}
+                aria-label={L('বন্ধ করুন', 'Close')}
+                className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-2.5">
+            <div className="min-w-[200px] flex-1">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                {L('কোন AI যুক্ত করবেন?', 'Select AI client to connect')}
+              </label>
+              <select
+                data-testid="memory-mcp-provider-select"
+                value={mcpProvider}
+                onChange={(e) => setMcpProvider(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+              >
+                <option value="claude">🟠 Claude (Web & Desktop Integrations)</option>
+                <option value="chatgpt">🟢 ChatGPT (Custom MCP Connector)</option>
+                <option value="claude-code">🟠 Claude Code CLI (`claude mcp add`)</option>
+                <option value="codex">🟢 OpenAI Codex CLI / Agent</option>
+                <option value="cursor">💠 Cursor / Windsurf IDE</option>
+                <option value="gemini">🔷 Gemini CLI</option>
+              </select>
+            </div>
+            <button
+              type="button"
+              disabled={mcpLoading}
+              onClick={() => void handleCreateMcpConnector()}
+              data-testid="memory-mcp-generate"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+            >
+              {mcpLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+              {L('লাইভ সিঙ্ক লিংক তৈরি করুন', 'Generate Live Sync Link')}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleToggleQuarantine()}
+              data-testid="memory-mcp-quarantine-toggle"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border cursor-pointer ${
+                mcpQuarantine
+                  ? 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              {mcpQuarantine
+                ? L('কোয়ারেন্টিন রিভিউ: চালু', 'Quarantine Review: ON')
+                : L('অটো-কনফার্ম সিঙ্ক: চালু', 'Auto-Confirm Sync: ON')}
+            </button>
+          </div>
+
+          {createdMcp && (
+            <div
+              data-testid="memory-mcp-created-credentials"
+              className="rounded-xl border border-emerald-300 dark:border-emerald-500/40 bg-white dark:bg-slate-900 p-3 space-y-2.5 text-xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                  {L(
+                    'একবারই দৃশ্যমান লাইভ কানেক্টর লিংক — এখনই কপি করুন:',
+                    'One-time Live MCP Connector URL — copy now:'
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(createdMcp.connectorUrl);
+                    toast.success(L('কানেক্টর লিংক কপি হয়েছে', 'Connector URL copied'));
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  <ClipboardCopy className="w-3 h-3" />
+                  {L('URL কপি', 'Copy URL')}
+                </button>
+              </div>
+              <code className="block break-all rounded bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 text-[11px] text-slate-800 dark:text-slate-200">
+                {createdMcp.connectorUrl}
+              </code>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] font-medium text-slate-500">
+                  Claude Code CLI / Terminal:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(createdMcp.claudeCodeCli);
+                    toast.success(L('CLI কমান্ড কপি হয়েছে', 'CLI command copied'));
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer"
+                >
+                  <ClipboardCopy className="w-3 h-3" />
+                  {L('কমান্ড কপি', 'Copy CLI')}
+                </button>
+              </div>
+              <code className="block break-all rounded bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 text-[11px] text-slate-800 dark:text-slate-200">
+                {createdMcp.claudeCodeCli}
+              </code>
+            </div>
+          )}
+
+          {mcpClients.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                {L('সংযুক্ত AI ক্লায়েন্টসমূহ', 'Connected Live AI Clients')} ({mcpClients.length})
+              </div>
+              <div className="divide-y divide-slate-200/70 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                {mcpClients.map((client) => {
+                  const src = memorySourceFor(client.provider);
+                  return (
+                    <div
+                      key={client.id}
+                      data-testid={`memory-mcp-client-${client.id}`}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5">
+                          <span>{src.icon}</span>
+                          <span>{client.name}</span>
+                          <span className="text-[10px] font-mono text-slate-400">
+                            ({client.tokenPrefix})
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {client.lastSeenAt
+                            ? L(
+                                `সর্বশেষ লাইভ সিঙ্ক: ${new Date(client.lastSeenAt).toLocaleString()}`,
+                                `Last live sync: ${new Date(client.lastSeenAt).toLocaleString()}`
+                              )
+                            : L('প্রথম কলের অপেক্ষায় প্রস্তুত', 'Ready — waiting for first AI call')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRevokeMcpClient(client.id)}
+                        data-testid={`memory-mcp-revoke-${client.id}`}
+                        className="p-1.5 rounded text-slate-400 hover:text-rose-600 cursor-pointer"
+                        title={L('সংযোগ বিচ্ছিন্ন করুন', 'Disconnect client')}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* ── অন্য AI থেকে আনুন ── */}
       {importOpen && !isGuest && (

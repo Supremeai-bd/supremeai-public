@@ -25,6 +25,7 @@ import {
   fetchPasskeyDevices,
   isPasskeySupported,
   mergePasskeyDevices,
+  prefetchPasskeyRegistrationOptions,
   registerPasskey,
   revokePasskeyDevice,
   type PasskeyDevice,
@@ -163,10 +164,17 @@ export const PersonalMcpHubCard: React.FC<PersonalMcpHubCardProps> = ({
     }
 
     // 2. Registered Passkeys (owner = signed-in session; errors are shown, not hidden)
-    if (userId) {
-      const listed = await fetchPasskeyDevices(userId);
+    const ownerKey = userId || userEmail;
+    if (ownerKey || getToken()) {
+      const listed = await fetchPasskeyDevices(ownerKey);
       setPasskeys(listed.devices);
       if (!listed.ok && listed.error) setPasskeyStatus(listed.error);
+      if (userEmail || ownerKey) {
+        void prefetchPasskeyRegistrationOptions(
+          userEmail || `${ownerKey}@supremeai.local`,
+          userName || userEmail || 'SupremeAI User'
+        );
+      }
     }
 
     // 3. Personal Memory Graph

@@ -4,6 +4,7 @@ import {
   describePasskeyError,
   fetchPasskeyDevices,
   mergePasskeyDevices,
+  prefetchPasskeyRegistrationOptions,
   registerPasskey,
   waitForDocumentFocus,
 } from './passkeyService';
@@ -128,6 +129,19 @@ describe('passkeyService registration', () => {
     vi.mocked(document.hasFocus).mockReturnValue(true);
     window.dispatchEvent(new Event('focus'));
     await expect(pending).resolves.toMatchObject({ ok: true });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('consumes pre-warmed registration options so click-to-prompt makes zero /register/options network calls', async () => {
+    create.mockResolvedValue(fakeCredential());
+    const warmed = await prefetchPasskeyRegistrationOptions('a@b.c', 'A');
+    expect(warmed).toBe(true);
+    expect(optionsCalls()).toBe(1);
+
+    const res = await registerPasskey('a@b.c', 'A', 'Windows Hello (Chrome)');
+    expect(res.ok).toBe(true);
+    // Still 1 options call — consumed from prefetch cache with 0ms click-to-prompt latency!
+    expect(optionsCalls()).toBe(1);
     expect(create).toHaveBeenCalledTimes(1);
   });
 });

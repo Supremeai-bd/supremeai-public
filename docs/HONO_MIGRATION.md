@@ -60,6 +60,9 @@ src/api/node.ts           → Node: Express-এ mount (@hono/node-server)
 | `/api/i18n/:lang` | ১২৮ → ২ | আগে শুধু Edge-এ | ✅ Hono (`routes/i18n.ts`); বাংলা ও আঞ্চলিক ডায়ালেক্ট লোক্যালাইজেশন Node ও Edge উভয় রানটাইমে |
 | `/api/feedback` | ৯৬ → ২ | `routes/feedback.ts` (মুছে ফেলা) | ✅ Hono (`routes/feedback.ts`); বাউন্ডেড স্টোর + অ্যাডমিন অডিট ট্রেইল, `server.ts` বাজেট ৬৫১ → ৬৪৬ |
 | `/api/research/deep`, `/api/research/history`, `/api/research/:id` | ২৯৫ → ৫ | `edgeParityRoutes` | ✅ Hono (`routes/research.ts`); মাল্টি-হপ ইঞ্জিন + বাউন্ডেড ৫০-সেশন হিস্ট্রি ক্যাশ |
+| `/api/auth/passkey/*` | ২ (`[[path]].ts`) | Hono অটো-মাউন্ট | ✅ Hono (`routes/passkey.ts`); স্ট্যাটলেস HMAC চ্যালেঞ্জ, WebCrypto P-256/RS256 + Supabase `user_passkeys` |
+| `/api/mcp/memory`, `/api/user/mcp-sync/*` | ২ (`[[path]].ts`) | Hono অটো-মাউন্ট | ✅ Hono (`routes/mcpMemory.ts`); Streamable HTTP Remote MCP + Cross-AI মেমরি লাইভ সিঙ্ক (`#208`) |
+| `/api/admin/mcp-models`, `/api/admin/mcp-models/:id` | `admin/[[path]].ts` ডেলিগেট | Hono অটো-মাউন্ট | ✅ Hono (`routes/mcpModelRegistry.ts`); Supabase `mcp_model_registry` DB-backed Admin CRUD |
 | `/api/tts`, `/api/tts/edge` | ৪৫৮ | `routes/tts.ts` | ⏳ |
 | `/api/chat`, `/api/chat/title`, `/api/intent/analyze`, `/api/transcribe` | ৫৮৪ | `routes/media.ts`, `routes/stream.ts` | ⏳ (SSE: `streamSSE`) |
 | `/api/api-keys/*`, `/api/user/team/*` | ২৬৩ | `routes/apiKeys.ts`, `routes/team.ts` | ⏳ |

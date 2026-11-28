@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+/**
+ * scripts/verify-cross-repo-contracts.mjs
+ * বাংলা মন্তব্য: `Supremeai-bd/supremeai-public/packages/contracts/*`, VS Code Extension কপি,
+ * এবং প্রাইভেট `Supremeai-bd/supremeai/api-schemas/*` (যখন উপস্থিত থাকে)-এর মধ্যে স্বয়ংক্রিয় স্কিমা ও কন্ট্রাক্ট যাচাই।
+ */
+
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const root = resolve('.');
+const contractsDir = join(root, 'packages/contracts');
+const vsixContractsDir = join(root, 'packages/vscode-extension/src/contracts');
+const errors = [];
+
+function readJson(filePath, label) {
+  if (!existsSync(filePath)) {
+    errors.push(`Missing required contract file: ${label} (${filePath})`);
+    return null;
+  }
+  try {
+    return JSON.parse(readFileSync(filePath, 'utf8'));
+  } catch (err) {
+    errors.push(`Malformed JSON in ${label}: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+// 1. Validate canonical `models.json`
+const models = readJson(join(contractsDir, 'models.json'), 'packages/contracts/models.json');
+if (models) {
+  const ver = models.version ?? models.schemaVersion;
+  if (typeof ver !== 'string' || !Array.isArray(models.models) || models.models.length === 0) {
+    errors.push('models.json must define `version` and a non-empty `models` array.');
+  } else {
+    const ids = new Set();
+    for (const m of models.models) {
+      if (!m.id || typeof m.id !== 'string' || !m.name || typeof m.name !== 'string') {
+        errors.push(`models.json contains an entry missing string id/name: ${JSON.stringify(m)}`);
+      }
+      if (ids.has(m.id)) errors.push(`Duplicate model id in models.json: ${m.id}`);
+      ids.add(m.id);
+    }
+  }
+}
+
+// 2. Validate canonical `roles.json`
+const roles = readJson(join(contractsDir, 'roles.json'), 'packages/contracts/roles.json');
+if (roles) {
+  if (!Array.isArray(roles.roles) || roles.roles.length === 0) {
+    errors.push('roles.json must define a non-empty `roles` array.');
+  } else {
+    for (const r of roles.roles) {
+      if (!r.id || !r.name || !r.systemInstruction) {
+        errors.push(`roles.json entry missing id/name/systemInstruction: ${r.id || 'unknown'}`);
+      }
+    }
+  }
+}
+
+// 3. Validate canonical `themes.json` & `sync-protocol.json`
+const themes = readJson(join(contractsDir, 'themes.json'), 'packages/contracts/themes.json');
+if (themes && (!Array.isArray(themes.themes) || themes.themes.length === 0)) {
+  errors.push('themes.json must define a non-empty `themes` array.');
+}
+
+const syncProto = readJson(
+  join(contractsDir, 'sync-protocol.json'),
+  'packages/contracts/sync-protocol.json'
+);
+if (syncProto && typeof syncProto !== 'object') {
+  errors.push('sync-protocol.json must be a JSON object.');
+}
+
+// 4. Validate `inbox-adapter.ts` contract exports
+const inboxAdapterPath = join(contractsDir, 'inbox-adapter.ts');
+if (!existsSync(inboxAdapterPath)) {
+  errors.push('Missing packages/contracts/inbox-adapter.ts');
+} else {
+  const src = readFileSync(inboxAdapterPath, 'utf8');
+  for (const sym of ['ChannelType', 'InboxItem', 'InboxAdapter']) {
+    if (!src.includes(`export interface ${sym}`) && !src.includes(`export type ${sym}`)) {
+      errors.push(`packages/contracts/inbox-adapter.ts missing canonical export: ${sym}`);
+    }
+  }
+}
+
+// 5. Verify 1:1 byte/JSON parity with VS Code Extension embedded contracts
+for (const jsonName of ['models.json', 'roles.json', 'themes.json', 'sync-protocol.json']) {
+  const canonicalPath = join(contractsDir, jsonName);
+  const vsixPath = join(vsixContractsDir, jsonName);
+  if (existsSync(canonicalPath) && existsSync(vsixPath)) {
+    const a = JSON.stringify(JSON.parse(readFileSync(canonicalPath, 'utf8')));
+    const b = JSON.stringify(JSON.parse(readFileSync(vsixPath, 'utf8')));
+    if (a !== b) {
+      errors.push(
+        `Contract drift between packages/contracts/${jsonName} and packages/vscode-extension/src/contracts/${jsonName}. Run: npm run version:sync`
+      );
+    }
+  }
+}
+
+// 6. Optional Cross-Repo `api-schemas/` parity check when private sibling checkout is present
+const privateSchemasDir =
+  process.env.PRIVATE_API_SCHEMAS_DIR ||
+  join(root, '../supremeai/api-schemas');
+
+let checkedPrivateCount = 0;
+if (existsSync(privateSchemasDir)) {
+  for (const entry of readdirSync(privateSchemasDir)) {
+    if (!entry.endsWith('.json')) continue;
+    checkedPrivateCount++;
+    const privJson = readJson(join(privateSchemasDir, entry), `api-schemas/${entry}`);
+    const pubPath = join(contractsDir, entry);
+    if (privJson && existsSync(pubPath)) {
+      const pubJson = JSON.parse(readFileSync(pubPath, 'utf8'));
+      const privVer = privJson.version ?? privJson.schemaVersion;
+      const pubVer = pubJson.version ?? pubJson.schemaVersion;
+      if (privVer && pubVer && privVer !== pubVer) {
+        errors.push(
+          `Cross-repo version mismatch for ${entry}: private=${privVer} vs public=${pubVer}`
+        );
+      }
+    }
+  }
+}
+
+if (errors.length > 0) {
+  console.error('❌ Cross-Repo Contract & Schema Verification FAILED:');
+  for (const e of errors) console.error(`  - ${e}`);
+  process.exit(1);
+}
+
+console.log(
+  `✅ Cross-Repo Contracts Verified (4 canonical JSON contracts + inbox-adapter.ts + VSIX 1:1 parity${
+    checkedPrivateCount > 0 ? ` + ${checkedPrivateCount} private api-schemas` : ''
+  })`
+);
