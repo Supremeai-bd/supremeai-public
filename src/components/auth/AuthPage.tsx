@@ -408,9 +408,30 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-center gap-2 text-[11px] text-slate-400 text-center">
-          <ShieldCheck className="w-4 h-4 text-emerald-500" />
-          <span>{t.authFooterVault}</span>
+        <div className="flex flex-col items-center justify-center gap-1.5 text-[11px] text-slate-400 text-center">
+          <div className="flex items-center justify-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-500" />
+            <span>{t.authFooterVault}</span>
+          </div>
+          <div className="flex items-center justify-center gap-3 text-[11px] text-slate-400">
+            <a
+              href="/privacy.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-slate-200 underline-offset-2 hover:underline"
+            >
+              Privacy Policy
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/terms.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-slate-200 underline-offset-2 hover:underline"
+            >
+              Terms of Service
+            </a>
+          </div>
         </div>
       </div>
     </div>

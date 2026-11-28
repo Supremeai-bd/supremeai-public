@@ -4,39 +4,12 @@ import { configDefaults, defineConfig } from 'vitest/config';
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('.', import.meta.url)) } },
   test: {
-    // বাংলা মন্তব্য: সার্ভার, এজ, শেয়ার্ড ও Hono API টেস্টগুলো দ্রুতগতির 'node' এনভায়রনমেন্টে এবং কেবল UI/স্টোর টেস্টগুলো 'jsdom'-এ চালানো হচ্ছে
-    projects: [
-      {
-        extends: true,
-        test: {
-          name: 'node',
-          environment: 'node',
-          setupFiles: [],
-          include: [
-            'functions/**/*.test.ts',
-            'src/server/**/*.test.ts',
-            'src/api/**/*.test.ts',
-            'src/shared/**/*.test.ts',
-          ],
-          exclude: [...configDefaults.exclude, 'src/shared/productionHardening.test.ts'],
-        },
-      },
-      {
-        extends: true,
-        test: {
-          name: 'jsdom',
-          environment: 'jsdom',
-          setupFiles: ['./src/test/setup.ts'],
-          include: ['src/**/*.test.{ts,tsx}'],
-          exclude: [
-            ...configDefaults.exclude,
-            'src/server/**/*.test.ts',
-            'src/api/**/*.test.ts',
-            'src/shared/**/*.test.ts',
-          ],
-        },
-      },
-    ],
+    // বাংলা মন্তব্য: একক রুট টেস্ট কনফিগ — Vitest 2.x/3.x/4.x ও Windows/Linux সব রানারের সাথে শতভাগ সামঞ্জস্যপূর্ণ;
+    // সার্ভার/এজ/শেয়ার্ড টেস্টগুলো নিজস্ব `// @vitest-environment node` প্র্যাগমায় দ্রুত চলে।
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.ts'],
+    include: ['{src,functions}/**/*.test.{ts,tsx}'],
+    exclude: [...configDefaults.exclude, 'src/shared/productionHardening.test.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'text-summary', 'json-summary'],

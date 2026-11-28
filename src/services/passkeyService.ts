@@ -144,7 +144,14 @@ export function waitForDocumentFocus(timeoutMs = FOCUS_WAIT_MS): Promise<boolean
       clearTimeout(timer);
       resolve(focused);
     };
-    const onFocus = () => done(true);
+    const onFocus = () => {
+      try {
+        window.focus?.();
+      } catch {
+        // Ignore sandboxed focus errors
+      }
+      done(true);
+    };
     const timer = setTimeout(() => done(documentHasFocus()), timeoutMs);
     window.addEventListener('focus', onFocus);
   });
@@ -191,6 +198,60 @@ export function isPasskeySupported(): boolean {
 export type PasskeyRegistrationResult = { ok: boolean; device?: PasskeyDevice; error?: string };
 
 let registrationInFlight: Promise<PasskeyRegistrationResult> | null = null;
+let prefetchedOptionsCache: {
+  key: string;
+  expiresAt: number;
+  options: Record<string, unknown>;
+} | null = null;
+const PREFETCH_TTL_MS = 210_000; // 3.5 minutes (< 5 min server challenge TTL)
+
+/**
+ * বাংলা মন্তব্য: পেজ লোড হওয়ার সময়ই `/register/options` প্রি-ফেচ করে রাখে, যাতে ইউজার
+ * "Register Passkey" ক্লিক করার সাথে সাথে ০ms নেটওয়ার্ক বিরতিতে একই user-gesture ও focus-এর মধ্যে
+ * `navigator.credentials.create()` ওপেন হয় (Chrome/Windows Hello focus loss বাগ প্রতিরোধে)।
+ */
+export async function prefetchPasskeyRegistrationOptions(
+  email: string,
+  displayName: string
+): Promise<boolean> {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !isPasskeySupported()) return false;
+  try {
+    const optRes = await fetchWithFallback('/api/auth/passkey/register/options', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: cleanEmail,
+        display_name: displayName || cleanEmail.split('@')[0],
+      }),
+    });
+    if (!optRes.ok) return false;
+    const rawOptions = (await optRes.json()) as Record<string, unknown>;
+    if (!rawOptions?.challenge || !rawOptions?.user) return false;
+    prefetchedOptionsCache = {
+      key: cleanEmail,
+      expiresAt: Date.now() + PREFETCH_TTL_MS,
+      options: rawOptions,
+    };
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function consumePrefetchedOptions(email: string): Record<string, unknown> | null {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (
+    prefetchedOptionsCache &&
+    prefetchedOptionsCache.key === cleanEmail &&
+    prefetchedOptionsCache.expiresAt > Date.now()
+  ) {
+    const hit = prefetchedOptionsCache.options;
+    prefetchedOptionsCache = null;
+    return hit;
+  }
+  prefetchedOptionsCache = null;
+  return null;
+}
 
 /**
  * Registers a passkey for the signed-in account. Single-flight: a second click while
@@ -212,8 +273,17 @@ export function registerPasskey(
 async function createCredential(
   publicKey: PublicKeyCredentialCreationOptions
 ): Promise<PublicKeyCredential | null> {
-  // The options fetch is async: make sure we still own focus before opening the prompt.
-  await waitForDocumentFocus();
+  // Fast-path: when document already owns focus, call `create()` directly without extra async ticks
+  // so Chromium's transient user activation stays active.
+  if (!documentHasFocus()) {
+    await waitForDocumentFocus();
+  } else if (typeof window !== 'undefined') {
+    try {
+      window.focus?.();
+    } catch {
+      // Ignore sandbox focus restrictions
+    }
+  }
   try {
     return (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
   } catch (err) {
@@ -236,31 +306,44 @@ async function runPasskeyRegistration(
   }
 
   try {
-    // 1. Fetch Registration Options from gateway/service/passkey_auth.py
-    const optRes = await fetchWithFallback('/api/auth/passkey/register/options', {
-      method: 'POST',
-      body: JSON.stringify({
-        email,
-        display_name: displayName || email.split('@')[0],
-      }),
-    });
+    // 1. Use pre-warmed registration options when available (0ms click-to-prompt), else fetch now
+    let rawOptions = consumePrefetchedOptions(email);
+    if (!rawOptions) {
+      const optRes = await fetchWithFallback('/api/auth/passkey/register/options', {
+        method: 'POST',
+        body: JSON.stringify({
+          email,
+          display_name: displayName || email.split('@')[0],
+        }),
+      });
 
-    if (!optRes.ok) {
-      return {
-        ok: false,
-        error: await readErrorDetail(optRes, 'Failed to initiate passkey registration.'),
-      };
+      if (!optRes.ok) {
+        return {
+          ok: false,
+          error: await readErrorDetail(optRes, 'Failed to initiate passkey registration.'),
+        };
+      }
+      rawOptions = (await optRes.json()) as Record<string, unknown>;
     }
 
-    const options = await optRes.json();
-    options.challenge = base64UrlToBuffer(options.challenge);
-    options.user.id = base64UrlToBuffer(options.user.id);
-    if (Array.isArray(options.excludeCredentials)) {
-      options.excludeCredentials = options.excludeCredentials.map((c: { id: string; type: string }) => ({
-        ...c,
-        id: base64UrlToBuffer(c.id),
-      }));
-    }
+    const options = {
+      ...rawOptions,
+      challenge: base64UrlToBuffer(String(rawOptions.challenge || '')),
+      user: {
+        ...(rawOptions.user as Record<string, unknown>),
+        id: base64UrlToBuffer(String((rawOptions.user as { id?: string })?.id || '')),
+      },
+      ...(Array.isArray(rawOptions.excludeCredentials)
+        ? {
+            excludeCredentials: (
+              rawOptions.excludeCredentials as Array<{ id: string; type: string }>
+            ).map((c) => ({
+              ...c,
+              id: base64UrlToBuffer(c.id),
+            })),
+          }
+        : {}),
+    } as unknown as PublicKeyCredentialCreationOptions;
 
     // 2. Prompt Platform Authenticator (Face ID / Touch ID / Windows Hello)
     const credential = await createCredential(options);
@@ -269,12 +352,19 @@ async function runPasskeyRegistration(
       return { ok: false, error: 'Passkey creation was cancelled.' };
     }
 
-    const rawResponse = credential.response as AuthenticatorAttestationResponse;
+    const rawResponse = credential.response as AuthenticatorAttestationResponse & {
+      getPublicKey?: () => ArrayBuffer | null;
+    };
+    const spkiBuf =
+      typeof rawResponse.getPublicKey === 'function' ? rawResponse.getPublicKey() : null;
 
-    // 3. Verify Registration — matches RegisterVerifyRequest in passkey_auth.py
+    // 3. Verify Registration — compatible with both Edge Hono (`passkey.ts`) and `passkey_auth.py`
     const verifyPayload = {
+      id: credential.id,
+      rawId: credential.rawId ? bufferToBase64Url(credential.rawId) : credential.id,
       clientDataJSON: bufferToBase64Url(rawResponse.clientDataJSON),
       attestationObject: bufferToBase64Url(rawResponse.attestationObject),
+      ...(spkiBuf ? { publicKey: bufferToBase64Url(spkiBuf) } : {}),
       device_name: deviceName,
     };
 

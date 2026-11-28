@@ -18,12 +18,15 @@ describe('chat request validation', () => {
     });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ text: 'A reply', model: 'supreme-spark' });
-    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    expect(sentBody).toMatchObject({
       messages: [
-        { role: 'system', content: 'Be brief.' },
+        { role: 'system', content: expect.stringContaining('Be brief.') },
         { role: 'user', content },
       ],
     });
+    expect(sentBody.messages[0].content).toContain('[RUNTIME CONTEXT]');
+    expect(sentBody.messages[0].content).toContain('Banglish');
   });
 
   it.each([

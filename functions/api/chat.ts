@@ -89,7 +89,14 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   const model = (typeof body.model === 'string' && body.model) || 'supreme-spark';
 
   const upstreamMessages: ChatMessage[] = [];
-  if (systemInstruction) upstreamMessages.push({ role: 'system', content: systemInstruction });
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  const runtimeTemporalContext = `[RUNTIME CONTEXT] Today's UTC date is ${todayUtc} (Bangladesh Standard Time UTC+6). Trust this live date over any training cutoff. Understand English, বাংলা (Bengali), and romanized Banglish seamlessly.`;
+  upstreamMessages.push({
+    role: 'system',
+    content: systemInstruction
+      ? `${systemInstruction}\n\n${runtimeTemporalContext}`
+      : runtimeTemporalContext,
+  });
 
   const extractedAttachmentDocs: string[] = [];
   for (const msg of rawMessages) {

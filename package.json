@@ -25,6 +25,7 @@
     "test:security": "tsx --test src/shared/productionHardening.test.ts",
     "version:sync": "node scripts/sync-versions.mjs",
     "version:check": "node scripts/sync-versions.mjs --check",
+    "contract:verify": "node scripts/verify-cross-repo-contracts.mjs",
     "test": "npm run test:security && vitest run",
     "typecheck:edge": "tsc -p tsconfig.edge.json",
     "lint:structure": "node scripts/check-server-budget.mjs",

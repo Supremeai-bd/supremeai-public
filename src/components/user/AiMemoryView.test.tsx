@@ -159,4 +159,45 @@ describe('AiMemoryView — every AI in one place', () => {
     render(<AiMemoryView />);
     expect(await screen.findByTestId('memory-unavailable')).toBeTruthy();
   });
+
+  it('creates a zero-copy-paste Remote MCP auto-sync link (#208) for Claude/ChatGPT', async () => {
+    const { mcpMemorySyncService } = await import('../../services/mcpMemorySyncService');
+    vi.spyOn(userMemoryService, 'list').mockResolvedValue(MEMORIES);
+    vi.spyOn(mcpMemorySyncService, 'getState').mockResolvedValue({
+      success: true,
+      slug: 'niloy',
+      vanityEndpoint: 'https://niloy.mcp.supremeai.ai/mcp',
+      serverEndpoint: 'https://supremeai-studio.pages.dev/api/mcp/memory',
+      quarantineEnabled: false,
+      clients: [],
+    });
+    vi.spyOn(mcpMemorySyncService, 'createClient').mockResolvedValue({
+      success: true,
+      token: 'smcp_live_token_123456',
+      connectorUrl: 'https://supremeai-studio.pages.dev/api/mcp/memory/smcp_live_token_123456',
+      serverEndpoint: 'https://supremeai-studio.pages.dev/api/mcp/memory',
+      claudeCodeCli:
+        'claude mcp add --transport http supremeai-memory "https://supremeai-studio.pages.dev/api/mcp/memory/smcp_live_token_123456"',
+      client: {
+        id: 'mcpc_1',
+        name: 'Claude Web & Desktop',
+        provider: 'claude',
+        tokenPrefix: 'smcp_live_…',
+        status: 'active',
+        lastSeenAt: null,
+        createdAt: new Date().toISOString(),
+      },
+    });
+
+    render(<AiMemoryView />);
+    await screen.findByTestId('memory-item-m1');
+    fireEvent.click(screen.getByTestId('memory-mcp-sync-open'));
+    await screen.findByTestId('memory-mcp-sync-panel');
+
+    fireEvent.click(screen.getByTestId('memory-mcp-generate'));
+    const creds = await screen.findByTestId('memory-mcp-created-credentials');
+    expect(creds).toHaveTextContent('smcp_live_token_123456');
+    expect(creds).toHaveTextContent('claude mcp add --transport http supremeai-memory');
+    expect(screen.getByTestId('memory-mcp-client-mcpc_1')).toHaveTextContent('Claude Web & Desktop');
+  });
 });

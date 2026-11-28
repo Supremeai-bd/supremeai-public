@@ -45,6 +45,9 @@ export interface MemoryDeps {
 export const IMPORT_SOURCES = new Set([
   'chatgpt',
   'claude',
+  'claude-code',
+  'codex',
+  'cursor',
   'gemini',
   'copilot',
   'perplexity',
@@ -228,6 +231,28 @@ export async function handleUserMemoriesRequest(
 
     if (method === 'DELETE') {
       const source = String(url.searchParams.get('source') || '').toLowerCase();
+      if (source === 'all') {
+        const [memDel] = await Promise.all([
+          db(
+            env,
+            `memories?${mine}&workspace_id=is.null&select=id`,
+            { method: 'DELETE', prefer: 'return=representation' },
+            fetchImpl
+          ),
+          // বাংলা মন্তব্য: পূর্ণ ডিলিশন — `ai_memory` ভেক্টর কপি থেকেও ইউজারের ডেটা মুছে ফেলা হচ্ছে।
+          db(
+            env,
+            `ai_memory?user_id=eq.${encodeURIComponent(userId)}&select=id`,
+            { method: 'DELETE', prefer: 'return=representation' },
+            fetchImpl
+          ),
+        ]);
+        if (!memDel.ok) return fail(502, 'Could not clear all memories.');
+        return reply({
+          success: true,
+          removed: Array.isArray(memDel.data) ? memDel.data.length : 0,
+        });
+      }
       if (!/^[a-z0-9_-]{1,32}$/.test(source)) return fail(400, 'Pick which source to clear.');
       const res = await db(
         env,
@@ -262,6 +287,9 @@ export async function handleUserMemoriesRequest(
     if (body.status !== undefined) {
       if (body.status !== 'confirmed') return fail(400, 'Only "confirmed" can be set here.');
       patch.status = 'confirmed';
+    }
+    if (typeof body.trainingOptIn === 'boolean') {
+      patch.training_opt_in = body.trainingOptIn;
     }
     if (Object.keys(patch).length === 0) return fail(400, 'Nothing to update.');
     const res = await db(
