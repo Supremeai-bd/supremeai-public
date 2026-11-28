@@ -259,14 +259,17 @@ describe('4-Platform Canonical Feature & Real-Time Sync Parity', () => {
     });
     expect(badFace.status).toBe(400);
 
-    const fallbackFace = await edgeAvatarAnalyzeHandler({
-      request: new Request('https://supremeai-studio.pages.dev/api/avatar/analyze-face', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageData: 'data:image/jpeg;base64,AAAA' }),
-      }),
-      env: {},
-    });
+    const fallbackFace = await edgeAvatarAnalyzeHandler(
+      {
+        request: new Request('https://supremeai-studio.pages.dev/api/avatar/analyze-face', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageData: 'data:image/jpeg;base64,AAAA' }),
+        }),
+        env: {},
+      },
+      async () => Response.json({ face: null, status: 'ok' })
+    );
     expect(fallbackFace.status).toBe(200);
     expect(await fallbackFace.json()).toEqual({ fallback: true, faceFound: false });
 

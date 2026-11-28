@@ -6,7 +6,10 @@ import {
   fetchWithTimeout,
 } from '../../_lib/edgeHelpers';
 
-export async function onRequest(context: PagesContext): Promise<Response> {
+export async function onRequest(
+  context: PagesContext,
+  fetchImpl: typeof fetch = fetch
+): Promise<Response> {
   const { request, env } = context;
   if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
   if (request.method !== 'POST') {
@@ -25,25 +28,32 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     return jsonEdgeResponse({ error: 'imageData is required.' }, 400, request, undefined, env);
   }
 
-  // 1. Try upstream gateway if it exposes /api/avatar/analyze-face
+  // 1. Try upstream gateway only if it returns the canonical { faceFound: boolean } contract
   const upstreamOrigin = resolveUpstreamOrigin(env);
   try {
     const authHeader = request.headers.get('Authorization');
-    const upstreamRes = await fetchWithTimeout(
-      `${upstreamOrigin}/api/avatar/analyze-face`,
-      {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    let upstreamRes: Response;
+    try {
+      upstreamRes = await fetchImpl(`${upstreamOrigin}/api/avatar/analyze-face`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(authHeader ? { Authorization: authHeader } : {}),
         },
         body: JSON.stringify({ imageData: rawData, mimeType: rawMimeType }),
-      },
-      6000
-    );
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
     if (upstreamRes.ok) {
-      const upstreamData = await upstreamRes.json().catch(() => null);
-      if (upstreamData && typeof upstreamData === 'object') {
+      const upstreamData = (await upstreamRes.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null;
+      if (upstreamData && typeof upstreamData.faceFound === 'boolean') {
         return jsonEdgeResponse(upstreamData, 200, request, undefined, env);
       }
     }
