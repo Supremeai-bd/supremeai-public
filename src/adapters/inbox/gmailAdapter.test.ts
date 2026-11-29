@@ -117,10 +117,16 @@ describe('GmailAdapter', () => {
 });
 
 describe('registry', () => {
-  it('registers gmail by default', () => {
-    expect(listRegisteredChannels()).toContain('gmail');
+  it('registers gmail, telegram, whatsapp, messenger, and instagram by default', () => {
+    const channels = listRegisteredChannels();
+    expect(channels).toEqual(
+      expect.arrayContaining(['gmail', 'telegram', 'whatsapp', 'messenger', 'instagram'])
+    );
     expect(getInboxAdapter('gmail')).toBeDefined();
-    expect(getInboxAdapter('telegram')).toBeUndefined();
+    expect(getInboxAdapter('telegram')).toBeDefined();
+    expect(getInboxAdapter('whatsapp')).toBeDefined();
+    expect(getInboxAdapter('messenger')).toBeDefined();
+    expect(getInboxAdapter('instagram')).toBeDefined();
   });
 
   it('setInboxAdapter can override and clear', () => {

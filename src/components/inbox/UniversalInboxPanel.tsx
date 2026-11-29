@@ -1,27 +1,33 @@
 /**
- * UniversalInboxPanel — Local-First Universal Executive Inbox (Wave 4).
+ * UniversalInboxPanel — Local-First Universal Executive Inbox (Wave 4+).
  *
  * বাংলা মন্তব্য: কোনো ভুয়া/হার্ডকোডেড মেসেজ নেই (Zero Mock Theater)।
- * ১. অফিশিয়াল Google OAuth (`gmailOAuthService.ts`) দিয়ে আসল Gmail ইনবক্স লোড ও সার্চ করে।
- * ২. চ্যানেল ফিল্টার বাটন শুধু সেই চ্যানেলের জন্য দেখানো হয় যার adapter
- *    `adapters/inbox/registry.ts`-এ সত্যিই নিবন্ধিত। আগে Telegram/WhatsApp/Messenger/
- *    Instagram বাটন ছিল অথচ কোনো adapter ছিল না (web বা desktop কোথাও) — ক্লিক করলে
- *    খালি লিস্ট বা "Desktop Sandbox Required" দেখাত। নতুন adapter নিবন্ধন করলেই বাটন
- *    নিজে থেকে ফিরে আসবে।
- * ৩. "AI Draft Reply" আসল `/v1/chat/completions` কল করে উত্তর ড্রাফট করে — ইউজার নিজে না পাঠানো পর্যন্ত কিছুই অটো-সেন্ড হয় না।
+ * ১. "All Chats" ট্যাবে SupremeAI AI চ্যাট + Gmail + Telegram + WhatsApp + Messenger + Instagram
+ *    সব প্ল্যাটফর্মের কথোপকথন একসাথে দেখা ও ফিল্টার করা যায়।
+ * ২. Gmail চলে অফিশিয়াল Google OAuth (`gmailOAuthService.ts`) দিয়ে, আর Telegram / WhatsApp /
+ *    Messenger / Instagram চলে `supremeai-bd/supremeai` Gateway ও Android Notification Bridge
+ *    অ্যাডাপ্টার (`gatewayChannelAdapter.ts`) দিয়ে।
+ * ৩. "AI Draft Reply" আসল `/v1/chat/completions` কল করে উত্তর ড্রাফট করে — ইউজার নিজে না
+ *    পাঠানো পর্যন্ত কিছুই অটো-সেন্ড হয় না।
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowUpRight,
+  Bot,
   Check,
   Copy,
   ExternalLink,
   LogOut,
   Mail,
+  MessageCircle,
   MessageSquare,
+  Pin,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
+  Smartphone,
   Sparkles,
 } from 'lucide-react';
 import { DEFAULT_GATEWAY_URL } from '../../bridge/desktopBridge';
@@ -32,41 +38,90 @@ import {
   getGmailCachedEmail,
   getGmailCachedToken,
   subscribeGmailAuthState,
-  type GmailMessageDetail,
 } from '../../services/gmailOAuthService';
 import { getInboxAdapter, listRegisteredChannels } from '../../adapters/inbox/registry';
+import {
+  sendGatewayInboxReply,
+  type GatewaySocialChannel,
+} from '../../adapters/inbox/gatewayChannelAdapter';
+import { useChatStore } from '../../stores/useChatStore';
 import { useI18n } from '../../utils/i18n';
 import { SegmentedControl } from '../ui/SegmentedControl';
-import { InboxAiChats } from './InboxAiChats';
-import type { InboxItem } from '../../../packages/contracts/inbox-adapter';
+import { InboxAiChats, chatSnippet, sortInboxChats } from './InboxAiChats';
+import type { ChatSession } from '../../types';
+import type {
+  InboxAvailability,
+  InboxItem,
+  InboxItemDetail,
+} from '../../../packages/contracts/inbox-adapter';
 
 export type ChannelType = 'gmail' | 'telegram' | 'whatsapp' | 'messenger' | 'instagram';
+export type InboxFilterType = 'all' | 'supremeai' | ChannelType;
+export type InboxSourceMode = 'all' | 'ai' | 'external';
 
 /** Contract-backed item shape (packages/contracts/inbox-adapter.ts). */
 export type UnifiedInboxItem = InboxItem;
 
-const CHANNEL_META: Record<ChannelType, { label: string; badgeClass: string }> = {
+interface ChannelMetaInfo {
+  label: string;
+  badgeClass: string;
+  description: string;
+}
+
+const CHANNEL_META: Record<ChannelType, ChannelMetaInfo> = {
   gmail: {
     label: 'Gmail',
     badgeClass: 'bg-red-500/10 text-red-500 border-red-500/20',
+    description: 'Official Google OAuth inbox sync',
   },
   telegram: {
     label: 'Telegram',
     badgeClass: 'bg-sky-500/10 text-sky-500 border-sky-500/20',
+    description: 'SupremeAI Gateway Telegram Bot & Bridge',
   },
   whatsapp: {
     label: 'WhatsApp',
     badgeClass: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
+    description: 'SupremeAI Gateway & Android Notification Bridge',
   },
   messenger: {
     label: 'Messenger',
     badgeClass: 'bg-blue-500/10 text-blue-500 border-blue-500/20',
+    description: 'SupremeAI Gateway & Android Notification Bridge',
   },
   instagram: {
     label: 'Instagram',
     badgeClass: 'bg-pink-500/10 text-pink-500 border-pink-500/20',
+    description: 'SupremeAI Gateway & Android Notification Bridge',
   },
 };
+
+type UnifiedListEntry =
+  | {
+      kind: 'ai';
+      key: string;
+      channel: 'supremeai';
+      session: ChatSession;
+      sender: string;
+      subject: string;
+      snippet: string;
+      timestamp: string;
+      sortTs: number;
+      isPinned: boolean;
+      messageCount: number;
+    }
+  | {
+      kind: 'external';
+      key: string;
+      channel: ChannelType;
+      item: UnifiedInboxItem;
+      sender: string;
+      subject: string;
+      snippet: string;
+      timestamp: string;
+      sortTs: number;
+      isPinned: false;
+    };
 
 function getGatewayBase(): string {
   const fromEnv =
@@ -77,59 +132,100 @@ function getGatewayBase(): string {
   return (fromEnv || DEFAULT_GATEWAY_URL || '').replace(/\/+$/, '');
 }
 
+function parseTimestampMs(raw: string): number {
+  if (!raw) return 0;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function formatShortTime(ts: number, now: number): string {
+  if (!ts) return '';
+  const date = new Date(ts);
+  if (now - ts < 86_400_000 && date.getDate() === new Date(now).getDate()) {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
 export interface UniversalInboxPanelProps {
-  /** When given, the inbox also lists SupremeAI chats ("AI Chats" tab) and opens them with this. */
+  /** When given, the inbox includes SupremeAI chats ("All Chats" & "AI Chats" tabs) and opens them with this. */
   onOpenChat?: (sessionId: string) => void;
 }
 
 export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpenChat }) => {
-  // বাংলা মন্তব্য: পুরনো GmailInboxPanel-এর বাংলা/ইংরেজি স্ট্রিং (wsGmail*) এখানে পুনর্ব্যবহার।
   const { t } = useI18n();
-  // বাংলা মন্তব্য: শুধু নিবন্ধিত adapter-এর চ্যানেল — কোনো ভুয়া ফিল্টার বাটন নয়।
   const availableChannels = listRegisteredChannels();
+  const sessions = useChatStore((s) => s.sessions);
+
   const [gmailToken, setGmailToken] = useState<string | null>(() => getGmailCachedToken());
   const [gmailEmail, setGmailEmail] = useState<string | null>(() => getGmailCachedEmail());
   const [isConnectingGmail, setIsConnectingGmail] = useState(false);
-  // বাংলা মন্তব্য: "AI Chats" (SupremeAI কথোপকথন) বনাম "Gmail / External"। Gmail যুক্ত থাকলে
-  // সেটাই আগে খোলে, নইলে AI Chats — যাতে ইনবক্স কখনো ফাঁকা না দেখায়।
-  const [source, setSource] = useState<'ai' | 'external'>(() =>
-    onOpenChat && !getGmailCachedToken() ? 'ai' : 'external'
-  );
-  const showAiChats = Boolean(onOpenChat) && source === 'ai';
+
+  // বাংলা মন্তব্য: ফুল ইনবক্সে ডিফল্ট "All Chats" (সব প্ল্যাটফর্ম একসাথে); ব্রাউজার এমবেডে শুধু "external"।
+  const [source, setSource] = useState<InboxSourceMode>(() => (onOpenChat ? 'all' : 'external'));
+  const showDedicatedAiChats = Boolean(onOpenChat) && source === 'ai';
+  const includeAiInStream = Boolean(onOpenChat) && source === 'all';
 
   const [items, setItems] = useState<UnifiedInboxItem[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [selectedGmailDetail, setSelectedGmailDetail] = useState<GmailMessageDetail | null>(null);
+  const [channelStatus, setChannelStatus] = useState<Partial<Record<ChannelType, InboxAvailability>>>(
+    {}
+  );
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<InboxItemDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const [activeFilter, setActiveFilter] = useState<'all' | ChannelType>('all');
+  const [activeFilter, setActiveFilter] = useState<InboxFilterType>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [replyDraft, setReplyDraft] = useState('');
   const [isDraftingAi, setIsDraftingAi] = useState(false);
+  const [isSendingBridgeReply, setIsSendingBridgeReply] = useState(false);
+  const [bridgeReplySent, setBridgeReplySent] = useState(false);
   const [copiedReply, setCopiedReply] = useState(false);
 
-  const loadGmailMessages = useCallback(async (_token: string, query = '') => {
+  const loadAllChannelMessages = useCallback(async (query = '') => {
+    const channels = listRegisteredChannels();
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      const adapter = getInboxAdapter('gmail');
-      if (!adapter) {
-        throw new Error('Gmail adapter not registered.');
+      const results = await Promise.allSettled(
+        channels.map(async (ch) => {
+          const adapter = getInboxAdapter(ch);
+          if (!adapter) return { ch, list: [] as UnifiedInboxItem[], availability: undefined };
+          const [list, availability] = await Promise.all([
+            adapter.list({ limit: 20, query }),
+            adapter.isAvailable().catch(() => ({ ok: false })),
+          ]);
+          return { ch, list, availability };
+        })
+      );
+
+      const merged: UnifiedInboxItem[] = [];
+      const nextStatus: Partial<Record<ChannelType, InboxAvailability>> = {};
+      let firstError: string | null = null;
+
+      for (const r of results) {
+        if (r.status === 'fulfilled') {
+          merged.push(...r.value.list);
+          if (r.value.availability) {
+            nextStatus[r.value.ch] = r.value.availability;
+          }
+        } else {
+          const msg = r.reason instanceof Error ? r.reason.message : 'Failed to load channel.';
+          if (!firstError) firstError = msg;
+          if (msg.toLowerCase().includes('expired')) {
+            await clearExpiredGmailSession();
+            setGmailToken(null);
+          }
+        }
       }
-      const mapped: UnifiedInboxItem[] = await adapter.list({ limit: 20, query });
-      setItems(mapped);
-      if (mapped.length > 0) {
-        setSelectedId((prev) => prev || mapped[0].id);
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to load Gmail inbox.';
-      setErrorMsg(msg);
-      if (msg.toLowerCase().includes('expired')) {
-        await clearExpiredGmailSession();
-        setGmailToken(null);
+
+      setItems(merged);
+      setChannelStatus(nextStatus);
+      if (firstError) {
+        setErrorMsg(firstError);
       }
     } finally {
       setIsLoading(false);
@@ -145,69 +241,143 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
       () => {
         setGmailToken(null);
         setGmailEmail(null);
-        setItems([]);
-        setSelectedId(null);
-        setSelectedGmailDetail(null);
+        setItems((prev) => prev.filter((i) => i.channel !== 'gmail'));
+        setSelectedDetail((prev) => (prev?.channel === 'gmail' ? null : prev));
       }
     );
     return () => unsub();
   }, []);
 
   useEffect(() => {
-    if (gmailToken) {
-      void loadGmailMessages(gmailToken);
-    }
-  }, [gmailToken, loadGmailMessages]);
+    void loadAllChannelMessages();
+  }, [gmailToken, loadAllChannelMessages]);
 
-  // বাংলা মন্তব্য: Browser ট্যাবে Gmail URL-এ রিফ্রেশ চাপলে workspace store
-  // `supremeai-gmail-refresh` ইভেন্ট পাঠায় (আগে পুরনো GmailInboxPanel শুনত)।
+  // বাংলা মন্তব্য: Browser ট্যাবে Gmail URL-এ রিফ্রেশ চাপলে workspace store ইভেন্ট পাঠায়।
   useEffect(() => {
     const handleBrowserRefresh = () => {
-      if (gmailToken) void loadGmailMessages(gmailToken, searchQuery);
+      void loadAllChannelMessages(searchQuery);
     };
     window.addEventListener('supremeai-gmail-refresh', handleBrowserRefresh);
     return () => window.removeEventListener('supremeai-gmail-refresh', handleBrowserRefresh);
-  }, [gmailToken, searchQuery, loadGmailMessages]);
+  }, [searchQuery, loadAllChannelMessages]);
+
+  // Reset invalid channel filter when switching between All Chats and Channels
+  useEffect(() => {
+    if (!includeAiInStream && activeFilter === 'supremeai') {
+      setActiveFilter('all');
+    }
+  }, [includeAiInStream, activeFilter]);
+
+  const now = Date.now();
+
+  const unifiedEntries = useMemo<UnifiedListEntry[]>(() => {
+    const externalEntries: UnifiedListEntry[] = items.map((item) => ({
+      kind: 'external',
+      key: `ext:${item.channel}:${item.id}`,
+      channel: item.channel,
+      item,
+      sender: item.sender,
+      subject: item.subject,
+      snippet: item.snippet,
+      timestamp: item.timestamp,
+      sortTs: parseTimestampMs(item.timestamp),
+      isPinned: false,
+    }));
+
+    if (!includeAiInStream) {
+      return externalEntries.sort((a, b) => b.sortTs - a.sortTs);
+    }
+
+    const aiEntries: UnifiedListEntry[] = sortInboxChats(sessions).map((session) => ({
+      kind: 'ai',
+      key: `ai:${session.id}`,
+      channel: 'supremeai',
+      session,
+      sender: 'SupremeAI',
+      subject: session.title || t.inboxAiUntitled,
+      snippet: chatSnippet(session),
+      timestamp: formatShortTime(session.updatedAt, now),
+      sortTs: session.updatedAt || session.createdAt || 0,
+      isPinned: Boolean(session.isPinned),
+      messageCount: session.messages.filter((m) => m.role !== 'system').length,
+    }));
+
+    return [...aiEntries, ...externalEntries].sort(
+      (a, b) => Number(b.isPinned) - Number(a.isPinned) || b.sortTs - a.sortTs
+    );
+  }, [items, includeAiInStream, sessions, t.inboxAiUntitled, now]);
+
+  const filterChips = useMemo<InboxFilterType[]>(() => {
+    const chips: InboxFilterType[] = ['all'];
+    if (includeAiInStream) chips.push('supremeai');
+    chips.push(...availableChannels);
+    return chips;
+  }, [includeAiInStream, availableChannels]);
+
+  const channelCounts = useMemo(() => {
+    const counts: Partial<Record<InboxFilterType, number>> = {
+      all: unifiedEntries.length,
+    };
+    for (const entry of unifiedEntries) {
+      counts[entry.channel] = (counts[entry.channel] || 0) + 1;
+    }
+    return counts;
+  }, [unifiedEntries]);
+
+  const filteredEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return unifiedEntries.filter((entry) => {
+      if (activeFilter !== 'all' && entry.channel !== activeFilter) return false;
+      if (!q) return true;
+      if (
+        entry.sender.toLowerCase().includes(q) ||
+        entry.subject.toLowerCase().includes(q) ||
+        entry.snippet.toLowerCase().includes(q)
+      ) {
+        return true;
+      }
+      if (entry.kind === 'ai') {
+        return entry.session.messages.some(
+          (m) => m.role !== 'system' && m.content.toLowerCase().includes(q)
+        );
+      }
+      return false;
+    });
+  }, [unifiedEntries, activeFilter, searchQuery]);
+
+  // Keep a valid selection when items arrive
+  useEffect(() => {
+    if (filteredEntries.length === 0) return;
+    if (!selectedKey || !filteredEntries.some((e) => e.key === selectedKey)) {
+      setSelectedKey(filteredEntries[0].key);
+    }
+  }, [filteredEntries, selectedKey]);
+
+  const selectedEntry = filteredEntries.find((e) => e.key === selectedKey) || null;
+  const selectedExternalItem =
+    selectedEntry?.kind === 'external' ? selectedEntry.item : null;
 
   useEffect(() => {
-    if (!selectedId || !gmailToken) {
-      setSelectedGmailDetail(null);
+    setReplyDraft('');
+    setBridgeReplySent(false);
+    if (!selectedExternalItem) {
+      setSelectedDetail(null);
       return;
     }
-    const item = items.find((i) => i.id === selectedId);
-    if (!item || item.channel !== 'gmail') {
-      setSelectedGmailDetail(null);
+    const adapter = getInboxAdapter(selectedExternalItem.channel);
+    if (!adapter) {
+      setSelectedDetail(null);
       return;
     }
     let cancelled = false;
     setLoadingDetail(true);
-    const adapter = getInboxAdapter('gmail');
-    if (!adapter) {
-      setSelectedGmailDetail(null);
-      setLoadingDetail(false);
-      return;
-    }
     adapter
-      .detail(item.id)
+      .detail(selectedExternalItem.id)
       .then((d) => {
-        if (!cancelled) {
-          // Keep prior Gmail detail type for AI draft body fields.
-          setSelectedGmailDetail({
-            id: d.id,
-            threadId: d.replyRef || d.id,
-            subject: d.subject,
-            from: d.sender,
-            to: '',
-            date: d.timestamp,
-            snippet: d.snippet,
-            isUnread: d.unread,
-            htmlBody: '',
-            textBody: d.body || d.snippet,
-          } satisfies GmailMessageDetail);
-        }
+        if (!cancelled) setSelectedDetail(d);
       })
       .catch(() => {
-        if (!cancelled) setSelectedGmailDetail(null);
+        if (!cancelled) setSelectedDetail(null);
       })
       .finally(() => {
         if (!cancelled) setLoadingDetail(false);
@@ -215,7 +385,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
     return () => {
       cancelled = true;
     };
-  }, [selectedId, gmailToken, items]);
+  }, [selectedExternalItem]);
 
   const handleConnectGmail = async () => {
     setIsConnectingGmail(true);
@@ -237,28 +407,12 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
     await disconnectGmailAccount();
     setGmailToken(null);
     setGmailEmail(null);
-    setItems([]);
-    setSelectedId(null);
-    setSelectedGmailDetail(null);
+    setItems((prev) => prev.filter((i) => i.channel !== 'gmail'));
+    setSelectedDetail((prev) => (prev?.channel === 'gmail' ? null : prev));
   };
 
-  const selectedItem = items.find((i) => i.id === selectedId) || null;
-
-  const filteredItems = items.filter((m) => {
-    if (activeFilter !== 'all' && m.channel !== activeFilter) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      return (
-        m.sender.toLowerCase().includes(q) ||
-        m.subject.toLowerCase().includes(q) ||
-        m.snippet.toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
-
   const handleAiDraft = async () => {
-    if (!selectedItem) return;
+    if (!selectedExternalItem) return;
     setIsDraftingAi(true);
     setErrorMsg(null);
     try {
@@ -266,8 +420,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
         localStorage.getItem('supremeai_access_token') ||
         localStorage.getItem('supremeai_token') ||
         '';
-      const bodyText = selectedGmailDetail?.textBody || selectedItem.snippet;
-      // বাংলা মন্তব্য: Phase 1–2 — ড্রাফট রিপ্লাই তৈরির আগে প্রাসঙ্গিক মেমোরি (knowledge/search) থেকে রিকল করা
+      const bodyText = selectedDetail?.body || selectedExternalItem.snippet;
       let memoryContext = '';
       try {
         const memRes = await fetch(`${getGatewayBase()}/api/v1/knowledge/search`, {
@@ -277,7 +430,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
           body: JSON.stringify({
-            query: `${selectedItem.subject} ${bodyText.slice(0, 200)}`.trim(),
+            query: `${selectedExternalItem.subject} ${bodyText.slice(0, 200)}`.trim(),
             limit: 3,
           }),
         });
@@ -312,7 +465,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
             },
             {
               role: 'user',
-              content: `From: ${selectedItem.sender}\nSubject: ${selectedItem.subject}\nMessage:\n${bodyText.slice(0, 2000)}${memoryContext}`,
+              content: `Channel: ${selectedExternalItem.channel}\nFrom: ${selectedExternalItem.sender}\nSubject: ${selectedExternalItem.subject}\nMessage:\n${bodyText.slice(0, 2000)}${memoryContext}`,
             },
           ],
         }),
@@ -337,16 +490,44 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
   };
 
   const handleOpenMailtoReply = () => {
-    if (!selectedItem || !replyDraft.trim()) return;
-    const emailMatch = /<([^>]+@[^>]+)>|([^\s]+@[^\s]+)/.exec(selectedItem.sender);
+    if (!selectedExternalItem || !replyDraft.trim()) return;
+    const emailMatch = /<([^>]+@[^>]+)>|([^\s]+@[^\s]+)/.exec(selectedExternalItem.sender);
     const toAddr = emailMatch?.[1] || emailMatch?.[2] || '';
-    const subject = selectedItem.subject.startsWith('Re:')
-      ? selectedItem.subject
-      : `Re: ${selectedItem.subject}`;
+    const subject = selectedExternalItem.subject.startsWith('Re:')
+      ? selectedExternalItem.subject
+      : `Re: ${selectedExternalItem.subject}`;
     const mailto = `mailto:${encodeURIComponent(toAddr)}?subject=${encodeURIComponent(
       subject
     )}&body=${encodeURIComponent(replyDraft)}`;
     window.open(mailto, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleSendBridgeReply = async () => {
+    if (
+      !selectedExternalItem ||
+      selectedExternalItem.channel === 'gmail' ||
+      !replyDraft.trim()
+    ) {
+      return;
+    }
+    setIsSendingBridgeReply(true);
+    setErrorMsg(null);
+    try {
+      const result = await sendGatewayInboxReply({
+        channel: selectedExternalItem.channel as GatewaySocialChannel,
+        itemId: selectedExternalItem.id,
+        replyRef: selectedDetail?.replyRef,
+        text: replyDraft.trim(),
+      });
+      if (result.ok) {
+        setBridgeReplySent(true);
+        setReplyDraft('');
+      } else {
+        setErrorMsg(result.error || 'Could not send reply via channel bridge.');
+      }
+    } finally {
+      setIsSendingBridgeReply(false);
+    }
   };
 
   const handleCopyDraft = async () => {
@@ -356,12 +537,100 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
     setTimeout(() => setCopiedReply(false), 1800);
   };
 
+  const filterLabel = (filter: InboxFilterType): string => {
+    if (filter === 'all') return 'All';
+    if (filter === 'supremeai') return 'SupremeAI';
+    return CHANNEL_META[filter].label;
+  };
+
+  const renderEmptyState = () => {
+    if (activeFilter === 'gmail' && !gmailToken) {
+      return (
+        <div className="p-6 text-center space-y-3">
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t.wsGmailConnectTitle}</p>
+          <button
+            type="button"
+            onClick={() => void handleConnectGmail()}
+            disabled={isConnectingGmail}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl theme-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            <span>{isConnectingGmail ? t.wsGmailSigningIn : t.wsGmailSignInBtn}</span>
+          </button>
+        </div>
+      );
+    }
+
+    if (
+      activeFilter === 'telegram' ||
+      activeFilter === 'whatsapp' ||
+      activeFilter === 'messenger' ||
+      activeFilter === 'instagram'
+    ) {
+      const meta = CHANNEL_META[activeFilter];
+      const status = channelStatus[activeFilter];
+      return (
+        <div data-testid={`inbox-channel-empty-${activeFilter}`} className="p-5 text-center space-y-3">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold bg-white dark:bg-slate-900">
+            {activeFilter === 'telegram' ? (
+              <Send className="w-3.5 h-3.5 text-sky-500" />
+            ) : activeFilter === 'whatsapp' ? (
+              <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />
+            ) : (
+              <Smartphone className="w-3.5 h-3.5 text-blue-500" />
+            )}
+            <span>{meta.label}</span>
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            {status?.ok
+              ? `No ${meta.label} messages synced yet.`
+              : status?.reason || t.inboxBridgeSyncPrompt}
+          </p>
+          <p className="text-[11px] text-slate-400">{meta.description}</p>
+          <button
+            type="button"
+            onClick={() => void loadAllChannelMessages(searchQuery)}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[var(--theme-accent)] cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <span>{t.inboxSyncNow}</span>
+          </button>
+        </div>
+      );
+    }
+
+    if (!includeAiInStream && !gmailToken && items.length === 0) {
+      return (
+        <div className="p-6 text-center space-y-3">
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t.wsGmailConnectTitle}</p>
+          <button
+            type="button"
+            onClick={() => void handleConnectGmail()}
+            disabled={isConnectingGmail}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl theme-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            <span>{isConnectingGmail ? t.wsGmailSigningIn : t.wsGmailSignInBtn}</span>
+          </button>
+          <p className="text-[11px] text-slate-400 pt-1">{t.inboxBridgeSyncPrompt}</p>
+        </div>
+      );
+    }
+
+    return (
+      <div className="p-6 text-center text-xs text-slate-400">
+        {isLoading ? t.wsGmailLoadingInbox : t.wsGmailEmptyInbox}
+      </div>
+    );
+  };
+
   return (
     <div
       data-testid="universal-inbox-panel"
       className="w-full h-full flex flex-col bg-slate-50/60 dark:bg-slate-950/60 backdrop-blur-xl"
     >
-      {/* Header & Zero-Cloud-Credential Guarantee */}
+      {/* Header & Zero-Cloud-Scraping Guarantee */}
       <div className="p-4 border-b border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -372,7 +641,9 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-            <span>Zero-Cloud-Scraping: Official Google OAuth only — no social session scraping.</span>
+            <span>
+              Unified across SupremeAI, Gmail OAuth, Telegram, WhatsApp, Messenger &amp; Instagram — Zero Cloud Scraping.
+            </span>
           </p>
         </div>
 
@@ -385,13 +656,24 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
             onChange={setSource}
             testId="inbox-source"
             options={[
+              { value: 'all', label: t.inboxSourceAll },
               { value: 'ai', label: t.inboxSourceAi },
               { value: 'external', label: t.inboxSourceExternal },
             ]}
           />
         )}
 
-        <div className={`flex items-center gap-2 ${showAiChats ? 'hidden' : ''}`}>
+        <div className={`flex items-center gap-2 ${showDedicatedAiChats ? 'hidden' : ''}`}>
+          <button
+            type="button"
+            onClick={() => void loadAllChannelMessages(searchQuery)}
+            disabled={isLoading}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <span>{t.wsGmailRefreshBtn}</span>
+          </button>
+
           {gmailToken ? (
             <>
               <span
@@ -400,15 +682,6 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
               >
                 {gmailEmail}
               </span>
-              <button
-                type="button"
-                onClick={() => void loadGmailMessages(gmailToken, searchQuery)}
-                disabled={isLoading}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-                <span>{t.wsGmailRefreshBtn}</span>
-              </button>
               <button
                 type="button"
                 onClick={() => void handleDisconnectGmail()}
@@ -446,78 +719,101 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
         </div>
       )}
 
-      {/* Split View */}
-      {showAiChats && onOpenChat && <InboxAiChats onOpenChat={onOpenChat} />}
-      <div className={`flex-1 flex flex-col md:flex-row min-h-0 ${showAiChats ? 'hidden' : ''}`}>
+      {/* Dedicated AI Chats tab */}
+      {showDedicatedAiChats && onOpenChat && <InboxAiChats onOpenChat={onOpenChat} />}
+
+      {/* Unified All Chats & Channels Split View */}
+      <div
+        data-testid={includeAiInStream ? 'inbox-all-chats-view' : 'inbox-channels-view'}
+        className={`flex-1 flex flex-col md:flex-row min-h-0 ${showDedicatedAiChats ? 'hidden' : ''}`}
+      >
         {/* Left List */}
         <div className="w-full md:w-80 lg:w-96 border-r border-slate-200/80 dark:border-slate-800/80 flex flex-col bg-white/40 dark:bg-slate-900/40">
           <div className="p-3 border-b border-slate-200/60 dark:border-slate-800/60 space-y-2.5">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (gmailToken) void loadGmailMessages(gmailToken, searchQuery);
+                void loadAllChannelMessages(searchQuery);
               }}
               className="relative"
             >
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                placeholder={t.wsGmailSearchPlaceholder}
+                placeholder={includeAiInStream ? t.inboxAllSearch : t.wsGmailSearchPlaceholder}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
               />
             </form>
 
-            {availableChannels.length > 1 && (
-              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                {(['all', ...availableChannels] as const).map((filter) => (
-                  <button
-                    key={filter}
-                    type="button"
-                    onClick={() => setActiveFilter(filter)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer ${
-                      activeFilter === filter
-                        ? 'bg-[var(--theme-accent)] text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    {filter === 'all' ? 'All' : CHANNEL_META[filter].label}
-                  </button>
-                ))}
+            {filterChips.length > 1 && (
+              <div
+                data-testid="inbox-channel-filters"
+                className="flex items-center gap-1 overflow-x-auto pb-0.5"
+              >
+                {filterChips.map((filter) => {
+                  const count = channelCounts[filter] || 0;
+                  const connected =
+                    filter === 'gmail'
+                      ? Boolean(gmailToken)
+                      : filter !== 'all' && filter !== 'supremeai'
+                        ? Boolean(channelStatus[filter]?.ok)
+                        : false;
+                  return (
+                    <button
+                      key={filter}
+                      type="button"
+                      data-testid={`inbox-filter-${filter}`}
+                      onClick={() => setActiveFilter(filter)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                        activeFilter === filter
+                          ? 'bg-[var(--theme-accent)] text-white'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      {connected && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{filterLabel(filter)}</span>
+                      {count > 0 && (
+                        <span
+                          className={`text-[10px] font-mono tabular-nums ${
+                            activeFilter === filter ? 'opacity-90' : 'opacity-65'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/50">
-            {!gmailToken && filteredItems.length === 0 ? (
-              <div className="p-6 text-center space-y-3">
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {t.wsGmailConnectTitle}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => void handleConnectGmail()}
-                  disabled={isConnectingGmail}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl theme-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  <Mail className="w-3.5 h-3.5" />
-                  <span>{isConnectingGmail ? t.wsGmailSigningIn : t.wsGmailSignInBtn}</span>
-                </button>
-              </div>
-            ) : filteredItems.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-400">
-                {isLoading ? t.wsGmailLoadingInbox : t.wsGmailEmptyInbox}
-              </div>
+            {filteredEntries.length === 0 ? (
+              renderEmptyState()
             ) : (
-              filteredItems.map((msg) => {
-                const meta = CHANNEL_META[msg.channel];
-                const active = msg.id === selectedId;
+              filteredEntries.map((entry) => {
+                const active = entry.key === selectedKey;
+                const badgeClass =
+                  entry.channel === 'supremeai'
+                    ? 'bg-violet-500/10 text-violet-500 border-violet-500/20'
+                    : CHANNEL_META[entry.channel].badgeClass;
+                const badgeLabel =
+                  entry.channel === 'supremeai' ? 'SupremeAI' : CHANNEL_META[entry.channel].label;
+
                 return (
                   <button
-                    key={msg.id}
+                    key={entry.key}
                     type="button"
-                    onClick={() => setSelectedId(msg.id)}
+                    data-testid={`inbox-entry-${entry.key}`}
+                    onClick={() => setSelectedKey(entry.key)}
                     className={`w-full p-3 text-left transition-colors cursor-pointer ${
                       active
                         ? 'bg-[var(--theme-accent)]/10 border-l-2 border-[var(--theme-accent)]'
@@ -525,22 +821,30 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <span
-                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${meta.badgeClass}`}
-                      >
-                        {meta.label}
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${badgeClass}`}
+                        >
+                          {entry.channel === 'supremeai' && <Bot className="w-2.5 h-2.5" />}
+                          {badgeLabel}
+                        </span>
+                        {entry.isPinned && <Pin className="w-3 h-3 text-amber-500 shrink-0" />}
                       </span>
                       <span className="text-[10px] text-slate-400 truncate max-w-[110px]">
-                        {msg.timestamp}
+                        {entry.timestamp}
                       </span>
                     </div>
                     <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      {msg.sender}
+                      {entry.kind === 'ai' ? entry.subject : entry.sender}
                     </div>
-                    <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate mt-0.5">
-                      {msg.subject}
+                    {entry.kind === 'external' && (
+                      <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate mt-0.5">
+                        {entry.subject}
+                      </div>
+                    )}
+                    <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                      {entry.snippet}
                     </div>
-                    <div className="text-[11px] text-slate-400 truncate mt-0.5">{msg.snippet}</div>
                   </button>
                 );
               })
@@ -548,15 +852,80 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
           </div>
         </div>
 
-        {/* Right Detail & Real AI Reply Drafter */}
+        {/* Right Detail Pane: AI Chat Preview OR External Channel Reader + AI Drafter */}
         <div className="flex-1 flex flex-col bg-white dark:bg-slate-900 overflow-hidden">
-          {selectedItem ? (
-            <div className="flex-1 flex flex-col h-full min-h-0">
+          {selectedEntry?.kind === 'ai' ? (
+            <div className="flex-1 flex flex-col h-full min-h-0" data-testid="inbox-ai-detail">
+              <div className="p-4 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-violet-500/10 text-violet-500 border-violet-500/20">
+                      <Bot className="w-3 h-3" />
+                      SupremeAI
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      {t.inboxAiMessages.replace('{n}', String(selectedEntry.messageCount))}
+                    </span>
+                  </div>
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate mt-1">
+                    {selectedEntry.subject}
+                  </h2>
+                </div>
+                {onOpenChat && (
+                  <button
+                    type="button"
+                    data-testid="inbox-open-ai-chat-btn"
+                    onClick={() => onOpenChat(selectedEntry.session.id)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl theme-btn-primary text-xs font-semibold cursor-pointer shrink-0"
+                  >
+                    <span>{t.inboxOpenInChat}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex-1 p-5 overflow-y-auto space-y-3">
+                {selectedEntry.session.messages
+                  .filter((m) => m.role !== 'system' && m.content)
+                  .slice(-8)
+                  .map((m) => (
+                    <div
+                      key={m.id}
+                      className={`rounded-xl p-3 text-xs leading-relaxed ${
+                        m.role === 'user'
+                          ? 'bg-[var(--theme-accent)]/10 border border-[var(--theme-accent)]/20 ml-6'
+                          : 'bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 mr-6'
+                      }`}
+                    >
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                        {m.role === 'user' ? t.filterYou : 'SupremeAI'}
+                      </div>
+                      <pre className="whitespace-pre-wrap font-sans text-slate-800 dark:text-slate-200">
+                        {m.content}
+                      </pre>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          ) : selectedExternalItem ? (
+            <div className="flex-1 flex flex-col h-full min-h-0" data-testid="inbox-external-detail">
               <div className="p-4 border-b border-slate-200/80 dark:border-slate-800/80">
+                <div className="flex items-center gap-2 mb-1">
+                  <span
+                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                      CHANNEL_META[selectedExternalItem.channel].badgeClass
+                    }`}
+                  >
+                    {CHANNEL_META[selectedExternalItem.channel].label}
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {selectedExternalItem.timestamp}
+                  </span>
+                </div>
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {selectedItem.subject}
+                  {selectedExternalItem.subject}
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">From: {selectedItem.sender}</p>
+                <p className="text-xs text-slate-500 mt-0.5">From: {selectedExternalItem.sender}</p>
               </div>
 
               <div className="flex-1 p-5 overflow-y-auto text-xs leading-relaxed text-slate-800 dark:text-slate-200">
@@ -564,7 +933,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                   <p className="text-slate-400">Loading full message body…</p>
                 ) : (
                   <pre className="whitespace-pre-wrap font-sans">
-                    {selectedGmailDetail?.textBody || selectedItem.snippet}
+                    {selectedDetail?.body || selectedExternalItem.snippet}
                   </pre>
                 )}
               </div>
@@ -588,10 +957,20 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                 <textarea
                   rows={3}
                   value={replyDraft}
-                  onChange={(e) => setReplyDraft(e.target.value)}
+                  onChange={(e) => {
+                    setReplyDraft(e.target.value);
+                    setBridgeReplySent(false);
+                  }}
                   placeholder="Click 'AI Draft Reply' or compose your reply here…"
                   className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 resize-none"
                 />
+
+                {bridgeReplySent && (
+                  <div className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Reply queued via SupremeAI Bridge.</span>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-end gap-2">
                   <button
@@ -607,21 +986,36 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                     )}
                     <span>{copiedReply ? 'Copied' : 'Copy Draft'}</span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={!replyDraft.trim()}
-                    onClick={handleOpenMailtoReply}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl theme-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-40"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open in Mail Client to Send</span>
-                  </button>
+                  {selectedExternalItem.channel === 'gmail' ? (
+                    <button
+                      type="button"
+                      disabled={!replyDraft.trim()}
+                      onClick={handleOpenMailtoReply}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl theme-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-40"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Open in Mail Client to Send</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="inbox-send-bridge-btn"
+                      disabled={!replyDraft.trim() || isSendingBridgeReply}
+                      onClick={() => void handleSendBridgeReply()}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl theme-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-40"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>
+                        {isSendingBridgeReply ? t.inboxSendingReply : t.inboxSendViaBridge}
+                      </span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
           ) : (
             <div className="flex-1 flex items-center justify-center p-8 text-center text-xs text-slate-400">
-              Connect an account or select a message to inspect and generate an AI reply draft.
+              Select any chat or connect a channel (Gmail, Telegram, WhatsApp, Messenger, Instagram) to inspect and draft replies.
             </div>
           )}
         </div>
