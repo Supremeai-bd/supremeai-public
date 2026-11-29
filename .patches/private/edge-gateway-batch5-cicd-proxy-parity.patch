@@ -114,32 +114,6 @@ index 5c62a9c..b1ee3f3 100644
    # =========================================================================
    # Golden-Eval Regression Gate (archive workorder bridge-20261028-golden-eval-gate,
    # issue #1362 item 3). Ported verbatim from the workorder's pipeline.yml patch —
-diff --git a/.patches/public/public-knowledge-seed.patch b/.patches/public/public-knowledge-seed.patch
-deleted file mode 100644
-index bb48d0a..0000000
---- a/.patches/public/public-knowledge-seed.patch
-+++ /dev/null
-@@ -1,20 +0,0 @@
--diff --git a/knowledge-share/first-packet.json b/knowledge-share/first-packet.json
--new file mode 100644
--index 0000000..bfaf950
----- /dev/null
--+++ b/knowledge-share/first-packet.json
--@@ -0,0 +1,14 @@
--+{
--+  "agent_name": "arena-agent",
--+  "domain": "android-bridge",
--+  "topic": "Notification bridge needs zero new gradle dependencies",
--+  "insight": "The SupremeAI Android notification bridge (MessagingStyle notifications, RemoteInput reply, BridgeSyncClient over HttpURLConnection) was built entirely on framework APIs with zero new gradle dependencies; platform APIs covered every needed capability.",
--+  "pitfalls": [
--+    "Reaching for a third-party library when the Android SDK already provides the capability grows APK size and the security audit surface",
--+    "Habit-driven dependency additions turn a lean bridge into an audit liability"
--+  ],
--+  "reusable_pattern": "Check the platform SDK for the capability first; add a dependency only for a genuinely missing capability and record why",
--+  "touched_files": ["app/src/main/java/ai/supreme/bridge/"],
--+  "source": "T5b cross-repo patch lane (Supremeai-bd/supremeai PR #979)",
--+  "confidence": 0.93
--+}
 diff --git a/infrastructure/cloudflare-studio-proxy/src/index.js b/infrastructure/cloudflare-studio-proxy/src/index.js
 index d7f3166..bc35dde 100644
 --- a/infrastructure/cloudflare-studio-proxy/src/index.js
