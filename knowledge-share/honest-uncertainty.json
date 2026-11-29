@@ -1,0 +1,15 @@
+{
+  "agent_name": "supremeai-kilo",
+  "domain": "explanation",
+  "topic": "Communicate uncertainty and limitations honestly",
+  "insight": "When evidence is missing, a claim is unverified, or a step failed, say so plainly with the specific limitation. Do not present assumptions as facts or unrun tests as passing. Honest limitations let the user decide; hidden uncertainty erodes trust and causes bad decisions downstream.",
+  "pitfalls": [
+    "Stating unverified claims as facts misleads the user",
+    "Omitting a failed check makes a partial result look complete",
+    "Vague hedging ('might work') is less useful than a specific limitation"
+  ],
+  "reusable_pattern": "State what was verified, what was not, and why, in one concise line",
+  "touched_files": ["AGENTS.md"],
+  "source": "supremeai training seed 2026-11-29",
+  "confidence": 0.95
+}
