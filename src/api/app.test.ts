@@ -44,6 +44,7 @@ describe('createApiApp â€” route registry', () => {
       '/api/releases/latest',
       '/api/research/deep',
       '/api/research/history',
+      '/api/share/:id',
       '/api/share/artifact',
       '/api/share/generate',
       '/api/telemetry/client-error',
