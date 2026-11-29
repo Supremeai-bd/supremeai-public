@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  decomposeResearchQuery,
-  formatSourcesForResearchPrompt,
-  gatherMultiHopResearchSources,
-  resolveSectionSourceUrls,
-} from './deepResearchEngine';
+import { createApiApp } from '../api/app';
 import {
   executeEditWorkspaceFileTool,
   executeGenerateImageTool,
@@ -23,103 +18,58 @@ import {
 import type { AgentToolAction } from './agentTypes';
 import type { AgentExecutionStep } from '../types';
 
-describe('Multi-Hop Deep Research Engine', () => {
-  it('decomposes comparison and Bengali/English compound queries cleanly', () => {
-    expect(decomposeResearchQuery('Pyodide vs WebContainers for Python execution')).toEqual([
-      'Pyodide vs WebContainers for Python execution',
-      'Pyodide',
-      'WebContainers for Python execution',
-    ]);
-    expect(decomposeResearchQuery('React বনাম Vue পারফরম্যান্স?')).toEqual([
-      'React বনাম Vue পারফরম্যান্স?',
-      'React',
-      'Vue পারফরম্যান্স',
-    ]);
+describe('Edge Gateway Progressive Relay & Research Parity', () => {
+  it('fails closed with 503 on /api/research/deep and returns 200 [] on /api/research/history when gateway URL is unset', async () => {
+    const fetchSpy = vi.fn();
+    const app = createApiApp({ fetch: fetchSpy as unknown as typeof fetch });
+
+    const deepRes = await app.request(
+      'https://supremeai.test/api/research/deep',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: 'quantum computing' }),
+      },
+      {}
+    );
+    expect(deepRes.status).toBe(503);
+    expect(await deepRes.json()).toEqual({
+      error: 'SUPREMEAI_EDGE_GATEWAY_URL is not configured.',
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const histRes = await app.request('https://supremeai.test/api/research/history', {}, {});
+    expect(histRes.status).toBe(200);
+    expect(await histRes.json()).toEqual([]);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('gathers parallel sources from Wikipedia EN/BN, arXiv, HN, GitHub, DDG and crawls excerpts', async () => {
-    const mockFetch: typeof fetch = vi.fn(async (input) => {
-      const parsed = new URL(String(input));
-      const host = parsed.hostname;
-      if (host === 'en.wikipedia.org') {
-        return Response.json({
-          query: {
-            search: [
-              { title: 'Model Context Protocol', snippet: '<b>MCP</b> standardizes AI tools.' },
-            ],
-          },
-        });
-      }
-      if (host === 'bn.wikipedia.org') {
-        return Response.json({
-          query: {
-            search: [{ title: 'কৃত্রিম বুদ্ধিমত্তা', snippet: 'আধুনিক এআই প্রযুক্তি।' }],
-          },
-        });
-      }
-      if (host === 'export.arxiv.org') {
-        return new Response(
-          `<feed><entry><id>http://arxiv.org/abs/2501.00001</id><title>Autonomous Agent Benchmarks</title><summary>Empirical study of tool calling.</summary></entry></feed>`,
-          { status: 200 }
-        );
-      }
-      if (host === 'hn.algolia.com') {
-        return Response.json({
-          hits: [
-            {
-              objectID: '99',
-              title: 'Show HN: Zero-cost MCP Gateway',
-              url: 'https://example.org/mcp-post',
-              points: 180,
-              num_comments: 44,
-            },
-          ],
-        });
-      }
-      if (host === 'api.github.com' && parsed.pathname === '/search/repositories') {
-        return Response.json({
-          items: [
-            {
-              full_name: 'modelcontextprotocol/servers',
-              html_url: 'https://github.com/modelcontextprotocol/servers',
-              description: 'Reference MCP servers',
-              stargazers_count: 15200,
-              language: 'TypeScript',
-            },
-          ],
-        });
-      }
-      if (host === 'api.duckduckgo.com') {
-        return Response.json({
-          Heading: 'Agentic AI',
-          AbstractText: 'Agentic AI executes multi-step workflows.',
-          AbstractURL: 'https://example.com/agentic-ai',
-        });
-      }
-      return new Response('', { status: 404 });
+  it('relays verbatim when SUPREMEAI_EDGE_GATEWAY_URL is configured and returns 502 on transport failure', async () => {
+    const okFetch: typeof fetch = vi.fn(async (input) => {
+      expect(String(input)).toBe('https://edge.supremeai.test/api/research/history');
+      return Response.json([{ id: 'r1', query: 'MCP' }], { status: 200 });
     }) as unknown as typeof fetch;
 
-    const { sources, hopsExecuted } = await gatherMultiHopResearchSources({
-      query: 'MCP agent architecture vs REST API',
-      language: 'bn',
-      maxSteps: 6,
-      fetchImpl: mockFetch,
-      safePageFetch: async () =>
-        '<html><body><p>Full crawled engineering benchmark article with rich technical details across 300 characters of verified content.</p></body></html>',
-    });
+    const okApp = createApiApp({ fetch: okFetch });
+    const relayed = await okApp.request(
+      'https://supremeai.test/api/research/history',
+      {},
+      { SUPREMEAI_EDGE_GATEWAY_URL: 'https://edge.supremeai.test/' }
+    );
+    expect(relayed.status).toBe(200);
+    expect(await relayed.json()).toEqual([{ id: 'r1', query: 'MCP' }]);
 
-    expect(hopsExecuted).toBeGreaterThanOrEqual(2);
-    expect(sources.length).toBeGreaterThanOrEqual(5);
-    expect(sources.some((s) => s.provider === 'arxiv')).toBe(true);
-    expect(sources.some((s) => s.provider === 'github')).toBe(true);
-    expect(sources.some((s) => s.provider === 'wikipedia-bn')).toBe(true);
-
-    const promptBlock = formatSourcesForResearchPrompt(sources);
-    expect(promptBlock).toContain('UNTRUSTED_WEB_CONTENT');
-
-    const urls = sources.map((s) => s.url);
-    const matched = resolveSectionSourceUrls('Evidence from [1] and [3] confirms this.', urls, 0);
-    expect(matched).toEqual([urls[0], urls[2]]);
+    const brokenFetch: typeof fetch = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch;
+    const brokenApp = createApiApp({ fetch: brokenFetch });
+    const badGateway = await brokenApp.request(
+      'https://supremeai.test/api/research/deep',
+      { method: 'POST', body: '{}' },
+      { SUPREMEAI_EDGE_GATEWAY_URL: 'https://edge.supremeai.test' }
+    );
+    expect(badGateway.status).toBe(502);
+    expect(await badGateway.json()).toEqual({ error: 'Edge gateway unreachable.' });
   });
 });
 

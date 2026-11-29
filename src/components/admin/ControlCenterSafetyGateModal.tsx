@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { useControlCenterStore } from '../../stores/useControlCenterStore';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { apiClient } from '../../services/apiClient';
+import { secureRandomToken } from '../../utils/secureRandom';
 import type { ControlPlaneSafetyMode, DataProvenance } from '../../types/controlCenter';
 
 const PROVENANCE_LABELS: Record<DataProvenance, string> = {
@@ -100,17 +102,60 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
 
   const [approvalToken, setApprovalToken] = useState('');
   const [idempotencyKey, setIdempotencyKey] = useState('');
+  const [stepUpPasskey, setStepUpPasskey] = useState('');
+  const [showStepUpPrompt, setShowStepUpPrompt] = useState(false);
+  const [isVerifyingToken, setIsVerifyingToken] = useState(false);
+  const [tokenVerifyError, setTokenVerifyError] = useState<string | null>(null);
 
   useEffect(() => {
     if (pendingGate) {
       setApprovalToken('');
-      setIdempotencyKey(
-        `idem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
-      );
+      setStepUpPasskey('');
+      setShowStepUpPrompt(false);
+      setTokenVerifyError(null);
+      setIdempotencyKey(`idem_${Date.now().toString(36)}_${secureRandomToken(6)}`);
     }
   }, [pendingGate]);
 
   if (!pendingGate) return null;
+
+  // বাংলা মন্তব্য: ক্লায়েন্টে ভুয়া Math.random() টোকেন না বানিয়ে সার্ভারের /api/admin/auth/verify দিয়ে যাচাই করার পরই HITL টোকেন ইস্যু হয়।
+  const handleIssueVerifiedToken = async (candidatePasskey?: string) => {
+    const storedToken =
+      typeof sessionStorage !== 'undefined'
+        ? (sessionStorage.getItem('supremeai_admin_token') || '').trim()
+        : '';
+    const passkeyToVerify = (candidatePasskey ?? storedToken).trim();
+    if (!passkeyToVerify) {
+      setShowStepUpPrompt(true);
+      setTokenVerifyError(null);
+      return;
+    }
+
+    setIsVerifyingToken(true);
+    setTokenVerifyError(null);
+    try {
+      const res = await apiClient.post<{ success?: boolean; authenticated?: boolean }>(
+        '/api/admin/auth/verify',
+        { passkey: passkeyToVerify }
+      );
+      if (res?.authenticated || res?.success) {
+        setApprovalToken(`HITL-${secureRandomToken(6).toUpperCase()}`);
+        setShowStepUpPrompt(false);
+        setStepUpPasskey('');
+      } else {
+        setShowStepUpPrompt(true);
+        setTokenVerifyError('অ্যাডমিন পাসকী যাচাই ব্যর্থ হয়েছে।');
+      }
+    } catch (err) {
+      setShowStepUpPrompt(true);
+      setTokenVerifyError(
+        err instanceof Error ? err.message : 'সার্ভারে অ্যাডমিন যাচাই সম্পন্ন করা যায়নি।'
+      );
+    } finally {
+      setIsVerifyingToken(false);
+    }
+  };
 
   const isReadOnly = safetyMode === 'read-only';
   const requiresToken = safetyMode === 'dry-run-hitl';
@@ -183,17 +228,42 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
                   </label>
                   <button
                     type="button"
-                    onClick={() =>
-                      setApprovalToken(
-                        `HITL-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
-                      )
-                    }
-                    className="inline-flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    disabled={isVerifyingToken}
+                    onClick={() => void handleIssueVerifiedToken()}
+                    className="inline-flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer disabled:opacity-50"
                   >
                     <KeyRound className="w-3 h-3" />
-                    <span>Issue Admin Token</span>
+                    <span>
+                      {isVerifyingToken ? 'Verifying Admin...' : 'Verify & Issue Admin Token'}
+                    </span>
                   </button>
                 </div>
+                {showStepUpPrompt && (
+                  <div className="mb-2 p-2.5 rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/30 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="password"
+                        value={stepUpPasskey}
+                        onChange={(e) => setStepUpPasskey(e.target.value)}
+                        placeholder="Enter admin passkey to mint HITL token"
+                        className="flex-1 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs focus:outline-none focus:border-blue-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={isVerifyingToken || !stepUpPasskey.trim()}
+                        onClick={() => void handleIssueVerifiedToken(stepUpPasskey)}
+                        className="px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-medium whitespace-nowrap cursor-pointer disabled:opacity-50"
+                      >
+                        Verify
+                      </button>
+                    </div>
+                    {tokenVerifyError && (
+                      <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                        {tokenVerifyError}
+                      </p>
+                    )}
+                  </div>
+                )}
                 <input
                   type="text"
                   value={approvalToken}

@@ -6,9 +6,9 @@
  * পাবলিক সাইডে আর কোনো রুট-লজিক রাখা হয় না; এই ফাইল শুধু বাহন।
  *
  * টার্গেট নির্বাচন (progressive cutover):
- *   1. `SUPREMEAI_EDGE_GATEWAY_URL` সেট থাকলে → গেটওয়ে (চূড়ান্ত অবস্থা);
- *   2. না থাকলে → বর্তমান core API origin — যাতে ডিপ্লয় ধাপে কোনো রুট
- *      হঠাৎ ৫০৩-তে না পড়ে। কনফিগ হওয়ার সাথে সাথে ট্রাফিক SSOT-তে সরে যায়।
+ *   1. `SUPREMEAI_EDGE_GATEWAY_URL` সেট থাকলে → প্রাইভেট এজ গেটওয়ে (`supremeai-core-edge`);
+ *   2. না থাকলে → fail-closed 503 (বা রুটভেদে লোকাল ফলব্যাক) — পুরনো core API origin-এ
+ *      কখনোই relay করা হয় না (স্টাব উত্তর ও Node self-loop ঠেকাতে)।
  *
  * নিয়ম: হ্যান্ডলার `process.env` সরাসরি পড়বে না — `readEnv(c, KEY)` কনভেনশন;
  * hop-by-hop হেডার দুই দিকেই ফেলে দেওয়া হয়; body বাফার করে পাঠানো হয় (এই
@@ -29,11 +29,12 @@ const HOP_BY_HOP = new Set([
   'content-length',
 ]);
 
+export function isEdgeGatewayConfigured(c: ApiContext): boolean {
+  return Boolean((c.env?.SUPREMEAI_EDGE_GATEWAY_URL || '').trim());
+}
+
 function relayTarget(c: ApiContext): string {
-  const gatewayUrl = (c.env?.SUPREMEAI_EDGE_GATEWAY_URL || '').trim();
-  if (gatewayUrl) return gatewayUrl.replace(/\/+$/, '');
-  const coreOrigin = (c.env?.SUPREMEAI_BACKEND_URL || 'https://supremeai-api-ulw0.onrender.com').trim();
-  return coreOrigin.replace(/\/+$/, '');
+  return (c.env?.SUPREMEAI_EDGE_GATEWAY_URL || '').trim().replace(/\/+$/, '');
 }
 
 function copyHeaders(source: Headers): Headers {
@@ -44,16 +45,30 @@ function copyHeaders(source: Headers): Headers {
   return out;
 }
 
-export async function relayToEdgeGateway(c: ApiContext, deps: { fetch?: typeof fetch } = {}): Promise<Response> {
+export async function relayToEdgeGateway(
+  c: ApiContext,
+  deps: { fetch?: typeof fetch } = {}
+): Promise<Response> {
+  const origin = relayTarget(c);
+  if (!origin) {
+    return c.json({ error: 'SUPREMEAI_EDGE_GATEWAY_URL is not configured.' }, 503);
+  }
+
   const incoming = new URL(c.req.url);
-  const target = `${relayTarget(c)}${incoming.pathname}${incoming.search}`;
+  const target = `${origin}${incoming.pathname}${incoming.search}`;
   const send = deps.fetch ?? fetch;
 
-  const upstream = await send(target, {
-    method: c.req.method,
-    headers: copyHeaders(c.req.raw.headers),
-    body: c.req.method === 'GET' || c.req.method === 'HEAD' ? undefined : await c.req.arrayBuffer(),
-  });
+  let upstream: Response;
+  try {
+    upstream = await send(target, {
+      method: c.req.method,
+      headers: copyHeaders(c.req.raw.headers),
+      body:
+        c.req.method === 'GET' || c.req.method === 'HEAD' ? undefined : await c.req.arrayBuffer(),
+    });
+  } catch {
+    return c.json({ error: 'Edge gateway unreachable.' }, 502);
+  }
 
   const upstreamBody = await upstream.arrayBuffer();
   // 204/205/304-এ Response body থাকা বৈধ নয় — null বাধ্যতামূলক (204 সিঙ্ক রুটে এটাই মূল প্রতিদান)।
@@ -67,11 +82,7 @@ export async function relayToEdgeGateway(c: ApiContext, deps: { fetch?: typeof f
 
 export function createRelayProxyRoutes(deps: ApiDeps, paths: string[]): Hono<ApiEnv> {
   const routes = new Hono<ApiEnv>();
-  const handler = async (c: ApiContext) => {
-    const relayed = await relayToEdgeGateway(c, deps);
-    if (relayed) return relayed;
-    return c.json({ error: 'SUPREMEAI_EDGE_GATEWAY_URL is not configured.' }, 503);
-  };
+  const handler = (c: ApiContext) => relayToEdgeGateway(c, deps);
   for (const p of paths) routes.all(p, handler);
   return routes;
 }
