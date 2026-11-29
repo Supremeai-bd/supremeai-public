@@ -70,22 +70,20 @@ describe('Admin 3-level hierarchy & interactive sub-tab charts', () => {
     consumeAdminSubView('provider-keys');
   });
 
-  it('omits the removed Jump button and opens the 4-pillar All Tabs Map to jump into Level-4 sub-views', () => {
+  it('opens the 4-group All Tabs Map and jumps directly into Level-2 routes and Level-3 sub-views (including MCP Model Registry)', () => {
     const onSelectTab = vi.fn();
     render(<AdminSectionTabs activeTab="admin-overview" onSelectTab={onSelectTab} />);
 
-    // Jump button removed per operator request
-    expect(screen.queryByTestId('admin-nav-search')).toBeNull();
-
     fireEvent.click(screen.getByTestId('admin-all-tabs-map-btn'));
     const map = screen.getByTestId('admin-all-tabs-map');
-    expect(map.textContent).toContain('Monitor');
-    expect(map.textContent).toContain('Manage');
-    expect(map.textContent).toContain('Protect & Ship');
-    expect(map.textContent).toContain('Configure');
+    expect(map.textContent).toContain('Infrastructure & Health');
+    expect(map.textContent).toContain('Users, Team & Revenue');
+    expect(map.textContent).toContain('AI, Providers & Agents');
+    expect(map.textContent).toContain('Security, Deploy & Settings');
     expect(screen.getByTestId('map-subview-llm-gateway-matrix')).toBeTruthy();
     expect(screen.getByTestId('map-subview-system-audit-tower-audit')).toBeTruthy();
     expect(screen.getByTestId('map-subview-mcp-tower-tools')).toBeTruthy();
+    expect(screen.getByTestId('map-subview-mcp-tower-models')).toBeTruthy();
     expect(screen.getByTestId('map-subview-provider-keys-infisical')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('map-subview-llm-gateway-matrix'));
@@ -93,9 +91,9 @@ describe('Admin 3-level hierarchy & interactive sub-tab charts', () => {
     expect(consumeAdminSubView('llm-gateway')).toBe('matrix');
 
     fireEvent.click(screen.getByTestId('admin-all-tabs-map-btn'));
-    fireEvent.click(screen.getByTestId('map-subview-mcp-tower-tools'));
+    fireEvent.click(screen.getByTestId('map-subview-mcp-tower-models'));
     expect(onSelectTab).toHaveBeenCalledWith('mcp-tower');
-    expect(consumeAdminSubView('mcp-tower')).toBe('tools');
+    expect(consumeAdminSubView('mcp-tower')).toBe('models');
   });
 
   it('filters AdminCustomersView rows when clicking tier chart controls', () => {

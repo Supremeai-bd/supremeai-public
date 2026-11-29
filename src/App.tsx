@@ -235,6 +235,21 @@ const AdminSectionTabs = React.lazy(() =>
     default: m.AdminSectionTabs,
   }))
 );
+const AdminGroupHubView = React.lazy(() =>
+  import('./components/admin/AdminGroupHubView').then((m) => ({
+    default: m.AdminGroupHubView,
+  }))
+);
+const AdminEntityInspectorDrawer = React.lazy(() =>
+  import('./components/admin/AdminEntityInspectorDrawer').then((m) => ({
+    default: m.AdminEntityInspectorDrawer,
+  }))
+);
+const AppCommandPalette = React.lazy(() =>
+  import('./components/AppCommandPalette').then((m) => ({
+    default: m.AppCommandPalette,
+  }))
+);
 
 import { useAuthStore } from './stores/useAuthStore';
 import { useAppPreferencesStore } from './stores/useAppPreferencesStore';
@@ -253,7 +268,6 @@ import { LiveScreenBackdrop } from './components/theme/LiveScreenBackdrop';
 import { UserProject, ChatAttachment } from './types';
 import { useI18n } from './utils/i18n';
 import { FOCUS_CHAT_SEARCH_EVENT } from './utils/chatSearch';
-import { AppCommandPalette } from './components/AppCommandPalette';
 import { executeScheduledTaskOnce, loadScheduledTasks } from './services/browserVaultService';
 import { getCronMinuteKey, matchesCronAtDate } from './shared/cronMatcher';
 
@@ -1695,72 +1709,75 @@ export default function App() {
             </div>
           )}
 
-          {/* Unified Sub-View Shell with Back / Home / Close Bar & Responsive Containment */}
+          {/* Unified Sub-View Shell with Single 52px Admin Header (no double top-bar collision) */}
           {activeTab !== 'chat' && (
             <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden bg-transparent theme-ink-scope">
-              <div className="shrink-0 px-3 sm:px-6 py-2.5 border-b theme-admin-header flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-0">
-                  {!sidebarOpen && (
-                    <button
-                      type="button"
-                      onClick={() => setSidebarOpen(true)}
-                      aria-label="Open sidebar"
-                      title="Open sidebar"
-                      className="p-1.5 rounded-lg border theme-admin-subtle hover:border-[var(--theme-accent)] cursor-pointer shrink-0 transition-colors"
-                    >
-                      <PanelLeft className="w-4 h-4" />
-                    </button>
-                  )}
+              {/* বাংলা মন্তব্য: অ্যাডমিন রুটে বাইরের সাধারণ সাব-ভিউ হেডার লুকিয়ে একক ৫২px অ্যাডমিন কমান্ড হেডার ব্যবহৃত হয়। */}
+              {!(isProjectAdmin && ADMIN_ONLY_TABS.has(activeTab)) && (
+                <div className="shrink-0 px-3 sm:px-6 py-2.5 border-b theme-admin-header flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {!sidebarOpen && (
+                      <button
+                        type="button"
+                        onClick={() => setSidebarOpen(true)}
+                        aria-label="Open sidebar"
+                        title="Open sidebar"
+                        className="p-1.5 rounded-lg border theme-admin-subtle hover:border-[var(--theme-accent)] cursor-pointer shrink-0 transition-colors"
+                      >
+                        <PanelLeft className="w-4 h-4" />
+                      </button>
+                    )}
 
-                  {effectiveRole === 'admin' && activeTab !== 'admin-overview' && (
+                    {effectiveRole === 'admin' && activeTab !== 'admin-overview' && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('admin-overview')}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border theme-admin-subtle text-xs font-medium hover:border-[var(--theme-accent)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>{t.overview}</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
-                      onClick={() => setActiveTab('admin-overview')}
+                      onClick={() => setActiveTab('chat')}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border theme-admin-subtle text-xs font-medium hover:border-[var(--theme-accent)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>{t.overview}</span>
+                      {effectiveRole === 'admin' ? (
+                        <Home className="w-3.5 h-3.5 theme-accent-text" />
+                      ) : (
+                        <ArrowLeft className="w-3.5 h-3.5 theme-accent-text" />
+                      )}
+                      <span>{effectiveRole === 'admin' ? t.chatHome : t.backToChat}</span>
                     </button>
-                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('chat')}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border theme-admin-subtle text-xs font-medium hover:border-[var(--theme-accent)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    {effectiveRole === 'admin' ? (
-                      <Home className="w-3.5 h-3.5 theme-accent-text" />
-                    ) : (
-                      <ArrowLeft className="w-3.5 h-3.5 theme-accent-text" />
-                    )}
-                    <span>{effectiveRole === 'admin' ? t.chatHome : t.backToChat}</span>
-                  </button>
+                    <span
+                      aria-hidden="true"
+                      className="hidden sm:inline opacity-45"
+                    >
+                      /
+                    </span>
+                    <span className="hidden sm:inline text-xs font-semibold truncate">
+                      {getLocalizedSubviewTitle(activeTab, t)}
+                    </span>
+                  </div>
 
-                  <span
-                    aria-hidden="true"
-                    className="hidden sm:inline opacity-45"
-                  >
-                    /
-                  </span>
-                  <span className="hidden sm:inline text-xs font-semibold truncate">
-                    {getLocalizedSubviewTitle(activeTab, t)}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <PWAInstallButton />
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('chat')}
+                      aria-label={t.close}
+                      title={t.close}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-[var(--theme-accent-soft)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">{t.close}</span>
+                    </button>
+                  </div>
                 </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <PWAInstallButton />
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('chat')}
-                    aria-label={t.close}
-                    title={t.close}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-[var(--theme-accent-soft)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">{t.close}</span>
-                  </button>
-                </div>
-              </div>
+              )}
 
               <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
                 <div
@@ -1770,7 +1787,13 @@ export default function App() {
                 >
                   {isProjectAdmin && ADMIN_ONLY_TABS.has(activeTab) && (
                     <Suspense fallback={null}>
-                      <AdminSectionTabs activeTab={activeTab} onSelectTab={handleSelectTab} />
+                      <AdminSectionTabs
+                        activeTab={activeTab}
+                        onSelectTab={handleSelectTab}
+                        onBackToChat={() => setActiveTab('chat')}
+                        sidebarOpen={sidebarOpen}
+                        onOpenSidebar={() => setSidebarOpen(true)}
+                      />
                     </Suspense>
                   )}
                   <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
@@ -1878,6 +1901,22 @@ export default function App() {
                         <>
                           {activeTab === 'admin-overview' && (
                             <AdminMissionControlView onNavigateTab={handleSelectTab} />
+                          )}
+
+                          {activeTab === 'admin-group-monitor' && (
+                            <AdminGroupHubView groupId="monitor" onNavigateTab={handleSelectTab} />
+                          )}
+
+                          {activeTab === 'admin-group-users' && (
+                            <AdminGroupHubView groupId="users" onNavigateTab={handleSelectTab} />
+                          )}
+
+                          {activeTab === 'admin-group-ai' && (
+                            <AdminGroupHubView groupId="ai" onNavigateTab={handleSelectTab} />
+                          )}
+
+                          {activeTab === 'admin-group-govern' && (
+                            <AdminGroupHubView groupId="govern" onNavigateTab={handleSelectTab} />
                           )}
 
                           {activeTab === 'admin-logs' && (
@@ -2022,6 +2061,17 @@ export default function App() {
                     </Suspense>
                   </ErrorBoundary>
                   </div>
+                  {isProjectAdmin && ADMIN_ONLY_TABS.has(activeTab) && (
+                    <Suspense fallback={null}>
+                      <AdminEntityInspectorDrawer
+                        onNavigateTab={handleSelectTab}
+                        onImpersonateCustomer={(cust) => {
+                          impersonateCustomer(cust);
+                          setActiveTab('chat');
+                        }}
+                      />
+                    </Suspense>
+                  )}
                 </div>
               </div>
             </div>
@@ -2111,7 +2161,9 @@ export default function App() {
           />
         )}
 
-        <AppCommandPalette isAdmin={effectiveRole === 'admin'} onSelectTab={handleSelectTab} />
+        <Suspense fallback={null}>
+          <AppCommandPalette isAdmin={effectiveRole === 'admin'} onSelectTab={handleSelectTab} />
+        </Suspense>
         <OfflineIndicator />
         <ToastContainer />
       </div>

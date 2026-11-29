@@ -2,6 +2,10 @@ import type { TranslationKeys } from '../locales/en';
 
 export const ADMIN_ONLY_TABS = new Set([
   'admin-overview',
+  'admin-group-monitor',
+  'admin-group-users',
+  'admin-group-ai',
+  'admin-group-govern',
   'admin-logs',
   'platform-settings',
   'hitl-policies',
@@ -43,6 +47,10 @@ export const SUBVIEW_TITLES: Record<string, string> = {
   'user-billing': 'Plan & Usage',
   'user-settings': 'Account & Workspace Settings',
   'admin-overview': 'Admin Overview',
+  'admin-group-monitor': 'Infrastructure & Health',
+  'admin-group-users': 'Users, Team & Revenue',
+  'admin-group-ai': 'AI, Providers & Agents',
+  'admin-group-govern': 'Security, Deploy & Settings',
   'admin-logs': 'Logs',
   'platform-settings': 'Platform Settings',
   'hitl-policies': 'HITL Approvals & Policies',

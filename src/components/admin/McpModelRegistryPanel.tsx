@@ -14,6 +14,7 @@ import {
 import { apiClient } from '../../services/apiClient';
 import { toast } from '../../stores/useToastStore';
 import { guardAdminAction } from '../../utils/adminGuard';
+import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
 
 export interface McpRegisteredModel {
   id: string;
@@ -403,7 +404,27 @@ export const McpModelRegistryPanel: React.FC = () => {
               <div
                 key={m.id}
                 data-testid={`mcp-model-row-${m.modelKey}`}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                onClick={() =>
+                  useAdminInspectorStore.getState().openInspector({
+                    entityType: 'mcp-model',
+                    id: m.id,
+                    title: m.displayName,
+                    subtitle: `${m.modelKey} · ${m.provider}`,
+                    status: m.enabled ? 'ok' : 'warning',
+                    statusLabel: m.enabled ? 'Enabled' : 'Disabled',
+                    summary: m.notes || `Registered MCP model (${m.role}) via ${m.authMethod}.`,
+                    sourceTab: 'mcp-tower',
+                    sourceKind: source === 'supabase' ? 'live' : 'degraded',
+                    metrics: [
+                      { label: 'Role', value: m.role },
+                      { label: 'Auth Method', value: m.authMethod },
+                      { label: 'Provider', value: m.provider },
+                      { label: 'Endpoint', value: m.endpointUrl || 'Default' },
+                    ],
+                    payload: { modelId: m.id, enabled: m.enabled },
+                  })
+                }
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
               >
                 <div className="space-y-1 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -426,6 +447,7 @@ export const McpModelRegistryPanel: React.FC = () => {
                       href={m.authUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
                       className="inline-flex items-center gap-1 font-mono text-blue-600 dark:text-blue-400 hover:underline"
                     >
                       <span>Auth: {m.authUrl}</span>
@@ -435,7 +457,10 @@ export const McpModelRegistryPanel: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div
+                  className="flex items-center gap-2 shrink-0"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <button
                     type="button"
                     onClick={() => void handleToggleEnabled(m)}

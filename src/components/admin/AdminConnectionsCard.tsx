@@ -38,7 +38,7 @@ export const AdminConnectionsCard: React.FC<AdminConnectionsCardProps> = ({ onNa
   return (
     <section
       data-testid="admin-connections-card"
-      className="p-5 rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 space-y-3"
+      className="p-5 rounded-2xl border theme-admin-card space-y-3"
     >
       <div className="flex items-center justify-between gap-3">
         <div>
@@ -85,7 +85,7 @@ export const AdminConnectionsCard: React.FC<AdminConnectionsCardProps> = ({ onNa
               <li
                 key={c.id}
                 data-testid={`admin-connection-${c.id}`}
-                className="p-3 rounded-xl border border-slate-200/70 dark:border-slate-700/60 bg-slate-50/70 dark:bg-slate-800/40 flex items-start gap-2.5"
+                className="p-3 rounded-xl border theme-admin-subtle flex items-start gap-2.5"
               >
                 <Icon
                   className={`w-4 h-4 mt-0.5 shrink-0 ${
@@ -114,7 +114,7 @@ export const AdminConnectionsCard: React.FC<AdminConnectionsCardProps> = ({ onNa
                       {c.missingEnv.map((k) => (
                         <code
                           key={k}
-                          className="mr-1 px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700/70 font-mono text-[10px]"
+                          className="mr-1 px-1.5 py-0.5 rounded border theme-admin-subtle font-mono text-[10px]"
                         >
                           {k}
                         </code>

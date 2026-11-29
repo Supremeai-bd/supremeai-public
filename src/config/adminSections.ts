@@ -22,6 +22,231 @@ export interface AdminPillarMeta {
   summary: string;
 }
 
+export type AdminPrimaryGroupId = 'monitor' | 'users' | 'ai' | 'govern';
+
+export type AdminPrimaryGroupTabId =
+  | 'admin-group-monitor'
+  | 'admin-group-users'
+  | 'admin-group-ai'
+  | 'admin-group-govern';
+
+export interface AdminPrimaryGroup {
+  id: AdminPrimaryGroupId;
+  tabId: AdminPrimaryGroupTabId;
+  label: string;
+  shortLabel: string;
+  kicker: string;
+  summary: string;
+  sectionIds: readonly Exclude<AdminSectionId, 'overview'>[];
+  /** Routable child tabs displayed as Level-2 sub-group tiles inside this Group Hub */
+  childTabs: readonly {
+    tabId: string;
+    label: string;
+    subtitle: string;
+    sectionId: Exclude<AdminSectionId, 'overview'>;
+    badgeNote?: string;
+  }[];
+}
+
+export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
+  {
+    id: 'monitor',
+    tabId: 'admin-group-monitor',
+    label: 'Infrastructure & Health',
+    shortLabel: 'Monitor',
+    kicker: 'Monitor',
+    summary: 'Service probes, MCP Tower & Model Registry, topology, alerts & unified logs',
+    sectionIds: ['services', 'logs'],
+    childTabs: [
+      {
+        tabId: 'health-monitor',
+        label: 'Service Health',
+        subtitle: 'Live probes, latency & host telemetry',
+        sectionId: 'services',
+      },
+      {
+        tabId: 'mcp-tower',
+        label: 'MCP Tower',
+        subtitle: 'Service Mesh · MCP Tools · AI Model Registry',
+        sectionId: 'services',
+      },
+      {
+        tabId: 'architecture-map',
+        label: 'Topology Map',
+        subtitle: 'Interactive dependency & blast-radius graph',
+        sectionId: 'services',
+      },
+      {
+        tabId: 'alerts',
+        label: 'Alerts & Telegram Ops',
+        subtitle: 'Alert channels, incidents & Telegram bot ops',
+        sectionId: 'services',
+      },
+      {
+        tabId: 'admin-logs',
+        label: 'Unified Logs',
+        subtitle: 'Cross-service real-time event log stream',
+        sectionId: 'logs',
+      },
+    ],
+  },
+  {
+    id: 'users',
+    tabId: 'admin-group-users',
+    label: 'Users, Team & Revenue',
+    shortLabel: 'Users & Billing',
+    kicker: 'People & Billing',
+    summary: 'Customers, MRR ledger, live RBAC team, active sessions & credit packages',
+    sectionIds: ['users'],
+    childTabs: [
+      {
+        tabId: 'customers',
+        label: 'Customers & MRR',
+        subtitle: 'Accounts, plans, quotas & impersonation',
+        sectionId: 'users',
+      },
+      {
+        tabId: 'team-access',
+        label: 'Team & RBAC',
+        subtitle: 'Live admin members, invites & suspensions',
+        sectionId: 'users',
+      },
+      {
+        tabId: 'sessions',
+        label: 'Active Sessions',
+        subtitle: 'Live sign-in devices, MFA & revocation',
+        sectionId: 'users',
+      },
+      {
+        tabId: 'packages',
+        label: 'Plans & Packages',
+        subtitle: 'Live subscription tiers & credit top-ups',
+        sectionId: 'users',
+      },
+    ],
+  },
+  {
+    id: 'ai',
+    tabId: 'admin-group-ai',
+    label: 'AI, Providers & Agents',
+    shortLabel: 'AI & Agents',
+    kicker: 'Intelligence & Ops',
+    summary: 'Provider keys, LLM routing, usage limits, task queue, swarm, memory & compute',
+    sectionIds: ['ai', 'agents'],
+    childTabs: [
+      {
+        tabId: 'provider-keys',
+        label: 'Provider Keys & Vault',
+        subtitle: 'API key health, failover priority & Infisical',
+        sectionId: 'ai',
+      },
+      {
+        tabId: 'llm-gateway',
+        label: 'Routing & Pricing',
+        subtitle: 'LLM routes, margins & Model Matrix',
+        sectionId: 'ai',
+      },
+      {
+        tabId: 'usage-limits',
+        label: 'Usage Limits & Cost Guard',
+        subtitle: 'Token quotas, RPM caps & FinOps runway',
+        sectionId: 'ai',
+      },
+      {
+        tabId: 'task-queue',
+        label: 'Task Queue & Cron',
+        subtitle: 'Active jobs, DLQ retries & scheduled cron runs',
+        sectionId: 'agents',
+      },
+      {
+        tabId: 'agent-swarm',
+        label: 'Agent Workers',
+        subtitle: 'Swarm load, concurrency & live worker logs',
+        sectionId: 'agents',
+      },
+      {
+        tabId: 'external-agents',
+        label: 'External Bridge',
+        subtitle: 'MCP & IDE external agent bridge',
+        sectionId: 'agents',
+      },
+      {
+        tabId: 'memory-graph',
+        label: 'Memory & AST Graph',
+        subtitle: 'Qdrant vector recall & code AST index',
+        sectionId: 'agents',
+        badgeNote: 'MCP-linked',
+      },
+      {
+        tabId: 'compute-fleet',
+        label: 'Compute Fleet',
+        subtitle: 'Kaggle GPU & CDP headless browser pool',
+        sectionId: 'agents',
+        badgeNote: 'Conditional',
+      },
+    ],
+  },
+  {
+    id: 'govern',
+    tabId: 'admin-group-govern',
+    label: 'Security, Deploy & Settings',
+    shortLabel: 'Govern & Ship',
+    kicker: 'Govern & Ship',
+    summary: 'Threats & firewall, HITL policies, audits, CI/CD, schema, backups & settings',
+    sectionIds: ['security', 'deploy', 'settings'],
+    childTabs: [
+      {
+        tabId: 'security',
+        label: 'Threats & Firewall',
+        subtitle: 'Security events, severity & blocked IPs',
+        sectionId: 'security',
+      },
+      {
+        tabId: 'hitl-policies',
+        label: 'Approvals & Policies',
+        subtitle: 'HITL safety gates & guardrails',
+        sectionId: 'security',
+      },
+      {
+        tabId: 'system-audit',
+        label: 'Audit & Tower Radar',
+        subtitle: 'Admin audit trail, federation & Tower Audit',
+        sectionId: 'security',
+      },
+      {
+        tabId: 'github-pipeline',
+        label: 'GitHub CI/CD',
+        subtitle: 'Workflow runs, errors & open PRs',
+        sectionId: 'deploy',
+      },
+      {
+        tabId: 'release-gate',
+        label: 'Release Gate',
+        subtitle: 'Go / No-Go checks & deploy readiness',
+        sectionId: 'deploy',
+      },
+      {
+        tabId: 'schema-parity',
+        label: 'Database Schema',
+        subtitle: 'Table parity, column drift & RLS audit',
+        sectionId: 'deploy',
+      },
+      {
+        tabId: 'backups',
+        label: 'Database Backups',
+        subtitle: 'Encrypted nightly pg_dump snapshots',
+        sectionId: 'deploy',
+      },
+      {
+        tabId: 'platform-settings',
+        label: 'Platform Settings',
+        subtitle: 'Maintenance lock, signups & feature flags',
+        sectionId: 'settings',
+      },
+    ],
+  },
+] as const;
+
 export const ADMIN_PILLAR_META: readonly AdminPillarMeta[] = [
   {
     group: 'Monitor',
@@ -310,18 +535,53 @@ export function consumeAdminSubView(tabId: string): string | null {
 }
 
 /**
- * Tabs that still exist for old deep links but are hidden from navigation because their
- * backend returns no real data yet. They fall under the closest section for highlighting.
+ * Tabs that still exist for old deep links or group hub routes. They map cleanly to the
+ * canonical section for backward-compatible highlighting and breadcrumb lookup.
  */
 const LEGACY_TAB_SECTION: Record<string, AdminSectionId> = {
   'compute-fleet': 'agents',
   'memory-graph': 'agents',
   'finops-omnichannel': 'settings',
+  'admin-group-monitor': 'services',
+  'admin-group-users': 'users',
+  'admin-group-ai': 'ai',
+  'admin-group-govern': 'security',
 };
 
 const TAB_TO_SECTION = new Map<string, AdminSectionId>();
 for (const section of ADMIN_SECTIONS) {
   for (const tab of section.tabs) TAB_TO_SECTION.set(tab.id, section.id);
+}
+
+const TAB_TO_PRIMARY_GROUP = new Map<string, AdminPrimaryGroup>();
+for (const group of ADMIN_PRIMARY_GROUPS) {
+  TAB_TO_PRIMARY_GROUP.set(group.tabId, group);
+  for (const child of group.childTabs) {
+    TAB_TO_PRIMARY_GROUP.set(child.tabId, group);
+  }
+}
+// বাংলা মন্তব্য: পুরোনো finops-omnichannel ডিপ লিংকটি AI & Agents গ্রুপে ম্যাপ করা হলো।
+const aiGroup = ADMIN_PRIMARY_GROUPS.find((g) => g.id === 'ai');
+if (aiGroup) {
+  TAB_TO_PRIMARY_GROUP.set('finops-omnichannel', aiGroup);
+}
+
+export function findAdminPrimaryGroup(
+  tabId: string | null | undefined
+): AdminPrimaryGroup | null {
+  if (!tabId) return null;
+  return TAB_TO_PRIMARY_GROUP.get(tabId) ?? null;
+}
+
+export function isAdminGroupHubTab(
+  tabId: string | null | undefined
+): tabId is AdminPrimaryGroupTabId {
+  return (
+    tabId === 'admin-group-monitor' ||
+    tabId === 'admin-group-users' ||
+    tabId === 'admin-group-ai' ||
+    tabId === 'admin-group-govern'
+  );
 }
 
 export function findAdminSection(tabId: string | null | undefined): AdminSection | null {

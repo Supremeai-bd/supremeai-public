@@ -111,7 +111,7 @@ describe('smart theme-based Auto', () => {
     expect(useThemeStore.getState().liveTheme).toBe(LIGHT.id);
   });
 
-  it('uses rich theme-matched colored inks (not plain black/white), ultra-transparent cards, and WCAG AA/AAA contrast across all 11 themes', () => {
+  it('uses high-contrast opposing-temperature neutral inks (zero same-hue washout), ultra-transparent cards, and WCAG AAA contrast across all 11 themes', () => {
     for (const theme of LIVE_THEMES) {
       for (const scheme of ['light', 'dark'] as const) {
         const ui = getThemeUiTokens(theme.id, scheme, 'adaptive');
@@ -126,18 +126,18 @@ describe('smart theme-based Auto', () => {
         const maxAlpha = theme.id === 'midnight-peaks' && scheme === 'light' ? 0.55 : 0.3;
         expect(cardRgba[3], `${theme.id} (${scheme}) card alpha`).toBeLessThanOrEqual(maxAlpha);
 
-        // Primary ink must be genuinely theme-tinted (chroma >= 30, not flat black/white)
+        // Primary ink must stay crisp low-chroma neutral (chroma <= 28) — never same-hue orange/green washout
         const chroma = Math.max(...primaryRgb) - Math.min(...primaryRgb);
-        expect(chroma, `${theme.id} (${scheme}) colored ink chroma`).toBeGreaterThanOrEqual(30);
+        expect(chroma, `${theme.id} (${scheme}) anti-washout ink chroma`).toBeLessThanOrEqual(28);
 
         expect(
           contrastRatio(primaryRgb, cardRgb),
-          `${theme.id} (${scheme}) primary text contrast`
-        ).toBeGreaterThanOrEqual(7);
+          `${theme.id} (${scheme}) primary text contrast (AAA+)`
+        ).toBeGreaterThanOrEqual(10);
         expect(
           contrastRatio(mutedRgb, cardRgb),
-          `${theme.id} (${scheme}) muted text contrast`
-        ).toBeGreaterThanOrEqual(4.5);
+          `${theme.id} (${scheme}) muted text contrast (AA+)`
+        ).toBeGreaterThanOrEqual(5.5);
 
         if (scheme === 'light') {
           expect(
@@ -150,7 +150,7 @@ describe('smart theme-based Auto', () => {
 
     useThemeStore.getState().setLiveTheme('solar-meadow');
     const rootStyle = document.documentElement.style;
-    expect(rootStyle.getPropertyValue('--theme-ui-text')).toBe('#633108');
+    expect(rootStyle.getPropertyValue('--theme-ui-text')).toBe('#111827');
     expect(rootStyle.getPropertyValue('--theme-admin-card')).toContain('0.18)');
   });
 });

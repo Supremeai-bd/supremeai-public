@@ -6,9 +6,13 @@ import { AdminSectionTabs } from './AdminSectionTabs';
 import { useAdminHealthStore } from '../../stores/useAdminHealthStore';
 import { useAdminStore } from '../../stores/useAdminStore';
 import { usePlatformStore } from '../../stores/usePlatformStore';
-import { consumeAdminSubView } from '../../config/adminSections';
+import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
+import { OPEN_COMMAND_PALETTE_EVENT } from '../../utils/commandPalette';
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  useAdminInspectorStore.getState().closeInspector();
+});
 
 beforeEach(() => {
   useAdminHealthStore.setState({
@@ -44,47 +48,64 @@ beforeEach(() => {
   usePlatformStore.setState((s) => ({ config: { ...s.config, maintenanceMode: false } }));
 });
 
-describe('AdminMissionControlView', () => {
-  it('shows whole-project visual atlas, critical status, and navigates directly to fix & sub-tabs', () => {
+describe('AdminMissionControlView (Level 0 Single-Screen Cockpit)', () => {
+  it('renders single Project Telemetry Atlas, critical status, Attention Strip, and 4 clickable Primary Group cards', () => {
     const onNavigate = vi.fn();
     render(<AdminMissionControlView onNavigateTab={onNavigate} />);
 
+    expect(screen.getByTestId('project-telemetry-atlas')).toBeTruthy();
     expect(screen.getByTestId('admin-overall-status').getAttribute('data-status')).toBe('critical');
-    expect(screen.getByTestId('admin-area-ai').getAttribute('data-status')).toBe('critical');
-    expect(screen.getByTestId('whole-project-visual-map')).toBeTruthy();
+    expect(screen.getByTestId('overview-group-card-ai').getAttribute('data-status')).toBe('critical');
 
+    // Attention Strip: direct fix navigation
     const list = screen.getByTestId('admin-issue-list');
     const row = within(list).getByText('OpenAI key is failing').closest('li')!;
     fireEvent.click(within(row).getByRole('button', { name: /fix key/i }));
     expect(onNavigate).toHaveBeenCalledWith('provider-keys');
 
-    // Command Wall: an area visualization tile drills down in place (L2); full page is one click further.
-    fireEvent.click(screen.getByTestId('admin-area-users'));
-    expect(onNavigate).not.toHaveBeenCalledWith('customers');
-    const panel = screen.getByTestId('wall-area-panel');
-    fireEvent.click(within(panel).getByRole('button', { name: /open users/i }));
-    expect(onNavigate).toHaveBeenCalledWith('customers');
+    // Clicking an issue title opens the slide-out Inspector Drawer
+    fireEvent.click(within(row).getByText('OpenAI key is failing'));
+    expect(useAdminInspectorStore.getState().entity?.title).toBe('OpenAI key is failing');
+
+    // Level 0 → Level 1 Full-Page Group Hub navigation
+    fireEvent.click(screen.getByTestId('overview-group-card-users'));
+    expect(onNavigate).toHaveBeenCalledWith('admin-group-users');
+
+    fireEvent.click(screen.getByTestId('overview-group-card-monitor'));
+    expect(onNavigate).toHaveBeenCalledWith('admin-group-monitor');
+
+    fireEvent.click(screen.getByTestId('overview-group-card-govern'));
+    expect(onNavigate).toHaveBeenCalledWith('admin-group-govern');
   });
 
-  it('provides sidebar-free section ribbon and clickable visual sub-tab cards', () => {
+  it('renders unified 52px header with 4-group switcher, slim Level-2 sibling tabs, and global Ctrl+K trigger', () => {
     const onSelect = vi.fn();
+    const paletteSpy = vi.fn();
+    window.addEventListener(OPEN_COMMAND_PALETTE_EVENT, paletteSpy);
+
     render(<AdminSectionTabs activeTab="llm-gateway" onSelectTab={onSelect} />);
 
-    const aiNav = screen.getByTestId('admin-nav-ai');
+    const aiNav = screen.getByTestId('admin-group-nav-ai');
     expect(aiNav.getAttribute('aria-current')).toBe('page');
     expect(within(aiNav).getByTitle(/critical/)).toBeTruthy();
 
-    fireEvent.click(screen.getByTestId('admin-nav-deploy'));
-    expect(onSelect).toHaveBeenCalledWith('github-pipeline');
+    fireEvent.click(screen.getByTestId('admin-group-nav-govern'));
+    expect(onSelect).toHaveBeenCalledWith('admin-group-govern');
 
+    // Level-2 slim sibling tab strip
     expect(
       screen.getByRole('tab', { name: /Routing & Pricing/i }).getAttribute('aria-selected')
     ).toBe('true');
     fireEvent.click(screen.getByRole('tab', { name: /Provider Keys/i }));
     expect(onSelect).toHaveBeenCalledWith('provider-keys');
+
+    // Global Ctrl+K search trigger dispatches existing OPEN_COMMAND_PALETTE_EVENT
+    fireEvent.click(screen.getByTestId('admin-global-search-trigger'));
+    expect(paletteSpy).toHaveBeenCalledTimes(1);
+    window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, paletteSpy);
   });
 
-  it('navigates to respective sub-views when clicking the Recharts metric cards', () => {
+  it('navigates to respective Level-2 views when clicking the bottom telemetry tiles', () => {
     const onNavigate = vi.fn();
     render(<AdminMissionControlView onNavigateTab={onNavigate} />);
 
@@ -98,30 +119,6 @@ describe('AdminMissionControlView', () => {
 
     fireEvent.click(screen.getByTestId('kpi-card-swarm-activity'));
     expect(onNavigate).toHaveBeenCalledWith('agent-swarm');
-  });
-
-  it('supports 4-level Overview drill-down (Group -> Sub-Group -> Detailed View -> Data List) and Level-4 subview jumps', () => {
-    const onNavigate = vi.fn();
-    render(<AdminMissionControlView onNavigateTab={onNavigate} />);
-
-    expect(screen.getByTestId('overview-drilldown-explorer')).toBeTruthy();
-    expect(screen.getByTestId('overview-domain-comparison-chart')).toBeTruthy();
-
-    // Level 1 (Group) -> Level 2 (Sub-Group) -> Level 3 (Detailed View) -> Level 4 (End Data List)
-    fireEvent.click(screen.getByTestId('drill-group-protect'));
-    fireEvent.click(screen.getByTestId('drill-section-deploy'));
-    fireEvent.click(screen.getByTestId('drill-tab-github-pipeline'));
-    expect(screen.getByTestId('overview-drilldown-data-list')).toBeTruthy();
-
-    fireEvent.click(screen.getByTestId('drill-open-full-page'));
-    expect(onNavigate).toHaveBeenCalledWith('github-pipeline');
-
-    // Direct Level-4 subview launch from Overview drill-down
-    fireEvent.click(screen.getByTestId('drill-group-manage'));
-    fireEvent.click(screen.getByTestId('drill-section-ai'));
-    fireEvent.click(screen.getByTestId('drill-subview-provider-keys-infisical'));
-    expect(onNavigate).toHaveBeenCalledWith('provider-keys');
-    expect(consumeAdminSubView('provider-keys')).toBe('infisical');
   });
 
   it('formats relative time', () => {

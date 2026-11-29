@@ -17,6 +17,7 @@ import {
   type AdminSessionUser,
   type AdminSessionsState,
 } from '../../services/adminSessionService';
+import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
 
 /**
  * বাংলা মন্তব্য: Admin → Users → Sessions।
@@ -182,7 +183,26 @@ export const AdminSessionsView: React.FC = () => {
                       {user.sessions.map((s) => (
                         <li
                           key={s.id}
-                          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm"
+                          onClick={() =>
+                            useAdminInspectorStore.getState().openInspector({
+                              entityType: 'session',
+                              id: s.id,
+                              title: user.email || user.userId,
+                              subtitle: `${clientLabel(s)}${s.ip ? ` · ${s.ip}` : ''}`,
+                              status: s.mfa ? 'ok' : 'warning',
+                              statusLabel: s.current ? 'Current Session' : s.mfa ? 'MFA Verified' : 'Active Session',
+                              sourceTab: 'sessions',
+                              sourceKind: 'live',
+                              metrics: [
+                                { label: 'Client', value: s.client },
+                                { label: 'MFA', value: s.mfa ? 'Enabled' : 'Off' },
+                                { label: 'IP', value: s.ip || '—' },
+                                { label: 'Last Active', value: timeAgo(s.lastActiveAt) },
+                              ],
+                              payload: { userId: user.userId, sessionId: s.id, isSelf: s.current },
+                            })
+                          }
+                          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <ClientIcon s={s} />
@@ -197,7 +217,10 @@ export const AdminSessionsView: React.FC = () => {
                               />
                             )}
                           </div>
-                          <div className="flex items-center gap-3 text-xs text-slate-500">
+                          <div
+                            className="flex items-center gap-3 text-xs text-slate-500"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <span title={new Date(s.lastActiveAt).toLocaleString()}>
                               {t.ssActive} {timeAgo(s.lastActiveAt)}
                             </span>

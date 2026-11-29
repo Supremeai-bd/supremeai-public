@@ -9,7 +9,7 @@ import { buildAdminVisualMap } from '../utils/adminVisualMetrics';
 
 /**
  * বাংলা মন্তব্য: পুরো অ্যাডমিন কনসোলের লাইভ ডেটা-ভিজুয়ালাইজেশন হুক (SSOT)।
- * AdminMissionControlView, AdminCommandWall ও AdminSectionTabs একই লাইভ স্টোর থেকে
+ * AdminMissionControlView, AdminGroupHubView ও AdminSectionTabs একই লাইভ স্টোর থেকে
  * চার্টের ডেটা নেয় — কোনো ডুপ্লিকেট গণনা বা নকল সংখ্যা নেই।
  */
 export function useAdminVisualMap() {

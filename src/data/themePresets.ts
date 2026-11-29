@@ -1298,15 +1298,26 @@ const MIXED_LIGHT_TEXT_SHADOW =
   '0 1px 10px rgba(255, 255, 255, 0.94), 0 0 18px rgba(255, 255, 255, 0.82)';
 const SOFT_LIGHT_TEXT_SHADOW = '0 1px 6px rgba(255, 255, 255, 0.55)';
 
+/**
+ * বাংলা মন্তব্য: পারসেপচুয়াল কন্ট্রাস্ট ও কালার-টেম্পারেচার অপোজিশন ভিত্তিক টেক্সট প্যালেট —
+ * ব্যাকগ্রাউন্ডের একই রঙের উজ্জ্বল শেড ব্যবহার করলে (যেমন: ওয়ার্ম অ্যাম্বারে কমলা টেক্সট বা নীলে নীল টেক্সট)
+ * চোখ ধাঁধায় এবং রিডেবিলিটি কমে। তাই প্রতিটি থিমে ব্যাকগ্রাউন্ডের বিপরীত টেম্পারেচারের উচ্চ-কনট্রাস্ট
+ * নিউট্রাল ইনক (WCAG AAA 12:1–16:1) ব্যবহার করা হয়েছে, আর থিমের সিগনেচার রঙ থাকে কেবল অ্যাকসেন্ট ও বর্ডারে।
+ * - Warm Dark (amber-canyon, solar-meadow) -> Cool Pearl-White (#f2f6fb / #d4dde8 / #a6b4c6)
+ * - Cool Blue/Indigo Dark (alpine-dunes, oceanic-horizon, midnight-peaks) -> Warm Ivory (#f8f6f0 / #dedbd2 / #b5b2a8)
+ * - Green/Teal Dark (emerald-highlands, misty-fjords, aurora-borealis, cyberpunk) -> Crisp Neutral Snow (#f7f5f6 / #dcd9dc / #b2aeb5)
+ * - Cosmic Purple Dark (nebula) -> Warm Champagne-White (#faf7f0 / #e1ddd3 / #b8b3a6)
+ * - Light Backdrops -> Deep Obsidian / Warm Charcoal Ink (#111827 / #191714 / #171419)
+ */
 export const THEME_CHAT_TOKENS: Record<
   LiveThemeId,
   { light: ThemeChatTokens; dark: ThemeChatTokens }
 > = {
   'alpine-dunes': {
     light: {
-      textPrimary: '#0c3c6e',
-      textSecondary: '#15528a',
-      textMuted: '#26659e',
+      textPrimary: '#191714',
+      textSecondary: '#36322d',
+      textMuted: '#57524b',
       textShadow: SOFT_LIGHT_TEXT_SHADOW,
       userBg: 'rgba(3, 105, 161, 0.045)',
       userBorder: 'rgba(3, 105, 161, 0.22)',
@@ -1317,9 +1328,9 @@ export const THEME_CHAT_TOKENS: Record<
       hoverBg: 'rgba(3, 105, 161, 0.09)',
     },
     dark: {
-      textPrimary: '#bae6fd',
-      textSecondary: '#7dd3fc',
-      textMuted: '#5cc2f5',
+      textPrimary: '#f8f6f0',
+      textSecondary: '#dedbd2',
+      textMuted: '#b5b2a8',
       textShadow: DARK_DEFAULT_TEXT_SHADOW,
       userBg: 'rgba(56, 189, 248, 0.05)',
       userBorder: 'rgba(56, 189, 248, 0.24)',
@@ -1332,9 +1343,9 @@ export const THEME_CHAT_TOKENS: Record<
   },
   'misty-fjords': {
     light: {
-      textPrimary: '#0d4447',
-      textSecondary: '#135c60',
-      textMuted: '#216c70',
+      textPrimary: '#171419',
+      textSecondary: '#342e38',
+      textMuted: '#544d59',
       textShadow: MIXED_LIGHT_TEXT_SHADOW,
       userBg: 'rgba(15, 118, 110, 0.05)',
       userBorder: 'rgba(15, 118, 110, 0.22)',
@@ -1345,9 +1356,9 @@ export const THEME_CHAT_TOKENS: Record<
       hoverBg: 'rgba(15, 118, 110, 0.10)',
     },
     dark: {
-      textPrimary: '#99f6e4',
-      textSecondary: '#5eead4',
-      textMuted: '#38cfc0',
+      textPrimary: '#f7f5f6',
+      textSecondary: '#dcd9dc',
+      textMuted: '#b2aeb5',
       textShadow: DARK_DEFAULT_TEXT_SHADOW,
       userBg: 'rgba(45, 212, 191, 0.05)',
       userBorder: 'rgba(45, 212, 191, 0.24)',
@@ -1360,9 +1371,9 @@ export const THEME_CHAT_TOKENS: Record<
   },
   'emerald-highlands': {
     light: {
-      textPrimary: '#094a2d',
-      textSecondary: '#10633e',
-      textMuted: '#196944',
+      textPrimary: '#171419',
+      textSecondary: '#342e38',
+      textMuted: '#544d59',
       textShadow: MIXED_LIGHT_TEXT_SHADOW,
       userBg: 'rgba(4, 120, 87, 0.05)',
       userBorder: 'rgba(4, 120, 87, 0.22)',
@@ -1373,9 +1384,9 @@ export const THEME_CHAT_TOKENS: Record<
       hoverBg: 'rgba(4, 120, 87, 0.10)',
     },
     dark: {
-      textPrimary: '#a7f3d0',
-      textSecondary: '#6ee7b7',
-      textMuted: '#42d69f',
+      textPrimary: '#f7f5f6',
+      textSecondary: '#dcd9dc',
+      textMuted: '#b2aeb5',
       textShadow: DARK_DEFAULT_TEXT_SHADOW,
       userBg: 'rgba(52, 211, 153, 0.05)',
       userBorder: 'rgba(52, 211, 153, 0.24)',
@@ -1388,9 +1399,9 @@ export const THEME_CHAT_TOKENS: Record<
   },
   'amber-canyon': {
     light: {
-      textPrimary: '#6e260c',
-      textSecondary: '#8f3412',
-      textMuted: '#963c16',
+      textPrimary: '#111827',
+      textSecondary: '#273244',
+      textMuted: '#475569',
       textShadow: MIXED_LIGHT_TEXT_SHADOW,
       userBg: 'rgba(194, 65, 12, 0.05)',
       userBorder: 'rgba(194, 65, 12, 0.22)',
@@ -1401,9 +1412,9 @@ export const THEME_CHAT_TOKENS: Record<
       hoverBg: 'rgba(194, 65, 12, 0.10)',
     },
     dark: {
-      textPrimary: '#fed7aa',
-      textSecondary: '#fdba74',
-      textMuted: '#fb9c4c',
+      textPrimary: '#f2f6fb',
+      textSecondary: '#d4dde8',
+      textMuted: '#a6b4c6',
       textShadow: DARK_DEFAULT_TEXT_SHADOW,
       userBg: 'rgba(251, 146, 60, 0.05)',
       userBorder: 'rgba(251, 146, 60, 0.24)',
@@ -1416,9 +1427,9 @@ export const THEME_CHAT_TOKENS: Record<
   },
   'midnight-peaks': {
     light: {
-      textPrimary: '#f8fafc',
-      textSecondary: '#dbeafe',
-      textMuted: '#bfdbfe',
+      textPrimary: '#f8f6f0',
+      textSecondary: '#dedbd2',
+      textMuted: '#c2bfb5',
       textShadow: DARK_DEFAULT_TEXT_SHADOW,
       userBg: 'rgba(15, 23, 42, 0.12)',
       userBorder: 'rgba(148, 163, 184, 0.26)',
@@ -1429,9 +1440,9 @@ export const THEME_CHAT_TOKENS: Record<
       hoverBg: 'rgba(255, 255, 255, 0.14)',
     },
     dark: {
-      textPrimary: '#c7d2fe',
-      textSecondary: '#a5b4fc',
-      textMuted: '#8c9cf8',
+      textPrimary: '#f8f6f0',
+      textSecondary: '#dedbd2',
+      textMuted: '#b5b2a8',
       textShadow: DARK_DEFAULT_TEXT_SHADOW,
       userBg: 'rgba(129, 140, 248, 0.055)',
       userBorder: 'rgba(129, 140, 248, 0.24)',
@@ -1444,9 +1455,9 @@ export const THEME_CHAT_TOKENS: Record<
   },
   nebula: {
     light: {
-      textPrimary: '#3b1d7a',
-      textSecondary: '#512a9c',
-      textMuted: '#5d36a8',
+      textPrimary: '#1b1812',
+      textSecondary: '#39342a',
+      textMuted: '#595346',
       textShadow: SOFT_LIGHT_TEXT_SHADOW,
       userBg: 'rgba(79, 70, 229, 0.045)',
       userBorder: 'rgba(79, 70, 229, 0.22)',
@@ -1457,9 +1468,9 @@ export const THEME_CHAT_TOKENS: Record<
       hoverBg: 'rgba(79, 70, 229, 0.10)',
     },
     dark: {
-      textPrimary: '#ddd6fe',
-      textSecondary: '#c4b5fd',
-      textMuted: '#ab94fa',
+      textPrimary: '#faf7f0',
+      textSecondary: '#e1ddd3',
+      textMuted: '#b8b3a6',
       textShadow: DARK_DEFAULT_TEXT_SHADOW,
       userBg: 'rgba(167, 139, 250, 0.055)',
       userBorder: 'rgba(167, 139, 250, 0.24)',
@@ -1472,9 +1483,9 @@ export const THEME_CHAT_TOKENS: Record<
   },
   cyberpunk: {
     light: {
-      textPrimary: '#064e36',
-      textSecondary: '#0a6648',
-      textMuted: '#116b4c',
+      textPrimary: '#171419',
+      textSecondary: '#342e38',
+      textMuted: '#544d59',
       textShadow: SOFT_LIGHT_TEXT_SHADOW,
       userBg: 'rgba(4, 120, 87, 0.045)',
       userBorder: 'rgba(4, 120, 87, 0.22)',
@@ -1485,9 +1496,9 @@ export const THEME_CHAT_TOKENS: Record<
       hoverBg: 'rgba(4, 120, 87, 0.10)',
     },
     dark: {
-      textPrimary: '#86efac',
-      textSecondary: '#4ade80',
-      textMuted: '#34d399',
+      textPrimary: '#f7f5f6',
+      textSecondary: '#dcd9dc',
+      textMuted: '#b2aeb5',
       textShadow: DARK_DEFAULT_TEXT_SHADOW,
       userBg: 'rgba(34, 255, 136, 0.045)',
       userBorder: 'rgba(34, 255, 136, 0.24)',
@@ -1500,9 +1511,9 @@ export const THEME_CHAT_TOKENS: Record<
   },
   'aurora-borealis': {
     light: {
-      textPrimary: '#09484f',
-      textSecondary: '#0e6069',
-      textMuted: '#156972',
+      textPrimary: '#171419',
+      textSecondary: '#342e38',
+      textMuted: '#544d59',
       textShadow: SOFT_LIGHT_TEXT_SHADOW,
       userBg: 'rgba(4, 120, 87, 0.045)',
       userBorder: 'rgba(13, 148, 136, 0.22)',
@@ -1513,9 +1524,9 @@ export const THEME_CHAT_TOKENS: Record<
       hoverBg: 'rgba(13, 148, 136, 0.10)',
     },
     dark: {
-      textPrimary: '#a5f3fc',
-      textSecondary: '#67e8f9',
-      textMuted: '#40d4eb',
+      textPrimary: '#f7f5f6',
+      textSecondary: '#dcd9dc',
+      textMuted: '#b2aeb5',
       textShadow: DARK_DEFAULT_TEXT_SHADOW,
       userBg: 'rgba(52, 211, 153, 0.05)',
       userBorder: 'rgba(52, 211, 153, 0.24)',
@@ -1528,9 +1539,9 @@ export const THEME_CHAT_TOKENS: Record<
   },
   'oceanic-horizon': {
     light: {
-      textPrimary: '#0b3d6b',
-      textSecondary: '#13558f',
-      textMuted: '#1d6099',
+      textPrimary: '#191714',
+      textSecondary: '#36322d',
+      textMuted: '#57524b',
       textShadow: SOFT_LIGHT_TEXT_SHADOW,
       userBg: 'rgba(3, 105, 161, 0.045)',
       userBorder: 'rgba(3, 105, 161, 0.22)',
@@ -1541,9 +1552,9 @@ export const THEME_CHAT_TOKENS: Record<
       hoverBg: 'rgba(3, 105, 161, 0.10)',
     },
     dark: {
-      textPrimary: '#bae6fd',
-      textSecondary: '#7dd3fc',
-      textMuted: '#56c0f5',
+      textPrimary: '#f8f6f0',
+      textSecondary: '#dedbd2',
+      textMuted: '#b5b2a8',
       textShadow: DARK_DEFAULT_TEXT_SHADOW,
       userBg: 'rgba(34, 211, 238, 0.05)',
       userBorder: 'rgba(34, 211, 238, 0.24)',
@@ -1556,9 +1567,9 @@ export const THEME_CHAT_TOKENS: Record<
   },
   'solar-meadow': {
     light: {
-      textPrimary: '#633108',
-      textSecondary: '#82420c',
-      textMuted: '#8a4911',
+      textPrimary: '#111827',
+      textSecondary: '#273244',
+      textMuted: '#475569',
       textShadow: SOFT_LIGHT_TEXT_SHADOW,
       userBg: 'rgba(180, 83, 9, 0.045)',
       userBorder: 'rgba(180, 83, 9, 0.22)',
@@ -1569,9 +1580,9 @@ export const THEME_CHAT_TOKENS: Record<
       hoverBg: 'rgba(180, 83, 9, 0.10)',
     },
     dark: {
-      textPrimary: '#fde68a',
-      textSecondary: '#fcd34d',
-      textMuted: '#f6ba36',
+      textPrimary: '#f2f6fb',
+      textSecondary: '#d4dde8',
+      textMuted: '#a6b4c6',
       textShadow: DARK_DEFAULT_TEXT_SHADOW,
       userBg: 'rgba(251, 191, 36, 0.05)',
       userBorder: 'rgba(251, 191, 36, 0.24)',
@@ -1584,9 +1595,9 @@ export const THEME_CHAT_TOKENS: Record<
   },
   'cyber-studio': {
     light: {
-      textPrimary: '#103b52',
-      textSecondary: '#1c526e',
-      textMuted: '#28607d',
+      textPrimary: '#111827',
+      textSecondary: '#334155',
+      textMuted: '#4b5563',
       textShadow: 'none',
       userBg: 'rgba(14, 116, 144, 0.04)',
       userBorder: 'rgba(14, 116, 144, 0.18)',
@@ -1597,9 +1608,9 @@ export const THEME_CHAT_TOKENS: Record<
       hoverBg: 'rgba(14, 116, 144, 0.07)',
     },
     dark: {
-      textPrimary: '#cffafe',
-      textSecondary: '#99e9f2',
-      textMuted: '#66d9e8',
+      textPrimary: '#f8fafc',
+      textSecondary: '#d1dae5',
+      textMuted: '#a2b0c2',
       textShadow: DARK_DEFAULT_TEXT_SHADOW,
       userBg: 'rgba(34, 211, 238, 0.045)',
       userBorder: 'rgba(34, 211, 238, 0.22)',
@@ -1811,12 +1822,12 @@ export const getThemeUiTokens = (
           }
       : (THEME_ADMIN_GLASS[liveTheme] || THEME_ADMIN_GLASS['alpine-dunes'])[resolvedScheme];
 
-  // বাংলা মন্তব্য: midnight-peaks-এর লাইট মোডে গ্লাস কার্ডের ওপর গভীর স্টারলাইট ইন্ডিগো ইনক থাকে।
+  // বাংলা মন্তব্য: midnight-peaks-এর লাইট মোডে গ্লাস কার্ডের ওপর গভীর ওয়ার্ম চারকোল ইনক থাকে।
   if (liveTheme === 'midnight-peaks' && resolvedScheme === 'light') {
     return {
-      uiTextPrimary: '#23256b',
-      uiTextSecondary: '#35388c',
-      uiTextMuted: '#42459c',
+      uiTextPrimary: '#191714',
+      uiTextSecondary: '#36322d',
+      uiTextMuted: '#57524b',
       adminCard: glass.card,
       adminCardSubtle: glass.subtle,
       adminHeader: glass.header,
