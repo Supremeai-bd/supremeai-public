@@ -69,9 +69,14 @@ describe('InboxAiChats', () => {
 });
 
 describe('UniversalInboxPanel sources', () => {
-  it('starts on AI Chats when Gmail is not connected and switches to Gmail', () => {
+  it('starts on All Chats, switches to AI Chats and Channels cleanly', () => {
     render(<UniversalInboxPanel onOpenChat={vi.fn()} />);
+    expect(screen.getByTestId('inbox-all-chats-view')).toBeInTheDocument();
+    expect(screen.getByTestId('inbox-entry-ai:pinned')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('inbox-source-ai'));
     expect(screen.getByTestId('inbox-ai-chats')).toBeInTheDocument();
+
     fireEvent.click(screen.getByTestId('inbox-source-external'));
     expect(screen.queryByTestId('inbox-ai-chats')).toBeNull();
     expect(screen.getAllByText('Sign in with Google to access Gmail').length).toBeGreaterThan(0);

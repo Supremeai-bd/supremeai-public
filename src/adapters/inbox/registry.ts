@@ -6,9 +6,20 @@
 
 import type { ChannelType, InboxAdapter } from '../../../packages/contracts/inbox-adapter';
 import { GmailAdapter, gmailAdapter } from './gmailAdapter';
+import {
+  GatewayChannelAdapter,
+  instagramAdapter,
+  messengerAdapter,
+  telegramAdapter,
+  whatsappAdapter,
+} from './gatewayChannelAdapter';
 
 const registry: Partial<Record<ChannelType, InboxAdapter>> = {
   gmail: gmailAdapter,
+  telegram: telegramAdapter,
+  whatsapp: whatsappAdapter,
+  messenger: messengerAdapter,
+  instagram: instagramAdapter,
 };
 
 export function getInboxAdapter(channel: ChannelType): InboxAdapter | undefined {
@@ -29,4 +40,12 @@ export function listRegisteredChannels(): ChannelType[] {
 }
 
 /** Re-export for panel convenience. */
-export { GmailAdapter, gmailAdapter };
+export {
+  GmailAdapter,
+  gmailAdapter,
+  GatewayChannelAdapter,
+  telegramAdapter,
+  whatsappAdapter,
+  messengerAdapter,
+  instagramAdapter,
+};
