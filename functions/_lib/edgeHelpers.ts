@@ -191,7 +191,7 @@ export function createAuthenticatedPagesRelay(
 }
 
 export function createAdminPagesRelay() {
-  return async (context: PagesContext): Promise<Response> => {
+  return async (context: PagesContext, fetchImpl: typeof fetch = fetch): Promise<Response> => {
     const { request, env } = context;
     if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
     const origin = resolveEdgeGatewayOrigin(env) || resolveUpstreamOrigin(env);
@@ -209,7 +209,7 @@ export function createAdminPagesRelay() {
         env
       );
     }
-    return onRequestViaEdgeGateway(context);
+    return onRequestViaEdgeGateway(context, fetchImpl);
   };
 }
 

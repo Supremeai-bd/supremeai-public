@@ -1,58 +1,30 @@
-import { describe, expect, it, vi } from 'vitest';
-import { handleAdminPackagesRoute, handlePublicPackagesRoute } from './creditPackages';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apiClient } from '../../src/services/apiClient';
+import {
+  creditPackageService,
+  formatCredits,
+  formatPrice,
+} from '../../src/services/creditPackageService';
 
-describe('creditPackages W2 hard-cut Edge Gateway relay', () => {
-  it('returns null for non-package admin paths and 503 when SUPREMEAI_EDGE_GATEWAY_URL is unset', async () => {
-    const audit = { actor: 'owner@x.com' };
-    const unmatched = await handleAdminPackagesRoute(
-      '/api/admin/other',
-      new Request('https://studio.test/api/admin/other'),
-      {},
-      audit
-    );
-    expect(unmatched).toBeNull();
-
-    const failClosed = await handleAdminPackagesRoute(
-      '/api/admin/packages',
-      new Request('https://studio.test/api/admin/packages'),
-      {},
-      audit
-    );
-    expect(failClosed?.status).toBe(503);
-
-    const publicFailClosed = await handlePublicPackagesRoute(
-      new Request('https://studio.test/api/packages'),
-      {}
-    );
-    expect(publicFailClosed.status).toBe(503);
+describe('creditPackageService & formatting helpers', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
-  it('relays public and admin package routes to SUPREMEAI_EDGE_GATEWAY_URL', async () => {
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL) =>
-      Response.json({ relayed: String(input) }, { status: 200 })
-    ) as unknown as typeof fetch;
-    const env = { SUPREMEAI_EDGE_GATEWAY_URL: 'https://edge.supremeai.test/' };
+  it('formats credit numbers and USD prices cleanly', () => {
+    expect(formatCredits(1_500_000)).toBe('1.5M');
+    expect(formatCredits(2_000_000_000)).toBe('2B');
+    expect(formatCredits(500)).toBe('500');
+    expect(formatPrice(25)).toBe('$25');
+    expect(formatPrice(9.99)).toBe('$9.99');
+  });
 
-    const pub = await handlePublicPackagesRoute(
-      new Request('https://studio.test/api/packages'),
-      env,
-      fetchImpl
-    );
-    expect(pub.status).toBe(200);
-    await expect(pub.json()).resolves.toEqual({
-      relayed: 'https://edge.supremeai.test/api/packages',
+  it('calls /api/packages and /api/admin/packages via apiClient', async () => {
+    vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
+      packages: [{ id: 'p1', name: 'Growth', credits: 100000, priceUsd: 10 }],
     });
-
-    const adm = await handleAdminPackagesRoute(
-      '/api/admin/packages',
-      new Request('https://studio.test/api/admin/packages', { method: 'POST', body: '{}' }),
-      env,
-      { actor: 'owner@x.com' },
-      fetchImpl
-    );
-    expect(adm?.status).toBe(200);
-    await expect(adm?.json()).resolves.toEqual({
-      relayed: 'https://edge.supremeai.test/api/admin/packages',
-    });
+    const active = await creditPackageService.listActive();
+    expect(active).toHaveLength(1);
+    expect(active[0].name).toBe('Growth');
   });
 });

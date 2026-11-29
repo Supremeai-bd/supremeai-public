@@ -1,24 +1,20 @@
-import type { Express, NextFunction, Request as ExpressRequest, Response as ExpressResponse } from 'express';
+import type {
+  Express,
+  NextFunction,
+  Request as ExpressRequest,
+  Response as ExpressResponse,
+} from 'express';
 import {
+  onRequestViaEdgeGateway,
+  relayUuidSessionViaEdgeGateway,
   resolveUpstreamOrigin,
   verifyUpstreamSession,
   type PagesContext,
   type UpstreamSessionVerification,
 } from '../../../functions/_lib/edgeHelpers';
-import { handleAdminAlertsRoute } from '../../../functions/_lib/adminAlerts';
-import { handleAdminBackupsRoute } from '../../../functions/_lib/adminBackups';
-import { handleAdminFinOpsRoute } from '../../../functions/_lib/adminFinOps';
-import { handleAdminGitHubRoute } from '../../../functions/_lib/githubPullActions';
-import { handleAdminModelRouterRoute } from '../../../functions/_lib/adminModelRouter';
-import { handleAdminPackagesRoute } from '../../../functions/_lib/creditPackages';
-import { handleAdminRealDataRoute } from '../../../functions/_lib/adminRealDataRoutes';
-import { handleAdminSessionsRoute } from '../../../functions/_lib/adminSessions';
-import { handleAdminTeamRoute } from '../../../functions/_lib/adminTeam';
-import { handleUserMemoriesRequest } from '../../../functions/_lib/userMemories';
-import { handleUserTeamRequest } from '../../../functions/_lib/userTeam';
 import { onRequest as handlePoolRequest } from '../../../functions/api/pool/[[path]]';
-import { onRequest as handleDeepResearchRequest } from '../../../functions/api/research/deep';
 import { onRequest as handleResearchPathRequest } from '../../../functions/api/research/[[path]]';
+import { onRequest as handleDeepResearchRequest } from '../../../functions/api/research/deep';
 import { routeRateLimit } from '../httpGuards';
 import type { PlanTier } from '../platformState';
 
@@ -34,6 +30,24 @@ export interface EdgeParityRoutesContext {
     details: string,
     req?: ExpressRequest
   ) => unknown;
+}
+
+const EDGE_ADMIN_PREFIXES = [
+  '/api/admin/github/',
+  '/api/admin/team',
+  '/api/admin/model-router',
+  '/api/admin/backups',
+  '/api/admin/finops',
+  '/api/admin/sessions',
+  '/api/admin/alerts',
+  '/api/admin/packages',
+  '/api/admin/connections',
+];
+
+function isEdgeAdminRoute(path: string): boolean {
+  return EDGE_ADMIN_PREFIXES.some((prefix) =>
+    prefix.endsWith('/') ? path.startsWith(prefix) : path === prefix || path.startsWith(`${prefix}/`)
+  );
 }
 
 function toWebRequest(req: ExpressRequest): Request {
@@ -70,10 +84,8 @@ async function sendWebResponse(res: ExpressResponse, webRes: Response): Promise<
 }
 
 /**
- * Mounts Cloudflare Edge-native Web-standard handlers (`functions/_lib/*` and
- * `functions/api/{pool,research,user/memories}`) directly onto the Node Express
- * server so Local Dev, Desktop (Tauri), and Android share 100% route parity
- * without duplicating a single line of business logic.
+ * বাংলা মন্তব্য: লোকাল Dev, Desktop (Tauri), এবং Android-এর জন্য Edge-সামঞ্জস্যপূর্ণ রুট ব্রিজ।
+ * ডুপ্লিকেট `_lib` মিরর ছাড়াই `supremeai-core-edge` রিলে ও লোকাল সেশন যাচাই একত্রিত করে।
  */
 export function registerEdgeParityRoutes(app: Express, ctx: EdgeParityRoutesContext): void {
   const getEnv = (): NonNullable<PagesContext['env']> =>
@@ -113,31 +125,26 @@ export function registerEdgeParityRoutes(app: Express, ctx: EdgeParityRoutesCont
     }
   );
 
-  app.use(
-    '/api/user/memories',
-    routeRateLimit(120, { scope: 'area' }),
-    async (req: ExpressRequest, res: ExpressResponse) => {
-      const env = getEnv();
-      const upstreamOrigin = resolveUpstreamOrigin(env);
-      const webRes = await handleUserMemoriesRequest(toWebRequest(req), env, {
-        verify: (r) => verifyNodeOrUpstreamSession(r, upstreamOrigin),
-      });
-      await sendWebResponse(res, webRes);
-    }
-  );
+  const mountUuidRelay = (mountPath: string, unauthMsg: string) => {
+    app.use(
+      mountPath,
+      routeRateLimit(120, { scope: 'area' }),
+      async (req: ExpressRequest, res: ExpressResponse) => {
+        const env = getEnv();
+        const upstreamOrigin = resolveUpstreamOrigin(env);
+        const webRes = await relayUuidSessionViaEdgeGateway(
+          toWebRequest(req),
+          env,
+          { verify: (r) => verifyNodeOrUpstreamSession(r, upstreamOrigin) },
+          unauthMsg
+        );
+        await sendWebResponse(res, webRes);
+      }
+    );
+  };
 
-  app.use(
-    '/api/user/team/chat',
-    routeRateLimit(120, { scope: 'area' }),
-    async (req: ExpressRequest, res: ExpressResponse) => {
-      const env = getEnv();
-      const upstreamOrigin = resolveUpstreamOrigin(env);
-      const webRes = await handleUserTeamRequest(toWebRequest(req), env, {
-        verify: (r) => verifyNodeOrUpstreamSession(r, upstreamOrigin),
-      });
-      await sendWebResponse(res, webRes);
-    }
-  );
+  mountUuidRelay('/api/user/memories', 'Sign in to access AI Memory.');
+  mountUuidRelay('/api/user/team/chat', 'Sign in to manage your team.');
 
   app.all(
     '/api/research/deep',
@@ -157,38 +164,29 @@ export function registerEdgeParityRoutes(app: Express, ctx: EdgeParityRoutesCont
     }
   );
 
-  // Admin Supabase-backed routes (`app.use('/api/admin', requireAdminMiddleware)` already verified RBAC)
   app.use(
     '/api/admin',
     routeRateLimit(600, { scope: 'area' }),
     async (req: ExpressRequest, res: ExpressResponse, next: NextFunction) => {
-    const env = getEnv();
-    const webReq = toWebRequest(req);
-    const path = new URL(webReq.url).pathname.replace(/\/+$/, '');
-    const audit: { actor: string; details?: string } = { actor: ctx.resolveAuditActor(req) };
-    const upstreamOrigin = resolveUpstreamOrigin(env);
+      const env = getEnv();
+      const webReq = toWebRequest(req);
+      const path = new URL(webReq.url).pathname.replace(/\/+$/, '');
+      if (!isEdgeAdminRoute(path)) {
+        next();
+        return;
+      }
 
-    const matched =
-      (await handleAdminGitHubRoute(path, webReq, env, audit)) ??
-      (await handleAdminTeamRoute(path, webReq, env, audit)) ??
-      (await handleAdminModelRouterRoute(path, webReq, env, audit)) ??
-      (await handleAdminBackupsRoute(path, webReq, env)) ??
-      (await handleAdminFinOpsRoute(path, webReq, env, audit)) ??
-      (await handleAdminSessionsRoute(path, webReq, env, audit)) ??
-      (await handleAdminAlertsRoute(path, webReq, env, audit)) ??
-      (await handleAdminPackagesRoute(path, webReq, env, audit)) ??
-      (path === '/api/admin/connections'
-        ? await handleAdminRealDataRoute(path, webReq, env, upstreamOrigin)
-        : null);
-
-    if (!matched) {
-      next();
-      return;
+      const webRes = await onRequestViaEdgeGateway({ request: webReq, env });
+      if (req.method !== 'GET' && req.method !== 'HEAD' && webRes.ok) {
+        ctx.recordAudit(
+          ctx.resolveAuditActor(req),
+          `${req.method} ${path}`,
+          path,
+          'Relayed via supremeai-core-edge',
+          req
+        );
+      }
+      await sendWebResponse(res, webRes);
     }
-
-    if (req.method !== 'GET' && req.method !== 'HEAD' && audit.details) {
-      ctx.recordAudit(audit.actor, `${req.method} ${path}`, path, audit.details, req);
-    }
-    await sendWebResponse(res, matched);
-  });
+  );
 }

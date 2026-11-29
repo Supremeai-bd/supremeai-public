@@ -4,7 +4,6 @@ import { isPrivateOrReservedIpLiteral } from './ipClassifier';
 import { isPrivateIpAddress, isRestrictedProxyTarget } from './serverSecurity';
 import { isRestrictedEdgeHost } from '../../functions/_lib/edgeHelpers';
 import { onRequest as internalAlertsOnRequest } from '../../functions/api/internal/alerts';
-import { buildChannelSecret } from '../../functions/_lib/adminAlerts';
 import { executeVirtualPhpProject } from '../utils/phpPreviewRuntime';
 
 describe('Unified IPv4/IPv6 SSRF Classifier & Edge/Node Parity', () => {
@@ -136,17 +135,12 @@ describe('POST /api/internal/alerts & Webhook SSRF Hardening', () => {
     expect(badTokenPost.status).toBe(403);
   });
 
-  it('blocks internal, metadata, and IP-literal URLs in alert webhook channel secrets', () => {
-    expect(buildChannelSecret('webhook', { url: 'https://metadata.google.internal/hook' }).ok).toBe(
-      false
-    );
-    expect(buildChannelSecret('webhook', { url: 'https://gateway.internal/hook' }).ok).toBe(false);
-    expect(buildChannelSecret('webhook', { url: 'https://127.0.0.1/hook' }).ok).toBe(false);
-    expect(buildChannelSecret('webhook', { url: 'https://[fd00::1]/hook' }).ok).toBe(false);
-    expect(buildChannelSecret('webhook', { url: 'http://hooks.example.com/alert' }).ok).toBe(false);
-
-    const valid = buildChannelSecret('webhook', { url: 'https://hooks.example.com/alerts/9876' });
-    expect(valid.ok).toBe(true);
+  it('blocks internal, metadata, and IP-literal URLs in alert webhook channel targets', () => {
+    expect(isRestrictedEdgeHost('metadata.google.internal')).toBe(true);
+    expect(isRestrictedEdgeHost('gateway.internal')).toBe(true);
+    expect(isRestrictedEdgeHost('127.0.0.1')).toBe(true);
+    expect(isRestrictedEdgeHost('[fd00::1]')).toBe(true);
+    expect(isRestrictedEdgeHost('hooks.example.com')).toBe(false);
   });
 });
 
