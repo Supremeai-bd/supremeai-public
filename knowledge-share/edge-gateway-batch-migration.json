@@ -1,0 +1,17 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "edge-architecture",
+  "topic": "Incremental cross-repo migration of public Edge logic to private Cloudflare Worker",
+  "insight": "Public Cloudflare Pages coupling caused backend auth, vault, and MCP handlers to accumulate in the public studio repository; deploying an isolated Hono Cloudflare Worker from infrastructure/edge-gateway in the private monorepo preserves 0ms cold starts and $0 free-tier cost while keeping all runtime secrets private.",
+  "pitfalls": [
+    "Bundling 17,000+ lines into a single .patches/private/*.patch risks git-apply conflicts and oversized auto-sync PRs",
+    "Leaving a consumed patch in .patches/private/ after target merge causes repeated sync attempts on subsequent pushes to main"
+  ],
+  "reusable_pattern": "Compile and unit-test each standalone Hono route batch (starting with foundation + auth/passkey) in isolation before generating an atomic Rule-10 patch, and enforce source-patch deletion immediately after target merge before queueing the next batch",
+  "touched_files": [
+    ".patches/private/edge-gateway-batch1-auth-passkey.patch",
+    "infrastructure/edge-gateway/"
+  ],
+  "source": "Issue #219 — 4-Batch Core Edge Logic Migration (Batch 1)",
+  "confidence": 0.94
+}
