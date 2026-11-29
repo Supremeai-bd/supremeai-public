@@ -63,3 +63,17 @@ export async function relayToEdgeGateway(c: ApiContext, deps: { fetch?: typeof f
     headers: copyHeaders(upstream.headers),
   });
 }
+
+import { Hono } from 'hono';
+import type { ApiContext, ApiDeps, ApiEnv } from './app';
+
+export function createRelayProxyRoutes(deps: ApiDeps, paths: string[]): Hono<ApiEnv> {
+  const routes = new Hono<ApiEnv>();
+  const handler = async (c: ApiContext) => {
+    const relayed = await relayToEdgeGateway(c, deps);
+    if (relayed) return relayed;
+    return c.json({ error: 'SUPREMEAI_EDGE_GATEWAY_URL is not configured.' }, 503);
+  };
+  for (const p of paths) routes.all(p, handler);
+  return routes;
+}
