@@ -379,7 +379,10 @@ describe('GET /api/auth/captcha-config & GET /api/platform/config', () => {
   });
 
   it('serves unified Hono /api/feedback with admin RBAC on GET and audit hook on POST', async () => {
-    const auditLog: Array<{ actor: string; action: string }> = [];
+    const savedGw = process.env.SUPREMEAI_EDGE_GATEWAY_URL;
+    delete process.env.SUPREMEAI_EDGE_GATEWAY_URL;
+    try {
+      const auditLog: Array<{ actor: string; action: string }> = [];
     const app = createApiApp({
       fetch: (async () => Response.json({})) as unknown as typeof fetch,
       verifyAdminWebRequest: async (req) => ({
@@ -412,6 +415,10 @@ describe('GET /api/auth/captcha-config & GET /api/platform/config', () => {
     expect(adminGet.status).toBe(200);
     const listBody = (await adminGet.json()) as { feedback: Array<{ suggestion: string }> };
     expect(listBody.feedback[0]?.suggestion).toContain('Artifact version switcher');
+    } finally {
+      if (savedGw !== undefined) process.env.SUPREMEAI_EDGE_GATEWAY_URL = savedGw;
+      else delete process.env.SUPREMEAI_EDGE_GATEWAY_URL;
+    }
   });
 
   it('completes stateless W3C WebAuthn passkey registration, device listing, ECDSA P-256 login, and revocation', async () => {
