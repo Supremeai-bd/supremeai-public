@@ -116,10 +116,15 @@ export async function relayPagesToEdgeGateway(
   }
 }
 
-export async function onRequestViaEdgeGateway(context: PagesContext): Promise<Response> {
+const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function onRequestViaEdgeGateway(
+  context: PagesContext,
+  fetchImpl: typeof fetch = fetch
+): Promise<Response> {
   const { request, env } = context;
   if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
-  const relayed = await relayPagesToEdgeGateway(context);
+  const relayed = await relayPagesToEdgeGateway(context, fetchImpl);
   if (relayed) return relayed;
   return jsonEdgeResponse(
     { error: 'SUPREMEAI_EDGE_GATEWAY_URL is not configured.' },
@@ -128,6 +133,43 @@ export async function onRequestViaEdgeGateway(context: PagesContext): Promise<Re
     undefined,
     env
   );
+}
+
+export async function relayUuidSessionViaEdgeGateway(
+  request: Request,
+  env: Record<string, string | undefined> | undefined,
+  deps: {
+    verify: (request: Request) => Promise<UpstreamSessionVerification>;
+    fetchImpl?: typeof fetch;
+  },
+  unauthenticatedError = 'Sign in required.'
+): Promise<Response> {
+  const session = await deps
+    .verify(request)
+    .catch(() => ({ valid: false, isGuest: false }) as UpstreamSessionVerification);
+  if (session.unavailable) {
+    return jsonEdgeResponse(
+      { error: 'Session verification is temporarily unavailable.' },
+      503,
+      request,
+      undefined,
+      env
+    );
+  }
+  if (!session.valid || session.isGuest) {
+    return jsonEdgeResponse({ error: unauthenticatedError }, 401, request, undefined, env);
+  }
+  const userId = String(session.user_id || '').trim();
+  if (!SESSION_UUID_RE.test(userId)) {
+    return jsonEdgeResponse(
+      { error: 'A linked Supabase account is required for this feature.' },
+      403,
+      request,
+      undefined,
+      env
+    );
+  }
+  return onRequestViaEdgeGateway({ request, env }, deps.fetchImpl);
 }
 
 export function createAuthenticatedPagesRelay(
