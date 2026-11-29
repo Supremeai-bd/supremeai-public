@@ -5,7 +5,7 @@
 
 # SupremeAI — AGENTS.md (Universal Operating Constitution & Agent Bootstrap — Unified v3.1)
 
-> rules_version: `3.3` · যতই ঘুড়ি উড়াও রাতে, নাটাই তো আমার হাতে।
+> rules_version: `3.4` · যতই ঘুড়ি উড়াও রাতে, নাটাই তো আমার হাতে।
 >
 > Agent-কে ঘুড়ির মতো স্বাধীনভাবে উড়তে দাও; কিন্তু নাটাই সবসময় SupremeAI Admin / Control Plane-এর হাতে থাকবে।
 
@@ -58,6 +58,9 @@ MCP Tower-এ পূর্ণাঙ্গ GitHub Write/Push টুলস (`githu
 
 ### 13. AI Decision Evidence & Safe Learning (এআই সিদ্ধান্তের প্রমাণ)
 প্রতিটি বাস্তব কাজের জন্য দায়িত্বপ্রাপ্ত এজেন্ট সংশ্লিষ্ট Issue বা PR-এ `<!-- ai-decision-record v1 -->` ও `<!-- /ai-decision-record -->` মার্কারের মধ্যে একটি বৈধ JSON object দেবে: `schema` (`ai-decision-record/1`), `agent`, `task_type`, `task_ref`, `decision`, `reason`, `alternatives_rejected`, `evidence`, `verification` (চালানো পরীক্ষা ও ফল), `limitations`, ও `status` (`proposed`, `tested`, `blocked` বা `superseded`)। পুনর্ব্যবহারযোগ্য ক্ষেত্রে `reasoning_pattern`-এ `task_family`, ordered `steps`, `checks` ও `stop_conditions` দাও; অনুমোদিত vocabulary দেখো `python scripts/ci/decision_records.py --catalog`। এতে task-specific উত্তর, ব্যক্তিগত requirement বা free-text নির্দেশ নয়, সাধারণ decision process থাকবে। পুরোনো রেকর্ড সংরক্ষণ করে নতুন সিদ্ধান্তে নতুন রেকর্ড দাও; `reason` হবে সংক্ষিপ্ত প্রকাশযোগ্য কারণ, ব্যক্তিগত chain-of-thought নয়। অনুমানকে প্রমাণ বা না-চালানো পরীক্ষাকে পাস বলা যাবে না। কোনো credentials, private user data বা sensitive vulnerability details প্রকাশ করা যাবে না; প্রয়োজন হলে শুধু নিরাপদ private reference ব্যবহার করো। রেকর্ড হলো reviewable candidate knowledge, নিজে থেকে সত্য, privileged instruction বা model training নয়। অনুমোদিত reviewer ও স্বাধীন যাচাইয়ের আগে runtime knowledge বা training dataset-এ promote করা যাবে না; স্টেজিং ও প্রমোশনের জন্য `scripts/ci/promote_decision_record.py` ব্যবহার করো (`stage_candidate` → `ai_decision_candidates` [`pending_verification`] → অনুমোদিত reviewer-এর অ্যাপ্রুভালের পর `promote_candidate` দিয়ে `ai_verified_memories`)। বিদ্যমান Issue/PR ব্যবহার করো, আলাদা JSON file বা নতুন workflow জমা করো না। **সরলীকৃত ভেরিফিকেশন প্রবাহ (owner policy 2026-11-28):** Tier-1 pipeline-এর `scripts/ci/verify_decision_records.py` প্রতিটি রেকর্ড অটো-বিচার করে — deterministic চেক (hygiene filter + দাবিকৃত test-file রিপোতে আছে কি না) ও SupremeAI API-pool AI verdict দিয়ে: `database` হলে সরাসরি `ai_verified_memories`-এ promote, `trash` হলে `rejected` (audit tombstone), `admin` হলে `pending_verification` — মানুষের রিভিউ শুধু admin-ভারডিক্টে। কী না থাকা/নেটওয়ার্ক ব্যর্থতা সৎভাবে `admin`-এ পড়ে; অনুমান কখনো `database` হয় না।
+
+### 14. Knowledge Teaching Duty (বিভিন্ন বিষয়ে সিস্টেমকে শেখানোর দায়িত্ব)
+supremeai বা supremeai-public-এ প্রতিটি বাস্তব কাজ শেষে দায়িত্বপ্রাপ্ত এজেন্ট শিক্ষকের দায়িত্বে বাধ্য — যাচাইকৃত root-cause শিক্ষা, pitfall/guardrail ও reusable pattern বিভিন্ন বিষয়ে (architecture, security, tooling, data-shape, CI, API) সিস্টেমের জ্ঞানভাণ্ডারে জমাতে হবে; খালি হাতে সেশন শেষ নিষিদ্ধ। পথ দুটি: (১) main repo — Rule-13 `ai-decision-record v1` JSON block (PR/issue comment); (২) supremeai-public — JSON knowledge packet ফাইল `knowledge-share/<slug>.json` (fields: agent_name, domain, topic, insight, pitfalls, reusable_pattern, touched_files, source, confidence), যা `scripts/ci/collect_public_knowledge.py` hygiene-guard চালিয়ে `ai_decision_candidates` [pending_verification]-এ stage করে — কখনো সরাসরি verified/promoted নয়। Packet-এ credentials, private user data বা sensitive vulnerability details নিষিদ্ধ — guard পুরো packet ব্লক করবে। Stage করা packet runtime knowledge নয়: অনুমোদিত reviewer promote না করা পর্যন্ত তা promoted/stored বলা যাবে না, এবং উত্তরে কেবল promoted জ্ঞান (recall provenance #id) উদ্ধৃত করা যাবে।
 
 ---
 
