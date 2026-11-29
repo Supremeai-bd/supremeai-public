@@ -1,15 +1,6 @@
 /**
- * বাংলা মন্তব্য: লগইন সেশনে আসল ডিভাইস ও IP বসানো।
- *
- * লগইন/সাইন-আপ core (Render) থেকে Supabase-এ যায়, তাই `auth.sessions`-এ core-এর
- * "python-httpx" UA আর Render-এর IP লেখা হতো — Admin → Sessions পেজে সব লগইন একই রকম দেখাত।
- * এজ আসল ব্রাউজার UA আর `cf-connecting-ip` দেখে; সফল লগইনের পরে ব্যাকগ্রাউন্ডে
- * `stamp_login_session` RPC ডেকে ওই ইউজারের সবচেয়ে নতুন (২ মিনিটের মধ্যে, এখনো
- * stamp-না-করা) সেশনে সেটা বসিয়ে দেয়। ব্রাউজার নিজে কিছু পাঠায় না, তাই জাল করা যায় না।
- * কোনো ভুল হলে চুপচাপ বাদ — লগইন কখনো আটকায় না।
+ * বাংলা মন্তব্য: লগইন সেশনে আসল ডিভাইস ও IP বসানো (`stamp_login_session` RPC)।
  */
-
-import { resolveSupabaseAdmin } from './adminRealData';
 
 type Env = Record<string, string | undefined> | undefined;
 
@@ -27,7 +18,6 @@ export function isLoginSessionRoute(method: string, pathname: string): boolean {
   return LOGIN_PATHS.has(normalized);
 }
 
-/** `user_id` (core TokenResponse) or `user.id`; only real Supabase UUIDs. */
 export function extractLoginUserId(body: unknown): string | null {
   if (!body || typeof body !== 'object') return null;
   const b = body as Record<string, unknown>;
@@ -43,28 +33,32 @@ export async function stampLoginSession(
   fetchImpl: typeof fetch = fetch
 ): Promise<boolean> {
   try {
-    const cfg = resolveSupabaseAdmin(env);
-    if (!cfg || !upstreamResponse.ok) return false;
+    const dbUrl = String(env?.SUPABASE_URL || env?.VITE_SUPABASE_URL || '')
+      .trim()
+      .replace(/\/+$/, '');
+    const serviceKey = String(env?.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    if (!dbUrl || !serviceKey || !upstreamResponse.ok) return false;
+
     const userId = extractLoginUserId(await upstreamResponse.json().catch(() => null));
     if (!userId) return false;
-    const userAgent = (request.headers.get('user-agent') || '').slice(0, 512);
-    const ip = request.headers.get('cf-connecting-ip') || '';
-    if (!userAgent && !ip) return false;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const ua = (request.headers.get('user-agent') || '').slice(0, 512);
+    const clientIp = request.headers.get('cf-connecting-ip') || '';
+    if (!ua && !clientIp) return false;
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
     try {
-      const res = await fetchImpl(`${cfg.url}/rest/v1/rpc/stamp_login_session`, {
+      const rpcRes = await fetchImpl(`${dbUrl}/rest/v1/rpc/stamp_login_session`, {
         method: 'POST',
         headers: {
-          apikey: cfg.key,
-          Authorization: `Bearer ${cfg.key}`,
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
           'Content-Type': 'application/json',
-          Accept: 'application/json',
         },
-        body: JSON.stringify({ p_user: userId, p_user_agent: userAgent, p_ip: ip }),
-        signal: controller.signal,
+        body: JSON.stringify({ p_user: userId, p_user_agent: ua, p_ip: clientIp }),
+        signal: ctrl.signal,
       });
-      return res.ok;
+      return rpcRes.ok;
     } finally {
       clearTimeout(timer);
     }

@@ -116,13 +116,32 @@ describe('Cloudflare Pages Edge Parity Functions', () => {
     );
   });
 
-  it('handles /api/auth/totp/status and /api/auth/totp/setup via WebCrypto', async () => {
-    using _fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(mockEdgePreferences());
+  it('handles /api/auth/totp/status and /api/auth/totp/setup via Edge Gateway relay', async () => {
+    const edgeEnv = {
+      ...testEdgeEnv,
+      SUPREMEAI_EDGE_GATEWAY_URL: 'https://edge.supremeai.test',
+    };
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const target = String(input);
+      if (target.includes('/api/auth/totp/status')) {
+        return Response.json({
+          enrolled: false,
+          accountName: 'admin@supremeai.bd',
+          issuer: 'SupremeAI Studio',
+        });
+      }
+      return Response.json({
+        success: true,
+        secret: 'JBSWY3DPEHPK3PXPJBSWY3DP',
+        otpauthUrl: 'otpauth://totp/SupremeAI:admin@supremeai.bd?secret=JBSWY3DPEHPK3PXPJBSWY3DP',
+      });
+    }) as unknown as typeof fetch;
+
     const statusReq = new Request(
       'https://supremeai-studio.pages.dev/api/auth/totp/status?userEmail=admin@supremeai.bd',
       { headers: testSessionHeaders }
     );
-    const statusRes = await totpHandler({ request: statusReq, env: testEdgeEnv });
+    const statusRes = await totpHandler({ request: statusReq, env: edgeEnv }, fetchImpl);
     expect(statusRes.status).toBe(200);
     const statusJson = (await statusRes.json()) as { accountName?: string; issuer?: string };
     expect(statusJson.accountName).toBe('admin@supremeai.bd');
@@ -133,7 +152,7 @@ describe('Cloudflare Pages Edge Parity Functions', () => {
       headers: { ...testSessionHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify({ userEmail: 'admin@supremeai.bd' }),
     });
-    const setupRes = await totpHandler({ request: setupReq, env: testEdgeEnv });
+    const setupRes = await totpHandler({ request: setupReq, env: edgeEnv }, fetchImpl);
     expect(setupRes.status).toBe(200);
     const setupJson = (await setupRes.json()) as {
       success?: boolean;

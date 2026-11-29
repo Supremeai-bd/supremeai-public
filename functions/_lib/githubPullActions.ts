@@ -1,32 +1,26 @@
 /**
- * বাংলা মন্তব্য: W2 হার্ড-কাট — `/api/admin/github/*` পাইপলাইন কন্ট্রোল রুটগুলো এখন
- * `supremeai-core-edge` ওয়ার্কারে হোস্ট করা; লোকাল Node সার্ভারের জন্য কেবল হালকা মেটাডেটা হেল্পার রাখা হয়েছে।
+ * বাংলা মন্তব্য: লোকাল Node সার্ভার (`controlPlaneRouter.ts` ও `mcpTowerRoutes.ts`) এর জন্য
+ * হালকা GitHub ব্রাঞ্চ হেড ও ডিপ্লয়মেন্ট মেটাডেটা হেল্পার।
  */
 
 import { GITHUB_MONOREPO_SLUG, GITHUB_PUBLIC_REPO_SLUG } from '../../src/config/platformEndpoints';
-import {
-  isSafeGitHubRepoSlug,
-  onRequestViaEdgeGateway,
-  relayPagesToEdgeGateway,
-} from './edgeHelpers';
+import { isSafeGitHubRepoSlug, relayPagesToEdgeGateway } from './edgeHelpers';
 
 type Env = Record<string, string | undefined> | undefined;
-
-export interface GitHubHeadCommitInfo {
-  repo: string;
-  sha: string;
-  message: string;
-  author: string;
-  date: string;
-  provenance: 'live-github' | 'local-snapshot';
-}
 
 export async function fetchGitHubBranchHead(
   env: Env,
   repo: string = GITHUB_MONOREPO_SLUG,
   branch = 'main',
   fetchImpl: typeof fetch = fetch
-): Promise<GitHubHeadCommitInfo> {
+): Promise<{
+  repo: string;
+  sha: string;
+  message: string;
+  author: string;
+  date: string;
+  provenance: 'live-github' | 'local-snapshot';
+}> {
   if (isSafeGitHubRepoSlug(repo)) {
     const token = String(
       (repo.toLowerCase() === GITHUB_PUBLIC_REPO_SLUG.toLowerCase()
@@ -142,15 +136,4 @@ export async function fetchPlatformDeployments(
       },
     ],
   };
-}
-
-export async function handleAdminGitHubRoute(
-  path: string,
-  request: Request,
-  env: Env,
-  _audit: { actor: string; details?: string },
-  fetchImpl: typeof fetch = fetch
-): Promise<Response | null> {
-  if (!path.startsWith('/api/admin/github/')) return null;
-  return onRequestViaEdgeGateway({ request, env }, fetchImpl);
 }
