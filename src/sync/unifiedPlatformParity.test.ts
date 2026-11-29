@@ -4,7 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import modelsContract from '../../packages/contracts/models.json';
 import rolesContract from '../../packages/contracts/roles.json';
 import syncContract from '../../packages/contracts/sync-protocol.json';
@@ -279,13 +279,26 @@ describe('4-Platform Canonical Feature & Real-Time Sync Parity', () => {
     });
     expect(fbGetUnauth.status).toBe(401);
 
-    const fbPost = await edgeFeedbackHandler({
+    const fbPostFailClosed = await edgeFeedbackHandler({
       request: new Request('https://supremeai-studio.pages.dev/api/feedback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rating: 'great', suggestion: 'Multi-repo pipeline looks crisp!' }),
       }),
       env: {},
+    });
+    expect(fbPostFailClosed.status).toBe(503);
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({ success: true, entry: { rating: 'great' } }, { status: 200 })
+    );
+    const fbPost = await edgeFeedbackHandler({
+      request: new Request('https://supremeai-studio.pages.dev/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rating: 'great', suggestion: 'Multi-repo pipeline looks crisp!' }),
+      }),
+      env: { SUPREMEAI_EDGE_GATEWAY_URL: 'https://edge.supremeai.test' },
     });
     expect(fbPost.status).toBe(200);
     const fbJson = (await fbPost.json()) as { success?: boolean; entry?: { rating?: string } };
