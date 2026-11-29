@@ -64,9 +64,6 @@ export async function relayToEdgeGateway(c: ApiContext, deps: { fetch?: typeof f
   });
 }
 
-import { Hono } from 'hono';
-import type { ApiContext, ApiDeps, ApiEnv } from './app';
-
 export function createRelayProxyRoutes(deps: ApiDeps, paths: string[]): Hono<ApiEnv> {
   const routes = new Hono<ApiEnv>();
   const handler = async (c: ApiContext) => {
