@@ -15,7 +15,8 @@
  * রুটগুলোতে SSE নেই — স্ট্রিমিং রিলে দরকার হলে আলাদা প্রমাণসহ যোগ হবে)।
  */
 
-import type { ApiContext } from './app';
+import { Hono } from 'hono';
+import type { ApiContext, ApiDeps, ApiEnv } from './app';
 
 const HOP_BY_HOP = new Set([
   'connection',
@@ -62,4 +63,15 @@ export async function relayToEdgeGateway(c: ApiContext, deps: { fetch?: typeof f
     statusText: upstream.statusText,
     headers: copyHeaders(upstream.headers),
   });
+}
+
+export function createRelayProxyRoutes(deps: ApiDeps, paths: string[]): Hono<ApiEnv> {
+  const routes = new Hono<ApiEnv>();
+  const handler = async (c: ApiContext) => {
+    const relayed = await relayToEdgeGateway(c, deps);
+    if (relayed) return relayed;
+    return c.json({ error: 'SUPREMEAI_EDGE_GATEWAY_URL is not configured.' }, 503);
+  };
+  for (const p of paths) routes.all(p, handler);
+  return routes;
 }
