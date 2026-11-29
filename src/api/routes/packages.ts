@@ -1,15 +1,6 @@
-import { Hono } from 'hono';
-import { handlePublicPackagesRoute } from '../../../functions/_lib/creditPackages';
-import type { ApiDeps, ApiEnv } from '../app';
+import type { ApiDeps } from '../app';
+import { createRelayProxyRoutes } from '../edgeGatewayRelay';
 
-export function createPackagesRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
-  const app = new Hono<ApiEnv>();
-  const fetchImpl = deps.fetch ?? fetch;
-
-  app.all('/api/packages', async (c) => {
-    const res = await handlePublicPackagesRoute('/api/packages', c.req.raw, c.env ?? {}, fetchImpl);
-    return res ?? c.json({ success: false, error: 'Not found.' }, 404);
-  });
-
-  return app;
-}
+/** W2 hard-cut — ক্যানোনিক্যাল উৎস: `supremeai-core-edge` (`/api/packages`)। */
+export const createPackagesRoutes = (deps: ApiDeps = {}) =>
+  createRelayProxyRoutes(deps, ['/api/packages']);

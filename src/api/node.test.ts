@@ -28,7 +28,14 @@ afterEach(() => {
 
 describe('mountApiOnExpress', () => {
   it('routes migrated paths to Hono and leaves everything else to Express', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let seenBody = '';
+    const gatewayFetch: typeof fetch = vi.fn(async (_input, init) => {
+      if (init?.method === 'POST') {
+        seenBody = Buffer.from((init.body as ArrayBuffer) || new ArrayBuffer(0)).toString('utf8');
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+    }) as unknown as typeof fetch;
     let mounted: string[] = [];
 
     await withServer(
@@ -38,7 +45,10 @@ describe('mountApiOnExpress', () => {
           res.setHeader('X-Content-Type-Options', 'nosniff');
           next();
         });
-        mounted = mountApiOnExpress(app, { env: {} });
+        mounted = mountApiOnExpress(app, {
+          env: { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev' },
+          fetch: gatewayFetch,
+        });
         app.use(express.json());
         app.post('/api/legacy/echo', (req, res) => {
           res.json({ got: req.body });
@@ -55,7 +65,7 @@ describe('mountApiOnExpress', () => {
         });
         expect(sink.status).toBe(204);
         expect(sink.headers.get('x-content-type-options')).toBe('nosniff');
-        expect(String(warn.mock.calls[0]?.[1])).toContain('boom-from-node');
+        expect(seenBody).toContain('boom-from-node');
 
         const wrongMethod = await fetch(`${baseUrl}/api/telemetry/client-error`);
         expect(wrongMethod.status).toBe(405);

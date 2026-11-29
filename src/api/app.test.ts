@@ -1,4 +1,4 @@
-﻿// @vitest-environment node
+// @vitest-environment node
 // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: unified Hono API â€” à¦°à¦¾à¦¨à¦Ÿà¦¾à¦‡à¦®-à¦¨à¦¿à¦°à¦ªà§‡à¦•à§à¦· à¦¹à§à¦¯à¦¾à¦¨à§à¦¡à¦²à¦¾à¦° à¦Ÿà§‡à¦¸à§à¦Ÿ (app.request à¦¦à¦¿à¦¯à¦¼à§‡, à¦¨à§‡à¦Ÿà¦“à¦¯à¦¼à¦¾à¦°à§à¦• à¦›à¦¾à¦¡à¦¼à¦¾)
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApiApp, listApiPaths } from './app';
@@ -234,29 +234,21 @@ describe('GET /api/auth/captcha-config & GET /api/platform/config', () => {
     expect(Boolean(nodeJson.plans && typeof nodeJson.plans === 'object')).toBe(true);
   });
 
-  it('serves GET /api/packages via unified Hono (503 when unlinked, 200 when Supabase responds)', async () => {
+  it('relays GET /api/packages via unified Hono (503 when gateway unset, 200 when gateway responds)', async () => {
     const unlinked = await createApiApp().request('/api/packages');
     expect(unlinked.status).toBe(503);
 
     const fetchMock = routedFetch({
-      '/rest/v1/credit_packages': [
-        {
-          id: 'pkg_starter',
-          name: 'Starter',
-          credits: 500,
-          price_bdt: 199,
-          price_usd: 2,
-          active: true,
-          featured: false,
-          sort_order: 1,
-        },
-      ],
+      'gw.example.workers.dev/api/packages': {
+        success: true,
+        packages: [{ id: 'pkg_starter', name: 'Starter' }],
+      },
     });
     const linked = createApiApp({ fetch: fetchMock as unknown as typeof fetch });
     const res = await linked.request(
       '/api/packages',
       {},
-      { SUPABASE_URL: 'https://db.example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'srv-key' }
+      { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev' }
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as { success: boolean; packages: Array<{ id: string }> };

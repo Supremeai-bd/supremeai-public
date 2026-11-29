@@ -1,199 +1,110 @@
 // @vitest-environment node
-// বাংলা মন্তব্য: stateless share round-trip, malformed input, সীমা ও দুই adapter-এর parity।
+// বাংলা মন্তব্য: W3 hard-cut — `/api/share/*` এখন Hono, Express ও Cloudflare Pages থেকে সরাসরি প্রাইভেট এজ গেটওয়েতে রিলে হয়।
 import express from 'express';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApiApp } from './app';
 import { mountApiOnExpress } from './node';
 import { onRequest as shareEdge } from '../../functions/api/share/[[path]]';
 import { onRequest as artifactEdge } from '../../functions/api/share/artifact';
 
 const ORIGIN = 'https://supremeai-studio.pages.dev';
-const MAX = 1024 * 1024;
-const post = (body: unknown): RequestInit => ({
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body),
+const GW_ENV = { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev' };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-function unpack(token: string) {
-  return JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
-}
-
-describe('একীভূত share routes', () => {
-  it('বাংলা/emoji conversation round-trip ও public link contract রাখে', async () => {
-    const app = createApiApp({ now: () => 1000 });
-    const messages = [{ role: 'user', content: 'কেমন আছ? 🌼' }];
-    const generated = await app.request(
+describe('একীভূত share routes (W3 Edge Gateway Relay)', () => {
+  it('fails closed with 503 when SUPREMEAI_EDGE_GATEWAY_URL is unset across Hono and Pages adapters', async () => {
+    const app = createApiApp();
+    const res1 = await app.request(
       `${ORIGIN}/api/share/generate`,
-      post({ title: 'আলাপ', content: 'হ্যালো 🌏', messages })
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+      {}
     );
-    expect(generated.status).toBe(200);
-    expect(generated.headers.get('cache-control')).toBe('no-store');
-    const body = await generated.json();
-    expect(body.mode).toBe('edge-stateless');
-    expect(body.share_url).toBe(`${ORIGIN}/?share=${body.id}#chat`);
-    expect(unpack(body.id)).toEqual({
-      title: 'আলাপ',
-      content: 'হ্যালো 🌏',
-      messages,
-      createdAt: new Date(1000).toISOString(),
+    expect(res1.status).toBe(503);
+
+    const res2 = await shareEdge({
+      request: new Request(`${ORIGIN}/api/share/tok_1`),
+      env: {},
     });
-    const read = await app.request(`${ORIGIN}/api/share/${body.id}`);
-    expect(read.status).toBe(200);
-    expect(await read.json()).toMatchObject({
-      id: body.id,
-      title: 'আলাপ',
-      content: 'হ্যালো 🌏',
-      status: 'ok',
+    expect(res2.status).toBe(503);
+
+    const res3 = await artifactEdge({
+      request: new Request(`${ORIGIN}/api/share/artifact`, { method: 'POST', body: '{}' }),
+      env: {},
     });
+    expect(res3.status).toBe(503);
   });
 
-  it('খালি object-এ conversation defaults রাখে', async () => {
-    const res = await createApiApp().request(`${ORIGIN}/api/share/generate`, post({}));
-    expect(unpack((await res.json()).id)).toMatchObject({
-      title: 'Shared Conversation',
-      content: '',
-      messages: [],
+  it('relays /api/share/generate, /api/share/:id, and /api/share/artifact verbatim to supremeai-core-edge', async () => {
+    const mockGateway = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      expect(url.origin).toBe('https://gw.example.workers.dev');
+      if (url.pathname === '/api/share/generate' && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            id: 'sh_1',
+            share_url: `${ORIGIN}/?share=sh_1#chat`,
+            mode: 'edge-stateless',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
+        );
+      }
+      if (url.pathname === '/api/share/sh_1') {
+        return Response.json({ id: 'sh_1', title: 'আলাপ', status: 'ok' });
+      }
+      if (url.pathname === '/api/share/artifact') {
+        return new Response(null, { status: 413 });
+      }
+      return new Response('not found', { status: 404 });
     });
-  });
 
-  it.each([
-    null,
-    [],
-    'bad',
-    { title: 2 },
-    { content: {} },
-    { messages: 'bad' },
-    { conversation_id: 'stored-id' },
-  ])('ভুল conversation input %j-এ 400', async (body) => {
-    const res = await createApiApp().request(`${ORIGIN}/api/share/generate`, post(body));
-    expect(res.status).toBe(400);
-  });
+    const app = createApiApp({ fetch: mockGateway as unknown as typeof fetch });
+    const genRes = await app.request(
+      `${ORIGIN}/api/share/generate`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'আলাপ', content: 'হ্যালো 🌏' }),
+      },
+      GW_ENV
+    );
+    expect(genRes.status).toBe(200);
+    expect(genRes.headers.get('cache-control')).toBe('no-store');
+    expect(await genRes.json()).toMatchObject({ id: 'sh_1', mode: 'edge-stateless' });
 
-  it('malformed JSON-এ 400 এবং oversized request-এ 413 দেয়', async () => {
-    const app = createApiApp();
-    expect(
-      (await app.request(`${ORIGIN}/api/share/generate`, { method: 'POST', body: '{' })).status
-    ).toBe(400);
-    expect(
-      (await app.request(`${ORIGIN}/api/share/generate`, post({ content: 'x'.repeat(MAX) }))).status
-    ).toBe(413);
-  });
+    const readRes = await app.request(`${ORIGIN}/api/share/sh_1`, {}, GW_ENV);
+    expect(readRes.status).toBe(200);
+    expect(await readRes.json()).toMatchObject({ id: 'sh_1', title: 'আলাপ' });
 
-  it('artifact POST-এও একই actual-byte সীমা প্রযোজ্য', async () => {
-    const res = await createApiApp().request(
+    const tooLarge = await app.request(
       `${ORIGIN}/api/share/artifact`,
-      post({ code: 'x'.repeat(MAX) })
+      { method: 'POST', body: '{"html":"<h1>x</h1>"}' },
+      GW_ENV
     );
-    expect(res.status).toBe(413);
+    expect(tooLarge.status).toBe(413);
   });
 
-  it('ঠিক 1 MiB JSON body গ্রহণ করে', async () => {
-    const content = 'x'.repeat(MAX - JSON.stringify({ content: '' }).length);
-    const res = await createApiApp().request(`${ORIGIN}/api/share/generate`, post({ content }));
-    expect(res.status).toBe(200);
-  });
+  it('preserves Express mount parity and returns 502 on gateway socket failure', async () => {
+    const brokenFetch: typeof fetch = vi.fn(async () => {
+      throw new TypeError('socket hang up');
+    }) as unknown as typeof fetch;
 
-  it('মিথ্যা ছোট Content-Length দিয়েও byte limit পাশ কাটানো যায় না', async () => {
-    const init = post({ content: 'বাংলা'.repeat(MAX / 4) });
-    init.headers = { 'Content-Length': '1', 'Content-Type': 'application/json' };
-    expect((await createApiApp().request(`${ORIGIN}/api/share/generate`, init)).status).toBe(413);
-  });
-
-  it.each([
-    '%ZZ',
-    '%%%25',
-    'not-a-valid-share',
-    Buffer.from('null').toString('base64url'),
-    Buffer.from('[]').toString('base64url'),
-  ])('ভাঙা token %s-এ 404, 500 নয়', async (token) => {
-    const res = await createApiApp().request(`${ORIGIN}/api/share/${token}`);
-    expect(res.status).toBe(404);
-    expect((await res.json()).status).toBe('not_found');
-  });
-
-  it('artifact-এর link, timestamp, language ও UTF-8 code অক্ষত থাকে', async () => {
-    const res = await createApiApp({ now: () => 1000 }).request(
-      `${ORIGIN}/api/share/artifact`,
-      post({ code: '<h1>বাংলা 🌼</h1>', lang: 'HTML', title: 'অ্যাপ', createdAt: 123 })
-    );
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.id).toBe(`art_${(1000).toString(36)}`);
-    expect(body.mode).toBe('edge-permalink');
-    const token = new URL(body.share_url).searchParams.get('artifact')!;
-    expect(unpack(token)).toEqual({
-      code: '<h1>বাংলা 🌼</h1>',
-      lang: 'html',
-      title: 'অ্যাপ',
-      createdAt: 123,
-    });
-  });
-
-  it.each([
-    null,
-    {},
-    { code: ' ' },
-    { code: 9 },
-    { code: 'ok', lang: 4 },
-    { code: 'ok', createdAt: 'bad' },
-  ])('ভুল artifact %j-এ 400', async (body) => {
-    expect((await createApiApp().request(`${ORIGIN}/api/share/artifact`, post(body))).status).toBe(
-      400
-    );
-  });
-
-  it('readiness/HEAD ও unsupported method-এর স্পষ্ট contract দেয়', async () => {
-    const app = createApiApp();
-    const get = await app.request(`${ORIGIN}/api/share/artifact`);
-    expect(await get.json()).toEqual({ status: 'ok', mode: 'edge-permalink' });
-    const head = await app.request(`${ORIGIN}/api/share/artifact`, { method: 'HEAD' });
-    expect(head.status).toBe(200);
-    expect(await head.text()).toBe('');
-    expect((await app.request(`${ORIGIN}/api/share/artifact`, { method: 'DELETE' })).status).toBe(
-      405
-    );
-    expect((await app.request(`${ORIGIN}/api/share/generate`)).status).toBe(405);
-  });
-
-  it('Pages wrappers preflight ও custom CORS env allowlist পায়', async () => {
-    const env = { ALLOWED_ORIGINS: 'https://client.example' };
-    const request = new Request(`${ORIGIN}/api/share/artifact`, {
-      headers: { Origin: 'https://client.example' },
-    });
-    const res = await artifactEdge({ request, env });
-    expect(res.status).toBe(200);
-    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://client.example');
-    const preflight = await shareEdge({
-      request: new Request(`${ORIGIN}/api/share/generate`, { method: 'OPTIONS' }),
-      env,
-    });
-    expect(preflight.status).toBe(204);
-  });
-
-  it('Express-এ dynamic token route ও raw JSON body পৌঁছায়', async () => {
     const app = express();
-    mountApiOnExpress(app, { api: createApiApp({ now: () => 1000 }), env: {} });
-    app.use(express.json());
+    mountApiOnExpress(app, { env: GW_ENV, fetch: brokenFetch });
     const server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const { port } = server.address() as AddressInfo;
     try {
-      const res = await fetch(`${origin}/api/share/generate`, post({ content: 'Node বাংলা' }));
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.share_url).toBe(`${origin}/?share=${body.id}#chat`);
-      const read = await fetch(`${origin}/api/share/${body.id}`);
-      expect(read.status).toBe(200);
-      expect((await read.json()).content).toBe('Node বাংলা');
-      const artifact = await fetch(`${origin}/api/share/artifact`, post({ code: '<h1>Hi</h1>' }));
-      expect(artifact.status).toBe(200);
+      const res = await fetch(`http://127.0.0.1:${port}/api/share/sh_1`);
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ error: 'Edge gateway unreachable.' });
     } finally {
-      await new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve()))
-      );
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 });

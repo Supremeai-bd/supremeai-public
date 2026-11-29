@@ -197,21 +197,29 @@ describe('same-origin /api proxy captcha wiring', () => {
 });
 
 describe('/api/auth/captcha-config', () => {
-  it('reports disabled until both Turnstile keys are configured', async () => {
+  it('fails closed with 503 when unset and relays to SUPREMEAI_EDGE_GATEWAY_URL when configured', async () => {
     const { onRequest } = await import('../api/auth/captcha-config');
     const req = () => new Request('https://studio.example/api/auth/captcha-config');
 
-    const none = await onRequest({ request: req(), env: {} });
-    await expect(none.json()).resolves.toMatchObject({ enabled: false, siteKey: '' });
+    const unconfigured = await onRequest({ request: req(), env: {} });
+    expect(unconfigured.status).toBe(503);
 
-    const siteOnly = await onRequest({ request: req(), env: { TURNSTILE_SITE_KEY: '0xSITE' } });
-    await expect(siteOnly.json()).resolves.toMatchObject({ enabled: false, siteKey: '' });
-
-    const both = await onRequest({
-      request: req(),
-      env: { TURNSTILE_SITE_KEY: '0xSITE', TURNSTILE_SECRET_KEY: 'sec' },
-    });
-    expect(both.status).toBe(200);
-    await expect(both.json()).resolves.toMatchObject({ enabled: true, siteKey: '0xSITE' });
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ provider: 'turnstile', enabled: true, siteKey: '0xSITE' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const relayed = await onRequest({
+        request: req(),
+        env: { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev' },
+      });
+      expect(relayed.status).toBe(200);
+      await expect(relayed.json()).resolves.toMatchObject({ enabled: true, siteKey: '0xSITE' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

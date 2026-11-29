@@ -53,10 +53,30 @@ describe('functions/api/mcp-tower auth gate', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('lets an admin probe and reports unmeasured CPU/memory as null (no fake numbers)', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => okJson());
-    const res = await onRequest({
+  it('lets an admin probe via SUPREMEAI_EDGE_GATEWAY_URL and fails closed (503) when unset', async () => {
+    const unconfigured = await onRequest({
       env: { ADMIN_PASSKEY: 'secret123' },
+      request: new Request('https://studio.test/api/mcp-tower/probe', {
+        method: 'POST',
+        headers: { 'X-Admin-Token': 'secret123' },
+      }),
+    });
+    expect(unconfigured.status).toBe(503);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            services: [{ id: 'api', cpuPercent: null, memoryMb: null, uptime: '—' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+    );
+    const res = await onRequest({
+      env: {
+        ADMIN_PASSKEY: 'secret123',
+        SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev',
+      },
       request: new Request('https://studio.test/api/mcp-tower/probe', {
         method: 'POST',
         headers: { 'X-Admin-Token': 'secret123' },
@@ -74,10 +94,10 @@ describe('functions/api/mcp-tower auth gate', () => {
     }
   });
 
-  it('keeps public health readable without credentials', async () => {
+  it('keeps public health readable without credentials when gateway is configured', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => okJson());
     const res = await onRequest({
-      env: {},
+      env: { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev' },
       request: new Request('https://studio.test/api/mcp-tower/health'),
     });
     expect(res.status).toBe(200);

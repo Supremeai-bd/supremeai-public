@@ -10,6 +10,7 @@ import {
   applyCorsHeaders,
   buildUpstreamForwardHeaders,
   FALLBACK_UPSTREAM_ORIGIN,
+  resolveEdgeGatewayOrigin,
   resolveUpstreamOrigin,
 } from '../_lib/edgeHelpers';
 import { enforceAuthCaptcha } from '../_lib/turnstile';
@@ -38,7 +39,9 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     });
   }
 
-  const upstreamOrigin = resolveUpstreamOrigin(env);
+  const edgeGatewayOrigin = resolveEdgeGatewayOrigin(env);
+  const coreOrigin = resolveUpstreamOrigin(env);
+  const upstreamOrigin = edgeGatewayOrigin || coreOrigin;
   const targetUrl = `${upstreamOrigin}${incomingUrl.pathname}${incomingUrl.search}`;
 
   const forwardedHeaders = buildUpstreamForwardHeaders(request, incomingUrl);
@@ -106,6 +109,16 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       redirect: 'manual',
     });
     let upstreamResponse = await fetch(targetUrl, buildInit());
+    if (
+      edgeGatewayOrigin &&
+      upstreamResponse.status === 404 &&
+      upstreamResponse.headers.get('X-Edge-Gateway-Unmatched') === '1'
+    ) {
+      upstreamResponse = await fetch(
+        `${coreOrigin}${incomingUrl.pathname}${incomingUrl.search}`,
+        buildInit()
+      );
+    }
 
     // বাংলা মন্তব্য: প্রাইমারি আপস্ট্রিম 502/503/504 বা Cloudflare 403/429 চ্যালেঞ্জ রিটার্ন করলে কিংবা নির্দিষ্ট রুট 404 হলে ফলব্যাক আপস্ট্রিমে (Core API) চেষ্টা করা হবে
     const isCfChallenge =
