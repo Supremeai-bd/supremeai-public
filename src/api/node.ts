@@ -17,6 +17,7 @@ import { createApiApp, listApiPaths, type ApiBindings, type ApiDeps, type ApiEnv
 
 export interface MountApiOptions {
   api?: Hono<ApiEnv>;
+  fetch?: ApiDeps['fetch'];
   fetchGatewayJson?: ApiDeps['fetchGatewayJson'];
   getPlatformConfig?: ApiDeps['getPlatformConfig'];
   verifyAdminWebRequest?: ApiDeps['verifyAdminWebRequest'];
@@ -31,6 +32,7 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
   const api =
     options.api ??
     createApiApp({
+      fetch: options.fetch,
       fetchGatewayJson: options.fetchGatewayJson ?? (async () => null),
       getPlatformConfig: options.getPlatformConfig,
       verifyAdminWebRequest: options.verifyAdminWebRequest,

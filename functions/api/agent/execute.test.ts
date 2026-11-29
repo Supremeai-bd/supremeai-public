@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onRequest } from './execute';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 // বাংলা মন্তব্য: ক্লাউডফ্লেয়ার এজ রানটাইমে /api/agent/execute-এর অথেন্টিকেশন ও ALLOWED_ORIGINS যাচাইয়ের টেস্ট
 describe('Cloudflare Edge /api/agent/execute security guard', () => {
@@ -28,16 +32,31 @@ describe('Cloudflare Edge /api/agent/execute security guard', () => {
     expect(res.status).toBe(401);
   });
 
-  it('allows authenticated sessions and falls back cleanly when GEMINI_API_KEY is unset', async () => {
-    const req = new Request('https://supremeai-studio.pages.dev/api/agent/execute', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-user-session',
-      },
-      body: JSON.stringify({ prompt: 'Create a simple React counter' }),
+  it('fails closed with 503 when gateway URL is unset and relays authenticated sessions when configured', async () => {
+    const makeReq = () =>
+      new Request('https://supremeai-studio.pages.dev/api/agent/execute', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer test-user-session',
+        },
+        body: JSON.stringify({ prompt: 'Create a simple React counter' }),
+      });
+
+    const unconfigured = await onRequest({ request: makeReq(), env: {} });
+    expect(unconfigured.status).toBe(503);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ status: 'fallback_chat', reason: 'no_gemini_key' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+    );
+    const res = await onRequest({
+      request: makeReq(),
+      env: { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev' },
     });
-    const res = await onRequest({ request: req, env: {} });
     expect(res.status).toBe(200);
     const json = (await res.json()) as { status: string; reason?: string };
     expect(json.status).toBe('fallback_chat');

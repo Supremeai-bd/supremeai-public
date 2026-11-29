@@ -61,6 +61,116 @@ export function resolveUpstreamOrigin(env?: Record<string, string | undefined>):
   return (env?.SUPREMEAI_BACKEND_URL || DEFAULT_UPSTREAM_ORIGIN).replace(/\/+$/, '');
 }
 
+export function resolveEdgeGatewayOrigin(env?: Record<string, string | undefined>): string {
+  return (env?.SUPREMEAI_EDGE_GATEWAY_URL || '').trim().replace(/\/+$/, '');
+}
+
+/**
+ * বাংলা মন্তব্য: Cloudflare Pages Function রুটগুলোকে প্রাইভেট এজ গেটওয়েতে (`supremeai-core-edge`)
+ * সরাসরি রিলে করার অভিন্ন বাহন। `SUPREMEAI_EDGE_GATEWAY_URL` না থাকলে `null` দেয় যাতে কলার
+ * fail-closed `503` বা নির্ধারিত ফলব্যাক দিতে পারে।
+ */
+export async function relayPagesToEdgeGateway(
+  context: PagesContext,
+  fetchImpl: typeof fetch = fetch
+): Promise<Response | null> {
+  const gatewayOrigin = resolveEdgeGatewayOrigin(context.env);
+  if (!gatewayOrigin) return null;
+  const { request, env = {} } = context;
+  if (request.method === 'OPTIONS') {
+    return handleCorsPreflight(request, env);
+  }
+  const incomingUrl = new URL(request.url);
+  const target = `${gatewayOrigin}${incomingUrl.pathname}${incomingUrl.search}`;
+  const forwarded = buildUpstreamForwardHeaders(request, incomingUrl);
+  const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
+  try {
+    const up = await fetchImpl(target, {
+      method: request.method,
+      headers: forwarded,
+      body: hasBody && request.body ? await request.arrayBuffer() : undefined,
+      redirect: 'manual',
+    });
+    if (up.status === 404 && up.headers.get('X-Edge-Gateway-Unmatched') === '1') {
+      return null;
+    }
+    const headers = new Headers(up.headers);
+    for (const h of [
+      'content-encoding',
+      'content-length',
+      'transfer-encoding',
+      'connection',
+      'keep-alive',
+    ]) {
+      headers.delete(h);
+    }
+    applyCorsHeaders(headers, request.headers.get('Origin'), incomingUrl.origin, env);
+    const bodyless = up.status === 204 || up.status === 205 || up.status === 304;
+    return new Response(bodyless ? null : up.body, {
+      status: up.status,
+      statusText: up.statusText,
+      headers,
+    });
+  } catch {
+    return jsonEdgeResponse({ error: 'Edge gateway unreachable.' }, 502, request, undefined, env);
+  }
+}
+
+export async function onRequestViaEdgeGateway(context: PagesContext): Promise<Response> {
+  const { request, env } = context;
+  if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
+  const relayed = await relayPagesToEdgeGateway(context);
+  if (relayed) return relayed;
+  return jsonEdgeResponse(
+    { error: 'SUPREMEAI_EDGE_GATEWAY_URL is not configured.' },
+    503,
+    request,
+    undefined,
+    env
+  );
+}
+
+export function createAuthenticatedPagesRelay(
+  unauthenticatedError = 'Authentication is required.'
+) {
+  return async (context: PagesContext): Promise<Response> => {
+    const { request, env } = context;
+    if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
+    const hasAuth = Boolean(
+      (request.headers.get('Authorization') || '').trim() ||
+        (request.headers.get('X-SupremeAI-Key') || '').trim() ||
+        (request.headers.get('Cookie') || '').trim()
+    );
+    if (!hasAuth) {
+      return jsonEdgeResponse({ error: unauthenticatedError }, 401, request, undefined, env);
+    }
+    return onRequestViaEdgeGateway(context);
+  };
+}
+
+export function createAdminPagesRelay() {
+  return async (context: PagesContext): Promise<Response> => {
+    const { request, env } = context;
+    if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
+    const origin = resolveEdgeGatewayOrigin(env) || resolveUpstreamOrigin(env);
+    const auth = await authorizeAdminRequest(request, env, origin);
+    if (!auth.isAdmin) {
+      return jsonEdgeResponse(
+        {
+          error: auth.hasToken
+            ? 'Administrator elevation is required.'
+            : 'Administrator authentication is required.',
+        },
+        auth.hasToken ? 403 : 401,
+        request,
+        undefined,
+        env
+      );
+    }
+    return onRequestViaEdgeGateway(context);
+  };
+}
+
 export function resolveMcpTowerOrigin(env?: Record<string, string | undefined>): string {
   return (env?.SUPREMEAI_MCP_TOWER_ORIGIN || DEFAULT_MCP_TOWER_ORIGIN).replace(/\/+$/, '');
 }

@@ -26,15 +26,18 @@ describe('onRequestViaHono (Cloudflare Pages adapter)', () => {
     expect(res.headers.get('Access-Control-Max-Age')).toBe('86400');
   });
 
-  it('adds allowlisted CORS headers and keeps handler headers', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('adds allowlisted CORS headers and keeps relayed gateway headers', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
+    );
+    vi.stubGlobal('fetch', fetchMock);
     const res = await clientErrorOnRequest({
       request: new Request(`${ORIGIN}/api/telemetry/client-error`, {
         method: 'POST',
         headers: { Origin: 'http://localhost:5173', 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: 'edge' }),
       }),
-      env: {},
+      env: { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev' },
     });
     expect(res.status).toBe(204);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
@@ -43,7 +46,6 @@ describe('onRequestViaHono (Cloudflare Pages adapter)', () => {
   });
 
   it('never reflects an origin that is not on the allowlist', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const res = await clientErrorOnRequest({
       request: new Request(`${ORIGIN}/api/telemetry/client-error`, {
         method: 'POST',
@@ -52,6 +54,7 @@ describe('onRequestViaHono (Cloudflare Pages adapter)', () => {
       }),
       env: {},
     });
+    expect(res.status).toBe(503);
     expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
   });
 

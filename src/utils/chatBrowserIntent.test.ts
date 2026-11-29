@@ -83,13 +83,23 @@ describe('chatBrowserIntent', () => {
 });
 
 describe('Cloudflare Pages Edge Parity Functions', () => {
-  it('handles /api/share/artifact POST cleanly without 404', async () => {
+  it('handles /api/share/artifact POST cleanly via Edge Gateway relay without 404', async () => {
+    using _fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({ share_url: 'https://supremeai-studio.pages.dev/?artifact=demo' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+    );
     const req = new Request('https://supremeai-studio.pages.dev/api/share/artifact', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code: '<h1>Hi</h1>', lang: 'html', title: 'Demo' }),
     });
-    const res = await artifactShareHandler({ request: req });
+    const res = await artifactShareHandler({
+      request: req,
+      env: { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev' },
+    });
     expect(res.status).toBe(200);
     const json = (await res.json()) as { share_url?: string };
     expect(json.share_url).toContain('https://supremeai-studio.pages.dev/?artifact=');
