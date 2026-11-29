@@ -1,0 +1,15 @@
+{
+  "agent_name": "supremeai-kilo",
+  "domain": "decision",
+  "topic": "Prefer existing patterns, libraries, and single code paths",
+  "insight": "Before introducing a new abstraction or dependency, check whether the codebase already solves the problem. Reuse existing utilities, follow established conventions, and keep one code path per job. Justified exceptions must carry a comment explaining why they exist. New dependencies require evidence of availability in the project.",
+  "pitfalls": [
+    "Inventing parallel implementations causes divergence",
+    "Adding dependencies without checking availability breaks builds",
+    "Divergent code paths for the same job cause inconsistent behavior"
+  ],
+  "reusable_pattern": "Search existing -> reuse if present -> otherwise add with justification comment",
+  "touched_files": ["AGENTS.md"],
+  "source": "supremeai training seed 2026-11-29",
+  "confidence": 0.95
+}
