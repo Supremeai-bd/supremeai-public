@@ -1,0 +1,127 @@
+diff --git a/.github/workflows/unified-pipeline.yml b/.github/workflows/unified-pipeline.yml
+index 5c62a9c..b1ee3f3 100644
+--- a/.github/workflows/unified-pipeline.yml
++++ b/.github/workflows/unified-pipeline.yml
+@@ -1209,11 +1209,13 @@ jobs:
+           set -euo pipefail
+           SHOULD_DEPLOY="false"
+           KEEPWARM="false"
++          EDGE_GW="false"
+           PROXY="false"
+           # Manual force or explicit cloudflare target always deploys
+           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && { [ "$FORCE_DEPLOY" = "true" ] || printf '%s\n' "$DEPLOY_TARGETS" | grep -qiE '(^|,)(all|cloudflare|studio)(,|$)'; }; then
+             SHOULD_DEPLOY="true"
+             KEEPWARM="true"
++            EDGE_GW="true"
+             PROXY="true"
+           elif [ "${{ github.event_name }}" = "push" ]; then
+             BASE="${{ github.event.before }}"
+@@ -1224,22 +1226,26 @@ jobs:
+             else
+               CHANGED="$(git diff --name-only "$BASE" "$HEAD" 2>/dev/null || true)"
+             fi
+-            if echo "$CHANGED" | grep -qE '^(studio/|infrastructure/cloudflare)'; then
++            if echo "$CHANGED" | grep -qE '^(studio/|infrastructure/cloudflare|infrastructure/edge-gateway/)'; then
+               SHOULD_DEPLOY="true"
+             fi
+-            # Per-worker flags: a keep-warm change must not redeploy the edge
+-            # proxy (and vice versa) now that every push reaches this job.
++            # Per-worker flags: deploy supremeai-core-edge before supremeai-studio
++            # whenever edge-gateway or studio-proxy (which binds EDGE_GATEWAY) changes.
+             if echo "$CHANGED" | grep -qE '^infrastructure/cloudflare-render-keepwarm/'; then
+               KEEPWARM="true"
+             fi
++            if echo "$CHANGED" | grep -qE '^infrastructure/(edge-gateway|cloudflare-studio-proxy)/'; then
++              EDGE_GW="true"
++            fi
+             if echo "$CHANGED" | grep -qE '^infrastructure/cloudflare-studio-proxy/'; then
+               PROXY="true"
+             fi
+           fi
+           echo "should_deploy=$SHOULD_DEPLOY" >> "$GITHUB_OUTPUT"
+           echo "keepwarm=$KEEPWARM" >> "$GITHUB_OUTPUT"
++          echo "edge_gw=$EDGE_GW" >> "$GITHUB_OUTPUT"
+           echo "proxy=$PROXY" >> "$GITHUB_OUTPUT"
+-          echo "Keep-warm worker deploy: $KEEPWARM · Studio proxy deploy: $PROXY"
++          echo "Keep-warm: $KEEPWARM · Core Edge Gateway: $EDGE_GW · Studio proxy: $PROXY"
+           echo "Cloudflare deploy needed: $SHOULD_DEPLOY"
+ 
+       - name: Setup Node.js
+@@ -1272,6 +1278,37 @@ jobs:
+             echo "Cloudflare credentials not configured in secrets; skipping keepwarm worker deploy."
+           fi
+ 
++      - name: Deploy Core Edge Gateway Worker
++        if: steps.cf_changes.outputs.edge_gw == 'true'
++        env:
++          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
++          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
++          CF_COMMIT_SHA: ${{ github.sha }}
++          INFISICAL_HOST: https://app.infisical.com
++          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
++          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
++          INFISICAL_PROJECT_ID: ${{ secrets.INFISICAL_PROJECT_ID }}
++        run: |
++          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
++            if [ -d infrastructure/edge-gateway ]; then
++              cd infrastructure/edge-gateway
++              npm install --legacy-peer-deps --no-audit --no-fund --no-package-lock
++              npx wrangler deploy --var CF_COMMIT_SHA:${{ github.sha }}
++              python3 ../../scripts/runtime/infisical_bootstrap.py sh -c '
++                for SECRET_NAME in SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY SUPABASE_ANON_KEY AUTH_SECRET JWT_SECRET ADMIN_PASSKEY POOL_ENCRYPTION_KEY TURNSTILE_SECRET_KEY TURNSTILE_SITE_KEY SUPREMEAI_API_TOKEN GEMINI_API_KEY GROQ_API_KEY OPENAI_API_KEY GITHUB_TOKEN; do
++                  VAL="$(printenv "$SECRET_NAME" 2>/dev/null || true)"
++                  if [ -n "$VAL" ]; then
++                    printf "%s" "$VAL" | npx wrangler secret put "$SECRET_NAME" >/dev/null 2>&1 || echo "Skipped secret sync for $SECRET_NAME"
++                  fi
++                done
++              ' || echo "Infisical secret sync for supremeai-core-edge skipped"
++            else
++              echo "edge-gateway dir not found; skipping"
++            fi
++          else
++            echo "Cloudflare credentials not configured in secrets; skipping edge-gateway worker deploy."
++          fi
++
+       - name: Deploy Studio Edge Proxy
+         if: steps.cf_changes.outputs.proxy == 'true'
+         env:
+@@ -1509,9 +1546,12 @@ jobs:
+             contracts:
+               - 'infrastructure/mcp-control-plane/**'
+               - '.github/workflows/unified-pipeline.yml'
++            edge-gateway:
++              - 'infrastructure/edge-gateway/**'
++              - '.github/workflows/unified-pipeline.yml'
+ 
+       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+-        if: steps.tower.outputs.contracts == 'true' || steps.runtime-locks.outputs.browser-lock == 'true'
++        if: steps.tower.outputs.contracts == 'true' || steps.tower.outputs.edge-gateway == 'true' || steps.runtime-locks.outputs.browser-lock == 'true'
+         with:
+           node-version: 24
+ 
+@@ -1537,6 +1577,14 @@ jobs:
+           # আগে এই টেস্ট ফাইল ছিল কিন্তু CI-তে কখনো চলত না — তাই গার্ড ভাঙলেও সবুজ দেখাত।
+           npm run test:github-guards
+ 
++      - name: Typecheck and test Private Core Edge Gateway (offline)
++        if: steps.tower.outputs.edge-gateway == 'true'
++        working-directory: infrastructure/edge-gateway
++        run: |
++          npm install --legacy-peer-deps --no-audit --no-fund --no-package-lock
++          npm run typecheck
++          npm test
++
+   # =========================================================================
+   # Golden-Eval Regression Gate (archive workorder bridge-20261028-golden-eval-gate,
+   # issue #1362 item 3). Ported verbatim from the workorder's pipeline.yml patch —
+diff --git a/infrastructure/cloudflare-studio-proxy/wrangler.toml b/infrastructure/cloudflare-studio-proxy/wrangler.toml
+index 4512684..4234822 100644
+--- a/infrastructure/cloudflare-studio-proxy/wrangler.toml
++++ b/infrastructure/cloudflare-studio-proxy/wrangler.toml
+@@ -17,3 +17,6 @@ UMAMI_WEBSITE_ID = "cb9c9e7e-00c6-4b64-ba5d-4c75bccb9fca"
+ [triggers]
+ crons = ["*/10 * * * *", "0 * * * *"]
+ 
++[[services]]
++binding = "EDGE_GATEWAY"
++service = "supremeai-core-edge"
