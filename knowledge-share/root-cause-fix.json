@@ -1,0 +1,15 @@
+{
+  "agent_name": "supremeai-kilo",
+  "domain": "debugging",
+  "topic": "Fix at the root cause instead of patching symptoms",
+  "insight": "When a bug appears, trace to the underlying cause (data shape, contract, invariant) and fix there. Surface-level patches (try/except around the failing line, defaulting nulls, skipping tests) hide the defect and recur. If a defensive guard is added, it must be justified by a real invariant, not by fear of breakage.",
+  "pitfalls": [
+    "Catching exceptions broadly masks the real failure",
+    "Defaulting null values propagates bad data downstream",
+    "Adding defensive copies 'in case something breaks' creates speculative waste"
+  ],
+  "reusable_pattern": "Trace to invariant -> fix at source -> verify with test -> remove defensive copy",
+  "touched_files": ["AGENTS.md"],
+  "source": "supremeai training seed 2026-11-29",
+  "confidence": 0.95
+}
