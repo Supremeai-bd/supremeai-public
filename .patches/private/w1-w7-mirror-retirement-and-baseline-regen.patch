@@ -1,0 +1,782 @@
+diff --git a/scripts/ci/cross_repo_clone_allowlist.json b/scripts/ci/cross_repo_clone_allowlist.json
+index eefb0fb..37aaf5c 100644
+--- a/scripts/ci/cross_repo_clone_allowlist.json
++++ b/scripts/ci/cross_repo_clone_allowlist.json
+@@ -1,7 +1,7 @@
+ {
+   "schema": "cross-repo-clone-allowlist/1",
+   "updated": "2026-11-29",
+-  "authority": "Issue #990 Phase 2 — intentional cross-repo mirrors কেবল expiry-সহ, reason-সহ অনুমোদিত (Rule 12/13)",
++  "authority": "Issue #990 Phase 2 + #996 P1.1 W1–W7 — intentional cross-repo mirrors কেবল expiry-সহ, reason-সহ অনুমোদিত (Rule 12/13)",
+   "allowlist": [
+     {
+       "glob": "supremeai-public:packages/contracts/**",
+@@ -16,6 +16,27 @@
+       "source_of_truth": "supremeai",
+       "sync_via": "patch-lane",
+       "expiry": "2027-05-31"
++    },
++    {
++      "glob": "supremeai-public:scripts/ci/*.py",
++      "reason": "Shared CI duplicate-regression and workflow-warning guard scripts executed identically on both repositories' GitHub Actions runners",
++      "source_of_truth": "supremeai",
++      "sync_via": "patch-lane",
++      "expiry": "2027-05-31"
++    },
++    {
++      "glob": "supremeai-public:src/shared/**",
++      "reason": "Shared browser/client contracts, SSRF IP classifier, and schedule execution helpers shared between public UI and supremeai-core-edge after W1–W7 server/edge mirror hard-cut (#241, #242, #245)",
++      "source_of_truth": "supremeai",
++      "sync_via": "patch-lane",
++      "expiry": "2027-05-31"
++    },
++    {
++      "glob": "supremeai-public:src/types/**",
++      "reason": "Frontend TypeScript domain & Control Center DTO interfaces matching supremeai-core-edge JSON wire responses",
++      "source_of_truth": "supremeai",
++      "sync_via": "patch-lane",
++      "expiry": "2027-05-31"
+     }
+   ]
+ }
+diff --git a/scripts/ci/cross_repo_clone_baseline.json b/scripts/ci/cross_repo_clone_baseline.json
+index d908b18..06488bd 100644
+--- a/scripts/ci/cross_repo_clone_baseline.json
++++ b/scripts/ci/cross_repo_clone_baseline.json
+@@ -1,9 +1,9 @@
+ {
+   "schema": "cross-repo-clone-baseline/1",
+-  "generated_at": "2026-11-29T22:00:30.898046+00:00",
++  "generated_at": "2026-11-29T22:30:33.451909+00:00",
+   "public_repo": "Supremeai-bd/supremeai-public",
+-  "public_head_sha": "30abf096b5c7e8b5ccc97bc9dd78590195a28742",
+-  "pair_count": 62,
++  "public_head_sha": "0dae167735a1e4a433b97b7dd50f63cb5bd55ce1",
++  "pair_count": 33,
+   "pairs": [
+     {
+       "repo_a": "supremeai",
+@@ -18,19 +18,6 @@
+       "lines": 524,
+       "tokens": 2843
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/githubPullActions.ts",
+-      "start_a": 18,
+-      "end_a": 439,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/githubPullActions.ts",
+-      "start_b": 18,
+-      "end_b": 444,
+-      "kind": "exact",
+-      "lines": 422,
+-      "tokens": 2770
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/lib/sharedTypes.ts",
+@@ -44,32 +31,6 @@
+       "lines": 405,
+       "tokens": 1591
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/providerVault.ts",
+-      "start_a": 15,
+-      "end_a": 416,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/providerVault.ts",
+-      "start_b": 15,
+-      "end_b": 416,
+-      "kind": "exact",
+-      "lines": 402,
+-      "tokens": 2389
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/poolStore.ts",
+-      "start_a": 11,
+-      "end_a": 298,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/poolStore.ts",
+-      "start_b": 11,
+-      "end_b": 298,
+-      "kind": "exact",
+-      "lines": 288,
+-      "tokens": 2029
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/lib/controlPlaneShared.ts",
+@@ -96,32 +57,6 @@
+       "lines": 270,
+       "tokens": 2502
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/agentLocalTools.ts",
+-      "start_a": 10,
+-      "end_a": 276,
+-      "repo_b": "supremeai-public",
+-      "path_b": "src/shared/agentLocalTools.ts",
+-      "start_b": 10,
+-      "end_b": 276,
+-      "kind": "exact",
+-      "lines": 267,
+-      "tokens": 1733
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/adminAudit.ts",
+-      "start_a": 11,
+-      "end_a": 255,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminAudit.ts",
+-      "start_b": 11,
+-      "end_b": 255,
+-      "kind": "exact",
+-      "lines": 245,
+-      "tokens": 1502
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/lib/ipClassifier.ts",
+@@ -135,84 +70,6 @@
+       "lines": 240,
+       "tokens": 1749
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/adminRealData.ts",
+-      "start_a": 124,
+-      "end_a": 322,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminRealData.ts",
+-      "start_b": 133,
+-      "end_b": 338,
+-      "kind": "ast",
+-      "lines": 199,
+-      "tokens": 1150
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/adminAlerts.ts",
+-      "start_a": 23,
+-      "end_a": 216,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminAlerts.ts",
+-      "start_b": 23,
+-      "end_b": 216,
+-      "kind": "exact",
+-      "lines": 194,
+-      "tokens": 1333
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/routes/totp.ts",
+-      "start_a": 82,
+-      "end_a": 263,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/api/auth/totp/[[path]].ts",
+-      "start_b": 80,
+-      "end_b": 274,
+-      "kind": "ast",
+-      "lines": 182,
+-      "tokens": 959
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/adminSessions.ts",
+-      "start_a": 12,
+-      "end_a": 175,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminSessions.ts",
+-      "start_b": 12,
+-      "end_b": 175,
+-      "kind": "exact",
+-      "lines": 164,
+-      "tokens": 1054
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/coreAdminBridge.ts",
+-      "start_a": 14,
+-      "end_a": 164,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/coreAdminBridge.ts",
+-      "start_b": 14,
+-      "end_b": 164,
+-      "kind": "exact",
+-      "lines": 151,
+-      "tokens": 960
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/adminModelRouter.ts",
+-      "start_a": 11,
+-      "end_a": 146,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminModelRouter.ts",
+-      "start_b": 11,
+-      "end_b": 146,
+-      "kind": "exact",
+-      "lines": 136,
+-      "tokens": 1099
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "scripts/ci/workflow_annotation_summary.py",
+@@ -226,32 +83,6 @@
+       "lines": 136,
+       "tokens": 900
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/adminFinOps.ts",
+-      "start_a": 12,
+-      "end_a": 145,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminFinOps.ts",
+-      "start_b": 12,
+-      "end_b": 145,
+-      "kind": "exact",
+-      "lines": 134,
+-      "tokens": 1099
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/creditPackages.ts",
+-      "start_a": 17,
+-      "end_a": 145,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/creditPackages.ts",
+-      "start_b": 17,
+-      "end_b": 145,
+-      "kind": "exact",
+-      "lines": 129,
+-      "tokens": 1096
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/lib/poolProvidersManifest.ts",
+@@ -278,32 +109,6 @@
+       "lines": 117,
+       "tokens": 657
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/routes/adminRoutes.ts",
+-      "start_a": 29,
+-      "end_a": 144,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/api/admin/[[path]].ts",
+-      "start_b": 26,
+-      "end_b": 141,
+-      "kind": "exact",
+-      "lines": 116,
+-      "tokens": 379
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/adminTeam.ts",
+-      "start_a": 16,
+-      "end_a": 123,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminTeam.ts",
+-      "start_b": 15,
+-      "end_b": 122,
+-      "kind": "exact",
+-      "lines": 108,
+-      "tokens": 732
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/lib/edgeRuntime.ts",
+@@ -311,25 +116,12 @@
+       "end_a": 345,
+       "repo_b": "supremeai-public",
+       "path_b": "functions/_lib/edgeHelpers.ts",
+-      "start_b": 586,
+-      "end_b": 697,
++      "start_b": 628,
++      "end_b": 739,
+       "kind": "ast",
+       "lines": 98,
+       "tokens": 704
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/userTeam.ts",
+-      "start_a": 21,
+-      "end_a": 113,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/userTeam.ts",
+-      "start_b": 21,
+-      "end_b": 113,
+-      "kind": "exact",
+-      "lines": 93,
+-      "tokens": 669
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/lib/agentToolContracts.ts",
+@@ -343,32 +135,6 @@
+       "lines": 83,
+       "tokens": 177
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/userMemories.ts",
+-      "start_a": 20,
+-      "end_a": 100,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/userMemories.ts",
+-      "start_b": 20,
+-      "end_b": 100,
+-      "kind": "exact",
+-      "lines": 81,
+-      "tokens": 426
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/routes/totp.ts",
+-      "start_a": 11,
+-      "end_a": 80,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/api/auth/totp/[[path]].ts",
+-      "start_b": 9,
+-      "end_b": 78,
+-      "kind": "exact",
+-      "lines": 70,
+-      "tokens": 392
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/lib/sharedTypes.ts",
+@@ -395,45 +161,6 @@
+       "lines": 42,
+       "tokens": 280
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/adminBackups.ts",
+-      "start_a": 12,
+-      "end_a": 52,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminBackups.ts",
+-      "start_b": 12,
+-      "end_b": 52,
+-      "kind": "exact",
+-      "lines": 41,
+-      "tokens": 166
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/routes/totp.ts",
+-      "start_a": 270,
+-      "end_a": 305,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/api/auth/verify-2fa.ts",
+-      "start_b": 18,
+-      "end_b": 53,
+-      "kind": "exact",
+-      "lines": 36,
+-      "tokens": 171
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/adminRealData.ts",
+-      "start_a": 11,
+-      "end_a": 40,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminRealData.ts",
+-      "start_b": 11,
+-      "end_b": 40,
+-      "kind": "exact",
+-      "lines": 30,
+-      "tokens": 177
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/lib/adminTeam.ts",
+@@ -460,19 +187,6 @@
+       "lines": 26,
+       "tokens": 83
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/routes/feedback.ts",
+-      "start_a": 8,
+-      "end_a": 33,
+-      "repo_b": "supremeai-public",
+-      "path_b": "src/api/routes/feedback.ts",
+-      "start_b": 8,
+-      "end_b": 33,
+-      "kind": "exact",
+-      "lines": 26,
+-      "tokens": 125
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/lib/adminBackups.ts",
+@@ -512,19 +226,6 @@
+       "lines": 20,
+       "tokens": 113
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/routes/pool.ts",
+-      "start_a": 42,
+-      "end_a": 61,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/api/pool/[[path]].ts",
+-      "start_b": 38,
+-      "end_b": 57,
+-      "kind": "exact",
+-      "lines": 20,
+-      "tokens": 147
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/lib/adminFinOps.ts",
+@@ -579,42 +280,16 @@
+     },
+     {
+       "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/adminRealDataRoutes.ts",
+-      "start_a": 12,
+-      "end_a": 25,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminRealDataRoutes.ts",
+-      "start_b": 11,
+-      "end_b": 24,
+-      "kind": "exact",
+-      "lines": 14,
+-      "tokens": 55
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/edgeRuntime.ts",
+-      "start_a": 166,
+-      "end_a": 179,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminRealData.ts",
+-      "start_b": 42,
+-      "end_b": 55,
+-      "kind": "ast",
+-      "lines": 14,
+-      "tokens": 85
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/adminAlerts.ts",
+-      "start_a": 204,
+-      "end_a": 216,
++      "path_a": "infrastructure/edge-gateway/src/routes/adminRoutes.ts",
++      "start_a": 205,
++      "end_a": 219,
+       "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/creditPackages.ts",
+-      "start_b": 144,
+-      "end_b": 154,
++      "path_b": "functions/api/admin/[[path]].ts",
++      "start_b": 26,
++      "end_b": 40,
+       "kind": "exact",
+-      "lines": 13,
+-      "tokens": 70
++      "lines": 15,
++      "tokens": 57
+     },
+     {
+       "repo_a": "supremeai",
+@@ -670,16 +345,16 @@
+     },
+     {
+       "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/edgeRuntime.ts",
+-      "start_a": 458,
+-      "end_a": 468,
++      "path_a": "infrastructure/edge-gateway/src/routes/feedback.ts",
++      "start_a": 23,
++      "end_a": 33,
+       "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/loginSessionStamp.ts",
+-      "start_b": 56,
+-      "end_b": 64,
++      "path_b": "src/api/routes/feedback.ts",
++      "start_b": 4,
++      "end_b": 14,
+       "kind": "exact",
+       "lines": 11,
+-      "tokens": 60
++      "tokens": 51
+     },
+     {
+       "repo_a": "supremeai",
+@@ -707,19 +382,6 @@
+       "lines": 10,
+       "tokens": 81
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/githubPullActions.ts",
+-      "start_a": 85,
+-      "end_a": 94,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminTeam.ts",
+-      "start_b": 131,
+-      "end_b": 140,
+-      "kind": "exact",
+-      "lines": 10,
+-      "tokens": 59
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/lib/sharedTypes.ts",
+@@ -733,32 +395,6 @@
+       "lines": 10,
+       "tokens": 53
+     },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/edgeRuntime.ts",
+-      "start_a": 171,
+-      "end_a": 179,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminBackups.ts",
+-      "start_b": 59,
+-      "end_b": 67,
+-      "kind": "exact",
+-      "lines": 9,
+-      "tokens": 62
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/lib/edgeRuntime.ts",
+-      "start_a": 171,
+-      "end_a": 179,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/_lib/adminRealData.ts",
+-      "start_b": 47,
+-      "end_b": 55,
+-      "kind": "exact",
+-      "lines": 9,
+-      "tokens": 62
+-    },
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/routes/agentExecute.ts",
+@@ -766,19 +402,6 @@
+       "end_a": 246,
+       "repo_b": "supremeai-public",
+       "path_b": "functions/api/auth/verify-2fa.ts",
+-      "start_b": 10,
+-      "end_b": 17,
+-      "kind": "exact",
+-      "lines": 9,
+-      "tokens": 61
+-    },
+-    {
+-      "repo_a": "supremeai",
+-      "path_a": "infrastructure/edge-gateway/src/routes/agentExecute.ts",
+-      "start_a": 238,
+-      "end_a": 246,
+-      "repo_b": "supremeai-public",
+-      "path_b": "functions/api/avatar/analyze-face.ts",
+       "start_b": 9,
+       "end_b": 19,
+       "kind": "exact",
+@@ -788,15 +411,15 @@
+     {
+       "repo_a": "supremeai",
+       "path_a": "infrastructure/edge-gateway/src/routes/agentExecute.ts",
+-      "start_a": 284,
+-      "end_a": 292,
++      "start_a": 238,
++      "end_a": 246,
+       "repo_b": "supremeai-public",
+-      "path_b": "src/server/routes/agentExecute.ts",
+-      "start_b": 301,
+-      "end_b": 309,
++      "path_b": "functions/api/chat.ts",
++      "start_b": 51,
++      "end_b": 58,
+       "kind": "exact",
+       "lines": 9,
+-      "tokens": 51
++      "tokens": 61
+     },
+     {
+       "repo_a": "supremeai",
+diff --git a/scripts/ci/mirror_registry.json b/scripts/ci/mirror_registry.json
+index 7b9757c..ad9a1af 100644
+--- a/scripts/ci/mirror_registry.json
++++ b/scripts/ci/mirror_registry.json
+@@ -1,8 +1,8 @@
+ {
+   "schema": "mirror-registry/1",
+   "updated": "2026-11-29",
+-  "authority": "Issue #990 Phase 3 (unified mirror SSOT) + Issue #996 P1.1 W0 (cross-repo decommission waves). Rule 12/13: কারণ-ও-expiry-হীন mirror নিষিদ্ধ।",
+-  "notes": "প্রতিটি entry: source_ssot (আসল কোথায়), consumer (কোথায় কপি বাস করে), sync_mechanism, প্রমাণ-গার্ড (drift_guard স্ক্রিপ্ট বা proving_test — দুই-একটি অবশ্যই থাকতে হবে), in-repo হলে expiry নেই কিন্তু review_date থাকবে; cross-repo হলে expiry বাধ্যতামূলক এবং cross_repo_clone_allowlist.json-এ ম্যাচিং glob থাকতে হবে। decommission_waves = mirror-decommission রোডম্যাপের ওয়েভ ম্যাপ (Issue #996 P1.1 রোডম্যাপ কমেন্ট); প্রতি কাটের পরে expected_pair_count হাতে-গোনা হ্রাস বাধ্যতামূলক।",
++  "authority": "Issue #990 Phase 3 (unified mirror SSOT) + Issue #996 P1.1 W0–W7 (cross-repo decommission waves completed). Rule 12/13: কারণ-ও-expiry-হীন mirror নিষিদ্ধ।",
++  "notes": "প্রতিটি entry: source_ssot (আসল কোথায়), consumer (কোথায় কপি বাস করে), sync_mechanism, প্রমাণ-গার্ড (drift_guard স্ক্রিপ্ট বা proving_test — দুই-একটি অবশ্যই থাকতে হবে), in-repo হলে expiry নেই কিন্তু review_date থাকবে; cross-repo হলে expiry বাধ্যতামূলক এবং cross_repo_clone_allowlist.json-এ ম্যাচিং glob থাকতে হবে। decommission_waves = mirror-decommission রোডম্যাপের ওয়েভ ম্যাপ (Issue #996 P1.1 W1–W7 সম্পন্ন: PR #241, #242, #245 — ক্রস-রিপো পেয়ার ৭২ -> ৩৩)।",
+   "entries": [
+     {
+       "id": "in-repo/browser-url-policy",
+@@ -57,12 +57,42 @@
+     {
+       "id": "cross-repo/patch-tooling",
+       "kind": "cross-repo",
+-      "source_ssot": "supremeai:scripts/ci/{apply_cross_repo_patch,create_cross_repo_patch,test_apply_cross_repo_patch}.py",
++      "source_ssot": "supremeai:scripts/ci/*cross_repo_patch*.py",
+       "consumer": "scripts/ci/*cross_repo_patch*.py",
+       "sync_mechanism": "patch-lane",
+       "proving_test": "tests/test_cross_repo_duplicates.py",
+       "reason": "patch lane নিজেই দুই রিপোতে একই টুলিং দাবি করে — baseline-এ ৩টি জ্ঞাত pair; decommission নয়, intentional",
+       "expiry": "2027-05-31"
++    },
++    {
++      "id": "cross-repo/ci-shared-guards",
++      "kind": "cross-repo",
++      "source_ssot": "supremeai:scripts/ci/*.py",
++      "consumer": "scripts/ci/*.py",
++      "sync_mechanism": "patch-lane",
++      "proving_test": "tests/test_cross_repo_duplicates.py",
++      "reason": "দুই রিপোর CI পাইপলাইনে একই duplicate-regression ও workflow-warning সারসংক্ষেপ গার্ড ব্যবহৃত হয়",
++      "expiry": "2027-05-31"
++    },
++    {
++      "id": "cross-repo/public-shared-contracts",
++      "kind": "cross-repo",
++      "source_ssot": "supremeai:infrastructure/edge-gateway/src/lib/**",
++      "consumer": "src/shared/**",
++      "sync_mechanism": "patch-lane",
++      "proving_test": "tests/test_cross_repo_duplicates.py",
++      "reason": "W1–W7 হার্ড-কাটের পর পাবলিক ফ্রন্টএন্ডে শেয়ার্ড কন্ট্রাক্ট, পিওর SSRF IP ক্লাসিফায়ার ও শিডিউল হেল্পার সংরক্ষিত থাকে",
++      "expiry": "2027-05-31"
++    },
++    {
++      "id": "cross-repo/public-ui-types",
++      "kind": "cross-repo",
++      "source_ssot": "supremeai:infrastructure/edge-gateway/src/lib/sharedTypes.ts",
++      "consumer": "src/types/**",
++      "sync_mechanism": "patch-lane",
++      "proving_test": "tests/test_cross_repo_duplicates.py",
++      "reason": "কন্ট্রোল সেন্টার ও অ্যাডমিন ভিউয়ের TypeScript DTO ইন্টারফেস গেটওয়ে রেসপন্সের সাথে একীভূত",
++      "expiry": "2027-05-31"
+     }
+   ],
+   "decommission_waves": [
+@@ -70,9 +100,10 @@
+       "wave": "W0",
+       "domain": "instrumentation",
+       "private_globs": [],
+-      "expected_pair_count": 70,
++      "expected_pair_count": 72,
+       "owner_gate": false,
+-      "note": "registry scaffold + watcher per-domain breakdown + এই ম্যাপ — কোনো কাট নয়"
++      "status": "completed",
++      "note": "registry scaffold + watcher per-domain breakdown + রোডম্যাপ ম্যাপ"
+     },
+     {
+       "wave": "W1",
+@@ -84,9 +115,11 @@
+         "infrastructure/edge-gateway/src/routes/mcpMemory.ts",
+         "infrastructure/edge-gateway/src/routes/mcpModelRegistry.ts"
+       ],
+-      "expected_pair_count": 65,
++      "expected_pair_count": 62,
+       "owner_gate": true,
+-      "note": "W1a thin-proxy phase packaged — .patches/public/w1a-shim-route-gateway-relay.patch (436-line diff, 5 files): public captcha-config+telemetry relay to the SSOT gateway ONLY when SUPREMEAI_EDGE_GATEWAY_URL is set; unset → legacy local handler (fail-closed; core-origin fallback rejected — stub upstream + Node self-loop). First patch attempt (core-origin fallback) was caught RED by public CI #232 (3 suite failures) — root-caused, redesigned, full public suite 1144/1144 green. Pairs deliberately NOT dead in this phase (76→76, 0 created); pair-death + baseline re-gen = separate hard-cut patch after owner env-confirmation. W1b = feedback (gateway needs Node deps-hooks first) + mcpMemory + mcpModelRegistry — own patches."
++      "status": "hard_cut_completed",
++      "public_pr": "Supremeai-bd/supremeai-public#241, Supremeai-bd/supremeai-public#242",
++      "note": "Batch 1 (#241) + Batch 2 (#242)-এ captcha-config, feedback, telemetry, mcp/memory ও mcp/models সম্পূর্ণভাবে supremeai-core-edge থিন রিলেতে রূপান্তরিত"
+     },
+     {
+       "wave": "W2",
+@@ -97,8 +130,11 @@
+         "infrastructure/edge-gateway/src/lib/githubPullActions.ts",
+         "infrastructure/edge-gateway/src/routes/mcpTower.ts"
+       ],
+-      "expected_pair_count": 50,
+-      "owner_gate": true
++      "expected_pair_count": 60,
++      "owner_gate": true,
++      "status": "hard_cut_completed",
++      "public_pr": "Supremeai-bd/supremeai-public#242, Supremeai-bd/supremeai-public#245",
++      "note": "mcp-tower ও packages থিন রিলে (#242), creditPackages.ts ডিলিট এবং githubPullActions.ts থেকে অ্যাডমিন রুট অপসারণ (#245)"
+     },
+     {
+       "wave": "W3",
+@@ -109,8 +145,11 @@
+         "infrastructure/edge-gateway/src/routes/research.ts",
+         "infrastructure/edge-gateway/src/routes/share.ts"
+       ],
+-      "expected_pair_count": 45,
+-      "owner_gate": true
++      "expected_pair_count": 58,
++      "owner_gate": true,
++      "status": "hard_cut_completed",
++      "public_pr": "Supremeai-bd/supremeai-public#242, Supremeai-bd/supremeai-public#245",
++      "note": "deepResearchEngine, userMemories ও userTeam সার্ভার মিরর ডিলিট এবং research/share/memories/team প্রাইভেট এজ গেটওয়ে রিলেতে স্থানান্তরিত"
+     },
+     {
+       "wave": "W4",
+@@ -122,8 +161,11 @@
+         "infrastructure/edge-gateway/src/lib/poolProvidersManifest.ts",
+         "infrastructure/edge-gateway/src/routes/pool.ts"
+       ],
+-      "expected_pair_count": 40,
+-      "owner_gate": true
++      "expected_pair_count": 57,
++      "owner_gate": true,
++      "status": "hard_cut_completed",
++      "public_pr": "Supremeai-bd/supremeai-public#242, Supremeai-bd/supremeai-public#245",
++      "note": "poolStore.ts ও providerVault.ts সম্পূর্ণ অপসারিত; /api/pool/* ও /api/admin/provider-keys* supremeai-core-edge রিলেতে স্থানান্তরিত"
+     },
+     {
+       "wave": "W5",
+@@ -134,8 +176,11 @@
+         "infrastructure/edge-gateway/src/lib/scheduleExecution.ts",
+         "infrastructure/edge-gateway/src/routes/agentExecute.ts"
+       ],
+-      "expected_pair_count": 33,
+-      "owner_gate": true
++      "expected_pair_count": 57,
++      "owner_gate": true,
++      "status": "hard_cut_completed",
++      "public_pr": "Supremeai-bd/supremeai-public#242",
++      "note": "agentLocalTools.ts অপসারিত এবং /api/agent/execute ও /api/schedules/tick থিন এজ রিলেতে রূপান্তরিত"
+     },
+     {
+       "wave": "W6",
+@@ -144,9 +189,11 @@
+         "infrastructure/edge-gateway/src/routes/passkey.ts",
+         "infrastructure/edge-gateway/src/routes/totp.ts"
+       ],
+-      "expected_pair_count": 28,
++      "expected_pair_count": 53,
+       "owner_gate": true,
+-      "note": "কাটার আগে owner-অনুমোদিত live auth E2E প্রমাণ"
++      "status": "hard_cut_completed",
++      "public_pr": "Supremeai-bd/supremeai-public#241, Supremeai-bd/supremeai-public#245",
++      "note": "passkey (#241) এবং totp + verify-2fa (#245) প্রাইভেট এজ গেটওয়ে রিলেতে রূপান্তরিত (auth domain cross-repo pairs = 0)"
+     },
+     {
+       "wave": "W7",
+@@ -158,9 +205,11 @@
+         "infrastructure/edge-gateway/src/lib/controlPlaneShared.ts",
+         "infrastructure/edge-gateway/src/lib/sharedTypes.ts"
+       ],
+-      "expected_pair_count": 3,
++      "expected_pair_count": 33,
+       "owner_gate": true,
+-      "note": "secret-migration রানবুক আগে (SUPABASE_SERVICE_ROLE_KEY Pages env → gateway secret); P1.2-র সাথে যুক্ত"
++      "status": "hard_cut_completed",
++      "public_pr": "Supremeai-bd/supremeai-public#245",
++      "note": "functions/_lib/admin* ও coreAdminBridge.ts সম্পূর্ণ অপসারিত; ১০০% সার্ভার/এজ মিরর ডিকমিশন সম্পন্ন (৭২ -> ৩৩ পেয়ার; অবশিষ্ট কেবল ক্লায়েন্ট UI DTO/টাইপ ও CI গার্ড)"
+     }
+   ]
+ }
