@@ -15,7 +15,8 @@
  * রুটগুলোতে SSE নেই — স্ট্রিমিং রিলে দরকার হলে আলাদা প্রমাণসহ যোগ হবে)।
  */
 
-import type { ApiContext } from './app';
+import { Hono } from 'hono';
+import type { ApiContext, ApiDeps, ApiEnv } from './app';
 
 const HOP_BY_HOP = new Set([
   'connection',
