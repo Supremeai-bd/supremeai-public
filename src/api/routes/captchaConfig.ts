@@ -1,33 +1,20 @@
 import { Hono } from 'hono';
-import { readEnv, type ApiEnv } from '../app';
+import type { ApiDeps, ApiEnv } from '../app';
+import { relayToEdgeGateway } from '../edgeGatewayRelay';
 
 /**
- * GET /api/auth/captcha-config — public Turnstile site key for the sign-in form.
+ * GET /api/auth/captcha-config — W1a cut (mirror-decommission, Issue #996 P1.1)।
  *
- * বাংলা মন্তব্য: unified Hono রুট হিসেবে Edge ও Node উভয় রানটাইমে একই উত্তর দেয়।
- * সিক্রেট কী কনফিগার না থাকলে উভয় রানটাইমেই enabled:false ফেরানো হয়।
+ * আগে এখানে Turnstile env-পড়ার লজিকের একটি কপি বাস করত (প্রাইভেট এজ
+ * গেটওয়ের হুবহু প্রতিলিপি — cross-repo clone watch-এ রেজিস্টার্ড pair)।
+ * কপিটি মোছা হয়েছে; রুট এখন edge-gateway-relay-তে সোপা দেয় — লজিকের
+ * একমাত্র কপি প্রাইভেট গেটওয়েতে (`supremeai-core-edge`)।
+ * যাচাই: গেটওয়ের নিজস্ব স্যুট — infrastructure/edge-gateway (app.test.ts)।
  */
-export function createCaptchaConfigRoutes(): Hono<ApiEnv> {
+export function createCaptchaConfigRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
   const routes = new Hono<ApiEnv>();
 
-  routes.get('/api/auth/captcha-config', (c) => {
-    const siteKey = readEnv(c, 'TURNSTILE_SITE_KEY') ?? '';
-    const secretConfigured = Boolean(readEnv(c, 'TURNSTILE_SECRET_KEY'));
-    const enabled = Boolean(siteKey) && secretConfigured;
-    return c.json(
-      {
-        provider: 'turnstile',
-        enabled,
-        siteKey: enabled ? siteKey : '',
-      },
-      200,
-      { 'Cache-Control': 'public, max-age=300' }
-    );
-  });
-
-  routes.all('/api/auth/captcha-config', (c) =>
-    c.json({ error: 'Method not allowed' }, 405, { Allow: 'GET, HEAD' })
-  );
+  routes.all('/api/auth/captcha-config', (c) => relayToEdgeGateway(c, deps));
 
   return routes;
 }

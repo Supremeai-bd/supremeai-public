@@ -76,11 +76,11 @@ export function readEnv(c: ApiContext, key: string): string | undefined {
 export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   const app = new Hono<ApiEnv>();
 
-  app.route('/', createCaptchaConfigRoutes());
+  app.route('/', createCaptchaConfigRoutes(deps));
   app.route('/', createInternalAlertsRoutes(deps));
   app.route('/', createPackagesRoutes(deps));
   app.route('/', createReleasesRoutes(deps));
-  app.route('/', createTelemetryRoutes());
+  app.route('/', createTelemetryRoutes(deps));
   app.route('/', createHealthRoutes());
   app.route('/', createModelsRoutes(deps));
   app.route('/', createPlatformConfigRoutes(deps));

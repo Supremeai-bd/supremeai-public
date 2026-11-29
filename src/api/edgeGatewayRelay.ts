@@ -1,0 +1,65 @@
+/**
+ * Edge-gateway relay — W1a (mirror-decommission, Issue #996 P1.1 ধাপ ২)।
+ *
+ * কী করে: কাট-ওভার হওয়া রুটের আগমনকে প্রাইভেট এজ গেটওয়েকে (`supremeai-core-edge`
+ * worker) পৌঁছে দেয় — সেখানেই ওই রুটের লজিকের একমাত্র কপি (SSOT) বাস করে।
+ * পাবলিক সাইডে আর কোনো রুট-লজিক রাখা হয় না; এই ফাইল শুধু বাহন।
+ *
+ * টার্গেট নির্বাচন (progressive cutover):
+ *   1. `SUPREMEAI_EDGE_GATEWAY_URL` সেট থাকলে → গেটওয়ে (চূড়ান্ত অবস্থা);
+ *   2. না থাকলে → বর্তমান core API origin — যাতে ডিপ্লয় ধাপে কোনো রুট
+ *      হঠাৎ ৫০৩-তে না পড়ে। কনফিগ হওয়ার সাথে সাথে ট্রাফিক SSOT-তে সরে যায়।
+ *
+ * নিয়ম: হ্যান্ডলার `process.env` সরাসরি পড়বে না — `readEnv(c, KEY)` কনভেনশন;
+ * hop-by-hop হেডার দুই দিকেই ফেলে দেওয়া হয়; body বাফার করে পাঠানো হয় (এই
+ * রুটগুলোতে SSE নেই — স্ট্রিমিং রিলে দরকার হলে আলাদা প্রমাণসহ যোগ হবে)।
+ */
+
+import type { ApiContext } from './app';
+
+const HOP_BY_HOP = new Set([
+  'connection',
+  'keep-alive',
+  'transfer-encoding',
+  'upgrade',
+  'te',
+  'trailer',
+  'host',
+  'content-length',
+]);
+
+function relayTarget(c: ApiContext): string {
+  const gatewayUrl = (c.env?.SUPREMEAI_EDGE_GATEWAY_URL || '').trim();
+  if (gatewayUrl) return gatewayUrl.replace(/\/+$/, '');
+  const coreOrigin = (c.env?.SUPREMEAI_BACKEND_URL || 'https://supremeai-api-ulw0.onrender.com').trim();
+  return coreOrigin.replace(/\/+$/, '');
+}
+
+function copyHeaders(source: Headers): Headers {
+  const out = new Headers();
+  source.forEach((value, key) => {
+    if (!HOP_BY_HOP.has(key.toLowerCase())) out.set(key, value);
+  });
+  return out;
+}
+
+export async function relayToEdgeGateway(c: ApiContext, deps: { fetch?: typeof fetch } = {}): Promise<Response> {
+  const incoming = new URL(c.req.url);
+  const target = `${relayTarget(c)}${incoming.pathname}${incoming.search}`;
+  const send = deps.fetch ?? fetch;
+
+  const upstream = await send(target, {
+    method: c.req.method,
+    headers: copyHeaders(c.req.raw.headers),
+    body: c.req.method === 'GET' || c.req.method === 'HEAD' ? undefined : await c.req.arrayBuffer(),
+  });
+
+  const upstreamBody = await upstream.arrayBuffer();
+  // 204/205/304-এ Response body থাকা বৈধ নয় — null বাধ্যতামূলক (204 সিঙ্ক রুটে এটাই মূল প্রতিদান)।
+  const bodyless = upstream.status === 204 || upstream.status === 205 || upstream.status === 304;
+  return new Response(bodyless ? null : upstreamBody, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: copyHeaders(upstream.headers),
+  });
+}
