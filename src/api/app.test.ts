@@ -3,7 +3,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApiApp, listApiPaths } from './app';
 import { DEFAULT_RELEASE_MANIFEST } from '../config/releaseDownloads';
-import { CLIENT_ERROR_MAX_BODY_BYTES } from './routes/telemetry';
 
 type FetchArgs = [input: RequestInfo | URL, init?: RequestInit];
 
@@ -154,27 +153,34 @@ describe('GET /api/releases/latest', () => {
   });
 });
 
-describe('POST /api/telemetry/client-error', () => {
-  const post = (body: string) =>
-    createApiApp().request('/api/telemetry/client-error', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    });
-
-  it('acknowledges with 204 and logs only a scrubbed summary', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const res = await post(
-      JSON.stringify({
-        message: 'x'.repeat(500),
-        source: 'chat',
-        release: 'v2.5.0',
-        context: { a: 1, b: 2 },
-        token: 'secret-should-not-be-logged',
-      })
+describe('POST /api/telemetry/client-error — W1a gateway relay', () => {
+  const post = (body: string, env: Record<string, string> = {}, fetchImpl?: typeof fetch) =>
+    createApiApp({ fetch: fetchImpl }).request(
+      '/api/telemetry/client-error',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body },
+      env
     );
+
+  it('relays the report verbatim to the edge gateway when SUPREMEAI_EDGE_GATEWAY_URL is set', async () => {
+    const send = vi.fn(async () => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } }));
+    const res = await post(JSON.stringify({ message: 'boom', source: 'chat' }), { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev/' }, send as unknown as typeof fetch);
     expect(res.status).toBe(204);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(send).toHaveBeenCalledTimes(1);
+    const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://gw.example.workers.dev/api/telemetry/client-error');
+    expect(init.method).toBe('POST');
+    expect(String(init.headers && (init.headers as Headers).get?.('content-type'))).toContain('application/json');
+    expect(init.body).toBeTruthy();
+  });
+
+  it('env unset → legacy local sink answers 204 and logs the scrubbed summary (fail-closed fallback)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const send = vi.fn();
+    const res = await post(JSON.stringify({ message: 'x'.repeat(500), source: 'chat', release: 'v2.5.0', token: 'secret-should-not-be-logged', context: { a: 1, b: 2 } }), {}, send as unknown as typeof fetch);
+    expect(res.status).toBe(204);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(send).not.toHaveBeenCalled(); // নেটওয়ার্ক ছোঁয় না — লোকাল আচরণ
     const logged = JSON.parse(String(warn.mock.calls[0][1])) as Record<string, unknown>;
     expect(String(logged.message)).toHaveLength(300);
     expect(logged.release).toBe('v2.5.0');
@@ -182,35 +188,38 @@ describe('POST /api/telemetry/client-error', () => {
     expect(JSON.stringify(logged)).not.toContain('secret-should-not-be-logged');
   });
 
-  it('rejects oversized reports with 413', async () => {
-    const res = await post(JSON.stringify({ message: 'x'.repeat(CLIENT_ERROR_MAX_BODY_BYTES) }));
-    expect(res.status).toBe(413);
-  });
-
-  it('still answers 204 for malformed JSON so the client never retries', async () => {
+  it('env unset → legacy local sink still 204s malformed JSON and 413s oversized bodies', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const res = await post('{not json');
-    expect(res.status).toBe(204);
+    const app = createApiApp();
+    const malformed = await app.request('/api/telemetry/client-error', { method: 'POST', body: '{not json' });
+    expect(malformed.status).toBe(204);
     expect(warn).not.toHaveBeenCalled();
+    const oversized = await app.request('/api/telemetry/client-error', { method: 'POST', body: 'x'.repeat(9 * 1024) });
+    expect(oversized.status).toBe(413);
   });
 
-  it('answers other methods with 405 + Allow: POST', async () => {
-    const res = await createApiApp().request('/api/telemetry/client-error');
-    expect(res.status).toBe(405);
-    expect(res.headers.get('Allow')).toBe('POST');
+  it('env set → gateway verdict passes through untouched — 413 oversized, 405 other methods', async () => {
+    const send = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'POST'
+        ? new Response(null, { status: 413, headers: { 'Cache-Control': 'no-store' } })
+        : new Response(null, { status: 405, headers: { Allow: 'POST' } })
+    );
+    const app = createApiApp({ fetch: send as unknown as typeof fetch });
+    const env = { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev' };
+    const tooBig = await app.request('/api/telemetry/client-error', { method: 'POST', body: 'x'.repeat(9 * 1024) }, env);
+    expect(tooBig.status).toBe(413);
+    const wrongMethod = await app.request('/api/telemetry/client-error', {}, env);
+    expect(wrongMethod.status).toBe(405);
+    expect(wrongMethod.headers.get('Allow')).toBe('POST');
   });
 });
 
 describe('GET /api/auth/captcha-config & GET /api/platform/config', () => {
-  it('enables Turnstile only when both site and secret keys exist and rejects POST with 405', async () => {
+  it('env unset → legacy local captcha semantics (disabled until both keys, POST 405)', async () => {
     const app = createApiApp();
     const disabled = await app.request('/api/auth/captcha-config', {}, { TURNSTILE_SITE_KEY: 'site' });
     expect(disabled.status).toBe(200);
-    await expect(disabled.json()).resolves.toEqual({
-      provider: 'turnstile',
-      enabled: false,
-      siteKey: '',
-    });
+    await expect(disabled.json()).resolves.toEqual({ provider: 'turnstile', enabled: false, siteKey: '' });
 
     const enabled = await app.request(
       '/api/auth/captcha-config',
@@ -219,14 +228,31 @@ describe('GET /api/auth/captcha-config & GET /api/platform/config', () => {
     );
     expect(enabled.status).toBe(200);
     expect(enabled.headers.get('Cache-Control')).toBe('public, max-age=300');
-    await expect(enabled.json()).resolves.toEqual({
-      provider: 'turnstile',
-      enabled: true,
-      siteKey: '0xSITE',
-    });
+    await expect(enabled.json()).resolves.toEqual({ provider: 'turnstile', enabled: true, siteKey: '0xSITE' });
 
     const badMethod = await app.request('/api/auth/captcha-config', { method: 'POST' });
     expect(badMethod.status).toBe(405);
+  });
+
+  it('W1a: relays captcha-config to the edge gateway and passes its verdict through', async () => {
+    const send = vi.fn(async () =>
+      new Response(JSON.stringify({ provider: 'turnstile', enabled: true, siteKey: '0xGW' }), {
+        status: 200,
+        headers: { 'Cache-Control': 'public, max-age=300' },
+      })
+    );
+    const app = createApiApp({ fetch: send as unknown as typeof fetch });
+    const res = await app.request(
+      '/api/auth/captcha-config',
+      {},
+      { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev' }
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('public, max-age=300');
+    await expect(res.json()).resolves.toEqual({ provider: 'turnstile', enabled: true, siteKey: '0xGW' });
+    const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://gw.example.workers.dev/api/auth/captcha-config');
+    expect(init.method).toBe('GET');
   });
 
   it('serves canonical Edge platform config by default and live Node platform state when injected', async () => {
