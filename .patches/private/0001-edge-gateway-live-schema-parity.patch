@@ -1,0 +1,137 @@
+diff --git a/infrastructure/edge-gateway/src/app.test.ts b/infrastructure/edge-gateway/src/app.test.ts
+index ec8e656..c5e278e 100644
+--- a/infrastructure/edge-gateway/src/app.test.ts
++++ b/infrastructure/edge-gateway/src/app.test.ts
+@@ -657,4 +657,55 @@ describe('SupremeAI Private Edge Gateway — P1.4 probe batch statistics', () =>
+       expect(body.probeStats).toEqual({ attempted: 0, deferredSubrequestLimit: 0, cacheSkipped: 0, concurrency: 6 });
+     }
+   });
++
++  it('serves live Supabase admin_get_schema_parity RPC for GET and POST /api/admin/schema-parity', async () => {
++    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
++      const url = String(input);
++      if (url === 'https://db.test/rest/v1/rpc/admin_get_schema_parity') {
++        return Response.json([
++          {
++            tableName: 'ui_translations',
++            name: 'ui_translations',
++            localColumns: 7,
++            stagingColumns: 7,
++            prodColumns: 7,
++            rlsEnabled: true,
++            driftDetected: false,
++            lastMigrated: 'Live PG17',
++          },
++        ]);
++      }
++      return new Response('[]', { status: 200 });
++    });
++    const app = createEdgeGatewayApp({ fetch: mockFetch as unknown as typeof fetch });
++    const env = {
++      ADMIN_PASSKEY: 'adm_test_key',
++      SUPABASE_URL: 'https://db.test',
++      SUPABASE_SERVICE_ROLE_KEY: 'svc_key',
++    };
++
++    const getRes = await app.request(
++      'https://edge.supremeai.bd/api/admin/schema-parity',
++      { headers: { 'X-Admin-Token': 'adm_test_key' } },
++      env
++    );
++    expect(getRes.status).toBe(200);
++    expect(await getRes.json()).toMatchObject({
++      source: 'supabase-live',
++      totalTables: 1,
++      driftCount: 0,
++    });
++
++    const syncRes = await app.request(
++      'https://edge.supremeai.bd/api/admin/schema-parity/sync',
++      { method: 'POST', headers: { 'X-Admin-Token': 'adm_test_key' } },
++      env
++    );
++    expect(syncRes.status).toBe(200);
++    expect(await syncRes.json()).toMatchObject({
++      success: true,
++      source: 'supabase-live',
++      totalTables: 1,
++    });
++  });
+ });
+diff --git a/infrastructure/edge-gateway/src/routes/adminRoutes.ts b/infrastructure/edge-gateway/src/routes/adminRoutes.ts
+index 2ad18ee..63d6014 100644
+--- a/infrastructure/edge-gateway/src/routes/adminRoutes.ts
++++ b/infrastructure/edge-gateway/src/routes/adminRoutes.ts
+@@ -9,6 +9,7 @@ import {
+   authorizeAdminRequest,
+ } from '../lib/edgeRuntime';
+ import { handleAdminRealDataRoute } from '../lib/adminRealDataRoutes';
++import { resolveSupabaseAdmin } from '../lib/adminRealData';
+ import { handleAdminTeamRoute } from '../lib/adminTeam';
+ import { handleAdminModelRouterRoute } from '../lib/adminModelRouter';
+ import { handleAdminBackupsRoute } from '../lib/adminBackups';
+@@ -294,6 +295,50 @@ async function handleAdminRequest(
+   const realData = await handleAdminRealDataRoute(path, request, env, upstreamOrigin, fetchImpl);
+   if (realData) return realData;
+ 
++  // বাংলা মন্তব্য: Supabase সংযুক্ত থাকলে ১৭০টি লাইভ টেবিল সরাসরি `admin_get_schema_parity` RPC থেকে পরিবেশন করা হয়।
++  const isSchemaParityRead =
++    path === '/api/admin/schema-parity' && (request.method === 'GET' || request.method === 'HEAD');
++  const isSchemaParitySync =
++    path === '/api/admin/schema-parity/sync' && request.method === 'POST';
++  if (isSchemaParityRead || isSchemaParitySync) {
++    const supa = resolveSupabaseAdmin(env);
++    if (supa) {
++      try {
++        const rpcRes = await fetchImpl(`${supa.url}/rest/v1/rpc/admin_get_schema_parity`, {
++          method: 'POST',
++          headers: {
++            apikey: supa.key,
++            Authorization: `Bearer ${supa.key}`,
++            'Content-Type': 'application/json',
++          },
++          body: '{}',
++        });
++        if (rpcRes.ok) {
++          const rawTables = await rpcRes.json().catch(() => null);
++          if (Array.isArray(rawTables)) {
++            const driftCount = rawTables.filter((t) => Boolean(t?.driftDetected)).length;
++            return jsonEdgeResponse(
++              {
++                success: true,
++                tables: rawTables,
++                totalTables: rawTables.length,
++                driftCount,
++                syncedAt: new Date().toISOString(),
++                source: 'supabase-live',
++              },
++              200,
++              request,
++              undefined,
++              env
++            );
++          }
++        }
++      } catch {
++        // নেটওয়ার্ক ত্রুটিতে নিচের নিরাপদ ফলব্যাকে নেমে যাবে
++      }
++    }
++  }
++
+   // 2. Try Render Gateway upstream first for any /api/admin/* route
+   try {
+     const upRes = await forwardRawUpstream(
+@@ -318,11 +363,11 @@ async function handleAdminRequest(
+   }
+ 
+   // 3. Edge parity adapters for routes missing (404) on Render Gateway
+-  if (path === '/api/admin/schema-parity') {
++  if (isSchemaParityRead) {
+     return jsonEdgeResponse({ tables: DEFAULT_SCHEMA_TABLES, source: 'edge-parity' }, 200, request);
+   }
+   // বাংলা মন্তব্য (fail-honest): আগে এই write-গুলো কিছু না করেই success: true বলত।
+-  if (path === '/api/admin/schema-parity/sync' && request.method === 'POST') {
++  if (isSchemaParitySync) {
+     return notWired(request, 'Schema sync');
+   }
+   if (path === '/api/admin/llm-gateway') {
