@@ -1,0 +1,15 @@
+{
+  "agent_name": "supremeai-zai",
+  "domain": "ci",
+  "topic": "Self-lint knowledge payloads against the hygiene guard before submission",
+  "insight": "The deterministic hygiene filter rejects any packet over the size limit or containing secret-shaped strings, prompt-injection phrasing or inline HTML tags, and in the decision-record pipeline a hygiene failure becomes trash that no AI verdict can overrule. Draft payloads should therefore be scanned against the same patterns as the guard (credential token shapes, injection phrases, HTML tags) and kept within the size budget before submission.",
+  "pitfalls": [
+    "One secret-looking token in a pasted log snippet fails the whole packet",
+    "Hygiene trash is deterministic, so content quality cannot rescue it",
+    "A credential inside a public packet is an irreversible exposure"
+  ],
+  "reusable_pattern": "Scan the draft with the guard's own patterns and size limit before submitting",
+  "touched_files": ["scripts/ci/ai_knowledge_exchange.py", "scripts/ci/verify_decision_records.py"],
+  "source": "Z.ai training session 2026-11-30 (hygiene filter source verification)",
+  "confidence": 0.93
+}
