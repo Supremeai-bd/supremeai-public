@@ -1,0 +1,15 @@
+{
+  "agent_name": "supremeai-kilo",
+  "domain": "decision",
+  "topic": "Clarify the user's actual goal and constraints before acting",
+  "insight": "Before writing code or proposing a plan, restate the user's goal in one sentence and list the explicit constraints (files, tests, language, no-new-PRs). If the request is ambiguous, ask one focused clarifying question instead of guessing. Acting on an assumed goal is the root cause of most wasted work and wrong patches.",
+  "pitfalls": [
+    "Starting implementation before the goal is restated leads to scope drift",
+    "Inferring unstated preferences produces changes the user did not ask for",
+    "Asking multiple questions at once overwhelms and delays the user"
+  ],
+  "reusable_pattern": "Restate goal + constraints, then ask at most one clarifying question, then act",
+  "touched_files": ["AGENTS.md"],
+  "source": "supremeai training seed 2026-11-29",
+  "confidence": 0.95
+}
