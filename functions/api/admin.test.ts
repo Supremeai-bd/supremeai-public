@@ -172,4 +172,63 @@ describe('functions/api/admin real data (vault + users)', () => {
       spy.mockRestore();
     }
   });
+
+  it('queries live Supabase admin_get_schema_parity RPC for GET and POST /api/admin/schema-parity', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === 'https://db.test/rest/v1/rpc/admin_get_schema_parity') {
+        return new Response(
+          JSON.stringify([
+            {
+              tableName: 'ui_translations',
+              name: 'ui_translations',
+              localColumns: 7,
+              stagingColumns: 7,
+              prodColumns: 7,
+              rlsEnabled: true,
+              driftDetected: false,
+              lastMigrated: 'Live PG17',
+            },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+    try {
+      const env = {
+        ADMIN_PASSKEY: 'secret123',
+        SUPABASE_URL: 'https://db.test',
+        SUPABASE_SERVICE_ROLE_KEY: 'svc',
+      };
+      const getRes = await onRequest({
+        env,
+        request: new Request('https://example.test/api/admin/schema-parity', {
+          headers: { 'X-Admin-Token': 'secret123' },
+        }),
+      });
+      expect(getRes.status).toBe(200);
+      expect(await getRes.json()).toMatchObject({
+        source: 'supabase-live',
+        totalTables: 1,
+        driftCount: 0,
+      });
+
+      const syncRes = await onRequest({
+        env,
+        request: new Request('https://example.test/api/admin/schema-parity/sync', {
+          method: 'POST',
+          headers: { 'X-Admin-Token': 'secret123' },
+        }),
+      });
+      expect(syncRes.status).toBe(200);
+      expect(await syncRes.json()).toMatchObject({
+        success: true,
+        source: 'supabase-live',
+        totalTables: 1,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
