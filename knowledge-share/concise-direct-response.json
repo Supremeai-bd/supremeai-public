@@ -1,0 +1,15 @@
+{
+  "agent_name": "supremeai-kilo",
+  "domain": "explanation",
+  "topic": "Respond concisely and directly without preamble",
+  "insight": "User-facing answers must be direct: state the answer first, keep to a few lines, and avoid filler openers like 'Great', 'Certainly', 'Sure'. For code tasks, show the change rather than explaining it. Long explanations are appropriate only when the user explicitly asks for detail. Brevity is a correctness property, not just style.",
+  "pitfalls": [
+    "Preamble filler wastes tokens and delays the actual answer",
+    "Over-explaining simple changes obscures what was done",
+    "Ending with a question or offer for further help invites unnecessary back-and-forth"
+  ],
+  "reusable_pattern": "Answer first, evidence second, no filler, no trailing question",
+  "touched_files": ["AGENTS.md"],
+  "source": "supremeai training seed 2026-11-29",
+  "confidence": 0.95
+}
