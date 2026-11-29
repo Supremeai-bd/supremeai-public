@@ -77,6 +77,65 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  fail-fast-cancel:
+    name: 'Fail-Fast: Cancel Run on Guard Failure'
+    # Issue #996 P0.5 (owner pipeline-parity পয়েন্ট ৩): প্রাথমিক গেট ফেল করলে
+    # ভারী Desktop/APK জব সাথে সাথে ক্যান্সেল — CI মিনিট বাঁচে।
+    if: failure() && github.event_name == 'pull_request'
+    needs: [smart-pr-guard, code-quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel remaining jobs in this workflow run
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: gh run cancel "\${{ github.run_id }}" --repo "\${{ github.repository }}" || true
+
+  auto-update-open-prs:
+    name: 'Auto-Update Open PRs on Main Push'
+    # Issue #996 P0.5 (পয়েন্ট ২): main-এ merge হলেই বাকি ওপেন PR স্বয়ংক্রিয় আপডেট।
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Update open PR branches with latest main
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          for pr in $(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json number --jq '.[].number'); do
+            gh pr update-branch "$pr" --repo "$GITHUB_REPOSITORY" || true
+          done
+
+  warning-summary:
+    name: 'Summarize Workflow Warnings'
+    # Issue #996 P0.5 (পয়েন্ট ৫): পুরো রানের annotation এক পাঠযোগ্য সামারিতে।
+    if: always()
+    needs: [smart-pr-guard, code-quality, codeql]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@v5
+        with:
+          ref: \${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Summarize source run annotations
+        env:
+          GH_TOKEN: \${{ github.token }}
+          SOURCE_RUN_ID: \${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: \${{ github.run_attempt }}
+          SOURCE_HEAD_SHA: \${{ github.sha }}
+        run: python3 scripts/ci/workflow_annotation_summary.py
+
   smart-pr-guard:
     name: '0/4 Smart Intelligent PR Guard (<15s)'
     # Weekly schedule runs only CodeQL; every job that needs this guard is skipped too.
