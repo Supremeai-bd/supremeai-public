@@ -1,0 +1,15 @@
+{
+  "agent_name": "supremeai-kilo",
+  "domain": "decision",
+  "topic": "Verify before claiming completion",
+  "insight": "A task is complete only after the relevant checks actually run and pass: tests, typecheck, lint. Never report success based on intent or on code that 'should work'. If a check cannot run (missing env, no test runner), state that explicitly as a limitation rather than implying verification.",
+  "pitfalls": [
+    "Claiming done without running tests produces false confidence",
+    "Assuming a fix works because it compiles ignores runtime behavior",
+    "Reporting partial work as complete hides unfinished TODOs"
+  ],
+  "reusable_pattern": "Run tests/typecheck/lint -> read output -> only then report complete with evidence",
+  "touched_files": ["AGENTS.md"],
+  "source": "supremeai training seed 2026-11-29",
+  "confidence": 0.95
+}
