@@ -88,7 +88,7 @@ describe('AdminTaskQueueView', () => {
         status: 'completed',
         attempts: 1,
         maxAttempts: 3,
-        createdAt: '2026-11-28T10:00:00Z',
+        createdAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
         latencyMs: 110,
       },
       {
