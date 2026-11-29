@@ -9,7 +9,7 @@ import { apiClient } from '../services/apiClient';
 import { env, resolveApiUrl } from '../config/env';
 import { INITIAL_PROVIDER_KEYS } from '../data/adminExpansionData';
 import { useControlCenterStore } from './useControlCenterStore';
-import { useAdminStore } from './useAdminStore';
+import { ADMIN_OVERVIEW_SWR_TTL_MS, useAdminStore } from './useAdminStore';
 import { usePlatformStore } from './usePlatformStore';
 import { logger } from '../utils/logger';
 
@@ -30,7 +30,8 @@ interface AdminHealthState {
   refreshAll: (options?: { force?: boolean }) => Promise<void>;
 }
 
-const MIN_REFRESH_GAP_MS = 15_000;
+// বাংলা মন্তব্য: লেভেল ০ ওভারভিউ মেট্রিক্স ৩-মিনিটের SWR TTL মেনে চলে — force না দিলে এজ ব্যান্ডউইথ বাঁচে।
+const MIN_REFRESH_GAP_MS = ADMIN_OVERVIEW_SWR_TTL_MS;
 
 async function loadProviders(): Promise<{
   providers: ProviderKeyItem[] | null;
@@ -108,7 +109,9 @@ export const useAdminHealthStore = create<AdminHealthState>((set, get) => ({
         cc.loadOverview().catch(() => undefined),
         cc.loadServiceHealth(Boolean(options?.force)).catch(() => undefined),
         cc.loadEcosystemDiagnostics().catch(() => undefined),
-        admin.fetchAdminSync().catch(() => undefined),
+        admin
+          .fetchAdminSync({ force: Boolean(options?.force), scope: 'overview' })
+          .catch(() => undefined),
         admin.fetchMcpServices({ force: Boolean(options?.force) }).catch(() => undefined),
         platform.fetchConfig().catch(() => undefined),
       ]);

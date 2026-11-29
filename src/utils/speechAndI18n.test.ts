@@ -311,6 +311,6 @@ describe('Theme-adaptive transparent chat tokens', () => {
       expect(dark.textShadow.length).toBeGreaterThan(0);
     }
     // Midnight Peaks photo remains nocturnal in light mode so its text must stay bright
-    expect(getThemeChatTokens('midnight-peaks', 'light').textPrimary).toBe('#f8fafc');
+    expect(getThemeChatTokens('midnight-peaks', 'light').textPrimary).toBe('#f8f6f0');
   });
 });

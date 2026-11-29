@@ -14,6 +14,7 @@ import { TaskQueueJob } from '../../types';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { guardAdminAction } from '../../utils/adminGuard';
+import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
 import {
   ADMIN_AXIS_TICK,
   ADMIN_AXIS_TICK_SM,
@@ -699,7 +700,32 @@ export const AdminTaskQueueView: React.FC<AdminTaskQueueViewProps> = ({
                 filteredJobs.map((job) => (
                   <tr
                     key={job.id}
-                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                    onClick={() =>
+                      useAdminInspectorStore.getState().openInspector({
+                        entityType: 'queue-job',
+                        id: job.id,
+                        title: job.taskType || job.id,
+                        subtitle: `${job.queueName} · ${job.id}`,
+                        status:
+                          job.status === 'completed'
+                            ? 'ok'
+                            : job.status === 'failed' || job.status === 'dlq'
+                              ? 'critical'
+                              : 'warning',
+                        statusLabel: job.status,
+                        latencyLabel: `${job.latencyMs}ms`,
+                        summary: job.payloadSummary,
+                        sourceTab: 'task-queue',
+                        sourceKind: dataSource.source,
+                        sourceAgeMs: dataSource.ageMs,
+                        metrics: [
+                          { label: 'Queue', value: job.queueName },
+                          { label: 'Attempts', value: `${job.attempts} / ${job.maxAttempts}` },
+                        ],
+                        payload: { jobId: job.id },
+                      })
+                    }
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
                   >
                     <td className="px-4 py-3">
                       <div className="font-mono font-semibold text-slate-900 dark:text-white">
@@ -736,7 +762,7 @@ export const AdminTaskQueueView: React.FC<AdminTaskQueueViewProps> = ({
                     <td className="px-4 py-3 text-slate-500 font-mono tabular-nums text-[11px]">
                       {job.latencyMs}ms
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"

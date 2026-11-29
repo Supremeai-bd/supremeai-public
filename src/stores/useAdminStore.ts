@@ -13,6 +13,16 @@ import { adminService } from '../services/adminService';
 import { toast } from './useToastStore';
 import { adminWriteErrorMessage } from '../utils/adminWriteError';
 import { logger } from '../utils/logger';
+import type { AdminPrimaryGroupId } from '../config/adminSections';
+
+/**
+ * বাংলা মন্তব্য: লেভেল ০ ওভারভিউ মেট্রিক্সের জন্য ৩-মিনিটের Stale-While-Revalidate (SWR) TTL।
+ * এর ফলে বারবার ওভারভিউয়ে ফিরলে অপ্রয়োজনীয় এজ API কল হয় না এবং ফ্রি-টিয়ার ব্যান্ডউইথ বাঁচে।
+ * আর লেভেল ১/২ গ্রুপ হাবে ঢুকলে কেবল ওই গ্রুপের কালেকশন অন-ডিমান্ডে রিফ্রেশ হয়।
+ */
+export const ADMIN_OVERVIEW_SWR_TTL_MS = 3 * 60 * 1000;
+export const ADMIN_GROUP_SWR_TTL_MS = 60 * 1000;
+const OVERVIEW_SYNC_TS_KEY = 'supremeai_studio_admin_overview_sync_at';
 
 const MCP_SERVICES_KEY = 'supremeai_studio_mcp_services';
 const SWARM_KEY = 'supremeai_studio_swarm_workers';
@@ -42,6 +52,21 @@ export type AdminCollectionKey =
   | 'security'
   | 'mcpServices';
 
+/** বাংলা মন্তব্য: প্রতিটি প্রাইমারি গ্রুপ (Level 1/2) কেবল নিজের ডোমেইনের এন্ডপয়েন্ট রিফ্রেশ করে। */
+export const ADMIN_GROUP_COLLECTIONS: Record<AdminPrimaryGroupId, readonly AdminCollectionKey[]> = {
+  monitor: ['mcpServices'],
+  users: ['customers'],
+  ai: ['swarm', 'queue', 'gateway'],
+  govern: ['security', 'blockedIps', 'schema', 'audit'],
+};
+
+export interface AdminSyncOptions {
+  /** true হলে SWR TTL উপেক্ষা করে সরাসরি সার্ভার থেকে নতুন ডেটা আনে */
+  force?: boolean;
+  /** 'overview' (Level 0, 3m SWR), নির্দিষ্ট প্রাইমারি গ্রুপ (Level 1/2), বা নির্দিষ্ট কালেকশন তালিকা */
+  scope?: 'overview' | AdminPrimaryGroupId | readonly AdminCollectionKey[];
+}
+
 interface AdminState {
   mcpServices: McpTowerService[];
   isProbingCluster: boolean;
@@ -60,12 +85,21 @@ interface AdminState {
    * এর মাধ্যমে এই সত্য প্রকাশ করে, আগের মতো নিঃশর্ত "LIVE" দাবি নয়।
    */
   serverSyncedAt: Partial<Record<AdminCollectionKey, number>>;
+  /** লেভেল ০ ওভারভিউ শেষ কবে সিঙ্ক হয়েছিল (SWR ৩-মিনিট TTL নির্ণায়ক) */
+  lastOverviewSyncAt: number | null;
+  /** ব্যাকগ্রাউন্ডে SWR রিভ্যালিডেশন চলছে কিনা */
+  isOverviewRevalidating: boolean;
   /** শেষ সার্ভার সিঙ্ক ব্যর্থ হলে তার বার্তা (null = জানা ব্যর্থতা নেই) */
   lastSyncError: string | null;
 
   // MCP & Central Sync Operations
   fetchMcpServices: (options?: { force?: boolean }) => Promise<void>;
-  fetchAdminSync: () => Promise<void>;
+  fetchAdminSync: (options?: AdminSyncOptions) => Promise<void>;
+  /** লেভেল ১/২ গ্রুপ হাবে প্রবেশ করলে কেবল ওই গ্রুপের লাইভ কালেকশন অন-ডিমান্ড রিফ্রেশ করে */
+  fetchGroupCollections: (
+    groupId: AdminPrimaryGroupId,
+    options?: { force?: boolean }
+  ) => Promise<void>;
   fetchAuditRecords: () => Promise<void>;
   rebootService: (serviceId: string) => Promise<void>;
   rebootAllServices: () => Promise<void>;
@@ -124,6 +158,172 @@ export const useAdminStore = create<AdminState>((set, get) => {
   const initialBlockedIps = getInitialStorage<BlockedIpRecord[]>(BLOCKED_IPS_KEY, []);
   const initialAuditRecords = getInitialStorage<SystemAuditRecord[]>(AUDIT_KEY, []);
   const initialCustomers = getInitialStorage<CustomerRecord[]>(CUSTOMERS_KEY, []);
+  const initialOverviewSyncAt = (() => {
+    try {
+      const raw = localStorage.getItem(OVERVIEW_SYNC_TS_KEY);
+      if (!raw) return null;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  // বাংলা মন্তব্য: একই সময়ে একাধিক কম্পোনেন্ট মাউন্ট হলে ডুপ্লিকেট নেটওয়ার্ক রিকোয়েস্ট আটকায়।
+  let inFlightOverviewPromise: Promise<void> | null = null;
+  const inFlightCollectionPromises = new Map<string, Promise<void>>();
+
+  const hasWarmCachedCollections = (state: AdminState): boolean =>
+    state.customers.length > 0 ||
+    state.mcpServices.length > 0 ||
+    state.gatewayRoutes.length > 0 ||
+    state.swarmWorkers.length > 0 ||
+    state.queueJobs.length > 0 ||
+    state.securityEvents.length > 0 ||
+    state.schemaTables.length > 0;
+
+  const ALL_SYNC_COLLECTIONS: readonly Exclude<AdminCollectionKey, 'mcpServices'>[] = [
+    'customers',
+    'blockedIps',
+    'audit',
+    'swarm',
+    'queue',
+    'schema',
+    'gateway',
+    'security',
+  ];
+
+  // বাংলা মন্তব্য: কেবল নির্দিষ্ট কালেকশন সাবসেট (বা ওভারভিউয়ের সবগুলো) ফেচ করে ব্যান্ডউইথ সাশ্রয় করে।
+  const runCollectionsFetch = async (
+    keys: readonly AdminCollectionKey[],
+    options?: { markOverview?: boolean; forceMcp?: boolean }
+  ): Promise<void> => {
+    const uniqueKeys = Array.from(new Set(keys));
+    if (uniqueKeys.length === 0) return;
+
+    const tasks: Array<
+      Promise<{ key: AdminCollectionKey; ok: boolean; error?: string }>
+    > = uniqueKeys.map(async (key) => {
+      try {
+        switch (key) {
+          case 'customers': {
+            const val = await adminService.fetchCustomers();
+            if (Array.isArray(val)) {
+              localStorage.setItem(CUSTOMERS_KEY, JSON.stringify(val));
+              set({ customers: val });
+              return { key, ok: true };
+            }
+            return { key, ok: false };
+          }
+          case 'blockedIps': {
+            const val = await adminService.fetchBlockedIps();
+            if (Array.isArray(val)) {
+              localStorage.setItem(BLOCKED_IPS_KEY, JSON.stringify(val));
+              set({ blockedIps: val });
+              return { key, ok: true };
+            }
+            return { key, ok: false };
+          }
+          case 'audit': {
+            const val = await adminService.fetchAuditRecords();
+            if (Array.isArray(val)) {
+              localStorage.setItem(AUDIT_KEY, JSON.stringify(val));
+              set({ auditRecords: val });
+              return { key, ok: true };
+            }
+            return { key, ok: false };
+          }
+          case 'swarm': {
+            const val = await adminService.fetchSwarmWorkers();
+            if (Array.isArray(val)) {
+              localStorage.setItem(SWARM_KEY, JSON.stringify(val));
+              set({ swarmWorkers: val });
+              return { key, ok: true };
+            }
+            return { key, ok: false };
+          }
+          case 'queue': {
+            const val = await adminService.fetchQueueJobs();
+            if (Array.isArray(val)) {
+              localStorage.setItem(QUEUE_KEY, JSON.stringify(val));
+              set({ queueJobs: val });
+              return { key, ok: true };
+            }
+            return { key, ok: false };
+          }
+          case 'schema': {
+            const val = await adminService.fetchSchemaParity();
+            if (Array.isArray(val)) {
+              localStorage.setItem(SCHEMA_KEY, JSON.stringify(val));
+              set({ schemaTables: val });
+              return { key, ok: true };
+            }
+            return { key, ok: false };
+          }
+          case 'gateway': {
+            const val = await adminService.fetchLlmGatewayRoutes();
+            if (Array.isArray(val?.routes)) {
+              localStorage.setItem(GATEWAY_KEY, JSON.stringify(val.routes));
+              set({ gatewayRoutes: val.routes });
+              return { key, ok: true };
+            }
+            return { key, ok: false };
+          }
+          case 'security': {
+            const val = await adminService.fetchSecurityEvents();
+            if (Array.isArray(val)) {
+              localStorage.setItem(SECURITY_KEY, JSON.stringify(val));
+              set({ securityEvents: val });
+              return { key, ok: true };
+            }
+            return { key, ok: false };
+          }
+          case 'mcpServices': {
+            const val = await adminService.fetchMcpServices({
+              force: Boolean(options?.forceMcp),
+            });
+            if (Array.isArray(val) && val.length > 0) {
+              localStorage.setItem(MCP_SERVICES_KEY, JSON.stringify(val));
+              set({ mcpServices: val });
+              return { key, ok: true };
+            }
+            return { key, ok: false };
+          }
+        }
+      } catch (err) {
+        return { key, ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    });
+
+    const settled = await Promise.all(tasks);
+    const nowMs = Date.now();
+    const collectedSync: Partial<Record<AdminCollectionKey, number>> = {};
+    const syncErrors: string[] = [];
+
+    for (const item of settled) {
+      if (item.ok) {
+        collectedSync[item.key] = nowMs;
+      } else if (item.error) {
+        syncErrors.push(`${item.key}: ${item.error}`);
+      }
+    }
+
+    const anySucceeded = Object.keys(collectedSync).length > 0;
+    if (options?.markOverview && anySucceeded) {
+      try {
+        localStorage.setItem(OVERVIEW_SYNC_TS_KEY, String(nowMs));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+
+    set((state) => ({
+      serverSyncedAt: { ...state.serverSyncedAt, ...collectedSync },
+      lastOverviewSyncAt:
+        options?.markOverview && anySucceeded ? nowMs : state.lastOverviewSyncAt,
+      lastSyncError: syncErrors.length > 0 ? syncErrors.join('; ') : null,
+    }));
+  };
 
   return {
     mcpServices: initialMcpServices,
@@ -137,9 +337,22 @@ export const useAdminStore = create<AdminState>((set, get) => {
     auditRecords: initialAuditRecords,
     customers: initialCustomers,
     serverSyncedAt: {},
+    lastOverviewSyncAt: initialOverviewSyncAt,
+    isOverviewRevalidating: false,
     lastSyncError: null,
 
     fetchMcpServices: async (options) => {
+      const { serverSyncedAt, mcpServices } = get();
+      const lastMcpSync = serverSyncedAt.mcpServices;
+      // বাংলা মন্তব্য: ৩-মিনিট SWR TTL-এর ভেতরে ক্যাশড MCP সার্ভিস থাকলে ডুপ্লিকেট এজ কল এড়ানো হয়।
+      if (
+        !options?.force &&
+        lastMcpSync &&
+        mcpServices.length > 0 &&
+        Date.now() - lastMcpSync < ADMIN_OVERVIEW_SWR_TTL_MS
+      ) {
+        return;
+      }
       try {
         const services = await adminService.fetchMcpServices(options);
         if (services && services.length > 0) {
@@ -179,123 +392,97 @@ export const useAdminStore = create<AdminState>((set, get) => {
       }
     },
 
-    fetchAdminSync: async () => {
-      try {
-        // বাংলা মন্তব্য: একটি এন্ডপয়েন্ট ব্যর্থ হলেও যাতে অন্য ৭টি অ্যাডমিন ট্যাবের ডেটা লোড হয়, তাই allSettled ব্যবহার করা হয়েছে।
-        const [
-          customersRes,
-          blockedIpsRes,
-          auditRecordsRes,
-          swarmWorkersRes,
-          queueJobsRes,
-          schemaTablesRes,
-          gatewayPayloadRes,
-          securityEventsRes,
-        ] = await Promise.allSettled([
-          adminService.fetchCustomers(),
-          adminService.fetchBlockedIps(),
-          adminService.fetchAuditRecords(),
-          adminService.fetchSwarmWorkers(),
-          adminService.fetchQueueJobs(),
-          adminService.fetchSchemaParity(),
-          adminService.fetchLlmGatewayRoutes(),
-          adminService.fetchSecurityEvents(),
-        ]);
-        if (customersRes.status === 'fulfilled' && Array.isArray(customersRes.value)) {
-          localStorage.setItem(CUSTOMERS_KEY, JSON.stringify(customersRes.value));
-          set({ customers: customersRes.value });
-        }
-        if (blockedIpsRes.status === 'fulfilled' && Array.isArray(blockedIpsRes.value)) {
-          localStorage.setItem(BLOCKED_IPS_KEY, JSON.stringify(blockedIpsRes.value));
-          set({ blockedIps: blockedIpsRes.value });
-        }
-        if (auditRecordsRes.status === 'fulfilled' && Array.isArray(auditRecordsRes.value)) {
-          localStorage.setItem(AUDIT_KEY, JSON.stringify(auditRecordsRes.value));
-          set({ auditRecords: auditRecordsRes.value });
-        }
-        if (swarmWorkersRes.status === 'fulfilled' && Array.isArray(swarmWorkersRes.value)) {
-          localStorage.setItem(SWARM_KEY, JSON.stringify(swarmWorkersRes.value));
-          set({ swarmWorkers: swarmWorkersRes.value });
-        }
-        if (queueJobsRes.status === 'fulfilled' && Array.isArray(queueJobsRes.value)) {
-          localStorage.setItem(QUEUE_KEY, JSON.stringify(queueJobsRes.value));
-          set({ queueJobs: queueJobsRes.value });
-        }
-        if (schemaTablesRes.status === 'fulfilled' && Array.isArray(schemaTablesRes.value)) {
-          localStorage.setItem(SCHEMA_KEY, JSON.stringify(schemaTablesRes.value));
-          set({ schemaTables: schemaTablesRes.value });
-        }
-        if (
-          gatewayPayloadRes.status === 'fulfilled' &&
-          Array.isArray(gatewayPayloadRes.value?.routes)
-        ) {
-          localStorage.setItem(GATEWAY_KEY, JSON.stringify(gatewayPayloadRes.value.routes));
-          set({ gatewayRoutes: gatewayPayloadRes.value.routes });
-        }
-        if (securityEventsRes.status === 'fulfilled' && Array.isArray(securityEventsRes.value)) {
-          localStorage.setItem(SECURITY_KEY, JSON.stringify(securityEventsRes.value));
-          set({ securityEvents: securityEventsRes.value });
-        }
+    fetchAdminSync: async (options) => {
+      const scope = options?.scope ?? 'overview';
+      const force = Boolean(options?.force);
 
-        // বাংলা মন্তব্য: শুধুমাত্র সত্যিই সার্ভার থেকে আসা কালেকশনগুলোই "live" গণ্য হবে —
-        // ব্যর্থ/অবৈধ রেসপন্সের টাইমস্ট্যাম্প মুছে দেওয়া হয়, ফলে ব্যাজ মিথ্যা বলতে পারে না।
-        const nowMs = Date.now();
-        const syncErrors: string[] = [];
-        const markServerSynced = (key: AdminCollectionKey, ok: boolean, reason?: string) => {
-          if (ok) return { [key]: nowMs } as Partial<Record<AdminCollectionKey, number>>;
-          if (reason) syncErrors.push(`${key}: ${reason}`);
-          return {} as Partial<Record<AdminCollectionKey, number>>;
-        };
-        const collectedSync = {
-          ...markServerSynced(
-            'customers',
-            customersRes.status === 'fulfilled' && Array.isArray(customersRes.value),
-            customersRes.status === 'rejected' ? String(customersRes.reason) : undefined
-          ),
-          ...markServerSynced(
-            'blockedIps',
-            blockedIpsRes.status === 'fulfilled' && Array.isArray(blockedIpsRes.value),
-            blockedIpsRes.status === 'rejected' ? String(blockedIpsRes.reason) : undefined
-          ),
-          ...markServerSynced(
-            'audit',
-            auditRecordsRes.status === 'fulfilled' && Array.isArray(auditRecordsRes.value),
-            auditRecordsRes.status === 'rejected' ? String(auditRecordsRes.reason) : undefined
-          ),
-          ...markServerSynced(
-            'swarm',
-            swarmWorkersRes.status === 'fulfilled' && Array.isArray(swarmWorkersRes.value),
-            swarmWorkersRes.status === 'rejected' ? String(swarmWorkersRes.reason) : undefined
-          ),
-          ...markServerSynced(
-            'queue',
-            queueJobsRes.status === 'fulfilled' && Array.isArray(queueJobsRes.value),
-            queueJobsRes.status === 'rejected' ? String(queueJobsRes.reason) : undefined
-          ),
-          ...markServerSynced(
-            'schema',
-            schemaTablesRes.status === 'fulfilled' && Array.isArray(schemaTablesRes.value),
-            schemaTablesRes.status === 'rejected' ? String(schemaTablesRes.reason) : undefined
-          ),
-          ...markServerSynced(
-            'gateway',
-            gatewayPayloadRes.status === 'fulfilled' &&
-              Array.isArray(gatewayPayloadRes.value?.routes),
-            gatewayPayloadRes.status === 'rejected' ? String(gatewayPayloadRes.reason) : undefined
-          ),
-          ...markServerSynced(
-            'security',
-            securityEventsRes.status === 'fulfilled' && Array.isArray(securityEventsRes.value),
-            securityEventsRes.status === 'rejected' ? String(securityEventsRes.reason) : undefined
-          ),
-        };
-        set((state) => ({
-          serverSyncedAt: { ...state.serverSyncedAt, ...collectedSync },
-          lastSyncError: syncErrors.length > 0 ? syncErrors.join('; ') : null,
-        }));
-      } catch (err) {
-        logger.warn('Admin central sync failed, keeping local cache:', err);
+      // লেভেল ১/২: নির্দিষ্ট গ্রুপ বা কালেকশন তালিকা দিলে কেবল ওই অংশই অন-ডিমান্ড রিফ্রেশ হবে
+      if (Array.isArray(scope)) {
+        const scopedKeys = scope as readonly AdminCollectionKey[];
+        const state = get();
+        const now = Date.now();
+        const dueKeys: AdminCollectionKey[] = force
+          ? [...scopedKeys]
+          : scopedKeys.filter((k) => {
+              const ts = state.serverSyncedAt[k];
+              return !ts || now - ts >= ADMIN_GROUP_SWR_TTL_MS;
+            });
+        if (dueKeys.length === 0) return;
+        const batchKey = dueKeys.slice().sort().join(',');
+        const existing = inFlightCollectionPromises.get(batchKey);
+        if (existing) return existing;
+        const job = runCollectionsFetch(dueKeys, { forceMcp: force }).finally(() => {
+          inFlightCollectionPromises.delete(batchKey);
+        });
+        inFlightCollectionPromises.set(batchKey, job);
+        return job;
       }
+
+      if (scope !== 'overview') {
+        return get().fetchGroupCollections(scope as AdminPrimaryGroupId, { force });
+      }
+
+      // লেভেল ০ (Overview): ৩-মিনিটের SWR ক্যাশ (fresh -> skip, stale + warm cache -> background revalidate)
+      const state = get();
+      const now = Date.now();
+      const lastSync = state.lastOverviewSyncAt;
+      const isFresh = Boolean(lastSync && now - lastSync < ADMIN_OVERVIEW_SWR_TTL_MS);
+
+      if (!force && isFresh) {
+        return;
+      }
+
+      if (inFlightOverviewPromise) {
+        return inFlightOverviewPromise;
+      }
+
+      const executeOverviewSync = async () => {
+        try {
+          await runCollectionsFetch(ALL_SYNC_COLLECTIONS, { markOverview: true });
+        } catch (err) {
+          logger.warn('Admin central sync failed, keeping local cache:', err);
+        } finally {
+          inFlightOverviewPromise = null;
+          set({ isOverviewRevalidating: false });
+        }
+      };
+
+      // Stale-While-Revalidate: পুরোনো ক্যাশডেটা থাকলে সাথে সাথে UI দেখিয়ে ব্যাকগ্রাউন্ডে রিভ্যালিডেট করে
+      if (!force && lastSync && hasWarmCachedCollections(state)) {
+        set({ isOverviewRevalidating: true });
+        inFlightOverviewPromise = executeOverviewSync();
+        return;
+      }
+
+      inFlightOverviewPromise = executeOverviewSync();
+      return inFlightOverviewPromise;
+    },
+
+    fetchGroupCollections: async (groupId, options) => {
+      const targetKeys = ADMIN_GROUP_COLLECTIONS[groupId];
+      if (!targetKeys || targetKeys.length === 0) return;
+      const force = Boolean(options?.force);
+      const state = get();
+      const now = Date.now();
+
+      // বাংলা মন্তব্য: গ্রুপ হাবে ঢুকলে কেবল ওই গ্রুপের কালেকশন (৬০ সেকেন্ড TTL বা force) রিফ্রেশ হয়।
+      const dueKeys = force
+        ? targetKeys
+        : targetKeys.filter((k) => {
+            const ts = state.serverSyncedAt[k];
+            return !ts || now - ts >= ADMIN_GROUP_SWR_TTL_MS;
+          });
+      if (dueKeys.length === 0) return;
+
+      const batchKey = `group:${groupId}:${dueKeys.join(',')}`;
+      const existing = inFlightCollectionPromises.get(batchKey);
+      if (existing) return existing;
+
+      const job = runCollectionsFetch(dueKeys, { forceMcp: force }).finally(() => {
+        inFlightCollectionPromises.delete(batchKey);
+      });
+      inFlightCollectionPromises.set(batchKey, job);
+      return job;
     },
 
     rebootService: async (serviceId: string) => {

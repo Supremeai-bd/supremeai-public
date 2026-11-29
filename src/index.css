@@ -43,9 +43,9 @@
   --theme-chat-blockquote-bg: rgba(3, 105, 161, 0.09);
   --theme-chat-table-header-bg: rgba(3, 105, 161, 0.09);
   --theme-chat-hover-bg: rgba(3, 105, 161, 0.09);
-  --theme-ui-text: #0c3c6e;
-  --theme-ui-text-secondary: #15528a;
-  --theme-ui-text-muted: #26659e;
+  --theme-ui-text: #191714;
+  --theme-ui-text-secondary: #36322d;
+  --theme-ui-text-muted: #57524b;
   --theme-admin-card: rgba(246, 250, 255, 0.2);
   --theme-admin-card-subtle: rgba(235, 245, 255, 0.12);
   --theme-admin-header: rgba(244, 249, 255, 0.18);
@@ -85,9 +85,9 @@
   --theme-chat-blockquote-bg: rgba(56, 189, 248, 0.1);
   --theme-chat-table-header-bg: rgba(56, 189, 248, 0.1);
   --theme-chat-hover-bg: rgba(56, 189, 248, 0.12);
-  --theme-ui-text: #bae6fd;
-  --theme-ui-text-secondary: #7dd3fc;
-  --theme-ui-text-muted: #5cc2f5;
+  --theme-ui-text: #f8f6f0;
+  --theme-ui-text-secondary: #dedbd2;
+  --theme-ui-text-muted: #b5b2a8;
   --theme-admin-card: rgba(11, 22, 42, 0.24);
   --theme-admin-card-subtle: rgba(15, 29, 54, 0.16);
   --theme-admin-header: rgba(9, 18, 36, 0.22);
@@ -340,32 +340,90 @@ html.theme-transitioning *::after {
 
 /* Turn opaque admin sub-tab cards & inner boxes into ultra-transparent theme glass */
 .admin-theme-scope section.bg-white,
+.admin-theme-scope section.bg-white\/90,
+.admin-theme-scope section.bg-white\/80,
+.admin-theme-scope section.bg-white\/70,
+.admin-theme-scope section.bg-white\/60,
 .admin-theme-scope article.bg-white,
+.admin-theme-scope article.bg-white\/80,
 .admin-theme-scope div.bg-white.border,
 .admin-theme-scope div.bg-white.rounded-xl,
 .admin-theme-scope div.bg-white.rounded-2xl,
-.admin-theme-scope div.bg-slate-50.border,
-.admin-theme-scope div.bg-slate-50.rounded-xl,
-.admin-theme-scope div.bg-slate-50\/80.border {
+.admin-theme-scope div.bg-white\/90.rounded-xl,
+.admin-theme-scope div.bg-white\/90.rounded-2xl,
+.admin-theme-scope div.bg-white\/80.rounded-xl,
+.admin-theme-scope div.bg-white\/80.rounded-2xl,
+.admin-theme-scope div.bg-white\/70.rounded-xl,
+.admin-theme-scope div.bg-white\/70.rounded-2xl,
+.admin-theme-scope div.bg-white\/60.rounded-xl,
+.admin-theme-scope div.bg-white\/60.rounded-2xl,
+.admin-theme-scope div.bg-white\/60.border-b {
   background-color: var(--theme-admin-card);
   border-color: var(--theme-admin-border);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
 
+.admin-theme-scope div.bg-slate-50.border,
+.admin-theme-scope div.bg-slate-50.rounded-xl,
+.admin-theme-scope div.bg-slate-50\/80.border,
+.admin-theme-scope div.bg-slate-50\/70.rounded-xl,
+.admin-theme-scope div.bg-slate-50\/70.border,
+.admin-theme-scope li.bg-slate-50\/70.rounded-xl,
+.admin-theme-scope li.bg-slate-50.rounded-xl,
+.admin-theme-scope li.bg-white.rounded-xl,
+.admin-theme-scope tr.bg-slate-50\/80 {
+  background-color: var(--theme-admin-card-subtle);
+  border-color: var(--theme-admin-border);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
 .dark .admin-theme-scope section.dark\:bg-slate-900,
+.dark .admin-theme-scope section.dark\:bg-slate-900\/90,
+.dark .admin-theme-scope section.dark\:bg-slate-900\/80,
+.dark .admin-theme-scope section.dark\:bg-slate-900\/70,
+.dark .admin-theme-scope section.dark\:bg-slate-900\/60,
+.dark .admin-theme-scope section.dark\:bg-slate-900\/50,
+.dark .admin-theme-scope section.dark\:bg-slate-900\/40,
 .dark .admin-theme-scope article.dark\:bg-slate-900,
+.dark .admin-theme-scope article.dark\:bg-slate-900\/70,
+.dark .admin-theme-scope article.dark\:bg-slate-900\/60,
 .dark .admin-theme-scope div.dark\:bg-slate-900.border,
 .dark .admin-theme-scope div.dark\:bg-slate-900.rounded-xl,
 .dark .admin-theme-scope div.dark\:bg-slate-900.rounded-2xl,
+.dark .admin-theme-scope div.dark\:bg-slate-900\/90,
 .dark .admin-theme-scope div.dark\:bg-slate-900\/80,
+.dark .admin-theme-scope div.dark\:bg-slate-900\/70,
 .dark .admin-theme-scope div.dark\:bg-slate-900\/60,
+.dark .admin-theme-scope div.dark\:bg-slate-900\/50,
+.dark .admin-theme-scope div.dark\:bg-slate-900\/40,
 .dark .admin-theme-scope div.dark\:bg-slate-950.rounded-xl,
-.dark .admin-theme-scope div.dark\:bg-slate-950.rounded-2xl {
+.dark .admin-theme-scope div.dark\:bg-slate-950.rounded-2xl,
+.dark .admin-theme-scope div.dark\:bg-slate-950\/80,
+.dark .admin-theme-scope div.dark\:bg-slate-950\/60,
+.dark .admin-theme-scope div.dark\:bg-\[\#1a1a1c\],
+.dark .admin-theme-scope div.dark\:bg-\[\#18181b\],
+.dark .admin-theme-scope div.dark\:bg-\[\#11151d\] {
   background-color: var(--theme-admin-card);
   border-color: var(--theme-admin-border);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+
+.dark .admin-theme-scope div.dark\:bg-slate-800\/60.rounded-xl,
+.dark .admin-theme-scope div.dark\:bg-slate-800\/50.rounded-xl,
+.dark .admin-theme-scope div.dark\:bg-slate-800\/40.rounded-xl,
+.dark .admin-theme-scope li.dark\:bg-slate-800\/40,
+.dark .admin-theme-scope li.dark\:bg-slate-800\/50,
+.dark .admin-theme-scope li.dark\:bg-slate-900\/40,
+.dark .admin-theme-scope li.dark\:bg-slate-900\/60,
+.dark .admin-theme-scope tr.dark\:bg-slate-900\/60,
+.dark .admin-theme-scope tr.dark\:bg-slate-900\/40 {
+  background-color: var(--theme-admin-card-subtle);
+  border-color: var(--theme-admin-border);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 /* Transparent Chat Message Surfaces & Theme-Adaptive Contrast Text */

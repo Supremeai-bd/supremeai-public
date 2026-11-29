@@ -16,6 +16,7 @@ import { useI18n } from '../../utils/i18n';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { guardAdminAction } from '../../utils/adminGuard';
+import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
 import {
   ADMIN_AXIS_TICK,
   ADMIN_AXIS_TICK_SM,
@@ -636,7 +637,35 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
                   return (
                     <tr
                       key={cust.id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                      onClick={() =>
+                        useAdminInspectorStore.getState().openInspector({
+                          entityType: 'customer',
+                          id: cust.id,
+                          title: cust.name,
+                          subtitle: `${cust.email} · ${cust.region}`,
+                          status:
+                            cust.status === 'active'
+                              ? 'ok'
+                              : cust.status === 'past_due'
+                                ? 'warning'
+                                : 'critical',
+                          statusLabel: cust.status.replace('_', ' '),
+                          sourceTab: 'customers',
+                          sourceKind: dataSource.source,
+                          sourceAgeMs: dataSource.ageMs,
+                          metrics: [
+                            { label: 'Plan Tier', value: cust.tier },
+                            { label: 'MRR', value: `$${cust.mrr}/mo` },
+                            {
+                              label: 'Token Quota',
+                              value: `${(cust.tokensUsed / 1000).toFixed(0)}k / ${(cust.tokenLimit / 1000).toFixed(0)}k (${usagePercent}%)`,
+                            },
+                            { label: 'Connected Repos', value: String(cust.connectedRepos) },
+                          ],
+                          payload: { customer: cust },
+                        })
+                      }
+                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
                     >
                       {/* Customer Name & Email */}
                       <td className="p-3.5">
@@ -713,7 +742,7 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
                       <td className="p-3.5 text-slate-500 tabular-nums">{cust.lastActive}</td>
 
                       {/* Actions */}
-                      <td className="p-3.5 text-right">
+                      <td className="p-3.5 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
                           {onImpersonateCustomer && (
                             <button

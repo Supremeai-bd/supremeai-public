@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { useAdminStore } from '../stores/useAdminStore';
+import { ADMIN_OVERVIEW_SWR_TTL_MS, useAdminStore } from '../stores/useAdminStore';
 import { useControlCenterStore } from '../stores/useControlCenterStore';
 import { usePlatformStore } from '../stores/usePlatformStore';
 import { useAdminHealthStore } from '../stores/useAdminHealthStore';
@@ -78,8 +78,8 @@ export function useAdminHealthSummary(): AdminHealthSummary & {
   ]);
 }
 
-/** Refreshes all admin data on mount and every `intervalMs` while the console is open. */
-export function useAdminAutoRefresh(intervalMs = 60_000): void {
+/** Refreshes Level 0 admin overview data on mount (respecting 3m SWR TTL) and every `intervalMs`. */
+export function useAdminAutoRefresh(intervalMs = ADMIN_OVERVIEW_SWR_TTL_MS): void {
   const refreshAll = useAdminHealthStore((s) => s.refreshAll);
   useEffect(() => {
     void refreshAll();

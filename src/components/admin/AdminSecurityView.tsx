@@ -15,6 +15,7 @@ import { useI18n } from '../../utils/i18n';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { guardAdminAction } from '../../utils/adminGuard';
+import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
 import {
   ADMIN_AXIS_TICK,
   ADMIN_AXIS_TICK_SM,
@@ -367,7 +368,29 @@ export const AdminSecurityView: React.FC<AdminSecurityViewProps> = ({
                   filteredEvents.map((ev) => (
                     <tr
                       key={ev.id}
-                      className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors"
+                      onClick={() =>
+                        useAdminInspectorStore.getState().openInspector({
+                          entityType: 'security-event',
+                          id: ev.id,
+                          title: `${ev.category} · ${ev.sourceIp}`,
+                          subtitle: `${ev.customerEmail} · ${ev.timestamp}`,
+                          status:
+                            ev.severity === 'critical' || ev.severity === 'high'
+                              ? 'critical'
+                              : 'warning',
+                          statusLabel: ev.blocked ? 'Blocked' : ev.severity,
+                          summary: ev.description,
+                          sourceTab: 'security',
+                          sourceKind: dataSource.source,
+                          sourceAgeMs: dataSource.ageMs,
+                          metrics: [
+                            { label: 'Source IP', value: ev.sourceIp },
+                            { label: 'Severity', value: ev.severity.toUpperCase() },
+                          ],
+                          payload: { sourceIp: ev.sourceIp },
+                        })
+                      }
+                      className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
                     >
                       <td className="px-4 py-3.5 text-slate-400 font-mono text-[11px] whitespace-nowrap">
                         {ev.timestamp}

@@ -14,6 +14,7 @@ import {
   type ChannelSaveResult,
 } from '../../services/adminAlertService';
 import { timeAgo } from './AdminSessionsView';
+import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
 
 /**
  * বাংলা মন্তব্য: Admin → System → Alerts।
@@ -377,7 +378,30 @@ export const AdminAlertsView: React.FC = () => {
                 {state.events.map((ev) => (
                   <li
                     key={ev.id}
-                    className="flex flex-wrap items-start justify-between gap-2 px-4 py-2.5 text-sm"
+                    onClick={() =>
+                      useAdminInspectorStore.getState().openInspector({
+                        entityType: 'alert',
+                        id: ev.id,
+                        title: ev.title,
+                        subtitle: `${ev.source} · ${ev.createdAt}`,
+                        status:
+                          ev.severity === 'critical'
+                            ? 'critical'
+                            : ev.severity === 'warning'
+                              ? 'warning'
+                              : 'ok',
+                        statusLabel: ev.acknowledgedAt ? 'Acknowledged' : ev.severity,
+                        summary: ev.body || undefined,
+                        sourceTab: 'alerts',
+                        sourceKind: 'live',
+                        metrics: [
+                          { label: 'Delivered', value: String(ev.delivered) },
+                          { label: 'Failed', value: String(ev.failed) },
+                        ],
+                        payload: { alertId: ev.id, acknowledgedAt: ev.acknowledgedAt },
+                      })
+                    }
+                    className="flex flex-wrap items-start justify-between gap-2 px-4 py-2.5 text-sm hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2">
@@ -396,7 +420,10 @@ export const AdminAlertsView: React.FC = () => {
                         {ev.failed > 0 && ` · ${t.alFailedTo.replace('{n}', String(ev.failed))}`}
                       </div>
                     </div>
-                    <div className="flex items-center gap-3 text-xs text-slate-500">
+                    <div
+                      className="flex items-center gap-3 text-xs text-slate-500"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <span title={new Date(ev.createdAt).toLocaleString()}>
                         {timeAgo(ev.createdAt)}
                       </span>
