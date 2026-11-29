@@ -256,6 +256,25 @@ export function buildAdminVisualMap(
         },
       },
       {
+        tabId: 'incidents',
+        primaryValue: String(summary.counts.critical + summary.counts.warning),
+        secondaryLabel:
+          summary.counts.critical > 0
+            ? `${summary.counts.critical} critical`
+            : 'active incidents',
+        status:
+          summary.counts.critical > 0
+            ? 'critical'
+            : summary.counts.warning > 0
+              ? 'warning'
+              : 'ok',
+        vizKind: 'segments',
+        segments: [
+          { id: 'crit', label: 'Critical', value: summary.counts.critical, tone: 'bad' },
+          { id: 'warn', label: 'Warning', value: summary.counts.warning, tone: 'warn' },
+        ],
+      },
+      {
         tabId: 'alerts',
         primaryValue: String(activeAlerts.length),
         secondaryLabel: criticalAlerts > 0 ? `${criticalAlerts} critical` : 'active alerts',

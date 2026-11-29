@@ -48,7 +48,7 @@ interface AdminSectionTabsProps {
 const STATUS_DOT: Record<AdminAreaStatus, string> = {
   ok: 'bg-emerald-500',
   warning: 'bg-amber-500',
-  critical: 'bg-rose-500',
+  critical: 'bg-red-500',
   unknown: 'bg-slate-400',
 };
 
@@ -241,7 +241,7 @@ export const AdminSectionTabs: React.FC<AdminSectionTabsProps> = ({
                       <span
                         title={`${counts.critical} critical`}
                         className={`font-mono text-[10px] font-bold tabular-nums ${
-                          isActive ? 'opacity-90' : 'text-rose-600 dark:text-rose-400'
+                          isActive ? 'opacity-90' : 'text-red-600 dark:text-red-400'
                         }`}
                       >
                         {counts.critical}
@@ -367,8 +367,8 @@ export const AdminSectionTabs: React.FC<AdminSectionTabsProps> = ({
                   onClick={() => handleJump(child.tabId)}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     isCurrent
-                      ? 'border-[var(--theme-accent)] bg-[var(--theme-accent-soft)] theme-accent-text font-semibold'
-                      : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-[var(--theme-accent-soft)] font-medium'
+                      ? 'border-sky-500/60 bg-sky-500/12 text-sky-700 dark:text-sky-300 font-semibold'
+                      : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-sky-500/10 font-medium'
                   }`}
                 >
                   <span
@@ -431,7 +431,7 @@ export const AdminSectionTabs: React.FC<AdminSectionTabsProps> = ({
                           {grp.label}
                         </span>
                         {counts.critical > 0 ? (
-                          <span className="text-[10px] font-mono tabular-nums font-bold text-rose-600 dark:text-rose-400">
+                          <span className="text-[10px] font-mono tabular-nums font-bold text-red-600 dark:text-red-400">
                             {counts.critical} crit
                           </span>
                         ) : counts.warning > 0 ? (

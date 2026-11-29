@@ -1,7 +1,12 @@
 import { storedAuthUserIsAdmin } from '../utils/adminIdentity';
+import { ADMIN_STEP_UP_HEADER } from '../shared/adminStepUp';
 import type {
   ControlPlaneSafetyMode,
   SafetyGateContext,
+  AdminStepUpMethod,
+  AdminStepUpSession,
+  TopologyActionRequest,
+  TopologyActionResponse,
   DeepDiagnoseReport,
   McpToolDescriptor,
   McpToolExecutionResult,
@@ -28,6 +33,45 @@ import type {
   ProactiveHealthThresholds,
   GatewayTrafficPoint,
 } from '../types/controlCenter';
+
+// বাংলা মন্তব্য: স্টেপ-আপ টোকেন শুধুমাত্র ব্রাউজার মেমরিতে সংরক্ষিত হয় — localStorage বা sessionStorage-এ কখনো নয়।
+let inMemoryStepUpSession: AdminStepUpSession | null = null;
+const stepUpListeners = new Set<() => void>();
+
+function notifyStepUpChange() {
+  stepUpListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      // ignore subscriber errors
+    }
+  });
+}
+
+export function getActiveStepUpSession(): AdminStepUpSession | null {
+  if (!inMemoryStepUpSession) return null;
+  const expiresMs = Date.parse(inMemoryStepUpSession.expiresAt);
+  if (!Number.isFinite(expiresMs) || expiresMs <= Date.now() + 2000) {
+    inMemoryStepUpSession = null;
+    notifyStepUpChange();
+    return null;
+  }
+  return inMemoryStepUpSession;
+}
+
+export function clearStepUpSession(): void {
+  if (inMemoryStepUpSession !== null) {
+    inMemoryStepUpSession = null;
+    notifyStepUpChange();
+  }
+}
+
+export function subscribeStepUpSession(listener: () => void): () => void {
+  stepUpListeners.add(listener);
+  return () => {
+    stepUpListeners.delete(listener);
+  };
+}
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   // বাংলা মন্তব্য: localStorage ও sessionStorage থেকে নিরাপদে ইউজার এবং অ্যাডমিন টোকেন সংগ্রহ করা হচ্ছে।
@@ -74,6 +118,10 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   if (adminToken) {
     headers['X-Admin-Token'] = adminToken;
   }
+  const activeStepUp = getActiveStepUpSession();
+  if (activeStepUp && !headers[ADMIN_STEP_UP_HEADER]) {
+    headers[ADMIN_STEP_UP_HEADER] = activeStepUp.token;
+  }
   try {
     if (typeof localStorage !== 'undefined') {
       const rawUser = localStorage.getItem('supremeai_auth_user');
@@ -91,12 +139,43 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { credentials: 'same-origin', ...init, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 403 && data?.requiresStepUp) {
+      clearStepUpSession();
+    }
     throw new Error(data?.error || data?.detail || `HTTP ${res.status}`);
   }
   return data as T;
 }
 
 export const controlCenterService = {
+  getActiveStepUpSession,
+  clearStepUpSession,
+  subscribeStepUpSession,
+
+  async verifyAdminStepUp(method: AdminStepUpMethod, code: string): Promise<AdminStepUpSession> {
+    const res = await requestJson<{ success: boolean; session: AdminStepUpSession }>(
+      '/api/admin/control-plane/step-up/verify',
+      {
+        method: 'POST',
+        body: JSON.stringify({ method, code }),
+      }
+    );
+    if (!res?.session?.token) {
+      throw new Error('Server did not return a valid step-up session.');
+    }
+    inMemoryStepUpSession = res.session;
+    notifyStepUpChange();
+    return res.session;
+  },
+
+  async executeTopologyAction(req: TopologyActionRequest): Promise<TopologyActionResponse> {
+    const activeStepUp = getActiveStepUpSession();
+    return requestJson<TopologyActionResponse>('/api/admin/control-plane/topology-action', {
+      method: 'POST',
+      headers: activeStepUp ? { [ADMIN_STEP_UP_HEADER]: activeStepUp.token } : undefined,
+      body: JSON.stringify(req),
+    });
+  },
   async fetchOverview() {
     return requestJson<{
       safetyMode: ControlPlaneSafetyMode;

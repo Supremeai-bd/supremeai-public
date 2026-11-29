@@ -48,8 +48,9 @@ import {
   ADMIN_TOOLTIP_CURSOR,
   AdminChartTooltip,
 } from './AdminChartTooltip';
+import { CommunityPoolModerationPanel } from './governance/CommunityPoolModerationPanel';
 
-type AdminSubTab = 'providers' | 'infisical';
+type AdminSubTab = 'providers' | 'infisical' | 'community';
 
 interface ProviderModalForm {
   provider: string;
@@ -66,14 +67,19 @@ export const AdminProviderKeysView: React.FC = () => {
   const { t } = useI18n();
   const [activeSubTab, setActiveSubTab] = useState<AdminSubTab>(() => {
     const requested = consumeAdminSubView('provider-keys');
-    return requested === 'infisical' ? 'infisical' : 'providers';
+    if (requested === 'infisical' || requested === 'community') return requested;
+    return 'providers';
   });
 
   useEffect(() => {
     const onSubView = (e: Event) => {
       const detail = (e as CustomEvent<{ tabId?: string; subViewId?: string }>).detail;
       if (detail?.tabId === 'provider-keys') {
-        if (detail.subViewId === 'infisical' || detail.subViewId === 'providers') {
+        if (
+          detail.subViewId === 'infisical' ||
+          detail.subViewId === 'providers' ||
+          detail.subViewId === 'community'
+        ) {
           setActiveSubTab(detail.subViewId);
         }
         consumeAdminSubView('provider-keys');
@@ -820,6 +826,20 @@ export const AdminProviderKeysView: React.FC = () => {
             <span>{t.apkInfisicalVaultLatency}</span>
             <span className="text-[11px] tabular-nums text-slate-400">{vaultKeys.length}</span>
           </button>
+
+          <button
+            type="button"
+            data-testid="provider-keys-tab-community"
+            onClick={() => setActiveSubTab('community')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
+              activeSubTab === 'community'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-semibold'
+                : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+            <span>Community Pool</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
@@ -1147,6 +1167,9 @@ export const AdminProviderKeysView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* TAB 3: Community BYOK Pool & Contributor Bonus Quotas */}
+      {activeSubTab === 'community' && <CommunityPoolModerationPanel />}
 
       {/* Add / Edit Provider Key Modal */}
       {isModalOpen && (

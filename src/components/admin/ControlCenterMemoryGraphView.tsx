@@ -20,8 +20,9 @@ import { toast } from '../../stores/useToastStore';
 import { ControlCenterSafetyBar } from './ControlCenterSafetyGateModal';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useControlCenterDomainSource } from '../../hooks/useControlCenterDomainSource';
+import { AiDecisionsAndEvolutionPanel } from './governance/AiDecisionsAndEvolutionPanel';
 
-type SubTab = 'memory' | 'qdrant' | 'ast';
+type SubTab = 'memory' | 'decisions' | 'evolution' | 'qdrant' | 'ast';
 
 export const ControlCenterMemoryGraphView: React.FC = () => {
   // বাংলা মন্তব্য: মেমরি/ভেক্টর/AST ডেটা লাইভ সার্ভার থেকে এসেছে কি না — ব্যাজ সত্য বলে।
@@ -209,6 +210,8 @@ export const ControlCenterMemoryGraphView: React.FC = () => {
           <div className="inline-flex flex-wrap items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
             {[
               { id: 'memory' as SubTab, label: '3-Tier Memory', icon: Brain },
+              { id: 'decisions' as SubTab, label: 'AI Decision Review', icon: CheckCircle2 },
+              { id: 'evolution' as SubTab, label: 'Evolution & Retention', icon: ShieldAlert },
               { id: 'qdrant' as SubTab, label: 'Qdrant Vector DB', icon: Database },
               { id: 'ast' as SubTab, label: 'Codebase AST Graph', icon: GitFork },
             ].map((tab) => {
@@ -377,6 +380,10 @@ export const ControlCenterMemoryGraphView: React.FC = () => {
               )}
             </div>
           </div>
+        )}
+
+        {(subTab === 'decisions' || subTab === 'evolution') && (
+          <AiDecisionsAndEvolutionPanel mode={subTab} />
         )}
 
         {subTab === 'qdrant' && (

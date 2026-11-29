@@ -8,6 +8,7 @@ import {
 import type { PlanTier } from '../../../types';
 import { ADMIN_SESSION_TTL_MS } from '../../../shared/serverSecurity';
 import { adminPasskeySchema, parseBody } from '../../validation';
+import { getGlobalIncidentServiceCounts, getGlobalIncidentSummary } from './incidents';
 
 /**
  * Admin Platform — auth verify + platform config + overview + feature flags + model policy
@@ -175,7 +176,7 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
     });
   });
 
-  // GET /api/admin/overview - Real-time live metrics for Admin Command Center
+  // বাংলা মন্তব্য: ক্যানোনিকাল একক রুট /api/admin/overview (ডুপ্লিকেট /admin-api/overview বর্জন করা হয়েছে)।
   app.get('/api/admin/overview', async (_req: Request, res: Response) => {
     const [healthSnap] = await Promise.all([collectLiveServiceHealth(false).catch(() => null)]);
     const traffic = getRealGatewayTrafficSummary();
@@ -183,8 +184,49 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
     const customers = ctx.customerDirectory as Array<{ mrr: number; status: string }>;
     const totalMrr = customers.reduce((sum, c) => sum + (c.mrr as number), 0);
     const activeCustomers = customers.filter((c) => c.status === 'active').length;
+    const incidents = getGlobalIncidentSummary();
+    const incidentsByService = getGlobalIncidentServiceCounts();
+    const snap = healthSnap as {
+      summary?: {
+        avgLatencyMs?: number;
+        healthy?: number;
+        degraded?: number;
+        critical?: number;
+        unreachable?: number;
+        total?: number;
+      };
+      services?: Array<{
+        id?: string;
+        name?: string;
+        displayName?: string;
+        status?: string;
+        latencyMs?: number;
+      }>;
+      hostHistory?: unknown[];
+    } | null;
+
+    const integrations = {
+      supabaseConfigured: Boolean(
+        (process.env.SUPABASE_URL?.trim() || process.env.VITE_SUPABASE_URL?.trim()) &&
+          process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+      ),
+      infisicalConfigured: Boolean(
+        process.env.INFISICAL_PROJECT_ID?.trim() && process.env.INFISICAL_TOKEN?.trim()
+      ),
+      githubConfigured: Boolean(
+        process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim()
+      ),
+      cloudflareConfigured: Boolean(
+        process.env.CLOUDFLARE_API_TOKEN?.trim() && process.env.CLOUDFLARE_ACCOUNT_ID?.trim()
+      ),
+      renderConfigured: Boolean(process.env.RENDER_API_KEY?.trim()),
+      grafanaConfigured: Boolean(process.env.GRAFANA_URL?.trim()),
+      stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
+    };
 
     res.json({
+      checkedAt: new Date().toISOString(),
+      provenance: 'live-gateway',
       summary: {
         totalUsers: customers.length,
         activeCustomers,
@@ -192,14 +234,14 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
         totalMrr,
         gatewayRpm: traffic.rpm,
         totalRequestsObserved: traffic.totalRequests,
-        avgLatencyMs: (healthSnap as { summary: { avgLatencyMs: number } } | null)?.summary.avgLatencyMs ?? traffic.avgLatencyMs,
+        avgLatencyMs: snap?.summary?.avgLatencyMs ?? traffic.avgLatencyMs,
         errorRatePercent: traffic.errorRatePercent,
-        healthyServices: (healthSnap as { summary: { healthy: number } } | null)?.summary.healthy ?? 0,
+        healthyServices: snap?.summary?.healthy ?? 0,
         unhealthyServices:
-          ((healthSnap as { summary: { degraded: number } } | null)?.summary.degraded ?? 0) +
-          ((healthSnap as { summary: { critical: number } } | null)?.summary.critical ?? 0) +
-          ((healthSnap as { summary: { unreachable: number } } | null)?.summary.unreachable ?? 0),
-        totalServices: (healthSnap as { summary: { total: number } } | null)?.summary.total ?? 0,
+          (snap?.summary?.degraded ?? 0) +
+          (snap?.summary?.critical ?? 0) +
+          (snap?.summary?.unreachable ?? 0),
+        totalServices: snap?.summary?.total ?? 0,
         blockedIpCount: ctx.blockedIps.length,
         auditCount: ctx.auditRecords.length,
         hostCpuPercent: host.cpuPercent,
@@ -207,8 +249,19 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
         hostProcessRssMb: host.processRssMb,
         uptimeSec: host.uptimeSec,
       },
+      incidents,
+      incidentsByService,
+      services: Array.isArray(snap?.services)
+        ? snap.services.map((s) => ({
+            id: s.id,
+            name: s.displayName || s.name,
+            status: s.status,
+            latencyMs: s.latencyMs,
+          }))
+        : [],
+      integrations,
       trafficHistory: traffic.history,
-      hostHistory: (healthSnap as { hostHistory: unknown[] } | null)?.hostHistory || [],
+      hostHistory: snap?.hostHistory || [],
       featureFlags: ctx.runtimeFeatureFlags,
       platformConfig: ctx.platformConfig,
     });

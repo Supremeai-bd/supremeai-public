@@ -1,5 +1,7 @@
 import type { Express, Request, Response } from 'express';
 import { getRealGatewayTrafficSummary } from '../../mcpHealthCollector';
+import { registerAdminIncidentRoutes } from './incidents';
+import { registerAdminDbGovernanceRoutes } from './dbGovernance';
 
 /**
  * Admin System — schema parity + LLM gateway + GitHub pipeline
@@ -32,6 +34,8 @@ export interface AdminSystemContext {
 }
 
 export function registerAdminSystemRoutes(app: Express, ctx: AdminSystemContext): void {
+  registerAdminIncidentRoutes(app, ctx);
+  registerAdminDbGovernanceRoutes(app, ctx);
   let schemaParityTables = [
     {
       id: 'tbl_01',

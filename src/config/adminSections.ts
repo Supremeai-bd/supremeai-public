@@ -77,9 +77,15 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
         sectionId: 'services',
       },
       {
+        tabId: 'incidents',
+        label: 'Incidents',
+        subtitle: 'Open, acknowledge, mitigate & resolve lifecycle',
+        sectionId: 'services',
+      },
+      {
         tabId: 'alerts',
         label: 'Alerts & Telegram Ops',
-        subtitle: 'Alert channels, incidents & Telegram bot ops',
+        subtitle: 'Alert channels, events & Telegram bot ops',
         sectionId: 'services',
       },
       {
@@ -323,11 +329,12 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       {
         id: 'mcp-tower',
         label: 'MCP Tower',
-        dataListLabel: 'Tower nodes, MCP tools & model registry',
+        dataListLabel: 'Tower nodes, MCP tools, model registry & tenant quotas',
         subViews: [
           { id: 'mesh', label: 'Service Mesh' },
           { id: 'tools', label: 'MCP Tools' },
           { id: 'models', label: 'Model Registry' },
+          { id: 'tenants', label: 'Tenants & Quotas' },
         ],
       },
       {
@@ -336,9 +343,14 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         dataListLabel: 'Service dependency & integration graph',
       },
       {
+        id: 'incidents',
+        label: 'Incidents',
+        dataListLabel: 'Incident lifecycle (Open, Acknowledged, Mitigated, Resolved) & severity tracking',
+      },
+      {
         id: 'alerts',
         label: 'Alerts',
-        dataListLabel: 'Alert channels & open incident events',
+        dataListLabel: 'Alert channels & open alert events',
       },
     ],
   },
@@ -392,10 +404,11 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       {
         id: 'provider-keys',
         label: 'Provider Keys',
-        dataListLabel: 'API keys, failover priority & vault latency',
+        dataListLabel: 'API keys, failover priority, vault latency & community pool',
         subViews: [
           { id: 'providers', label: 'Provider Keys' },
           { id: 'infisical', label: 'Infisical Vault' },
+          { id: 'community', label: 'Community Pool' },
         ],
       },
       {

@@ -19,6 +19,7 @@ import {
   Lightbulb,
   Crown,
   ShoppingCart,
+  X,
 } from 'lucide-react';
 import {
   POOL_PROVIDER_MANIFESTS,
@@ -84,7 +85,7 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
   onBuyPackage,
 }) => {
   const [showAdvanced, setShowAdvanced] = useState(advancedOpen);
-  const [boostMode, setBoostMode] = useState<'all' | 'free' | 'paid'>('all');
+  const [boostMode, setBoostMode] = useState<'free' | 'paid'>('free');
   const { lang } = useI18n();
   const bn = lang === 'bn';
   const L = (bnText: string, enText: string) => (bn ? bnText : enText);
@@ -101,6 +102,7 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [tipsProviderId, setTipsProviderId] = useState<string | null>(null);
+  const [tipsModalOpen, setTipsModalOpen] = useState(false);
 
   // বাংলা মন্তব্য: Part 2 — প্যাকেজ DB থেকে (অ্যাডমিন যোগ/এডিট/মুছে ফেলেন), কোডে কিছু হার্ডকোড নেই।
   const [packages, setPackages] = useState<CreditPackage[] | null>(null);
@@ -143,6 +145,15 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
     const timer = window.setTimeout(() => setConfirmingId(null), 5000);
     return () => window.clearTimeout(timer);
   }, [confirmingId]);
+
+  useEffect(() => {
+    if (!tipsModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTipsModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tipsModalOpen]);
 
   const handleBuy = async (pkg: CreditPackage) => {
     if (!onBuyPackage) return;
@@ -276,8 +287,8 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
   const monthlyUsagePct = hasMonthlyQuota
     ? Math.min(100, Math.round((monthlyUsed / Math.max(1, monthlyLimit)) * 100))
     : 0;
-  const showFreeSection = boostMode === 'all' || boostMode === 'free';
-  const showPaidSection = boostMode === 'all' || boostMode === 'paid';
+  const showFreeSection = boostMode === 'free';
+  const showPaidSection = boostMode === 'paid';
 
   return (
     <div data-testid="boost-limit-view" className="max-w-4xl mx-auto p-4 sm:p-6 space-y-5 overflow-y-auto h-full">
@@ -364,7 +375,7 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
           </div>
         </div>
 
-        {/* Free Boost vs Paid Plans Quick Filter */}
+        {/* Free Boost vs Paid Plans Switcher (no redundant All tab) */}
         <div
           data-testid="boost-mode-switcher"
           role="tablist"
@@ -373,7 +384,6 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
         >
           {(
             [
-              { id: 'all', label: L('সব অপশন (ফ্রি + পেইড)', 'All Options (Free + Paid)') },
               { id: 'free', label: L('একদম ফ্রি বুস্ট', 'Totally Free Boost') },
               { id: 'paid', label: L('পেইড প্ল্যান ও ক্রেডিট', 'Paid Plans & Credits') },
             ] as const
@@ -604,10 +614,14 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
                   {PROVIDER_KEY_GUIDES[m.id] && (
                     <button
                       type="button"
-                      onClick={() => setTipsProviderId(m.id)}
-                      aria-pressed={tipsProvider?.id === m.id}
+                      data-testid={`boost-how-${m.id}`}
+                      onClick={() => {
+                        setTipsProviderId(m.id);
+                        setTipsModalOpen(true);
+                      }}
+                      aria-pressed={tipsModalOpen && tipsProvider?.id === m.id}
                       className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-1 rounded-lg cursor-pointer ${
-                        tipsProvider?.id === m.id
+                        tipsModalOpen && tipsProvider?.id === m.id
                           ? 'text-amber-700 dark:text-amber-300 bg-amber-500/15'
                           : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
                       }`}
@@ -630,44 +644,6 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
             );
           })}
         </div>
-
-        {/* Tips Card: বাছাই করা প্রোভাইডারের পেজে গিয়ে ঠিক কী কী করতে হবে */}
-        {tipsProvider && tipsGuide && (
-          <div
-            data-testid="boost-tips-card"
-            className="rounded-xl border border-amber-200 dark:border-amber-500/25 bg-amber-50/70 dark:bg-amber-500/10 p-3.5 space-y-2"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                <Lightbulb className="w-4 h-4 text-amber-500" />
-                {L(`টিপস: ${tipsProvider.name}-এর কী`, `Tips: getting a ${tipsProvider.name} key`)}
-              </div>
-              {tipsUrl && (
-                <a
-                  href={tipsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid="boost-tips-link"
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300 hover:underline"
-                >
-                  {L('কী-এর পেজ খুলুন', 'Open the key page')}
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
-            </div>
-            <ol className="list-decimal pl-5 space-y-0.5 text-xs text-slate-700 dark:text-slate-200">
-              {tipsGuide.steps.map((step, i) => (
-                <li key={i}>{bn ? step.bn : step.en}</li>
-              ))}
-            </ol>
-            {tipsGuide.keyPrefix && (
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {L('সঠিক কী শুরু হয়: ', 'A correct key starts with: ')}
-                <code className="font-mono">{tipsGuide.keyPrefix}</code>
-              </p>
-            )}
-          </div>
-        )}
       </section>
 
       {/* ৪. আমার যোগ করা কী */}
@@ -869,6 +845,96 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
             <div className="border-t border-slate-200 dark:border-slate-800">{advanced}</div>
           )}
         </section>
+      )}
+
+      {/* How? Guide Popup Modal — প্রোভাইডার কার্ড থেকে স্ক্রল না করেই পপআপে নির্দেশনা */}
+      {tipsModalOpen && tipsProvider && tipsGuide && (
+        <div
+          data-testid="boost-tips-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label={L(
+            `টিপস: ${tipsProvider.name}-এর কী`,
+            `Tips: getting a ${tipsProvider.name} key`
+          )}
+          onClick={() => setTipsModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+        >
+          <div
+            data-testid="boost-tips-card"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-amber-300/60 dark:border-amber-500/35 bg-white dark:bg-slate-900 shadow-2xl p-5 space-y-3.5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="text-2xl leading-none" aria-hidden="true">
+                  {tipsProvider.logo}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Lightbulb className="w-4 h-4 text-amber-500 shrink-0" />
+                    <span className="truncate">
+                      {L(
+                        `টিপস: ${tipsProvider.name}-এর কী`,
+                        `Tips: getting a ${tipsProvider.name} key`
+                      )}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {tipsProvider.badge} · +{formatTokens(tipsProvider.bonusTokensPerDay)}/
+                    {L('দিন', 'day')}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="boost-tips-close"
+                aria-label={L('বন্ধ করুন', 'Close')}
+                onClick={() => setTipsModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <ol className="list-decimal pl-5 space-y-1.5 text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+              {tipsGuide.steps.map((step, i) => (
+                <li key={i}>{bn ? step.bn : step.en}</li>
+              ))}
+            </ol>
+
+            {tipsGuide.keyPrefix && (
+              <div className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
+                {L('সঠিক কী শুরু হয়: ', 'A correct key starts with: ')}
+                <code className="font-mono font-semibold text-amber-700 dark:text-amber-300">
+                  {tipsGuide.keyPrefix}
+                </code>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setTipsModalOpen(false)}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                {L('বন্ধ করুন', 'Close')}
+              </button>
+              {tipsUrl && (
+                <a
+                  href={tipsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="boost-tips-link"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl theme-btn-primary text-xs font-semibold"
+                >
+                  {L('কী-এর পেজ খুলুন', 'Open the key page')}
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

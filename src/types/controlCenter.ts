@@ -6,8 +6,56 @@ export type DataProvenance =
 export interface SafetyGateContext {
   dryRun?: boolean;
   approvalToken?: string;
+  stepUpToken?: string;
+  operatorReason?: string;
   idempotencyKey?: string;
   actor?: string;
+}
+
+export type AdminStepUpMethod = 'totp' | 'passkey';
+
+export interface AdminStepUpSession {
+  token: string;
+  actor: string;
+  method: AdminStepUpMethod;
+  issuedAt: string;
+  expiresAt: string;
+  ttlSeconds: number;
+}
+
+export interface TopologyActionRequest {
+  nodeId: string;
+  nodeLabel?: string;
+  actionId: import('../shared/topologyActions').TopologyActionId;
+  reason?: string;
+  targetUrl?: string;
+  actor?: string;
+}
+
+export interface TopologyNodeAuditEvent {
+  id: string;
+  nodeId: string;
+  actionId: import('../shared/topologyActions').TopologyActionId;
+  risk: import('../shared/topologyActions').TopologyActionRisk;
+  outcome: 'executed' | 'queued' | 'failed';
+  actor: string;
+  reason?: string;
+  message: string;
+  latencyMs?: number;
+  createdAt: string;
+}
+
+export interface TopologyActionResponse {
+  success: boolean;
+  outcome: 'executed' | 'queued' | 'failed';
+  mode: import('../shared/topologyActions').TopologyActionMode;
+  nodeId: string;
+  actionId: import('../shared/topologyActions').TopologyActionId;
+  message: string;
+  latencyMs?: number;
+  httpStatus?: number;
+  probeStatus?: 'healthy' | 'degraded' | 'offline';
+  event: TopologyNodeAuditEvent;
 }
 
 export interface TruthMatrixDimension {

@@ -35,6 +35,10 @@ import {
 import { DataSourceBadge, type DataSourceKind } from '../common/DataSourceBadge';
 import { AdminChartTooltip } from './AdminChartTooltip';
 import { StackedProportionBar } from './AdminDataVizPrimitives';
+import {
+  GroupRadialConstellationMap,
+  type GroupRadialSubNode,
+} from './graph/GroupRadialConstellationMap';
 import type { AdminAreaStatus } from '../../utils/adminHealthSummary';
 
 /**
@@ -59,7 +63,7 @@ const GROUP_ON_DEMAND_DOMAINS: Record<AdminPrimaryGroupId, readonly OnDemandDoma
 const STATUS_DOT: Record<AdminAreaStatus, string> = {
   ok: 'bg-emerald-500',
   warning: 'bg-amber-500',
-  critical: 'bg-rose-500',
+  critical: 'bg-red-500',
   unknown: 'bg-slate-400',
 };
 
@@ -157,7 +161,7 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
           id: svc.id,
           label: (svc.displayName || svc.name).slice(0, 16),
           value: Math.max(1, svc.latencyMs || 0),
-          fill: status === 'ok' ? '#10b981' : status === 'warning' ? '#f59e0b' : '#f43f5e',
+          fill: status === 'ok' ? '#10b981' : status === 'warning' ? '#f59e0b' : '#ef4444',
           inspectEntity: entity,
         };
       });
@@ -201,7 +205,7 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
           id: tier,
           label: tier,
           value: tierMrr > 0 ? tierMrr : list.length,
-          fill: tier === 'Enterprise' ? '#6366f1' : tier === 'Team' ? '#3b82f6' : tier === 'Pro' ? '#10b981' : '#94a3b8',
+          fill: tier === 'Enterprise' ? '#a78bfa' : tier === 'Team' ? '#38bdf8' : tier === 'Pro' ? '#10b981' : '#64748b',
           inspectEntity: topCust
             ? {
                 entityType: 'customer',
@@ -293,7 +297,7 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
           id: r.id,
           label: r.displayName.slice(0, 16),
           value: Math.max(1, r.currentLatencyMs || r.requestsPerMin || 1),
-          fill: status === 'ok' ? '#3b82f6' : status === 'warning' ? '#f59e0b' : '#f43f5e',
+          fill: status === 'ok' ? '#38bdf8' : status === 'warning' ? '#f59e0b' : '#ef4444',
           inspectEntity: {
             entityType: 'llm-route',
             id: r.id,
@@ -370,12 +374,12 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
         value: list.length,
         fill:
           sev === 'critical'
-            ? '#f43f5e'
+            ? '#ef4444'
             : sev === 'high'
               ? '#f97316'
               : sev === 'medium'
                 ? '#f59e0b'
-                : '#3b82f6',
+                : '#38bdf8',
         inspectEntity: top
           ? {
               entityType: 'security-event',
@@ -574,6 +578,18 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
     };
   };
 
+  // বাংলা মন্তব্য: রাউন্ড-অর্ব কনস্টেলেশন ম্যাপের জন্য প্রতিটি সাব-ট্যাবের লাইভ ডেটা তৈরি করা হচ্ছে।
+  const radialSubNodes: GroupRadialSubNode[] = group.childTabs.map((child) => {
+    const live = getLiveTileSummary(child.tabId, child.sectionId);
+    return {
+      tabId: child.tabId,
+      label: child.label,
+      value: live.value,
+      caption: live.caption || child.subtitle,
+      status: live.status,
+    };
+  });
+
   return (
     <div
       data-testid={`admin-group-hub-${group.id}`}
@@ -675,6 +691,17 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
             )}
           </div>
         </div>
+
+        {/* Round-Orb Radial Constellation & Obsidian/Cyan Interactive Minimap */}
+        <GroupRadialConstellationMap
+          groupId={group.id}
+          groupLabel={group.label}
+          groupSummary={group.summary}
+          subNodes={radialSubNodes}
+          entities={quickEntities}
+          onOpenSubTab={(tabId) => handleOpenSubView(tabId)}
+          onInspectEntity={openInspector}
+        />
 
         {/* Upper Section: Group Recharts Visualization + Live Quick-Inspect List */}
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] gap-4">
@@ -824,7 +851,7 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
                 <div
                   key={child.tabId}
                   data-testid={`group-subtile-${child.tabId}`}
-                  className="rounded-xl border theme-admin-card hover:border-[var(--theme-accent)] p-3.5 flex flex-col justify-between gap-3 transition-colors"
+                  className="rounded-xl border theme-admin-card hover:border-sky-500/60 p-3.5 flex flex-col justify-between gap-3 transition-colors"
                 >
                   <button
                     type="button"

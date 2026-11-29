@@ -35,6 +35,50 @@ import { env } from '../config/env';
 import { ensureFederationFresh, getFederationData, unwrapCollection } from './federationBridge';
 import { logger } from '../utils/logger';
 
+export interface AdminOverviewResponse {
+  checkedAt?: string;
+  source?: string;
+  provenance?: string;
+  summary: Record<string, number | undefined>;
+  incidents?: {
+    total: number;
+    open: number;
+    acknowledged: number;
+    mitigated: number;
+    resolved: number;
+    criticalOpen: number;
+  };
+  connections?: Array<{
+    id: string;
+    name: string;
+    status: 'connected' | 'missing' | 'error';
+    detail: string;
+    targetTab: string;
+  }>;
+  deployments?: Array<{
+    id: string;
+    provider: string;
+    service: string;
+    deployedAt: string | null;
+    status: string;
+    commit: string | null;
+  }>;
+  grafana?: {
+    configured: boolean;
+    status: 'connected' | 'missing' | 'error';
+    detail: string;
+  };
+  integrations?: Record<string, boolean>;
+  services?: Array<{
+    id?: string;
+    name?: string;
+    status?: string;
+    latencyMs?: number;
+  }>;
+  incidentsByService?: Record<string, { total: number; open: number; critical: number }>;
+  featureFlags: Record<string, boolean>;
+}
+
 export const adminService = {
   /**
    * Platform policy is owned by the `platform-config` federation source, so a
@@ -74,17 +118,17 @@ export const adminService = {
     return res.modelPolicies;
   },
 
-  async fetchOverview() {
+  async fetchOverview(): Promise<AdminOverviewResponse> {
     if (env.isMockEnabled) {
       return {
-        summary: INITIAL_ADMIN_METRICS,
-        featureFlags: INITIAL_FEATURE_FLAGS.reduce(
+        summary: INITIAL_ADMIN_METRICS as unknown as Record<string, number | undefined>,
+        featureFlags: INITIAL_FEATURE_FLAGS.reduce<Record<string, boolean>>(
           (acc, f) => ({ ...acc, [f.key]: f.enabled }),
           {}
         ),
       };
     }
-    return apiClient.get('/api/admin/overview');
+    return apiClient.get<AdminOverviewResponse>('/api/admin/overview');
   },
 
   mapTowerService(raw: Record<string, unknown>): McpTowerService {

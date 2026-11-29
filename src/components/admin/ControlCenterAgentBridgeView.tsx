@@ -6,8 +6,9 @@ import { toast } from '../../stores/useToastStore';
 import { ControlCenterSafetyBar } from './ControlCenterSafetyGateModal';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useControlCenterDomainSource } from '../../hooks/useControlCenterDomainSource';
+import { AgentLeasesAndSlotsPanel } from './governance/AgentLeasesAndSlotsPanel';
 
-type SubTab = 'agents' | 'bridge' | 'healer';
+type SubTab = 'agents' | 'bridge' | 'leases' | 'healer';
 
 export const ControlCenterAgentBridgeView: React.FC = () => {
   // বাংলা মন্তব্য: এক্সটার্নাল এজেন্ট/ব্রিজ ডেটা লাইভ সার্ভার থেকে এসেছে কি না।
@@ -88,6 +89,7 @@ export const ControlCenterAgentBridgeView: React.FC = () => {
       <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
         {[
           { id: 'bridge' as SubTab, label: 'Bridge Work Orders', icon: GitPullRequest },
+          { id: 'leases' as SubTab, label: 'Live Leases & Slots', icon: Clock },
           { id: 'agents' as SubTab, label: 'External Agent Registry', icon: Bot },
           { id: 'healer' as SubTab, label: 'Auto-Healer & Circuits', icon: Activity },
         ].map((tab) => {
@@ -226,6 +228,8 @@ export const ControlCenterAgentBridgeView: React.FC = () => {
           </table>
         </div>
       )}
+
+      {subTab === 'leases' && <AgentLeasesAndSlotsPanel />}
 
       {subTab === 'healer' && (
         <div className="border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 overflow-x-auto">

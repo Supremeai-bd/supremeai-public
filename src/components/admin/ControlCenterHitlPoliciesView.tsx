@@ -18,8 +18,9 @@ import { toast } from '../../stores/useToastStore';
 import { ControlCenterSafetyBar } from './ControlCenterSafetyGateModal';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useControlCenterDomainSource } from '../../hooks/useControlCenterDomainSource';
+import { RuntimeGuardrailsPanel } from './governance/RuntimeGuardrailsPanel';
 
-type SubTab = 'hitl' | 'dag' | 'policies' | 'takeover';
+type SubTab = 'hitl' | 'dag' | 'policies' | 'guardrails' | 'takeover';
 
 export const ControlCenterHitlPoliciesView: React.FC = () => {
   // বাংলা মন্তব্য: HITL কিউ লাইভ সার্ভার থেকে এসেছে কি না — ব্যাজ সত্য বলে।
@@ -139,6 +140,7 @@ export const ControlCenterHitlPoliciesView: React.FC = () => {
             { id: 'hitl' as SubTab, label: 'HITL Queue', icon: ShieldCheck },
             { id: 'dag' as SubTab, label: 'DAG Planner', icon: GitBranch },
             { id: 'policies' as SubTab, label: 'Execution Policies', icon: Sliders },
+            { id: 'guardrails' as SubTab, label: 'Runtime Guardrails', icon: AlertTriangle },
             { id: 'takeover' as SubTab, label: 'Session Takeover', icon: UserCheck },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -473,6 +475,7 @@ export const ControlCenterHitlPoliciesView: React.FC = () => {
           ))}
         </div>
       )}
+      {subTab === 'guardrails' && <RuntimeGuardrailsPanel />}
     </div>
   );
 };

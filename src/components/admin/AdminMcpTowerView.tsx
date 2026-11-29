@@ -19,6 +19,7 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { McpModelRegistryPanel } from './McpModelRegistryPanel';
+import { McpTenantsQuotasPanel } from './governance/McpTenantsQuotasPanel';
 import { McpTowerService } from '../../types';
 import { useControlCenterStore } from '../../stores/useControlCenterStore';
 import { useAuthStore } from '../../stores/useAuthStore';
@@ -56,9 +57,14 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
     useControlCenterStore();
   const authUser = useAuthStore((s) => s.authUser);
 
-  const [towerTab, setTowerTab] = useState<'mesh' | 'tools' | 'models'>(() => {
+  const [towerTab, setTowerTab] = useState<'mesh' | 'tools' | 'models' | 'tenants'>(() => {
     const requested = consumeAdminSubView('mcp-tower');
-    if (requested === 'tools' || requested === 'models' || requested === 'mesh') {
+    if (
+      requested === 'tools' ||
+      requested === 'models' ||
+      requested === 'mesh' ||
+      requested === 'tenants'
+    ) {
       return requested;
     }
     return 'mesh';
@@ -71,7 +77,8 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
         if (
           detail.subViewId === 'mesh' ||
           detail.subViewId === 'tools' ||
-          detail.subViewId === 'models'
+          detail.subViewId === 'models' ||
+          detail.subViewId === 'tenants'
         ) {
           setTowerTab(detail.subViewId);
         }
@@ -290,6 +297,19 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
                 <KeyRound className="w-3.5 h-3.5" />
                 <span>AI Model Registry</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setTowerTab('tenants')}
+                data-testid="mcp-tower-tab-tenants"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                  towerTab === 'tenants'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <Activity className="w-3.5 h-3.5" />
+                <span>Tenants &amp; Quotas</span>
+              </button>
             </div>
 
             <button
@@ -418,7 +438,11 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
         </div>
       </div>
 
-      {towerTab === 'models' ? (
+      {towerTab === 'tenants' ? (
+        <div className="flex-1 overflow-y-auto px-6 py-4">
+          <McpTenantsQuotasPanel />
+        </div>
+      ) : towerTab === 'models' ? (
         <McpModelRegistryPanel />
       ) : towerTab === 'tools' ? (
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">

@@ -18,6 +18,7 @@ import {
   type AdminSessionsState,
 } from '../../services/adminSessionService';
 import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
+import { WebAuthnPasskeysCard } from './governance/WebAuthnPasskeysCard';
 
 /**
  * বাংলা মন্তব্য: Admin → Users → Sessions।
@@ -248,6 +249,8 @@ export const AdminSessionsView: React.FC = () => {
           <p className="text-[11px] text-slate-500">{t.ssFootnote}</p>
         </>
       ) : null}
+
+      <WebAuthnPasskeysCard />
     </div>
   );
 };
