@@ -154,8 +154,6 @@ async function startServer() {
   mountApiOnExpress(app, {
     fetchGatewayJson: (p, t) => fetchGatewayJson(p, t),
     getPlatformConfig: () => ({ ...platformConfig, featureFlags: runtimeFeatureFlags }),
-    recordWebAudit: (actor, action, resource, details) =>
-      recordAudit(actor, action, resource, details),
   });
   app.use(express.json({ limit: '15mb' }));
 

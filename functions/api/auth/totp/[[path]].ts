@@ -1,4 +1,5 @@
 import {
+  extractNonGuestBearer,
   handleCorsPreflight,
   jsonEdgeResponse,
   onRequestViaEdgeGateway,
@@ -13,9 +14,7 @@ export async function onRequest(
   const { request, env } = context;
   if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
 
-  const authHeader = (request.headers.get('Authorization') || '').trim();
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!bearer || bearer.startsWith('tok_guest_') || bearer.startsWith('sk-supreme-guest')) {
+  if (!extractNonGuestBearer(request)) {
     return jsonEdgeResponse(
       { error: 'Authenticated administrator session is required for TOTP operations.' },
       401,

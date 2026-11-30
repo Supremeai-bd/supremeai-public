@@ -1,29 +1,12 @@
+import type {
+  TeamMember,
+  TeamRole,
+  TeamStatus,
+  TeamSummary,
+} from '../contracts/adminGatewayDtos';
 import { apiClient } from './apiClient';
 
-/** বাংলা মন্তব্য: Team & Access — edge `functions/_lib/adminTeam.ts`-এর সাথে একই আকার। */
-export type TeamRole = 'admin' | 'user';
-export type TeamStatus = 'active' | 'invited' | 'suspended';
-
-export interface TeamMember {
-  id: string;
-  email: string;
-  name: string;
-  role: TeamRole;
-  status: TeamStatus;
-  isOwner: boolean;
-  isSelf: boolean;
-  createdAt: string | null;
-  lastSignInAt: string | null;
-  provider: string;
-}
-
-export interface TeamSummary {
-  total: number;
-  admins: number;
-  users: number;
-  invited: number;
-  suspended: number;
-}
+export type { TeamMember, TeamRole, TeamStatus, TeamSummary };
 
 export const adminTeamService = {
   async list(): Promise<{ members: TeamMember[]; summary: TeamSummary }> {
