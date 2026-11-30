@@ -7,8 +7,8 @@ import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
 import { useAdminOnDemandStore } from '../../stores/useAdminOnDemandStore';
 import { useAdminStore } from '../../stores/useAdminStore';
 
-// বাংলা মন্তব্য: পুরোনো AdminCommandWall-এর স্থলাভিষিক্ত ৪-পিলার AdminGroupHubView
-// (Monitor, Users, AI, Govern)-এর রেন্ডারিং ও সাব-গ্রুপ ড্রিলডাউন যাচাই করে।
+// বাংলা মন্তব্য: ৪-পিলার AdminGroupHubView (Monitor, Users, AI, Govern)-এর
+// রেন্ডারিং, লাইভ স্টোর মেট্রিক্স ও সাব-গ্রুপ ড্রিলডাউন নেভিগেশন যাচাই করে।
 
 beforeEach(() => {
   useAdminOnDemandStore.setState({
@@ -25,7 +25,7 @@ afterEach(() => {
   useAdminInspectorStore.getState().closeInspector();
 });
 
-describe('AdminGroupHubView (4-Pillar successor to AdminCommandWall)', () => {
+describe('AdminGroupHubView (4-Pillar Primary Group Hubs)', () => {
   it('renders Monitor group hub and navigates to sub-group route on tile click', () => {
     const onNavigateTab = vi.fn();
     render(<AdminGroupHubView groupId="monitor" onNavigateTab={onNavigateTab} />);

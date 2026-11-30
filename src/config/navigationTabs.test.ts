@@ -10,7 +10,13 @@ import { ADMIN_ONLY_TABS, ROUTABLE_TABS, SUBVIEW_TITLES, isRoutableTab } from '.
  */
 
 const ROOT = join(__dirname, '..', '..');
-const appSource = readFileSync(join(ROOT, 'src', 'App.tsx'), 'utf8');
+// বাংলা মন্তব্য: App.tsx স্প্লিটের পর রুট চ্যাট শাখা App.tsx-এ এবং সাব-ভিউ শাখা AppSubviewRouter.tsx-এ থাকে।
+const appSource = [
+  join(ROOT, 'src', 'App.tsx'),
+  join(ROOT, 'src', 'components', 'app', 'AppSubviewRouter.tsx'),
+]
+  .map((p) => readFileSync(p, 'utf8'))
+  .join('\n');
 
 function collect(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
