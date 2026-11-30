@@ -100,13 +100,18 @@ export const AppGlobalModals: React.FC<AppGlobalModalsProps> = ({
             isAdminEligible={isAuthorizedAdmin}
             onClose={onCloseTwoFactorModal}
             onSuccess={(newTrustedUntil) => {
-              if (newTrustedUntil) {
-                localStorage.setItem('supremeai_trusted_browser_until', String(newTrustedUntil));
-                useAuthStore.setState({ trustedBrowserUntil: newTrustedUntil });
-              }
+              // বাংলা মন্তব্য: ২এফএ ট্রাস্ট টাইমস্ট্যাম্প কেবল মেমোরি স্টোরে রাখা হয়; ব্রাউজার localStorage-এ সংবেদনশীল ২এফএ ডেটা প্লেইনটেক্সটে সংরক্ষণ করা হয় না।
+              const nextTrustedUntil =
+                typeof newTrustedUntil === 'number' &&
+                Number.isFinite(newTrustedUntil) &&
+                newTrustedUntil > Date.now()
+                  ? Math.trunc(newTrustedUntil)
+                  : undefined;
               onCloseTwoFactorModal();
-              useAuthStore.setState({ currentRole: 'admin' });
-              localStorage.setItem('supremeai_studio_user_role', 'admin');
+              useAuthStore.setState({
+                ...(nextTrustedUntil !== undefined ? { trustedBrowserUntil: nextTrustedUntil } : {}),
+                currentRole: 'admin',
+              });
               onGrantAdminSession();
             }}
             userEmail={userEmail}
