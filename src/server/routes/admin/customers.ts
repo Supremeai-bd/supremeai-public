@@ -83,15 +83,27 @@ const fetchSupabaseLiveUsers = async (): Promise<ServerCustomerRecord[] | null> 
   const { url, key } = creds;
   const headers = { apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json' };
   try {
+    const safeSupabaseProbe = async (label: string, targetUrl: string): Promise<globalThis.Response | null> => {
+      try {
+        return await fetch(targetUrl, {
+          headers,
+          signal: AbortSignal.timeout(6500),
+        });
+      } catch (err: unknown) {
+        console.warn(
+          `[admin:customers] Supabase ${label} fetch failed:`,
+          err instanceof Error ? err.message : String(err)
+        );
+        return null;
+      }
+    };
+
     const [authRes, custRes] = await Promise.all([
-      fetch(`${url}/auth/v1/admin/users?per_page=100`, {
-        headers,
-        signal: AbortSignal.timeout(6500),
-      }).catch(() => null),
-      fetch(
-        `${url}/rest/v1/customers?select=id,name,email,tier,status,mrr,tokens_used,token_limit,connected_repos,joined_date,last_active,github_handle,region,is_developer_eligible&order=created_at.desc&limit=100`,
-        { headers, signal: AbortSignal.timeout(6500) }
-      ).catch(() => null),
+      safeSupabaseProbe('auth.users', `${url}/auth/v1/admin/users?per_page=100`),
+      safeSupabaseProbe(
+        'public.customers',
+        `${url}/rest/v1/customers?select=id,name,email,tier,status,mrr,tokens_used,token_limit,connected_repos,joined_date,last_active,github_handle,region,is_developer_eligible&order=created_at.desc&limit=100`
+      ),
     ]);
     if (!authRes?.ok && !custRes?.ok) return null;
 

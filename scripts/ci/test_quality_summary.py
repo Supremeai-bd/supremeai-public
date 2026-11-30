@@ -34,10 +34,31 @@ class QualitySummaryTest(unittest.TestCase):
         self.assertIn("y \\| undefined", md)  # pipes escaped for the table
 
     def test_tsc_errors_parsed(self):
-        log = "src/x.ts(12,5): error TS2322: Type 'a' is not assignable.\nnoise\n"
+        log = (
+            "src/x.ts(12,5): error TS2322: Type 'a' is not assignable.\n"
+            "error TS5058: The specified path does not exist: 'tsconfig.missing.json'.\n"
+            "noise\n"
+        )
         found = qs.parse_tsc(log)
+        self.assertEqual(len(found), 2)
         self.assertEqual(found[0]["rule"], "TS2322")
         self.assertEqual(found[0]["line"], 12)
+        self.assertEqual(found[1]["rule"], "TS5058")
+        self.assertEqual(found[1]["file"], "tsconfig.json")
+
+    def test_empty_eslint_report_and_high_audit_cve_block(self):
+        with tempfile.TemporaryDirectory() as d:
+            rep = Path(d, "eslint.json")
+            audit = Path(d, "audit.json")
+            summary = Path(d, "summary.md")
+            rep.write_text("")
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}), mock.patch("sys.stdout"):
+                self.assertEqual(qs.main(["eslint", str(rep)]), 1)
+
+            rep.write_text("[]")
+            audit.write_text(json.dumps({"metadata": {"vulnerabilities": {"critical": 0, "high": 1}}}))
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}), mock.patch("sys.stdout"):
+                self.assertEqual(qs.main(["eslint", str(rep), "--audit", str(audit)]), 1)
 
     def test_annotations_errors_first_and_capped(self):
         findings = qs.parse_eslint(ESLINT, "/repo")

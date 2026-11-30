@@ -15,6 +15,8 @@
  * vscode মডিউল ইমপোর্ট নেই, তাই tsx দিয়ে সরাসরি টেস্ট করা যায়।
  */
 
+import { warnVsix } from './diagLog';
+
 export interface GatewayAuthOptions {
   gatewayUrl: string;
   apiKey?: string | null;
@@ -92,7 +94,8 @@ export async function getGuestToken(
       const ttlSeconds = Math.max(60, Number(data?.expires_in) || 3600);
       cachedGuest = { base, token, expiresAt: Date.now() + ttlSeconds * 1000 };
       return token;
-    } catch {
+    } catch (err: unknown) {
+      warnVsix('gateway-auth', `Guest token minting failed against ${base}`, err);
       return null;
     } finally {
       inFlight = null;

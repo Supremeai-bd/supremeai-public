@@ -5,6 +5,7 @@ import { creditPackageService, type CreditPackage } from '../services/creditPack
 import { adminBackupService, type BackupState } from '../services/adminBackupService';
 import { adminAlertService, type AlertsState } from '../services/adminAlertService';
 import { logger } from '../utils/logger';
+import { logSettledRejections } from '../utils/settledDiagnostics';
 
 /**
  * বাংলা মন্তব্য: $0 ফ্রি-টিয়ার API বাজেট সুরক্ষিত রেখে অন-ডিমান্ড ও SWR (৩ মিনিট TTL) ক্যাশ।
@@ -116,6 +117,7 @@ export const useAdminOnDemandStore = create<AdminOnDemandState>((set, get) => ({
 
   ensureGroupDomains: async (domains, options) => {
     const { ensureDomain } = get();
-    await Promise.allSettled(domains.map((d) => ensureDomain(d, options)));
+    const settled = await Promise.allSettled(domains.map((d) => ensureDomain(d, options)));
+    logSettledRejections('useAdminOnDemandStore.ensureGroupDomains', settled);
   },
 }));

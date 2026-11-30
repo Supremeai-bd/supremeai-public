@@ -139,7 +139,11 @@ export async function relayPagesToEdgeGateway(
       statusText: up.statusText,
       headers,
     });
-  } catch {
+  } catch (err: unknown) {
+    console.warn(
+      '[edge:relay] Edge gateway relay failed:',
+      err instanceof Error ? err.message : String(err)
+    );
     return jsonEdgeResponse({ error: 'Edge gateway unreachable.' }, 502, request, undefined, env);
   }
 }
@@ -172,9 +176,18 @@ export async function relayUuidSessionViaEdgeGateway(
   },
   unauthenticatedError = 'Sign in required.'
 ): Promise<Response> {
-  const session = await deps
-    .verify(request)
-    .catch(() => ({ valid: false, isGuest: false }) as UpstreamSessionVerification);
+  const session = await deps.verify(request).catch((err: unknown) => {
+    console.warn(
+      '[edge:session] Session verifier threw unexpectedly:',
+      err instanceof Error ? err.message : String(err)
+    );
+    return {
+      valid: false,
+      isGuest: false,
+      status: 503,
+      unavailable: true,
+    } as UpstreamSessionVerification;
+  });
   if (session.unavailable) {
     return jsonEdgeResponse(
       { error: 'Session verification is temporarily unavailable.' },
@@ -619,8 +632,11 @@ export async function mintOrExtractAuthHeaders(
           out['X-SupremeAI-Key'] = token;
         }
       }
-    } catch {
-      // Proceed cleanly without guest token
+    } catch (err: unknown) {
+      console.warn(
+        '[edge:auth] Guest token minting failed; proceeding unauthenticated:',
+        err instanceof Error ? err.message : String(err)
+      );
     }
   }
 
@@ -731,7 +747,11 @@ async function queryUpstreamAuthMe(
       isGuest,
       status: 200,
     };
-  } catch {
+  } catch (err: unknown) {
+    console.warn(
+      '[edge:session] Upstream /api/v1/auth/me probe failed:',
+      err instanceof Error ? err.message : String(err)
+    );
     return { valid: false, isGuest: false, status: 503, unavailable: true };
   }
 }
@@ -822,7 +842,11 @@ function parseMcpSseOrJson(raw: string): McpJsonRpcEnvelope | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    return JSON.parse(trimmed);
+    try {
+      return JSON.parse(trimmed) as McpJsonRpcEnvelope;
+    } catch {
+      return null;
+    }
   }
   const dataLines = trimmed
     .split(/\r?\n/)
@@ -899,7 +923,12 @@ export async function callMcpTowerRpc(
           body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
         },
         3000
-      ).catch(() => {});
+      ).catch((err: unknown) => {
+        console.warn(
+          '[edge:mcp] notifications/initialized handshake warning:',
+          err instanceof Error ? err.message : String(err)
+        );
+      });
 
       const rpcRes = await fetchWithTimeout(
         rpcUrl,
@@ -1209,9 +1238,13 @@ export async function authorizeAdminRequest(
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
 
-  const session = await verifyUpstreamSession(request, upstreamOrigin).catch(
-    () => ({ valid: false }) as UpstreamSessionVerification
-  );
+  const session = await verifyUpstreamSession(request, upstreamOrigin).catch((err: unknown) => {
+    console.warn(
+      '[edge:admin-auth] Upstream session check failed:',
+      err instanceof Error ? err.message : String(err)
+    );
+    return { valid: false, isGuest: false, unavailable: true } as UpstreamSessionVerification;
+  });
   const isAdmin = Boolean(
     session.valid &&
       ((session.email && authorizedAdmins.includes(session.email.toLowerCase())) ||

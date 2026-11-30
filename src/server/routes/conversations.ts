@@ -119,8 +119,17 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
     if (!res.ok)
       throw new Error(`Supabase ${method} ${pathAndQuery.split('?')[0]} -> HTTP ${res.status}`);
     if (res.status === 204) return null;
-    const text = await res.text();
-    return text ? JSON.parse(text) : null;
+    const text = (await res.text()).trim();
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch (err: unknown) {
+      console.warn(
+        `[conversations:rest] Non-JSON response for ${method} ${pathAndQuery.split('?')[0]}:`,
+        err instanceof Error ? err.message : String(err)
+      );
+      return null;
+    }
   };
 
   app.get('/api/v1/conversations', async (req: Request, res: Response) => {

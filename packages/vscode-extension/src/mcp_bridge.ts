@@ -3,6 +3,8 @@
  * Communicates via HTTPS/JSON-RPC to the live SupremeAI Control Tower endpoint.
  */
 
+import { warnVsix } from './diagLog';
+
 export const DEFAULT_LIVE_MCP_TOWER_URL = 'https://supremeai-mcp-tower-live.onrender.com/mcp';
 
 export interface FederationHealth {
@@ -135,7 +137,8 @@ export class McpBridge {
 
       const parsed = JSON.parse(rawText) as RunwayItem[];
       return Array.isArray(parsed) ? parsed : [];
-    } catch {
+    } catch (err: unknown) {
+      warnVsix('mcp-bridge', 'Failed to fetch runway status', err);
       return [];
     } finally {
       clearTimeout(timer);
@@ -276,7 +279,8 @@ export class McpBridge {
       if (data.error) return false;
       if (!data.result || data.result.isError) return false;
       return true;
-    } catch {
+    } catch (err: unknown) {
+      warnVsix('mcp-bridge', 'MCP tool health/telemetry call failed', err);
       return false;
     } finally {
       clearTimeout(timer);

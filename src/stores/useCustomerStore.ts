@@ -31,6 +31,7 @@ import { env } from '../config/env';
 import { PLAN_CATALOG } from '../config/plans';
 import { schedulePreferencesPatch } from '../services/userPreferencesSyncBus';
 import { logger } from '../utils/logger';
+import { logSettledRejections } from '../utils/settledDiagnostics';
 import { htmlLangFor, normalizeSupportedLanguage } from '../utils/appLanguage';
 
 const API_KEYS_KEY = 'supremeai_studio_api_keys';
@@ -747,7 +748,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
     },
 
     hydrateRemoteWorkspaceResources: async () => {
-      await Promise.allSettled([
+      const settled = await Promise.allSettled([
         get().fetchApiKeys(),
         get().fetchWebhooks(),
         get().fetchKnowledgeDocs(),
@@ -755,6 +756,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
         get().fetchTeamMembers(),
         get().fetchInvoices(),
       ]);
+      logSettledRejections('useCustomerStore.hydrateRemoteWorkspaceResources', settled);
     },
 
     resetAccountScopedData: () => {

@@ -26,6 +26,7 @@ import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { AdminTowerAuditPanel } from './AdminTowerAuditPanel';
 import { ADMIN_SUBVIEW_EVENT, consumeAdminSubView } from '../../config/adminSections';
+import { logger } from '../../utils/logger';
 
 interface AdminSystemAuditViewProps {
   auditRecords: SystemAuditRecord[];
@@ -87,54 +88,64 @@ export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ audi
 
   useEffect(() => {
     let active = true;
-    loadOverview().catch(() => {});
+    const controller = new AbortController();
 
-    fetch(resolveApiUrl('/api/health'))
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data) => {
-        if (!active) return;
-        setHealthStatus({
-          ok: true,
-          label: `200 OK (${data?.status || 'healthy'})`,
+    const loadAuditProbes = async () => {
+      void loadOverview().catch((err: unknown) => {
+        logger.debug('AdminSystemAuditView: loadOverview failed', err);
+      });
+
+      try {
+        const healthRes = await fetch(resolveApiUrl('/api/health'), {
+          signal: controller.signal,
         });
-      })
-      .catch(() => {
-        if (!active) return;
-        setHealthStatus({ ok: false, label: 'Health endpoint unreachable' });
-      });
-
-    adminService
-      .fetchGitHubRuns('Supremeai-bd/supremeai')
-      .then((res) => {
-        if (!active) return;
-        const latest = res?.runs?.[0];
-        if (latest) {
-          setBackendCiStatus(latest.conclusion || latest.status || 'Active');
-        } else {
-          setBackendCiStatus(res?.tokenConfigured ? 'No recent runs' : 'Token unconfigured');
+        if (!healthRes.ok) throw new Error(`HTTP ${healthRes.status}`);
+        const data = (await healthRes.json().catch(() => ({}))) as { status?: string };
+        if (active) {
+          setHealthStatus({
+            ok: true,
+            label: `200 OK (${data?.status || 'healthy'})`,
+          });
         }
-      })
-      .catch(() => {
-        if (active) setBackendCiStatus('Unavailable');
-      });
-
-    adminService
-      .fetchGitHubRuns('Supremeai-bd/supremeai-public')
-      .then((res) => {
-        if (!active) return;
-        const latest = res?.runs?.[0];
-        if (latest) {
-          setFrontendCiStatus(latest.conclusion || latest.status || 'Active');
-        } else {
-          setFrontendCiStatus(res?.tokenConfigured ? 'No recent runs' : 'Token unconfigured');
+      } catch (err: unknown) {
+        if (active && !controller.signal.aborted) {
+          logger.debug('AdminSystemAuditView: /api/health probe failed', err);
+          setHealthStatus({ ok: false, label: 'Health endpoint unreachable' });
         }
-      })
-      .catch(() => {
-        if (active) setFrontendCiStatus('Unavailable');
-      });
+      }
+
+      const resolveRepoStatus = async (
+        repo: string,
+        setter: React.Dispatch<React.SetStateAction<string>>
+      ) => {
+        try {
+          const res = await adminService.fetchGitHubRuns(repo);
+          if (!active) return;
+          const latest = res?.runs?.[0];
+          if (latest) {
+            setter(latest.conclusion || latest.status || 'Active');
+          } else {
+            setter(res?.tokenConfigured ? 'No recent runs' : 'Token unconfigured');
+          }
+        } catch (err: unknown) {
+          if (active) {
+            logger.debug(`AdminSystemAuditView: GitHub runs probe failed for ${repo}`, err);
+            setter('Unavailable');
+          }
+        }
+      };
+
+      await Promise.all([
+        resolveRepoStatus('Supremeai-bd/supremeai', setBackendCiStatus),
+        resolveRepoStatus('Supremeai-bd/supremeai-public', setFrontendCiStatus),
+      ]);
+    };
+
+    void loadAuditProbes();
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [loadOverview]);
 

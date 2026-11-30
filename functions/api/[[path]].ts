@@ -86,8 +86,11 @@ export async function onRequest(context: PagesContext): Promise<Response> {
           forwardedHeaders.set('X-SupremeAI-Key', minted);
         }
       }
-    } catch {
-      // Continue and let upstream handle response
+    } catch (err: unknown) {
+      console.warn(
+        '[edge:proxy] Guest session minting failed before chat forward:',
+        err instanceof Error ? err.message : String(err)
+      );
     }
   }
 
@@ -140,8 +143,11 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         ) {
           upstreamResponse = fallbackRes;
         }
-      } catch {
-        // Fallback fetch failed, retain original response
+      } catch (err: unknown) {
+        console.warn(
+          '[edge:proxy] Fallback upstream fetch failed; retaining primary response:',
+          err instanceof Error ? err.message : String(err)
+        );
       }
     }
 

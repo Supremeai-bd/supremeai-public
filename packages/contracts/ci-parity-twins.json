@@ -11,8 +11,8 @@
         "def create_source_cleanup_pr",
         "def sync_branch_name"
       ],
-      "sha256": "2746073c29a2773a4ff0acdaa19fce3d6c5b8de932ff0359d02287157527d527",
-      "normalized_lf_sha256": "2746073c29a2773a4ff0acdaa19fce3d6c5b8de932ff0359d02287157527d527"
+      "sha256": "7336795433df98ac1e374af4348a843b94c0cea46afc1b369b04c62dc70de852",
+      "normalized_lf_sha256": "7336795433df98ac1e374af4348a843b94c0cea46afc1b369b04c62dc70de852"
     },
     {
       "path": "scripts/ci/create_cross_repo_patch.py",

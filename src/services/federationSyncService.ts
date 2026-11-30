@@ -25,6 +25,7 @@ import {
   resolveFederationUrl,
 } from '../config/federationSources';
 import { PayloadSummary, summarizePayload } from '../utils/federationNormalize';
+import { logSettledRejections } from '../utils/settledDiagnostics';
 
 export type FederationSourceState =
   | 'idle'
@@ -458,7 +459,10 @@ export class FederationSyncEngine {
     const playable = this.sources.filter(
       (source) => this.snapshots.get(source.id)?.state !== 'paused'
     );
-    await Promise.allSettled(playable.map((source) => this.syncSource(source.id)));
+    const settled = await Promise.allSettled(
+      playable.map((source) => this.syncSource(source.id))
+    );
+    logSettledRejections('FederationSyncService.syncAll', settled);
     this.lastFullSyncAt = this.now();
   }
 

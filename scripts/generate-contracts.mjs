@@ -420,6 +420,10 @@ export * from './contracts/adminGatewayDtos';
   return { studioContractsSource, barrelSource, specSha };
 }
 
+function normalizeLf(text) {
+  return String(text).replace(/\r\n/g, '\n');
+}
+
 function main() {
   const checkOnly = process.argv.includes('--check');
   if (!existsSync(specPath)) {
@@ -427,21 +431,22 @@ function main() {
     process.exit(1);
   }
 
-  const rawSpecText = readFileSync(specPath, 'utf8');
+  // বাংলা মন্তব্য: Windows CRLF চেকআউটেও যেন একই SHA-256 ও `--check` ফলাফল পাওয়া যায় সেজন্য LF নরমালাইজ করা হচ্ছে।
+  const rawSpecText = normalizeLf(readFileSync(specPath, 'utf8'));
   const { studioContractsSource, barrelSource, specSha } = compileStudioContracts(rawSpecText);
 
   if (checkOnly) {
     const errors = [];
     if (!existsSync(generatedPath)) {
       errors.push('Missing generated file: src/generated/studioContracts.ts');
-    } else if (readFileSync(generatedPath, 'utf8') !== studioContractsSource) {
+    } else if (normalizeLf(readFileSync(generatedPath, 'utf8')) !== studioContractsSource) {
       errors.push(
         'Drift detected in src/generated/studioContracts.ts (do not edit manually; run `npm run contract:generate`).'
       );
     }
     if (!existsSync(barrelPath)) {
       errors.push('Missing generated contract barrel: src/contracts.ts');
-    } else if (readFileSync(barrelPath, 'utf8') !== barrelSource) {
+    } else if (normalizeLf(readFileSync(barrelPath, 'utf8')) !== barrelSource) {
       errors.push(
         'Drift detected in src/contracts.ts (do not edit manually; run `npm run contract:generate`).'
       );
