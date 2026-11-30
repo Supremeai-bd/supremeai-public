@@ -94,6 +94,19 @@ function buildGithubHeaders(): Record<string, string> {
   };
 }
 
+function resolveAllowedGithubRepo(rawRepo: unknown): { slug: string; baseUrl: string } {
+  if (typeof rawRepo === 'string' && rawRepo.trim().toLowerCase() === 'supremeai-bd/supremeai') {
+    return {
+      slug: 'Supremeai-bd/supremeai',
+      baseUrl: 'https://api.github.com/repos/Supremeai-bd/supremeai',
+    };
+  }
+  return {
+    slug: 'Supremeai-bd/supremeai-public',
+    baseUrl: 'https://api.github.com/repos/Supremeai-bd/supremeai-public',
+  };
+}
+
 async function tryDirectAdminDataFallback(
   req: ExpressRequest,
   res: ExpressResponse,
@@ -128,9 +141,9 @@ async function tryDirectAdminDataFallback(
   }
 
   if (path === '/api/admin/github/commits') {
-    const repoSlug = String(req.query.repo || 'Supremeai-bd/supremeai-public').trim();
+    const target = resolveAllowedGithubRepo(req.query.repo);
     const ghRes = await fetch(
-      `https://api.github.com/repos/${repoSlug}/commits?per_page=15`,
+      `${target.baseUrl}/commits?per_page=15`,
       { headers: buildGithubHeaders(), signal: AbortSignal.timeout(6000) }
     ).catch(() => null);
     if (!ghRes?.ok) return false;
@@ -147,14 +160,14 @@ async function tryDirectAdminDataFallback(
         htmlUrl: String(c.html_url || ''),
       };
     });
-    res.json({ configured: true, provenance: 'live-github', repo: repoSlug, commits });
+    res.json({ configured: true, provenance: 'live-github', repo: target.slug, commits });
     return true;
   }
 
   if (path === '/api/admin/github/actions') {
-    const repoSlug = String(req.query.repo || 'Supremeai-bd/supremeai-public').trim();
+    const target = resolveAllowedGithubRepo(req.query.repo);
     const ghRes = await fetch(
-      `https://api.github.com/repos/${repoSlug}/actions/runs?per_page=15`,
+      `${target.baseUrl}/actions/runs?per_page=15`,
       { headers: buildGithubHeaders(), signal: AbortSignal.timeout(6000) }
     ).catch(() => null);
     if (!ghRes?.ok) return false;
@@ -170,7 +183,7 @@ async function tryDirectAdminDataFallback(
       createdAt: String(r.created_at || ''),
       htmlUrl: String(r.html_url || ''),
     }));
-    res.json({ configured: true, provenance: 'live-github', repo: repoSlug, runs });
+    res.json({ configured: true, provenance: 'live-github', repo: target.slug, runs });
     return true;
   }
 
