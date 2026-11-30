@@ -2,7 +2,13 @@
 // বাংলা মন্তব্য: প্রোডাকশনে test-token bypass বন্ধ, cache bounded, এবং
 // origin/token/cookie context আলাদা থাকে; একই context শুধু TTL পর্যন্ত cache hit পায়।
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { authorizeAdminRequest, verifyUpstreamSession } from './edgeHelpers';
+import {
+  authorizeAdminRequest,
+  mintOrExtractAuthHeaders,
+  resolveUnifiedApiKey,
+  resolveUpstreamOrigin,
+  verifyUpstreamSession,
+} from './edgeHelpers';
 
 const UPSTREAM = 'https://upstream.example';
 
@@ -180,5 +186,32 @@ describe('authorizeAdminRequest (shared by admin, control-plane, mcp-tower)', ()
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('Unified-key & Core URL surface (P5)', () => {
+  it('prefers SUPREMEAI_CORE_URL over SUPREMEAI_BACKEND_URL', () => {
+    expect(
+      resolveUpstreamOrigin({
+        SUPREMEAI_CORE_URL: 'https://core.supremeai.bd/',
+        SUPREMEAI_BACKEND_URL: 'https://legacy.supremeai.bd/',
+      })
+    ).toBe('https://core.supremeai.bd');
+    expect(resolveUpstreamOrigin({ SUPREMEAI_BACKEND_URL: 'https://legacy.supremeai.bd/' })).toBe(
+      'https://legacy.supremeai.bd'
+    );
+  });
+
+  it('resolves SUPREMEAI_API_KEY and injects it when request carries no caller bearer', async () => {
+    expect(resolveUnifiedApiKey({ SUPREMEAI_API_KEY: '  sk-supreme-unified  ' })).toBe(
+      'sk-supreme-unified'
+    );
+    const headers = await mintOrExtractAuthHeaders(
+      new Request('https://edge.test/api/chat'),
+      'https://core.supremeai.bd',
+      { SUPREMEAI_API_KEY: 'sk-supreme-unified' }
+    );
+    expect(headers.Authorization).toBe('Bearer sk-supreme-unified');
+    expect(headers['X-SupremeAI-Key']).toBe('sk-supreme-unified');
   });
 });

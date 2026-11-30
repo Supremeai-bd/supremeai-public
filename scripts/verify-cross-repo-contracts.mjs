@@ -126,6 +126,39 @@ try {
   );
 }
 
+// 5c. Verify `webhook-ingest.schema.json`, CI parity twins (P3), and webhook reference verifier (P5)
+const webhookIngestSchema = readJson(
+  join(contractsDir, 'webhook-ingest.schema.json'),
+  'packages/contracts/webhook-ingest.schema.json'
+);
+if (
+  webhookIngestSchema &&
+  (webhookIngestSchema.type !== 'object' || !Array.isArray(webhookIngestSchema.required))
+) {
+  errors.push('webhook-ingest.schema.json must be a valid JSON Schema object.');
+}
+const ciTwinsManifest = readJson(
+  join(contractsDir, 'ci-parity-twins.json'),
+  'packages/contracts/ci-parity-twins.json'
+);
+if (ciTwinsManifest && !Array.isArray(ciTwinsManifest.twins)) {
+  errors.push('ci-parity-twins.json must declare a `twins` array.');
+}
+try {
+  execFileSync('python3', [join(root, 'scripts/ci/verify_ci_parity_twins.py')], {
+    stdio: 'pipe',
+  });
+  execFileSync('python3', [join(root, 'examples/webhook-verification/verify.py'), '--self-test'], {
+    stdio: 'pipe',
+  });
+} catch (err) {
+  errors.push(
+    `CI twin parity or webhook verifier failed: ${
+      err instanceof Error ? err.message : String(err)
+    }`
+  );
+}
+
 // 6. Optional Cross-Repo `api-schemas/` parity check when private sibling checkout is present
 const privateSchemasDir =
   process.env.PRIVATE_API_SCHEMAS_DIR ||

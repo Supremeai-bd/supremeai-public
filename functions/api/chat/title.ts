@@ -62,7 +62,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
   try {
     const upstreamOrigin = resolveUpstreamOrigin(env);
-    const authHeaders = await mintOrExtractAuthHeaders(request, upstreamOrigin);
+    const authHeaders = await mintOrExtractAuthHeaders(request, upstreamOrigin, env);
     const llmTitle = await extractLlmCompletionText(
       upstreamOrigin,
       authHeaders,
