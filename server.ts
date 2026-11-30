@@ -154,8 +154,6 @@ async function startServer() {
   mountApiOnExpress(app, {
     fetchGatewayJson: (p, t) => fetchGatewayJson(p, t),
     getPlatformConfig: () => ({ ...platformConfig, featureFlags: runtimeFeatureFlags }),
-    recordWebAudit: (actor, action, resource, details) =>
-      recordAudit(actor, action, resource, details),
   });
   app.use(express.json({ limit: '15mb' }));
 
@@ -173,9 +171,7 @@ async function startServer() {
   );
   app.use('/api/mcp-tower', makeRateLimit(60_000, 30));
 
-  const GATEWAY_BASE = (
-    process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com'
-  ).replace(/\/$/, '');
+  const GATEWAY_BASE = (process.env.SUPREMEAI_CORE_URL?.trim() || process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com').replace(/\/$/, '');
   const fetchGatewayJson = createGatewayCatalogFetcher(GATEWAY_BASE);
 
   const mcpClusterServices = createMcpClusterServices();

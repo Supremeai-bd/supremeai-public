@@ -190,6 +190,28 @@ Open `http://localhost:3000`. On PowerShell, use `Copy-Item .env.example .env`. 
 
 Native development requires stable Rust and the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/). Android also requires the Android SDK/NDK and JDK 21. See [Monorepo Architecture](MONOREPO_ARCHITECTURE.md) for repository layout.
 
+## 🔐 Unified Key (`SUPREMEAI_API_KEY`) & Stealth Webhook Ingest
+
+SupremeAI uses a single unified server/gateway credential (`SUPREMEAI_API_KEY`) paired with `SUPREMEAI_CORE_URL` (or `SUPREMEAI_EDGE_GATEWAY_URL` on Cloudflare Pages) across server, CI, native Tauri, and inbound event producers. Never expose `SUPREMEAI_API_KEY` in browser `VITE_*` variables.
+
+### Inbound Event Contract (`POST /v1/webhooks/ingest`)
+
+External CI pipelines, deploy bots, and internal services can push structured operational events to `POST /v1/webhooks/ingest` validated against [`packages/contracts/webhook-ingest.schema.json`](packages/contracts/webhook-ingest.schema.json):
+
+- **Authentication**: `Authorization: Bearer $SUPREMEAI_API_KEY`
+- **Signature Verification (Fail-Closed)**: When `WEBHOOK_INGEST_SECRET` is configured, include `X-SupremeAI-Signature: sha256=<64-hex>` computed with HMAC-SHA256 over the **exact raw UTF-8 request bytes** (never a re-serialized JSON copy) and verified in constant time.
+- **Namespace & Idempotency**: Third-party producers declare dot/kebab events (`ci.failure`, `deploy.completed`, `mytool.build.finished`; the `supremeai.` prefix is reserved for the platform) and pass an optional `dedupeKey` for replay-safe retries within the server deduplication window.
+- **Stealth Consumption Contract**: Accepted events **never** fire noisy direct chat or channel push pings. Instead, they are persisted quietly in `alert_events` (`delivered=0`) for administrator audit (`/api/admin/alerts`) and condensed into the SupremeAI assistant's conversation context only when relevant to the user's active session.
+
+Run the zero-dependency reference verifier and producer demo locally:
+
+```bash
+python3 examples/webhook-verification/verify.py --self-test
+python3 examples/webhook-verification/ingest_demo.py --dry-run
+```
+
+See [`examples/webhook-verification/README.md`](examples/webhook-verification/README.md) for live dispatch examples.
+
 ## CI and releases
 
 [Unified CI & Release Pipeline](.github/workflows/unified-pipeline.yml) runs the Smart PR Guard, ESLint + TypeScript + server-budget + CodeQL security analysis, Vitest coverage + Cloudflare Pages Functions verification, VS Code extension (`.vsix`) build/tests, and (on release tags `v*` or manual `workflow_dispatch`) Windows NSIS/MSI installers and signed Tauri v2 Android APKs.

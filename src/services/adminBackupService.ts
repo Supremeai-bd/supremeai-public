@@ -1,36 +1,12 @@
+import type {
+  BackupArtifact,
+  BackupHealth,
+  BackupRun,
+  BackupState,
+} from '../contracts/adminGatewayDtos';
 import { apiClient } from './apiClient';
 
-/** বাংলা মন্তব্য: edge `functions/_lib/adminBackups.ts`-এর সাথে একই আকার। */
-export type BackupHealth = 'ok' | 'stale' | 'failing' | 'never' | 'not-deployed';
-
-export interface BackupArtifact {
-  id: number;
-  sizeBytes: number;
-  createdAt: string;
-  expiresAt: string | null;
-  runId: number | null;
-  commit: string | null;
-}
-
-export interface BackupRun {
-  id: number;
-  status: string;
-  conclusion: string | null;
-  event: string;
-  createdAt: string;
-  url: string;
-}
-
-export interface BackupState {
-  health: BackupHealth;
-  schedule: string;
-  retentionDays: number;
-  encryption: string;
-  lastRun: BackupRun | null;
-  lastSuccessAt: string | null;
-  backups: BackupArtifact[];
-  workflowUrl: string;
-}
+export type { BackupArtifact, BackupHealth, BackupRun, BackupState };
 
 const HEALTH: BackupHealth[] = ['ok', 'stale', 'failing', 'never', 'not-deployed'];
 

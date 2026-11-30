@@ -197,24 +197,7 @@ export interface UserAccountSettings {
   thinkingBudget?: number;
 }
 
-export interface CustomerRecord {
-  id: string;
-  name: string;
-  email: string;
-  tier: 'Free' | 'Pro' | 'Enterprise';
-  status: 'active' | 'past_due' | 'suspended';
-  mrr: number;
-  tokensUsed: number;
-  tokenLimit: number;
-  connectedRepos: number;
-  joinedDate: string;
-  lastActive: string;
-  githubHandle?: string;
-  region: string;
-  isDeveloperEligible?: boolean;
-  isAdminEligible?: boolean;
-  rbacRole?: 'admin' | 'super_admin' | 'developer' | 'user';
-}
+export type { CustomerRecord } from '../contracts';
 
 export interface McpServiceLog {
   id: string;

@@ -1,26 +1,23 @@
 import {
-  handleCorsPreflight,
+  extractNonGuestBearer,
+  guardEdgePostMethod,
   jsonEdgeResponse,
   onRequestViaEdgeGateway,
   type PagesContext,
 } from '../../_lib/edgeHelpers';
 
-/** W6 hard-cut — ক্যানোনিক্যাল উৎস: `supremeai-core-edge` (`POST /api/auth/verify-2fa`)। */
+/** W6 hard-cut — ক্যানোনিক্যাল উৎস: `supremeai-core-edge` (`/api/auth/verify-2fa`)। */
 export async function onRequest(
   context: PagesContext,
   fetchImpl: typeof fetch = fetch
 ): Promise<Response> {
   const { request, env } = context;
-  if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
-  if (request.method !== 'POST') {
-    return jsonEdgeResponse({ error: 'Method not allowed' }, 405, request, undefined, env);
-  }
+  const methodResponse = guardEdgePostMethod(request, env);
+  if (methodResponse) return methodResponse;
 
-  const rawAuth = (request.headers.get('Authorization') || '').trim();
-  const sessionTok = rawAuth.startsWith('Bearer ') ? rawAuth.slice(7).trim() : '';
-  if (!sessionTok || sessionTok.startsWith('tok_guest_') || sessionTok.startsWith('sk-supreme-guest')) {
+  if (!extractNonGuestBearer(request)) {
     return jsonEdgeResponse(
-      { success: false, verified: false, error: 'Authentication is required for 2FA verification.' },
+      { error: 'Authenticated user session is required before 2FA verification.' },
       401,
       request,
       undefined,
@@ -28,18 +25,14 @@ export async function onRequest(
     );
   }
 
-  const parsed = (await request
+  const body = (await request
     .clone()
     .json()
     .catch(() => ({}))) as { token?: unknown };
-  const otp = typeof parsed.token === 'string' ? parsed.token.trim() : '';
-  if (!/^\d{6}$/.test(otp)) {
+  const token = typeof body.token === 'string' ? body.token.trim() : '';
+  if (!/^\d{6}$/.test(token)) {
     return jsonEdgeResponse(
-      {
-        success: false,
-        error: 'Invalid request body: token — Enter the 6-digit code from your authenticator app.',
-        issues: [{ path: 'token', message: 'Enter the 6-digit code from your authenticator app.' }],
-      },
+      { success: false, error: 'Token must be a 6-digit code.' },
       400,
       request,
       undefined,

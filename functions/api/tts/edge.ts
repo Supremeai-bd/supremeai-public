@@ -117,24 +117,28 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function concatBytes(parts: Uint8Array[]): Uint8Array {
-  const total = parts.reduce((sum, p) => sum + p.byteLength, 0);
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) {
-    merged.set(part, offset);
-    offset += part.byteLength;
+const XML_ENTITY_TABLE: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+};
+
+function concatBytes(chunks: Uint8Array[]): Uint8Array {
+  let length = 0;
+  for (let i = 0; i < chunks.length; i++) length += chunks[i].byteLength;
+  const output = new Uint8Array(length);
+  let cursor = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    output.set(chunks[i], cursor);
+    cursor += chunks[i].byteLength;
   }
-  return merged;
+  return output;
 }
 
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+function escapeXml(input: string): string {
+  return input.replace(/[&<>"']/g, (ch) => XML_ENTITY_TABLE[ch] ?? ch);
 }
 
 function applyCorsHeaders(headers: Headers, requestOrigin: string): void {

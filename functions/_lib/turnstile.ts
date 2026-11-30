@@ -22,32 +22,24 @@ const CAPTCHA_PROTECTED_PATHS = new Set([
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+const EMBEDDED_ORIGIN_PROTOCOLS = new Set(['tauri:', 'vscode-webview:', 'capacitor:', 'ionic:']);
+
 export function isCaptchaProtectedAuthRoute(method: string, pathname: string): boolean {
-  if (method.toUpperCase() !== 'POST') return false;
-  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
-  return CAPTCHA_PROTECTED_PATHS.has(normalized);
+  if (method.trim().toUpperCase() !== 'POST') return false;
+  return CAPTCHA_PROTECTED_PATHS.has(pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname);
 }
 
 /** True for the Origin values sent by the desktop, mobile and VS Code shells. */
 export function isEmbeddedClientOrigin(origin: string | null | undefined): boolean {
   if (!origin) return false;
-  let parsed: URL;
   try {
-    parsed = new URL(origin);
+    const { protocol, hostname } = new URL(origin);
+    if (EMBEDDED_ORIGIN_PROTOCOLS.has(protocol.toLowerCase())) return true;
+    const lowerHost = hostname.toLowerCase();
+    return lowerHost === 'tauri.localhost' || lowerHost.endsWith('.tauri.localhost');
   } catch {
     return false;
   }
-  const protocol = parsed.protocol.toLowerCase();
-  if (
-    protocol === 'tauri:' ||
-    protocol === 'vscode-webview:' ||
-    protocol === 'capacitor:' ||
-    protocol === 'ionic:'
-  ) {
-    return true;
-  }
-  const hostname = parsed.hostname.toLowerCase();
-  return hostname === 'tauri.localhost' || hostname.endsWith('.tauri.localhost');
 }
 
 export async function verifyTurnstileToken(
