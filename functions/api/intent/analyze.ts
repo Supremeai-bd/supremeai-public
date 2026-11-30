@@ -2,7 +2,7 @@ import {
   PagesContext,
   extractLlmCompletionText,
   fetchWithTimeout,
-  handleCorsPreflight,
+  guardEdgePostMethod,
   jsonEdgeResponse,
   mintOrExtractAuthHeaders,
   resolveUpstreamOrigin,
@@ -128,10 +128,8 @@ function parseIntentJson(raw: string): Record<string, unknown> | null {
 
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
-  if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
-  if (request.method !== 'POST') {
-    return jsonEdgeResponse({ error: 'Method not allowed' }, 405, request, undefined, env);
-  }
+  const methodResponse = guardEdgePostMethod(request, env);
+  if (methodResponse) return methodResponse;
 
   const body = (await request.json().catch(() => ({}))) as {
     prompt?: unknown;
