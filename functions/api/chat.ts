@@ -1,6 +1,6 @@
 import {
   PagesContext,
-  handleCorsPreflight,
+  guardEdgePostMethod,
   jsonEdgeResponse,
   resolveUpstreamOrigin,
   mintOrExtractAuthHeaders,
@@ -50,10 +50,8 @@ function isChatMessage(value: unknown): value is ChatMessage {
 
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
-  if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
-  if (request.method !== 'POST') {
-    return jsonEdgeResponse({ error: 'Method not allowed' }, 405, request, undefined, env);
-  }
+  const methodResponse = guardEdgePostMethod(request, env);
+  if (methodResponse) return methodResponse;
 
   const body: unknown = await request.json().catch(() => null);
   if (

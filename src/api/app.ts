@@ -48,22 +48,15 @@ export interface ApiEnv {
 
 export type ApiContext = Context<ApiEnv>;
 
-/** টেস্টে বা রানটাইমে বাইরের নির্ভরতা বদলানোর জন্য (যেমন নেটওয়ার্ক fetch)। */
 export interface ApiDeps {
+  /** টেস্ট বা কাস্টম নেটওয়ার্ক অ্যাডাপ্টারের জন্য ঐচ্ছিক fetch ইমপ্লিমেন্টেশন। */
   fetch?: typeof fetch;
+  /** ডিটারমিনিস্টিক টাইমস্ট্যাম্প ইনজেকশন। */
   now?: () => number;
-  /** বাংলা মন্তব্য: শুধু Node-এর বিদ্যমান catalog cache; Edge-এ কোনো upstream fetch নয়। */
+  /** Node-এর মডেল ক্যাটালগ ক্যাশ ফেচার (`/api/models`)। */
   fetchGatewayJson?: (pathAndQuery: string, ttlMs?: number) => Promise<unknown>;
-  /** বাংলা মন্তব্য: Node সার্ভারে লাইভ প্ল্যাটফর্ম কনফিগ ও ফিচার-ফ্ল্যাগ পড়ার ঐচ্ছিক হুক। */
+  /** Node সার্ভারে রানটাইম ফিচার-ফ্ল্যাগ ও প্ল্যাটফর্ম কনফিগ স্ন্যাপশট। */
   getPlatformConfig?: () => Record<string, unknown>;
-  /** বাংলা মন্তব্য: Node সার্ভারে লোকাল অ্যাডমিন সেশন যাচাই করার ঐচ্ছিক হুক। */
-  verifyAdminWebRequest?: (
-    req: Request
-  ) => Promise<{ ok: boolean; status?: number; error?: string }>;
-  /** বাংলা মন্তব্য: Node সার্ভারে লোকাল বেয়ারার টোকেন থেকে ব্যবহারকারীর ইমেইল বের করার ঐচ্ছিক হুক। */
-  resolveWebCallerEmail?: (req: Request) => Promise<string | null>;
-  /** বাংলা মন্তব্য: Node সার্ভারে অডিট ট্রেইল লেখার ঐচ্ছিক হুক। */
-  recordWebAudit?: (actor: string, action: string, resource: string, details: string) => void;
 }
 
 /** বাংলা মন্তব্য: env থেকে নিরাপদে string মান পড়া — দুই রানটাইমেই একই আচরণ। */

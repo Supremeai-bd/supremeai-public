@@ -66,8 +66,6 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       incomingUrl.pathname === '/v1/chat/completions');
   let mintedGuestSetCookie: string | null = null;
 
-  // Transparently mint a signed short-lived guest trial token when an unauthenticated
-  // guest calls chat before client-side token warming completes.
   if (
     isGuestChatRoute &&
     !forwardedHeaders.has('authorization') &&
@@ -75,24 +73,17 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     !cookieHeader.includes('supremeai_guest_session=')
   ) {
     try {
-      const guestHeaders = new Headers({ Accept: 'application/json' });
       const clientIp = request.headers.get('cf-connecting-ip');
-      if (clientIp) guestHeaders.set('X-Forwarded-For', clientIp);
-
-      const guestRes = await fetch(`${upstreamOrigin}/api/v1/auth/guest`, {
-        method: 'POST',
-        headers: guestHeaders,
-      });
-      if (guestRes.ok) {
-        mintedGuestSetCookie = guestRes.headers.get('set-cookie');
-        const guestJson = (await guestRes.json().catch(() => null)) as {
-          access_token?: string;
-          token?: string;
-        } | null;
-        const guestToken = guestJson?.access_token || guestJson?.token;
-        if (guestToken) {
-          forwardedHeaders.set('Authorization', `Bearer ${guestToken}`);
-          forwardedHeaders.set('X-SupremeAI-Key', guestToken);
+      const headers: Record<string, string> = { Accept: 'application/json' };
+      if (clientIp) headers['X-Forwarded-For'] = clientIp;
+      const res = await fetch(`${upstreamOrigin}/api/v1/auth/guest`, { method: 'POST', headers });
+      if (res.ok) {
+        mintedGuestSetCookie = res.headers.get('set-cookie');
+        const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+        const minted = String(payload?.access_token || payload?.token || '').trim();
+        if (minted) {
+          forwardedHeaders.set('Authorization', `Bearer ${minted}`);
+          forwardedHeaders.set('X-SupremeAI-Key', minted);
         }
       }
     } catch {

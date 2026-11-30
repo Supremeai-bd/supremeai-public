@@ -1,22 +1,40 @@
 import {
-  DEFAULT_BACKEND_ORIGIN,
-  DEFAULT_MCP_TOWER_ORIGIN as SSOT_MCP_TOWER_ORIGIN,
+  DEFAULT_BACKEND_ORIGIN as CANONICAL_BACKEND_ORIGIN,
+  DEFAULT_MCP_TOWER_ORIGIN as CANONICAL_MCP_TOWER_ORIGIN,
 } from '../../src/config/platformEndpoints';
 import { isPrivateOrReservedIpLiteral } from '../../src/shared/ipClassifier';
 
 export { isPrivateOrReservedIpLiteral };
 
+export type EdgeBindings = Record<string, string | undefined>;
+
 export interface PagesContext {
-  request: Request;
-  env?: Record<string, string | undefined>;
+  env?: EdgeBindings;
   params?: Record<string, string | string[] | undefined>;
-  /** Cloudflare Pages: keep background work (e.g. audit writes) alive after the response. */
   waitUntil?: (promise: Promise<unknown>) => void;
+  request: Request;
 }
 
-export const DEFAULT_UPSTREAM_ORIGIN = DEFAULT_BACKEND_ORIGIN;
+export const DEFAULT_UPSTREAM_ORIGIN = CANONICAL_BACKEND_ORIGIN;
+export const DEFAULT_MCP_TOWER_ORIGIN = CANONICAL_MCP_TOWER_ORIGIN;
 export const FALLBACK_UPSTREAM_ORIGIN = 'https://supremeai-primary-node-5xso.onrender.com';
-export const DEFAULT_MCP_TOWER_ORIGIN = SSOT_MCP_TOWER_ORIGIN;
+
+export function guardEdgePostMethod(request: Request, env?: EdgeBindings): Response | null {
+  if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
+  if (request.method !== 'POST') {
+    return jsonEdgeResponse({ error: 'Method not allowed' }, 405, request, undefined, env);
+  }
+  return null;
+}
+
+export function extractNonGuestBearer(request: Request): string | null {
+  const raw = (request.headers.get('Authorization') || '').trim();
+  const bearer = raw.startsWith('Bearer ') ? raw.slice(7).trim() : '';
+  if (!bearer || bearer.startsWith('tok_guest_') || bearer.startsWith('sk-supreme-guest')) {
+    return null;
+  }
+  return bearer;
+}
 
 const HOP_BY_HOP_REQUEST_HEADERS = new Set([
   'host',
@@ -625,6 +643,63 @@ async function hashTokenForCache(token: string): Promise<string> {
  * navigations don't hammer the upstream on every click.
  * Fail-closed: network errors count as invalid sessions.
  */
+async function queryUpstreamAuthMe(
+  upstreamOrigin: string,
+  token: string,
+  cookie: string,
+  timeoutMs: number
+): Promise<UpstreamSessionVerification> {
+  const probeHeaders: Record<string, string> = { Accept: 'application/json' };
+  if (token) {
+    probeHeaders.Authorization = `Bearer ${token}`;
+    probeHeaders['X-SupremeAI-Key'] = token;
+  }
+  if (cookie) probeHeaders.Cookie = cookie;
+
+  try {
+    const res = await fetchWithTimeout(
+      `${upstreamOrigin}/api/v1/auth/me`,
+      { method: 'GET', headers: probeHeaders },
+      timeoutMs
+    );
+    if (!res.ok) {
+      return res.status === 401 || res.status === 403
+        ? { valid: false, isGuest: false, status: 401 }
+        : { valid: false, isGuest: false, status: 503, unavailable: true };
+    }
+    const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!payload || typeof payload !== 'object') {
+      return { valid: false, isGuest: false, status: 401 };
+    }
+    const normalizedEmail = String(payload.email || '')
+      .trim()
+      .toLowerCase();
+    const normalizedRole = String(payload.role || '')
+      .trim()
+      .toLowerCase();
+    const userId = String(payload.user_id || '').trim() || undefined;
+    const permissions = Array.isArray(payload.permissions)
+      ? (payload.permissions as string[])
+      : undefined;
+    const isGuest =
+      (!normalizedEmail && normalizedRole !== 'admin') ||
+      normalizedEmail === 'guest' ||
+      Boolean(payload.is_guest) ||
+      String(payload.plan || '').toLowerCase() === 'guest';
+    return {
+      valid: true,
+      email: normalizedEmail || undefined,
+      role: normalizedRole || undefined,
+      user_id: userId,
+      permissions,
+      isGuest,
+      status: 200,
+    };
+  } catch {
+    return { valid: false, isGuest: false, status: 503, unavailable: true };
+  }
+}
+
 export async function verifyUpstreamSession(
   request: Request,
   upstreamOrigin: string,
@@ -633,109 +708,45 @@ export async function verifyUpstreamSession(
   const auth = (request.headers.get('Authorization') || '').trim();
   const key = (request.headers.get('X-SupremeAI-Key') || '').trim();
   const cookie = request.headers.get('Cookie') || '';
-  const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-  const token = bearer || key;
-  if (!token && !cookie) {
-    return { valid: false, isGuest: false };
-  }
+  const token = (auth.startsWith('Bearer ') ? auth.slice(7).trim() : '') || key;
+  if (!token && !cookie) return { valid: false, isGuest: false };
 
-  // Canonical unit test session bypass (src/test/edgePreferences.ts)
-  // বাংলা মন্তব্য: নিরাপত্তা fix — আগে `token === 'test-user-session'` শর্তটি NODE_ENV
-  // যাচাইয়ের বাইরে ছিল, তাই প্রোডাকশনে যে কেউ `Bearer test-user-session` পাঠিয়ে
-  // বৈধ সেশন পেত (লাইভে browser-proxy খুলে যেত)। এখন বাইপাস শুধু test runtime-এ;
-  // Cloudflare-এ `process` না থাকলেও নিরাপদ (typeof guard)।
   if (isUnitTestRuntime() && (token === 'test-user-session' || token.startsWith('test-'))) {
     return { valid: true, email: 'operator@supremeai.bd', isGuest: false, status: 200 };
   }
 
-  // বাংলা মন্তব্য: upstream-এ পাঠানো সম্পূর্ণ auth context দিয়েই verdict আলাদা রাখি;
-  // শুধু token ধরলে ভিন্ন origin/cookie-র সেশন একই cached পরিচয় পেত। JSON tuple অস্পষ্ট যোগ এড়ায়।
   const cacheKey = await hashTokenForCache(JSON.stringify([upstreamOrigin, token, cookie]));
-  const cached = sessionVerifyCache.get(cacheKey);
-  if (cached && cached.expires > Date.now()) {
+  const hit = sessionVerifyCache.get(cacheKey);
+  if (hit && hit.expires > Date.now()) {
     return {
-      valid: cached.ok,
-      email: cached.email,
-      isGuest: cached.isGuest,
-      role: cached.role,
-      user_id: cached.userId,
-      permissions: cached.permissions,
-      status: cached.ok ? 200 : 401,
+      valid: hit.ok,
+      email: hit.email,
+      isGuest: hit.isGuest,
+      role: hit.role,
+      user_id: hit.userId,
+      permissions: hit.permissions,
+      status: hit.ok ? 200 : 401,
     };
   }
 
-  let ok = false;
-  let email: string | undefined;
-  let isGuest = false;
-  let role: string | undefined;
-  let userId: string | undefined;
-  let permissions: string[] | undefined;
-  let unavailable = false;
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-    headers['X-SupremeAI-Key'] = token;
-  }
-  if (cookie) headers.Cookie = cookie;
+  const verdict = await queryUpstreamAuthMe(upstreamOrigin, token, cookie, timeoutMs);
+  if (verdict.unavailable) return verdict;
 
-  try {
-    const res = await fetchWithTimeout(
-      `${upstreamOrigin}/api/v1/auth/me`,
-      { method: 'GET', headers },
-      timeoutMs
-    );
-    if (res.ok) {
-      const data = (await res.json().catch(() => null)) as {
-        email?: string;
-        is_guest?: boolean;
-        plan?: string;
-        role?: string;
-        user_id?: string;
-        permissions?: string[];
-      } | null;
-      ok = Boolean(data) && typeof data === 'object';
-      const lowerEmail = String(data?.email || '').trim().toLowerCase();
-      email = lowerEmail || undefined;
-      role = String(data?.role || '').trim().toLowerCase() || undefined;
-      userId = String(data?.user_id || '').trim() || undefined;
-      permissions = Array.isArray(data?.permissions) ? data.permissions : undefined;
-      isGuest =
-        (!lowerEmail && role !== 'admin') ||
-        lowerEmail === 'guest' ||
-        Boolean(data?.is_guest) ||
-        String(data?.plan || '').toLowerCase() === 'guest';
-    } else if (res.status !== 401 && res.status !== 403) {
-      // বাংলা মন্তব্য: 5xx/429/অন্য কিছু = core এখন উত্তর দিতে পারছে না, সেশন অবৈধ নয়।
-      unavailable = true;
-    }
-  } catch {
-    ok = false;
-    unavailable = true;
-  }
-
-  // বাংলা মন্তব্য: "যাচাই করা যায়নি" ফল cache করা হয় না — নইলে লগইনের পরপর একটা
-  // cold-start টাইমআউট পুরো এক মিনিট ধরে প্রতিটি কলকে 401 বানিয়ে ইউজারকে লগআউট করাত।
-  if (unavailable) {
-    return { valid: false, isGuest: false, status: 503, unavailable: true };
-  }
-
-  // বাংলা মন্তব্য: আগে এই cleanup একটি return-এর পরে ছিল (unreachable) — ফলে
-  // isolate-এর আয়ুষ্কালে cache সীমাহীনভাবে বাড়ত। এখন set করার আগেই সীমা রাখা হয়।
   if (sessionVerifyCache.size >= 5000) {
-    for (const stale of Array.from(sessionVerifyCache.keys()).slice(0, 2500)) {
-      sessionVerifyCache.delete(stale);
+    for (const evicted of Array.from(sessionVerifyCache.keys()).slice(0, 2500)) {
+      sessionVerifyCache.delete(evicted);
     }
   }
   sessionVerifyCache.set(cacheKey, {
-    ok,
-    email,
-    isGuest,
-    role,
-    userId,
-    permissions,
+    ok: verdict.valid,
+    email: verdict.email,
+    isGuest: verdict.isGuest,
+    role: verdict.role,
+    userId: verdict.user_id,
+    permissions: verdict.permissions,
     expires: Date.now() + SESSION_VERIFY_CACHE_TTL_MS,
   });
-  return { valid: ok, email, isGuest, role, user_id: userId, permissions, status: ok ? 200 : 401 };
+  return verdict;
 }
 
 export async function forwardRawUpstream(

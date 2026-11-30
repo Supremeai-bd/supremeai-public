@@ -1,50 +1,23 @@
+import type {
+  AlertChannel,
+  AlertChannelKind,
+  AlertChannelSecret,
+  AlertEvent,
+  AlertSeverity,
+  AlertsState,
+  ChannelSaveResult,
+} from '../contracts/adminGatewayDtos';
 import { apiClient } from './apiClient';
 
-/** বাংলা মন্তব্য: edge `functions/_lib/adminAlerts.ts`-এর সাথে একই আকার। গোপন অংশ কখনো ফেরত আসে না। */
-export type AlertSeverity = 'info' | 'warning' | 'critical';
-export type AlertChannelKind = 'telegram' | 'discord' | 'slack' | 'webhook';
-
-export interface AlertChannel {
-  id: string;
-  kind: AlertChannelKind;
-  label: string;
-  minSeverity: AlertSeverity;
-  enabled: boolean;
-  targetHint: string | null;
-  lastStatus: 'ok' | 'failed' | 'untested';
-  lastError: string | null;
-  lastSentAt: string | null;
-}
-
-export interface AlertEvent {
-  id: string;
-  createdAt: string;
-  severity: AlertSeverity;
-  source: string;
-  title: string;
-  body: string | null;
-  delivered: number;
-  failed: number;
-  acknowledgedAt: string | null;
-  acknowledgedBy: string | null;
-}
-
-export interface AlertsState {
-  channels: AlertChannel[];
-  events: AlertEvent[];
-}
-
-/** Secret fields: telegram → botToken + chatId, everything else → url. */
-export interface AlertChannelSecret {
-  botToken?: string;
-  chatId?: string;
-  url?: string;
-}
-
-export interface ChannelSaveResult {
-  channel: AlertChannel | null;
-  verification?: { ok: boolean; error?: string };
-}
+export type {
+  AlertChannel,
+  AlertChannelKind,
+  AlertChannelSecret,
+  AlertEvent,
+  AlertSeverity,
+  AlertsState,
+  ChannelSaveResult,
+};
 
 export const adminAlertService = {
   async getState(): Promise<AlertsState> {
