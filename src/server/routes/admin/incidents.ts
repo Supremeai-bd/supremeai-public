@@ -133,6 +133,22 @@ export function getGlobalIncidentServiceCounts(): Record<string, IncidentService
   return cachedIncidentServiceCounts;
 }
 
+export async function refreshGlobalIncidentsFromSupabase(): Promise<void> {
+  const cfg = resolveSupabaseAdminConfig();
+  if (!cfg) return;
+  const sbRes = await supabaseFetchIncidents(
+    cfg,
+    'admin_incidents?select=*&order=updated_at.desc&limit=200'
+  );
+  if (!sbRes?.ok) return;
+  const rows = (await sbRes.json().catch(() => [])) as Record<string, unknown>[];
+  if (Array.isArray(rows)) {
+    const list = rows.map(rowToAdminIncident);
+    cachedIncidentSummary = summarizeIncidents(list);
+    cachedIncidentServiceCounts = summarizeIncidentsByService(list);
+  }
+}
+
 export function registerAdminIncidentRoutes(app: Express, ctx: AdminIncidentsContext): void {
   const store = createIncidentStore();
   const refreshSummary = (list: ReadonlyArray<AdminIncident>) => {

@@ -8,7 +8,12 @@ import {
 import type { PlanTier } from '../../../types';
 import { ADMIN_SESSION_TTL_MS } from '../../../shared/serverSecurity';
 import { adminPasskeySchema, parseBody } from '../../validation';
-import { getGlobalIncidentServiceCounts, getGlobalIncidentSummary } from './incidents';
+import {
+  getGlobalIncidentServiceCounts,
+  getGlobalIncidentSummary,
+  refreshGlobalIncidentsFromSupabase,
+} from './incidents';
+import { isSupabaseAdminConfigured, supabaseRestRequest } from '../../supabaseRest';
 
 /**
  * Admin Platform — auth verify + platform config + overview + feature flags + model policy
@@ -176,14 +181,26 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
     });
   });
 
-  // বাংলা মন্তব্য: ক্যানোনিকাল একক রুট /api/admin/overview (ডুপ্লিকেট /admin-api/overview বর্জন করা হয়েছে)।
+  // বাংলা মন্তব্য: ক্যানোনিকাল একক রুট /api/admin/overview (ডুপ্লিকেট /admin-api/overview বর্জন করা হয়েছে)।
   app.get('/api/admin/overview', async (_req: Request, res: Response) => {
-    const [healthSnap] = await Promise.all([collectLiveServiceHealth(false).catch(() => null)]);
+    const [healthSnap, sbCustRows, sbAuditRows] = await Promise.all([
+      collectLiveServiceHealth(false).catch(() => null),
+      isSupabaseAdminConfigured()
+        ? supabaseRestRequest('customers?select=mrr,status&limit=500', 'GET').catch(() => null)
+        : Promise.resolve(null),
+      isSupabaseAdminConfigured()
+        ? supabaseRestRequest('audit_logs?select=id&limit=500', 'GET').catch(() => null)
+        : Promise.resolve(null),
+      refreshGlobalIncidentsFromSupabase().catch(() => {}),
+    ]);
     const traffic = getRealGatewayTrafficSummary();
     const host = sampleHostRuntime();
-    const customers = ctx.customerDirectory as Array<{ mrr: number; status: string }>;
-    const totalMrr = customers.reduce((sum, c) => sum + (c.mrr as number), 0);
+    const customers = Array.isArray(sbCustRows)
+      ? (sbCustRows as Array<{ mrr: number; status: string }>)
+      : (ctx.customerDirectory as Array<{ mrr: number; status: string }>);
+    const totalMrr = customers.reduce((sum, c) => sum + (Number(c.mrr) || 0), 0);
     const activeCustomers = customers.filter((c) => c.status === 'active').length;
+    const auditCount = Array.isArray(sbAuditRows) ? sbAuditRows.length : ctx.auditRecords.length;
     const incidents = getGlobalIncidentSummary();
     const incidentsByService = getGlobalIncidentServiceCounts();
     const snap = healthSnap as {
@@ -243,7 +260,7 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
           (snap?.summary?.unreachable ?? 0),
         totalServices: snap?.summary?.total ?? 0,
         blockedIpCount: ctx.blockedIps.length,
-        auditCount: ctx.auditRecords.length,
+        auditCount,
         hostCpuPercent: host.cpuPercent,
         hostMemUsedPct: host.systemMemUsedPct,
         hostProcessRssMb: host.processRssMb,

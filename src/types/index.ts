@@ -270,6 +270,7 @@ export interface GatewayProviderLatency {
   p95LatencyMs: number;
   successRate: number;
   sampleCount: number;
+  provenance?: string;
   status: 'healthy' | 'degraded' | 'unhealthy';
   updatedAt: string;
 }

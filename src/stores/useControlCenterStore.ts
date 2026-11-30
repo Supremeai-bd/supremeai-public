@@ -58,151 +58,8 @@ export function normalizeProvenance(
   return fallback;
 }
 
-const FALLBACK_MEMORY_ENTRIES: MemoryGovernanceEntry[] = [
-  {
-    id: 'mem_fallback_01',
-    tier: 'procedural',
-    status: 'trusted',
-    fact: 'Always run infisical_bootstrap.py from repo root relative path ../../scripts/runtime when starting mcp-control-plane.',
-    verifiedBy: 'platform-operator',
-    source: 'runtime-config audit',
-    createdAt: 'Snapshot',
-  },
-  {
-    id: 'mem_fallback_02',
-    tier: 'semantic',
-    status: 'candidate',
-    fact: 'Upstash Redis backpressure spikes above 480 QPS when bullmq concurrency exceeds 12 on free tier.',
-    source: 'worker-verifier-02',
-    createdAt: 'Snapshot',
-  },
-  {
-    id: 'mem_fallback_03',
-    tier: 'episodic',
-    status: 'candidate',
-    fact: 'Bridge work-order #118 lease renewed twice due to large Graphify AST rebuild.',
-    source: 'federated_bridge_agent',
-    createdAt: 'Snapshot',
-  },
-];
-
-const FALLBACK_QDRANT_COLLECTIONS: QdrantCollectionStats[] = [
-  {
-    name: 'supremeai_codebase_ast',
-    vectorsCount: 48_920,
-    dimensions: 1536,
-    distance: 'Cosine',
-    status: 'green',
-  },
-  {
-    name: 'supremeai_knowledge_rag',
-    vectorsCount: 19_410,
-    dimensions: 1536,
-    distance: 'Cosine',
-    status: 'green',
-  },
-  {
-    name: 'supremeai_episodic_memory',
-    vectorsCount: 6_284,
-    dimensions: 768,
-    distance: 'Dot',
-    status: 'green',
-  },
-];
-
-const FALLBACK_AST_MATCHES: AstGraphMatch[] = [
-  {
-    id: 'ast_1',
-    symbol: 'core/api/routes/control_plane.py::health',
-    modulePath: 'core/api/routes/control_plane.py',
-    kind: 'router',
-    connections: 14,
-    summary:
-      'Async httpx fan-out probing all registered ecosystem satellites with latency telemetry.',
-  },
-  {
-    id: 'ast_2',
-    symbol: 'core/api/routes/commandcenter/overview.py',
-    modulePath: 'gateway/routes/commandcenter/overview.py',
-    kind: 'router',
-    connections: 9,
-    summary: 'Unified admin Command Center metrics aggregator guarded by get_current_admin.',
-  },
-  {
-    id: 'ast_3',
-    symbol: 'gateway/services/auto_healer.py::AutoHealer',
-    modulePath: 'gateway/services/auto_healer.py',
-    kind: 'service',
-    connections: 21,
-    summary:
-      'Monitors failure fingerprints and trips/resets circuit breakers with HITL audit logs.',
-  },
-  {
-    id: 'ast_4',
-    symbol: 'core/mcp_policy.py::validate_mcp_allowlist',
-    modulePath: 'core/mcp_policy.py',
-    kind: 'invariant',
-    connections: 17,
-    summary: 'Enforces S0.1 atomic lease & destructive tool approval token invariants.',
-  },
-];
-
-const FALLBACK_KAGGLE_RUNS: KaggleKernelRun[] = [
-  {
-    id: 'kgl_901',
-    title: 'supremeai-embedding-finetune-v4',
-    accelerator: 'T4x2',
-    status: 'completed',
-    durationSec: 412,
-    submittedBy: 'platform-operator',
-    submittedAt: 'Snapshot',
-  },
-  {
-    id: 'kgl_902',
-    title: 'adversarial-redteam-eval-batch',
-    accelerator: 'P100',
-    status: 'running',
-    durationSec: 94,
-    submittedBy: 'worker-security-04',
-    submittedAt: 'Snapshot',
-  },
-];
-
-const FALLBACK_DEVTOOLS_AUDITS: DevToolsAuditReport[] = [
-  {
-    id: 'cdp_01',
-    url: '/api/health',
-    lcpMs: 310,
-    cls: 0.0,
-    fcpMs: 145,
-    consoleErrors: 0,
-    networkFailures: 0,
-    verdict: 'healthy',
-    auditedAt: 'Snapshot',
-    provenance: 'local-snapshot',
-  },
-];
-
-const FALLBACK_CRAWLER_JOBS: CrawlerJob[] = [
-  {
-    id: 'crawl_01',
-    targetUrl: EXTERNAL_URLS.githubBackendRepo,
-    engine: 'firecrawl',
-    pagesCrawled: 18,
-    status: 'completed',
-    latencyMs: 1240,
-    ranAt: 'Snapshot',
-  },
-  {
-    id: 'crawl_02',
-    targetUrl: '/api/mcp-tower/health',
-    engine: 'cdp-playwright',
-    pagesCrawled: 1,
-    status: 'completed',
-    latencyMs: 185,
-    ranAt: 'Snapshot',
-  },
-];
+// বাংলা মন্তব্য: হার্ডকোডেড ভুয়া স্ন্যাপশট ডেটা সম্পূর্ণ বাদ দেওয়া হয়েছে — আপস্ট্রিম আংশিক বা খালি হলে
+// সৎভাবে খালি তালিকা (`[]`) ও স্পষ্ট নোটিশ দেখানো হয়, কখনোই কৃত্রিম সংখ্যা নয়।
 
 /** Untyped JSON object from an upstream payload; every field is narrowed before use. */
 type LooseRecord = Record<string, unknown>;
@@ -310,19 +167,19 @@ export function normalizeMemoryGraphPayload(
       ? sanitizeMemoryEntries(payload.memory)
       : current?.memoryEntries && current.memoryEntries.length > 0
         ? current.memoryEntries
-        : FALLBACK_MEMORY_ENTRIES;
+        : [];
 
   const partialCollections = Array.isArray(payload.collections)
     ? sanitizeQdrantCollections(payload.collections)
     : current?.qdrantCollections && current.qdrantCollections.length > 0
       ? current.qdrantCollections
-      : FALLBACK_QDRANT_COLLECTIONS;
+      : [];
 
   const partialAst = Array.isArray(payload.astMatches)
     ? sanitizeAstMatches(payload.astMatches)
     : current?.astMatches && current.astMatches.length > 0
       ? current.astMatches
-      : FALLBACK_AST_MATCHES;
+      : [];
 
   return {
     entries: partialEntries,
@@ -330,7 +187,7 @@ export function normalizeMemoryGraphPayload(
     collections: partialCollections,
     astMatches: partialAst,
     notice:
-      'Upstream gateway returned a partial memory payload; showing resilient local governance & Qdrant snapshot.',
+      'Upstream gateway returned a partial memory payload; showing only verified live/cached records.',
   };
 }
 
@@ -371,9 +228,7 @@ export function normalizeComputeBrowserPayload(
 
   const kaggleRuns: KaggleKernelRun[] = asLooseRecords(
     rawKaggle ??
-    (current?.kaggleRuns && current.kaggleRuns.length > 0
-      ? current.kaggleRuns
-      : FALLBACK_KAGGLE_RUNS)
+    (current?.kaggleRuns && current.kaggleRuns.length > 0 ? current.kaggleRuns : [])
   ).map((r, idx) => ({
       id: typeof r.id === 'string' && r.id ? r.id : `kgl_norm_${idx}`,
       title: typeof r.title === 'string' && r.title ? r.title : 'unnamed-kernel',
@@ -396,9 +251,7 @@ export function normalizeComputeBrowserPayload(
 
   const devToolsAudits: DevToolsAuditReport[] = asLooseRecords(
     rawAudits ??
-    (current?.devToolsAudits && current.devToolsAudits.length > 0
-      ? current.devToolsAudits
-      : FALLBACK_DEVTOOLS_AUDITS)
+    (current?.devToolsAudits && current.devToolsAudits.length > 0 ? current.devToolsAudits : [])
   ).map((a, idx) => ({
       id: typeof a.id === 'string' && a.id ? a.id : `cdp_norm_${idx}`,
       url: typeof a.url === 'string' && a.url ? a.url : '/api/health',
@@ -417,9 +270,7 @@ export function normalizeComputeBrowserPayload(
 
   const crawlerJobs: CrawlerJob[] = asLooseRecords(
     rawCrawlers ??
-    (current?.crawlerJobs && current.crawlerJobs.length > 0
-      ? current.crawlerJobs
-      : FALLBACK_CRAWLER_JOBS)
+    (current?.crawlerJobs && current.crawlerJobs.length > 0 ? current.crawlerJobs : [])
   ).map((j, idx) => ({
       id: typeof j.id === 'string' && j.id ? j.id : `crawl_norm_${idx}`,
       targetUrl:
@@ -986,13 +837,13 @@ export const useControlCenterStore = create<ControlCenterState>((set, get) => ({
       const matches = Array.isArray(res?.matches)
         ? sanitizeAstMatches(res.matches)
         : q
-          ? (get().astMatches.length > 0 ? get().astMatches : FALLBACK_AST_MATCHES).filter(
+          ? get().astMatches.filter(
               (m) =>
                 m.symbol.toLowerCase().includes(q) ||
                 m.modulePath.toLowerCase().includes(q) ||
                 m.summary.toLowerCase().includes(q)
             )
-          : FALLBACK_AST_MATCHES;
+          : get().astMatches;
 
       set({
         astMatches: matches,

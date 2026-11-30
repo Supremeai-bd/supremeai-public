@@ -91,6 +91,15 @@ export async function fetchPlatformDeployments(
     if (json && Array.isArray(json.deployments)) return json;
   }
 
+  const [publicHead, coreHead] = await Promise.all([
+    fetchGitHubBranchHead(env, GITHUB_PUBLIC_REPO_SLUG, 'main', fetchImpl),
+    env?.GITHUB_TOKEN?.trim() || env?.GITHUB_READONLY_TOKEN?.trim()
+      ? fetchGitHubBranchHead(env, GITHUB_MONOREPO_SLUG, 'main', fetchImpl)
+      : Promise.resolve(null),
+  ]);
+  const pubLive = publicHead.provenance === 'live-github';
+  const coreLive = coreHead?.provenance === 'live-github';
+
   return {
     checkedAt: new Date().toISOString(),
     deployments: [
@@ -106,24 +115,24 @@ export async function fetchPlatformDeployments(
         id: 'github-public',
         provider: 'GitHub Actions',
         service: `${GITHUB_PUBLIC_REPO_SLUG} (main)`,
-        deployedAt: null,
-        status: 'unknown',
-        commit: null,
+        deployedAt: pubLive ? publicHead.date : null,
+        status: pubLive ? 'live' : 'unknown',
+        commit: pubLive ? publicHead.sha : null,
       },
       {
         id: 'github-core',
         provider: 'GitHub Actions',
         service: `${GITHUB_MONOREPO_SLUG} (main)`,
-        deployedAt: null,
-        status: 'unknown',
-        commit: null,
+        deployedAt: coreLive && coreHead ? coreHead.date : null,
+        status: coreLive ? 'live' : 'unconfigured',
+        commit: coreLive && coreHead ? coreHead.sha : null,
       },
       {
         id: 'render-tower',
         provider: 'Render',
         service: mcpOrigin,
         deployedAt: null,
-        status: 'unknown',
+        status: env?.RENDER_API_KEY ? 'unknown' : 'unconfigured',
         commit: null,
       },
       {
@@ -131,7 +140,7 @@ export async function fetchPlatformDeployments(
         provider: 'Render',
         service: upstreamOrigin,
         deployedAt: null,
-        status: 'unknown',
+        status: env?.RENDER_API_KEY ? 'unknown' : 'unconfigured',
         commit: null,
       },
     ],

@@ -125,9 +125,9 @@ export const getSessionSigningSecret = (): string => {
   }
 };
 
-/** Dev/preview demo customers (empty in production). */
+/** Dev/preview demo customers — strictly opt-in via ENABLE_DEMO_SEED=true (default empty). */
 export const createCustomerDirectorySeed = (isProduction: boolean): ServerCustomerRecord[] =>
-  isProduction
+  isProduction || process.env.ENABLE_DEMO_SEED !== 'true'
     ? []
     : [
         {

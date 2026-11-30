@@ -1,22 +1,37 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Minimal Supabase PostgREST client (service-role). Returns null when Supabase
 // is not configured; throws on non-2xx so callers can fall back to local state.
+export function resolveSupabaseAdminCredentials(): { url: string; key: string } | null {
+  const url = (
+    process.env.SUPABASE_URL ||
+    process.env.SUPREMEAI_SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/$/, '');
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!url || !key) return null;
+  return { url, key };
+}
+
+export function isSupabaseAdminConfigured(): boolean {
+  return resolveSupabaseAdminCredentials() !== null;
+}
+
 export async function supabaseRestRequest(
   pathAndQuery: string,
   method: string,
   body?: unknown,
   prefer = 'return=minimal'
 ): Promise<any> {
-  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
-    .trim()
-    .replace(/\/$/, '');
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  if (!url || !key) return null;
-  const res = await fetch(`${url}/rest/v1/${pathAndQuery}`, {
+  const creds = resolveSupabaseAdminCredentials();
+  if (!creds) return null;
+  const res = await fetch(`${creds.url}/rest/v1/${pathAndQuery}`, {
     method,
     headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
+      apikey: creds.key,
+      Authorization: `Bearer ${creds.key}`,
       'Content-Type': 'application/json',
       Prefer: prefer,
     },

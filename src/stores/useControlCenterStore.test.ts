@@ -22,25 +22,19 @@ describe('useControlCenterStore defensive payload normalization', () => {
     });
   });
 
-  it('prevents undefined arrays when compute-browser returns stub payload { data: {}, status: "ok" }', () => {
+  it('prevents undefined arrays and avoids fake fallback data when compute-browser returns stub payload', () => {
     const res = normalizeComputeBrowserPayload({ data: {}, status: 'ok' });
-    expect(Array.isArray(res.kaggleRuns)).toBe(true);
-    expect(Array.isArray(res.devToolsAudits)).toBe(true);
-    expect(Array.isArray(res.crawlerJobs)).toBe(true);
-    expect(res.kaggleRuns.length).toBeGreaterThan(0);
-    expect(res.devToolsAudits.length).toBeGreaterThan(0);
-    expect(res.crawlerJobs.length).toBeGreaterThan(0);
+    expect(res.kaggleRuns).toEqual([]);
+    expect(res.devToolsAudits).toEqual([]);
+    expect(res.crawlerJobs).toEqual([]);
     expect(res.notice).toContain('partial compute telemetry');
   });
 
-  it('prevents undefined arrays when memory returns stub payload { memory: [], status: "ok" }', () => {
+  it('prevents undefined arrays and avoids fake fallback data when memory returns stub payload', () => {
     const res = normalizeMemoryGraphPayload({ memory: [], status: 'ok' });
-    expect(Array.isArray(res.entries)).toBe(true);
-    expect(Array.isArray(res.collections)).toBe(true);
-    expect(Array.isArray(res.astMatches)).toBe(true);
-    expect(res.entries.length).toBeGreaterThan(0);
-    expect(res.collections.length).toBeGreaterThan(0);
-    expect(res.astMatches.length).toBeGreaterThan(0);
+    expect(res.entries).toEqual([]);
+    expect(res.collections).toEqual([]);
+    expect(res.astMatches).toEqual([]);
     expect(res.provenance).toBe('local-snapshot');
     expect(res.notice).toContain('partial memory payload');
   });

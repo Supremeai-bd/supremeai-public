@@ -45,6 +45,8 @@ describe('server.ts bootstrap modules (split from server.ts)', () => {
     expect(gemini.status).toBe('healthy');
     expect(gemini.maskedKey).not.toContain('TESTKEY');
     expect(createInfisicalExtraVaultKeys(true)).toEqual([]);
+    expect(createInfisicalExtraVaultKeys(false)).toEqual([]);
+    vi.stubEnv('ENABLE_DEMO_SEED', 'true');
     const vault = buildInfisicalVaultKeys(a, createInfisicalExtraVaultKeys(false));
     expect(vault.length).toBe(a.length + 3);
     expect(vault[0].secretName).toBe('GEMINI_API_KEY');
@@ -58,10 +60,13 @@ describe('server.ts bootstrap modules (split from server.ts)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('production seeds are empty; dev seeds are present', () => {
+  it('seeds are empty by default in both prod and dev unless ENABLE_DEMO_SEED=true', () => {
     expect(createAuditSeed(true)).toEqual([]);
     expect(createBlockedIpsSeed(true)).toEqual([]);
     expect(createCustomerDirectorySeed(true)).toEqual([]);
+    expect(createAuditSeed(false)).toEqual([]);
+    expect(createCustomerDirectorySeed(false)).toEqual([]);
+    vi.stubEnv('ENABLE_DEMO_SEED', 'true');
     expect(createAuditSeed(false).length).toBeGreaterThan(0);
     expect(createCustomerDirectorySeed(false).length).toBeGreaterThan(0);
     expect(createRuntimeFeatureFlags().maintenance_mode).toBe(false);

@@ -35,7 +35,10 @@ const MCP_TOWER_HEALTH_URL =
 
 const BACKEND_GATEWAY_URL = process.env.SUPREMEAI_BACKEND_URL?.trim() || DEFAULT_BACKEND_ORIGIN;
 
-const GITHUB_COMMITS_URL = 'https://api.github.com/repos/Supremeai-bd/supremeai/commits/main';
+const GITHUB_COMMITS_URL =
+  process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim()
+    ? 'https://api.github.com/repos/Supremeai-bd/supremeai/commits/main'
+    : 'https://api.github.com/repos/Supremeai-bd/supremeai-public/commits/main';
 
 const MAX_HISTORY_POINTS = 30;
 const MAX_TRAFFIC_BUCKETS = 24;
@@ -594,7 +597,16 @@ export async function collectLiveServiceHealth(
       fetchTimedJson<BackendHealthJson>(`${BACKEND_GATEWAY_URL}/healthz`, {}, 6500),
       fetchTimedJson<object>(
         GITHUB_COMMITS_URL,
-        { headers: { 'User-Agent': 'SupremeAI-HealthMonitor' } },
+        {
+          headers: {
+            'User-Agent': 'SupremeAI-HealthMonitor',
+            ...(process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim()
+              ? {
+                  Authorization: `Bearer ${(process.env.GITHUB_TOKEN || process.env.GITHUB_READONLY_TOKEN || '').trim()}`,
+                }
+              : {}),
+          },
+        },
         5000
       ),
     ]);

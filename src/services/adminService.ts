@@ -33,7 +33,6 @@ import {
 import { INITIAL_CUSTOMERS } from '../data/customerData';
 import { env } from '../config/env';
 import { ensureFederationFresh, getFederationData, unwrapCollection } from './federationBridge';
-import { logger } from '../utils/logger';
 
 export interface AdminOverviewResponse {
   checkedAt?: string;
@@ -329,39 +328,28 @@ export const adminService = {
     if (env.isMockEnabled) {
       return [];
     }
-    try {
-      const res = await apiClient.get<{ blockedIps: BlockedIpRecord[] }>('/api/admin/security');
-      return res.blockedIps || [];
-    } catch {
-      return [];
-    }
+    const res = await apiClient.get<{ blockedIps: BlockedIpRecord[] }>('/api/admin/security');
+    return Array.isArray(res?.blockedIps) ? res.blockedIps : [];
   },
 
   async fetchSecurityEvents(): Promise<SecurityEventLog[]> {
     if (env.isMockEnabled) {
       return INITIAL_SECURITY_LOGS;
     }
-    try {
-      const res = await apiClient.get<{ securityEvents?: SecurityEventLog[] }>(
-        '/api/admin/security'
-      );
-      return Array.isArray(res?.securityEvents) ? res.securityEvents : [];
-    } catch {
-      return [];
-    }
+    const res = await apiClient.get<{ securityEvents?: SecurityEventLog[] }>(
+      '/api/admin/security'
+    );
+    return Array.isArray(res?.securityEvents) ? res.securityEvents : [];
   },
 
   async fetchSchemaParity(): Promise<SchemaParityTable[]> {
     if (env.isMockEnabled) {
       return INITIAL_SCHEMA_PARITY;
     }
-    try {
-      const res = await apiClient.get<{ tables?: SchemaParityTable[] }>('/api/admin/schema-parity');
-      return Array.isArray(res?.tables) && res.tables.length > 0 ? res.tables : INITIAL_SCHEMA_PARITY;
-    } catch (err) {
-      logger.warn('adminService: /api/admin/schema-parity unreachable, returning cached snapshot', { err });
-      return INITIAL_SCHEMA_PARITY;
-    }
+    // বাংলা মন্তব্য (fail-honest): ব্যর্থ হলে ভুয়া INITIAL_SCHEMA_PARITY সিড ডেটা না দেখিয়ে
+    // ত্রুটি উপরে পাঠানো হয় যাতে স্টোর আগের আসল ক্যাশ রাখে এবং ব্যাজে DEGRADED দেখায়।
+    const res = await apiClient.get<{ tables?: SchemaParityTable[] }>('/api/admin/schema-parity');
+    return Array.isArray(res?.tables) ? res.tables : [];
   },
 
   async syncSchemaParity(): Promise<{ syncedCount: number; tables: SchemaParityTable[] }> {
@@ -383,18 +371,13 @@ export const adminService = {
     if (env.isMockEnabled) {
       return { routes: INITIAL_LLM_GATEWAY_ROUTES };
     }
-    try {
-      const res = await apiClient.get<{ routes?: LlmGatewayRoute[]; traffic?: unknown }>(
-        '/api/admin/llm-gateway'
-      );
-      return {
-        routes: Array.isArray(res?.routes) && res.routes.length > 0 ? res.routes : INITIAL_LLM_GATEWAY_ROUTES,
-        traffic: res?.traffic,
-      };
-    } catch (err) {
-      logger.warn('adminService: /api/admin/llm-gateway unreachable, returning cached routes', { err });
-      return { routes: INITIAL_LLM_GATEWAY_ROUTES };
-    }
+    const res = await apiClient.get<{ routes?: LlmGatewayRoute[]; traffic?: unknown }>(
+      '/api/admin/llm-gateway'
+    );
+    return {
+      routes: Array.isArray(res?.routes) ? res.routes : [],
+      traffic: res?.traffic,
+    };
   },
 
   async toggleGatewayFailover(routeId: string): Promise<LlmGatewayRoute[]> {
@@ -606,13 +589,8 @@ export const adminService = {
     if (env.isMockEnabled) {
       return INITIAL_SWARM_WORKERS;
     }
-    try {
-      const res = await apiClient.get<{ workers: SwarmWorker[] }>('/api/admin/swarm');
-      return res.workers || [];
-    } catch (err) {
-      logger.warn('adminService: /api/admin/swarm unreachable, returning cached swarm workers', { err });
-      return INITIAL_SWARM_WORKERS;
-    }
+    const res = await apiClient.get<{ workers: SwarmWorker[] }>('/api/admin/swarm');
+    return Array.isArray(res?.workers) ? res.workers : [];
   },
 
   async toggleSwarmWorker(workerId: string): Promise<SwarmWorker | null> {
@@ -650,13 +628,8 @@ export const adminService = {
     if (env.isMockEnabled) {
       return INITIAL_QUEUE_JOBS;
     }
-    try {
-      const res = await apiClient.get<{ jobs: TaskQueueJob[] }>('/api/admin/queue');
-      return res.jobs || [];
-    } catch (err) {
-      logger.warn('adminService: /api/admin/queue unreachable, returning cached queue jobs', { err });
-      return INITIAL_QUEUE_JOBS;
-    }
+    const res = await apiClient.get<{ jobs: TaskQueueJob[] }>('/api/admin/queue');
+    return Array.isArray(res?.jobs) ? res.jobs : [];
   },
 
   async retryQueueJob(jobId: string): Promise<TaskQueueJob | null> {
