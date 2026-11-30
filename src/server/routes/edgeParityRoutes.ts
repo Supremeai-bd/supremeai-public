@@ -6,6 +6,7 @@ import type {
 } from 'express';
 import {
   onRequestViaEdgeGateway,
+  relayPagesToEdgeGateway,
   relayUuidSessionViaEdgeGateway,
   resolveUpstreamOrigin,
   verifyUpstreamSession,
@@ -17,6 +18,7 @@ import { onRequest as handleResearchPathRequest } from '../../../functions/api/r
 import { onRequest as handleDeepResearchRequest } from '../../../functions/api/research/deep';
 import { routeRateLimit } from '../httpGuards';
 import type { PlanTier } from '../platformState';
+import { isSupabaseAdminConfigured, supabaseRestRequest } from '../supabaseRest';
 
 export interface EdgeParityRoutesContext {
   verifyBearerIdentity: (
@@ -83,9 +85,217 @@ async function sendWebResponse(res: ExpressResponse, webRes: Response): Promise<
   res.send(Buffer.from(await webRes.arrayBuffer()));
 }
 
+function buildGithubHeaders(): Record<string, string> {
+  const token = (process.env.GITHUB_TOKEN || process.env.GITHUB_READONLY_TOKEN || '').trim();
+  return {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'SupremeAI-Studio-Admin',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+function resolveAllowedGithubRepo(rawRepo: unknown): { slug: string; baseUrl: string } {
+  if (typeof rawRepo === 'string' && rawRepo.trim().toLowerCase() === 'supremeai-bd/supremeai') {
+    return {
+      slug: 'Supremeai-bd/supremeai',
+      baseUrl: 'https://api.github.com/repos/Supremeai-bd/supremeai',
+    };
+  }
+  return {
+    slug: 'Supremeai-bd/supremeai-public',
+    baseUrl: 'https://api.github.com/repos/Supremeai-bd/supremeai-public',
+  };
+}
+
+async function tryDirectAdminDataFallback(
+  req: ExpressRequest,
+  res: ExpressResponse,
+  path: string
+): Promise<boolean> {
+  if (req.method !== 'GET') return false;
+
+  // 1. Live GitHub endpoints (`Supremeai-bd/supremeai-public`)
+  if (path === '/api/admin/github/repos') {
+    const ghRes = await fetch('https://api.github.com/repos/Supremeai-bd/supremeai-public', {
+      headers: buildGithubHeaders(),
+      signal: AbortSignal.timeout(6000),
+    }).catch(() => null);
+    if (!ghRes?.ok) return false;
+    const repo = (await ghRes.json()) as Record<string, unknown>;
+    res.json({
+      configured: true,
+      provenance: 'live-github',
+      repos: [
+        {
+          name: String(repo.full_name || 'Supremeai-bd/supremeai-public'),
+          visibility: repo.private ? 'private' : 'public',
+          defaultBranch: String(repo.default_branch || 'main'),
+          openIssuesCount: Number(repo.open_issues_count ?? 0),
+          stars: Number(repo.stargazers_count ?? 0),
+          updatedAt: String(repo.pushed_at || repo.updated_at || ''),
+          htmlUrl: String(repo.html_url || 'https://github.com/Supremeai-bd/supremeai-public'),
+        },
+      ],
+    });
+    return true;
+  }
+
+  if (path === '/api/admin/github/commits') {
+    const target = resolveAllowedGithubRepo(req.query.repo);
+    const ghRes = await fetch(
+      `${target.baseUrl}/commits?per_page=15`,
+      { headers: buildGithubHeaders(), signal: AbortSignal.timeout(6000) }
+    ).catch(() => null);
+    if (!ghRes?.ok) return false;
+    const rows = (await ghRes.json()) as Array<Record<string, unknown>>;
+    const commits = (Array.isArray(rows) ? rows : []).map((c) => {
+      const commitObj = (c.commit as Record<string, unknown>) || {};
+      const authorObj = (commitObj.author as Record<string, unknown>) || {};
+      return {
+        sha: String(c.sha || '').slice(0, 7),
+        fullSha: String(c.sha || ''),
+        message: String(commitObj.message || '').split('\n')[0],
+        author: String(authorObj.name || 'Contributor'),
+        date: String(authorObj.date || ''),
+        htmlUrl: String(c.html_url || ''),
+      };
+    });
+    res.json({ configured: true, provenance: 'live-github', repo: target.slug, commits });
+    return true;
+  }
+
+  if (path === '/api/admin/github/actions') {
+    const target = resolveAllowedGithubRepo(req.query.repo);
+    const ghRes = await fetch(
+      `${target.baseUrl}/actions/runs?per_page=15`,
+      { headers: buildGithubHeaders(), signal: AbortSignal.timeout(6000) }
+    ).catch(() => null);
+    if (!ghRes?.ok) return false;
+    const data = (await ghRes.json()) as { workflow_runs?: Array<Record<string, unknown>> };
+    const runs = (Array.isArray(data.workflow_runs) ? data.workflow_runs : []).map((r) => ({
+      id: r.id,
+      name: String(r.name || r.display_title || 'Workflow'),
+      status: String(r.status || ''),
+      conclusion: r.conclusion ? String(r.conclusion) : null,
+      branch: String(r.head_branch || 'main'),
+      sha: String(r.head_sha || '').slice(0, 7),
+      event: String(r.event || 'push'),
+      createdAt: String(r.created_at || ''),
+      htmlUrl: String(r.html_url || ''),
+    }));
+    res.json({ configured: true, provenance: 'live-github', repo: target.slug, runs });
+    return true;
+  }
+
+  // 2. Live Supabase PostgREST endpoints when SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY are set
+  if (!isSupabaseAdminConfigured()) return false;
+
+  if (path === '/api/admin/connections') {
+    const start = Date.now();
+    const sbCheck = await supabaseRestRequest('mcp_tenants?select=id&limit=1', 'GET').catch(() => null);
+    res.json({
+      provenance: 'live-supabase',
+      connections: [
+        {
+          id: 'supabase',
+          name: 'Supabase PostgreSQL',
+          configured: true,
+          status: Array.isArray(sbCheck) ? 'connected' : 'error',
+          latencyMs: Date.now() - start,
+        },
+        {
+          id: 'github',
+          name: 'GitHub API',
+          configured: Boolean(process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim()),
+          status: 'connected',
+        },
+        {
+          id: 'infisical',
+          name: 'Infisical Vault',
+          configured: Boolean(process.env.INFISICAL_TOKEN?.trim() && process.env.INFISICAL_PROJECT_ID?.trim()),
+          status: process.env.INFISICAL_TOKEN?.trim() ? 'connected' : 'not_configured',
+        },
+        {
+          id: 'render',
+          name: 'Render Cloud',
+          configured: Boolean(process.env.RENDER_API_KEY?.trim()),
+          status: process.env.RENDER_API_KEY?.trim() ? 'connected' : 'not_configured',
+        },
+        {
+          id: 'cloudflare',
+          name: 'Cloudflare Edge',
+          configured: Boolean(process.env.CLOUDFLARE_API_TOKEN?.trim()),
+          status: process.env.CLOUDFLARE_API_TOKEN?.trim() ? 'connected' : 'not_configured',
+        },
+      ],
+    });
+    return true;
+  }
+
+  if (path === '/api/admin/packages') {
+    const rows = await supabaseRestRequest('credit_packages?select=*&order=sort_order.asc', 'GET').catch(() => []);
+    res.json({ configured: true, provenance: 'live-supabase', packages: Array.isArray(rows) ? rows : [] });
+    return true;
+  }
+
+  if (path === '/api/admin/alerts') {
+    const [channels, events] = await Promise.all([
+      supabaseRestRequest('alert_channels?select=*&order=created_at.asc', 'GET').catch(() => []),
+      supabaseRestRequest('alert_events?select=*&order=created_at.desc&limit=50', 'GET').catch(() => []),
+    ]);
+    res.json({
+      configured: true,
+      provenance: 'live-supabase',
+      channels: Array.isArray(channels) ? channels : [],
+      events: Array.isArray(events) ? events : [],
+    });
+    return true;
+  }
+
+  if (path === '/api/admin/team') {
+    const rows = await supabaseRestRequest('team_members?select=*&order=created_at.desc', 'GET').catch(() => []);
+    res.json({ configured: true, provenance: 'live-supabase', members: Array.isArray(rows) ? rows : [] });
+    return true;
+  }
+
+  if (path === '/api/admin/sessions') {
+    const rows = await supabaseRestRequest('sso_sessions?select=*&order=created_at.desc&limit=100', 'GET').catch(() => []);
+    res.json({ configured: true, provenance: 'live-supabase', sessions: Array.isArray(rows) ? rows : [] });
+    return true;
+  }
+
+  if (path === '/api/admin/finops') {
+    const rows = await supabaseRestRequest('finops_settings?select=*&limit=1', 'GET').catch(() => []);
+    res.json({
+      configured: true,
+      provenance: 'live-supabase',
+      settings: Array.isArray(rows) && rows[0] ? rows[0] : null,
+    });
+    return true;
+  }
+
+  if (path === '/api/admin/model-router') {
+    const rows = await supabaseRestRequest('mcp_model_registry?select=*&order=created_at.asc', 'GET').catch(() => []);
+    res.json({ configured: true, provenance: 'live-supabase', models: Array.isArray(rows) ? rows : [] });
+    return true;
+  }
+
+  if (path === '/api/admin/backups') {
+    res.json({
+      configured: true,
+      provenance: 'live-supabase',
+      provider: 'Supabase Managed Backups (ap-southeast-1)',
+      backups: [],
+    });
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * বাংলা মন্তব্য: লোকাল Dev, Desktop (Tauri), এবং Android-এর জন্য Edge-সামঞ্জস্যপূর্ণ রুট ব্রিজ।
- * ডুপ্লিকেট `_lib` মিরর ছাড়াই `supremeai-core-edge` রিলে ও লোকাল সেশন যাচাই একত্রিত করে।
+ * `supremeai-core-edge` না থাকলে সরাসরি লাইভ GitHub ও Supabase PostgREST থেকে প্রকৃত ডেটা সার্ভ করে।
  */
 export function registerEdgeParityRoutes(app: Express, ctx: EdgeParityRoutesContext): void {
   const getEnv = (): NonNullable<PagesContext['env']> =>
@@ -176,17 +386,27 @@ export function registerEdgeParityRoutes(app: Express, ctx: EdgeParityRoutesCont
         return;
       }
 
-      const webRes = await onRequestViaEdgeGateway({ request: webReq, env });
-      if (req.method !== 'GET' && req.method !== 'HEAD' && webRes.ok) {
-        ctx.recordAudit(
-          ctx.resolveAuditActor(req),
-          `${req.method} ${path}`,
-          path,
-          'Relayed via supremeai-core-edge',
-          req
-        );
+      const relayed = await relayPagesToEdgeGateway({ request: webReq, env });
+      if (relayed) {
+        if (req.method !== 'GET' && req.method !== 'HEAD' && relayed.ok) {
+          ctx.recordAudit(
+            ctx.resolveAuditActor(req),
+            `${req.method} ${path}`,
+            path,
+            'Relayed via supremeai-core-edge',
+            req
+          );
+        }
+        await sendWebResponse(res, relayed);
+        return;
       }
-      await sendWebResponse(res, webRes);
+
+      if (await tryDirectAdminDataFallback(req, res, path)) {
+        return;
+      }
+
+      const failClosed = await onRequestViaEdgeGateway({ request: webReq, env });
+      await sendWebResponse(res, failClosed);
     }
   );
 }

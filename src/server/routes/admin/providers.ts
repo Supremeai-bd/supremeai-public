@@ -55,18 +55,23 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
     const hasInfisicalLive = Boolean(
       process.env.INFISICAL_TOKEN?.trim() && process.env.INFISICAL_PROJECT_ID?.trim(),
     );
+    const totalSecrets = ctx.buildInfisicalVaultKeys().length;
     res.json({
       providers: ctx.providerMesh,
       vaultSummary: {
+        connected: hasInfisicalLive,
         engine: 'Infisical Secrets Vault',
-        mode: hasInfisicalLive ? 'live-api' : 'managed-vault-sync',
-        totalSecrets: ctx.buildInfisicalVaultKeys().length,
+        mode: hasInfisicalLive ? 'live-api' : 'local-env',
+        totalSecrets,
+        detail: hasInfisicalLive
+          ? `Connected to Infisical project (${totalSecrets} tracked secrets)`
+          : 'INFISICAL_TOKEN / INFISICAL_PROJECT_ID not configured — reading server environment keys only.',
         lastSyncedAt: new Date().toISOString(),
       },
     });
   });
 
-  app.post('/api/admin/providers', (req: Request, res: Response) => {
+  app.post('/api/admin/providers', async (req: Request, res: Response) => {
     const {
       provider = 'openai',
       displayName,
@@ -93,18 +98,29 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
     const nextPriority =
       typeof priority === 'number' && (priority as number) > 0 ? (priority as number) : ctx.providerMesh.length + 1;
 
+    // বাংলা মন্তব্য: হার্ডকোডেড ভুয়া ল্যাটেন্সির বদলে নতুন কী যোগ করার সাথে সাথে লাইভ আপস্ট্রিম প্রোব চালানো হয়
+    let probeStatus: ProviderMeshItem['status'] = 'untested';
+    let measuredLatency = 0;
+    let lastCheckedLabel = 'Added (pending live probe)';
+    if (cleanProvider !== 'google_ai_studio' && cleanProvider !== 'vertex_ai') {
+      const probe = await ctx.probeProviderUpstream(cleanProvider, cleanKey);
+      probeStatus = probe.status;
+      measuredLatency = probe.latencyMs;
+      lastCheckedLabel = `${new Date().toLocaleTimeString()} (${probe.status.toUpperCase()}: ${probe.message})`;
+    }
+
     const defaultPath = `/ai-providers/${cleanProvider.toUpperCase()}_API_KEY`;
     const newProvider: ProviderMeshItem = {
       id: `prov_${cleanProvider}_${Date.now().toString(36)}`,
       provider: cleanProvider,
       displayName: cleanName,
       maskedKey: ctx.maskServerSecret(cleanKey),
-      status: 'healthy',
-      latencyMs: cleanProvider === 'groq' ? 16 : cleanProvider === 'google_ai_studio' ? 28 : 95,
-      avgLatencyMs: cleanProvider === 'groq' ? 18 : cleanProvider === 'google_ai_studio' ? 32 : 108,
-      p95LatencyMs: cleanProvider === 'groq' ? 30 : cleanProvider === 'google_ai_studio' ? 54 : 185,
+      status: probeStatus,
+      latencyMs: measuredLatency,
+      avgLatencyMs: measuredLatency,
+      p95LatencyMs: measuredLatency > 0 ? Math.round(measuredLatency * 1.45) : 0,
       priority: nextPriority,
-      lastChecked: 'Added & validated (HTTP 200)',
+      lastChecked: lastCheckedLabel,
       rateLimitTpm: String(rateLimitTpm || '2,000,000 TPM').trim(),
       infisicalPath: String(infisicalPath || defaultPath).trim(),
       infisicalEnv: (infisicalEnv === 'staging' || infisicalEnv === 'dev'
@@ -412,12 +428,18 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
 
     res.json({
       vaultEngine: 'Infisical Secrets Vault',
-      mode: hasInfisicalLive ? 'infisical-live-api' : 'infisical-vault-mesh',
+      mode: hasInfisicalLive ? 'infisical-live-api' : 'local-env',
       totalKeys: vaultKeys.length,
       healthyCount: (vaultKeys as Array<{ status: string }>).filter((k) => k.status === 'healthy').length,
       avgVaultLatencyMs,
       lastSyncedAt: new Date().toISOString(),
       keys: vaultKeys,
+      vaultSummary: {
+        connected: hasInfisicalLive,
+        detail: hasInfisicalLive
+          ? `Connected to Infisical project (${vaultKeys.length} tracked secrets)`
+          : 'INFISICAL_TOKEN / INFISICAL_PROJECT_ID not configured — reading server environment keys only.',
+      },
     });
   });
 

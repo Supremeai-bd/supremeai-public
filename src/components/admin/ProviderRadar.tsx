@@ -70,19 +70,25 @@ export const ProviderRadar: React.FC = () => {
           {providers.map((p) => {
             const key = p.provider || p.displayName;
             const isMuted = !!muted[key];
-            const isHighLatency = p.avgLatencyMs > 500 || p.status !== 'healthy';
+            const isUnmeasured =
+              p.provenance === 'unmeasured' ||
+              ((p.sampleCount ?? 0) === 0 && Math.round(p.avgLatencyMs) === 0);
+            const isHighLatency = !isUnmeasured && (p.avgLatencyMs > 500 || p.status !== 'healthy');
             const isHovered = hoveredKey === key;
-            const dotHex = isMuted ? '#64748b' : isHighLatency ? '#f59e0b' : '#10b981';
-            const statusColor = isMuted
-              ? 'text-slate-500 dark:text-slate-400'
-              : isHighLatency
-                ? 'text-amber-600 dark:text-amber-400'
-                : 'text-emerald-600 dark:text-emerald-400';
-            const borderColor = isMuted
-              ? 'theme-admin-subtle'
-              : isHighLatency
-                ? 'border-amber-500/40 bg-amber-500/5'
-                : 'border-emerald-500/40 bg-emerald-500/5';
+            const dotHex =
+              isMuted || isUnmeasured ? '#64748b' : isHighLatency ? '#f59e0b' : '#10b981';
+            const statusColor =
+              isMuted || isUnmeasured
+                ? 'text-slate-500 dark:text-slate-400'
+                : isHighLatency
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-emerald-600 dark:text-emerald-400';
+            const borderColor =
+              isMuted || isUnmeasured
+                ? 'theme-admin-subtle'
+                : isHighLatency
+                  ? 'border-amber-500/40 bg-amber-500/5'
+                  : 'border-emerald-500/40 bg-emerald-500/5';
 
             return (
               <div
@@ -97,16 +103,18 @@ export const ProviderRadar: React.FC = () => {
                   <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 z-40">
                     <AdminVizTooltipCard
                       title={p.displayName || p.provider}
-                      subtitle={`Provider route · ${isMuted ? 'Muted' : p.status}`}
+                      subtitle={`Provider route · ${isMuted ? 'Muted' : isUnmeasured ? 'Unmeasured' : p.status}`}
                       rows={[
                         {
                           label: 'Avg Latency',
-                          value: `${Math.round(p.avgLatencyMs)} ms`,
+                          value: isUnmeasured ? 'Unmeasured' : `${Math.round(p.avgLatencyMs)} ms`,
                           color: dotHex,
                         },
                         {
                           label: 'Success Rate',
-                          value: `${Number(p.successRate).toFixed(1)}%`,
+                          value: isUnmeasured
+                            ? '0 samples'
+                            : `${Number(p.successRate).toFixed(1)}%`,
                           color: dotHex,
                         },
                       ]}
@@ -120,7 +128,7 @@ export const ProviderRadar: React.FC = () => {
                     <span className="truncate">{p.displayName || p.provider}</span>
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        isMuted
+                        isMuted || isUnmeasured
                           ? 'bg-slate-500'
                           : isHighLatency
                             ? 'bg-amber-500 animate-pulse'
@@ -130,17 +138,25 @@ export const ProviderRadar: React.FC = () => {
                   </div>
 
                   <div className={`text-2xl font-black font-mono mt-2 ${statusColor}`}>
-                    {Math.round(p.avgLatencyMs)}
-                    <span className="text-xs font-normal text-slate-500 dark:text-slate-400 ml-1">
-                      ms
-                    </span>
+                    {isUnmeasured ? '—' : Math.round(p.avgLatencyMs)}
+                    {!isUnmeasured && (
+                      <span className="text-xs font-normal text-slate-500 dark:text-slate-400 ml-1">
+                        ms
+                      </span>
+                    )}
                   </div>
 
                   <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1">
-                    Success:{' '}
-                    <span className="text-slate-900 dark:text-white font-semibold">
-                      {Number(p.successRate).toFixed(1)}%
-                    </span>
+                    {isUnmeasured ? (
+                      <span>Unmeasured (0 samples)</span>
+                    ) : (
+                      <>
+                        Success:{' '}
+                        <span className="text-slate-900 dark:text-white font-semibold">
+                          {Number(p.successRate).toFixed(1)}%
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
 

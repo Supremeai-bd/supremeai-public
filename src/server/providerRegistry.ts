@@ -302,9 +302,9 @@ export type InfisicalVaultKeyEntry = {
   lastSyncedAt: string;
 };
 
-/** Dev/preview-only extra vault rows (empty in production). */
+/** Extra demo vault rows — strictly opt-in via ENABLE_DEMO_SEED=true (default empty). */
 export const createInfisicalExtraVaultKeys = (isProduction: boolean): InfisicalVaultKeyEntry[] =>
-  isProduction
+  isProduction || process.env.ENABLE_DEMO_SEED !== 'true'
     ? []
     : [
         {

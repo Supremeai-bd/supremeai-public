@@ -1,4 +1,8 @@
 import type { Express, Request, Response } from 'express';
+import {
+  isSupabaseAdminConfigured,
+  resolveSupabaseAdminCredentials,
+} from '../../supabaseRest';
 import { getPlanSpec } from '../../../config/plans';
 import type { PlanTier } from '../../../types';
 
@@ -74,50 +78,106 @@ export interface AdminCustomersContext {
 }
 
 const fetchSupabaseLiveUsers = async (): Promise<ServerCustomerRecord[] | null> => {
-  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
-    .trim()
-    .replace(/\/$/, '');
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  if (!url || !key) return null;
+  const creds = resolveSupabaseAdminCredentials();
+  if (!creds) return null;
+  const { url, key } = creds;
+  const headers = { apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json' };
   try {
-    const res = await fetch(`${url}/auth/v1/admin/users?per_page=50`, {
-      headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json' },
-      signal: AbortSignal.timeout(6500),
-    });
-    if (!res.ok) return null;
-    const data: unknown = await res.json();
-    const users: unknown[] = Array.isArray((data as { users?: unknown[] })?.users)
-      ? (data as { users: unknown[] }).users
+    const [authRes, custRes] = await Promise.all([
+      fetch(`${url}/auth/v1/admin/users?per_page=100`, {
+        headers,
+        signal: AbortSignal.timeout(6500),
+      }).catch(() => null),
+      fetch(
+        `${url}/rest/v1/customers?select=id,name,email,tier,status,mrr,tokens_used,token_limit,connected_repos,joined_date,last_active,github_handle,region,is_developer_eligible&order=created_at.desc&limit=100`,
+        { headers, signal: AbortSignal.timeout(6500) }
+      ).catch(() => null),
+    ]);
+    if (!authRes?.ok && !custRes?.ok) return null;
+
+    const custRows: Array<Record<string, unknown>> = custRes?.ok
+      ? ((await custRes.json().catch(() => [])) as Array<Record<string, unknown>>)
       : [];
-    return users.map((uRaw, idx) => {
+    const byEmail = new Map<string, Record<string, unknown>>();
+    for (const c of Array.isArray(custRows) ? custRows : []) {
+      const em = String(c.email || '').trim().toLowerCase();
+      if (em) byEmail.set(em, c);
+    }
+
+    const authData: unknown = authRes?.ok ? await authRes.json().catch(() => ({})) : {};
+    const users: unknown[] = Array.isArray((authData as { users?: unknown[] })?.users)
+      ? (authData as { users: unknown[] }).users
+      : [];
+
+    const merged: ServerCustomerRecord[] = [];
+    const seenEmails = new Set<string>();
+
+    users.forEach((uRaw, idx) => {
       const u = uRaw as Record<string, unknown>;
       const meta = (u.user_metadata as Record<string, unknown>) || {};
       const appMeta = (u.app_metadata as Record<string, unknown>) || {};
-      return {
-        id: String((u as { id?: unknown }).id || `u_${idx}`),
+      const email = String(u.email || 'unknown@user').trim();
+      const lowerEmail = email.toLowerCase();
+      seenEmails.add(lowerEmail);
+      const cust = byEmail.get(lowerEmail);
+      merged.push({
+        id: String(cust?.id || u.id || `u_${idx}`),
         name:
-          String(meta.full_name || meta.name || '').trim() ||
-          String((u as { email?: unknown }).email || '').split('@')[0] ||
+          String(cust?.name || meta.full_name || meta.name || '').trim() ||
+          email.split('@')[0] ||
           `User ${idx + 1}`,
-        email: String((u as { email?: unknown }).email || 'unknown@user'),
-        tier: String(appMeta.tier || meta.plan || 'Free') as PlanTier,
-        status: (u as { banned_until?: unknown }).banned_until ? 'suspended' : 'active',
-        mrr:
-          appMeta.tier === 'Enterprise' ? 299 : appMeta.tier === 'Pro' ? 29 : 0,
-        tokensUsed: Number(appMeta.tokens_used || 0),
-        tokenLimit: Number(appMeta.token_limit || 1000000),
-        connectedRepos: Number(meta.connected_repos || 0),
-        joinedDate: (u as { created_at?: string }).created_at
-          ? String((u as { created_at?: string }).created_at).slice(0, 10)
-          : '2026-01-01',
-        lastActive: (u as { last_sign_in_at?: string }).last_sign_in_at
-          ? new Date(String((u as { last_sign_in_at?: string }).last_sign_in_at)).toLocaleDateString()
-          : 'Never',
-        region: String(meta.region || 'Global'),
-        isDeveloperEligible: Boolean(appMeta.is_developer || meta.is_developer),
+        email,
+        tier: String(cust?.tier || appMeta.tier || meta.plan || 'Free') as PlanTier,
+        status: (
+          u.banned_until
+            ? 'suspended'
+            : String(cust?.status || 'active')
+        ) as ServerCustomerRecord['status'],
+        mrr: Number(cust?.mrr ?? 0) || 0,
+        tokensUsed: Number(cust?.tokens_used ?? appMeta.tokens_used ?? 0) || 0,
+        tokenLimit: Number(cust?.token_limit ?? appMeta.token_limit ?? 0) || 0,
+        connectedRepos: Number(cust?.connected_repos ?? meta.connected_repos ?? 0) || 0,
+        joinedDate: String(
+          cust?.joined_date || (u.created_at ? String(u.created_at).slice(0, 10) : '')
+        ),
+        lastActive: String(
+          cust?.last_active ||
+            (u.last_sign_in_at
+              ? new Date(String(u.last_sign_in_at)).toLocaleDateString()
+              : 'Never')
+        ),
+        githubHandle: cust?.github_handle ? String(cust.github_handle) : undefined,
+        region: String(cust?.region || meta.region || 'Global'),
+        isDeveloperEligible: Boolean(
+          cust?.is_developer_eligible ?? appMeta.is_developer ?? meta.is_developer
+        ),
         isAdminEligible: Boolean(appMeta.is_admin || meta.is_admin),
-      } as ServerCustomerRecord;
+      } as ServerCustomerRecord);
     });
+
+    for (const c of Array.isArray(custRows) ? custRows : []) {
+      const email = String(c.email || '').trim();
+      if (!email || seenEmails.has(email.toLowerCase())) continue;
+      merged.push({
+        id: String(c.id || ''),
+        name: String(c.name || email.split('@')[0]),
+        email,
+        tier: String(c.tier || 'Free') as PlanTier,
+        status: String(c.status || 'active') as ServerCustomerRecord['status'],
+        mrr: Number(c.mrr ?? 0) || 0,
+        tokensUsed: Number(c.tokens_used ?? 0) || 0,
+        tokenLimit: Number(c.token_limit ?? 0) || 0,
+        connectedRepos: Number(c.connected_repos ?? 0) || 0,
+        joinedDate: String(c.joined_date || ''),
+        lastActive: String(c.last_active || 'Never'),
+        githubHandle: c.github_handle ? String(c.github_handle) : undefined,
+        region: String(c.region || 'Global'),
+        isDeveloperEligible: Boolean(c.is_developer_eligible),
+        isAdminEligible: false,
+      } as ServerCustomerRecord);
+    }
+
+    return merged;
   } catch {
     return null;
   }
@@ -131,13 +191,11 @@ export function registerAdminCustomerRoutes(app: Express, ctx: AdminCustomersCon
 
   app.get('/api/admin/customers', async (_req: Request, res: Response) => {
     const liveUsers = await fetchSupabaseLiveUsers();
-    if (liveUsers && liveUsers.length > 0) {
+    if (liveUsers !== null) {
       res.json({ customers: liveUsers, provenance: 'live-supabase', configured: true });
       return;
     }
-    const hasSupabase = Boolean(
-      process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY,
-    );
+    const hasSupabase = isSupabaseAdminConfigured();
     res.json({
       customers: ctx.customerDirectory,
       provenance: 'local-snapshot',

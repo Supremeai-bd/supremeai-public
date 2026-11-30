@@ -6,22 +6,16 @@ import type {
   DeepDiagnoseReport,
   McpToolDescriptor,
   ReleaseVerificationItem,
-  HarnessPipelineRun,
   HitlTicket,
   RemediationDagPlan,
   ExecutionPolicyRule,
   ActiveTakeoverSession,
-  AutoHealerIncident,
   MemoryGovernanceEntry,
   QdrantCollectionStats,
-  AstGraphMatch,
-  ExternalAgentRecord,
   BridgeWorkOrder,
   KaggleKernelRun,
   DevToolsAuditReport,
-  CrawlerJob,
   TelegramDispatchRecord,
-  CronTaskItem,
   FinOpsMeshService,
 } from '../types/controlCenter';
 import {
@@ -61,6 +55,17 @@ import {
   resolveMcpRpcCandidates,
 } from '../config/platformEndpoints';
 import { fetchGitHubBranchHead } from '../../functions/_lib/githubPullActions';
+import { isSupabaseAdminConfigured, supabaseRestRequest } from './supabaseRest';
+import {
+  buildLiveDiagnoseReport,
+  fetchLiveHarnessPipelines,
+  loadLiveComputeAndCrawlers,
+  loadLiveExternalAgentsAndBridge,
+  loadLiveHitlState,
+  loadLiveMemoryState,
+  loadLiveOmnichannelAndFinops,
+  scanWorkspaceAstSymbols,
+} from './controlPlaneLiveData';
 import { verifyTotpToken } from './totp';
 import {
   ADMIN_STEP_UP_HEADER,
@@ -278,16 +283,20 @@ async function fetchLiveGithubCommit(): Promise<{
     };
   }
   try {
+    const ghToken = (process.env.GITHUB_TOKEN || process.env.GITHUB_READONLY_TOKEN || '').trim();
     const headers: Record<string, string> = { 'User-Agent': 'SupremeAI-Control-Center' };
-    if (process.env.GITHUB_READONLY_TOKEN?.trim()) {
-      headers['Authorization'] = `Bearer ${process.env.GITHUB_READONLY_TOKEN.trim()}`;
+    if (ghToken) {
+      headers['Authorization'] = `Bearer ${ghToken}`;
     }
-    const res = await mcpFetchWithTimeout(GITHUB_COMMITS_URL, { headers }, 5000);
+    const targetUrl = ghToken
+      ? GITHUB_COMMITS_URL
+      : `https://api.github.com/repos/${GITHUB_PUBLIC_REPO_SLUG}/commits/main`;
+    const res = await mcpFetchWithTimeout(targetUrl, { headers }, 5000);
     if (res.ok) {
       const data = await res.json();
-      const sha = String(data?.sha || '').slice(0, 7) || 'd4e28f9';
-      const message = String(data?.commit?.message || '').split('\n')[0] || 'feat: gateway sync';
-      const author = String(data?.commit?.author?.name || 'SupremeAI Maintainer');
+      const sha = String(data?.sha || '').slice(0, 7) || 'unverified';
+      const message = String(data?.commit?.message || '').split('\n')[0] || '';
+      const author = String(data?.commit?.author?.name || 'SupremeAI');
       const date = String(data?.commit?.author?.date || new Date().toISOString());
       cachedGithubSha = { sha, message, author, date, fetchedAt: Date.now() };
       return { sha, message, author, date, provenance: 'live-github' };
@@ -296,9 +305,9 @@ async function fetchLiveGithubCommit(): Promise<{
     // Fallback cleanly below
   }
   return {
-    sha: '9f4a21c',
-    message: 'feat(control-plane): synchronize gateway & mcp parity checks',
-    author: 'Supremeai-bd',
+    sha: 'unverified',
+    message: 'GitHub commit API unreachable',
+    author: 'unverified',
     date: new Date().toISOString(),
     provenance: 'local-snapshot',
   };
@@ -470,522 +479,44 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
     next();
   });
 
-  // --- Stateful Hybrid Control Center Stores (Synchronized + Auditable) ---
+  // --- Live Control Center Runtime State (zero hardcoded fake seeds) ---
   let safetyMode: ControlPlaneSafetyMode = 'dry-run-hitl';
-
-  let latestDiagnose: DeepDiagnoseReport = {
-    id: `diag_${Date.now()}`,
-    service: 'api',
-    intent: 'is_healthy',
-    releaseGate: 'GO',
-    evidenceHash: crypto
-      .createHash('sha256')
-      .update('supremeai-truth-matrix-seed')
-      .digest('hex')
-      .slice(0, 16),
-    checkedAt: new Date().toISOString(),
-    provenance: 'local-snapshot',
-    summary:
-      '5-layer parallel correlation nominal; staging schema ahead on 2 pending migration columns.',
-    truthMatrix: [
-      {
-        dimension: 'providerHealth',
-        label: 'Provider Health',
-        status: 'pass',
-        latencyMs: 26,
-        summary: 'Primary Gemini & Infisical secret vault routes verified.',
-        evidence: '4/4 active providers within 30ms p95 budget',
-      },
-      {
-        dimension: 'serviceHealth',
-        label: 'Service Health',
-        status: 'pass',
-        latencyMs: 31,
-        summary: 'supremeai-api, supremeai-browser, and supremeai-mcp-tower responsive.',
-        evidence: 'SSE handshake HTTP 200',
-      },
-      {
-        dimension: 'releaseIntegrity',
-        label: 'Release Integrity',
-        status: 'pass',
-        latencyMs: 42,
-        summary: 'Render deployed commit matches Supremeai-bd/supremeai main branch.',
-        evidence: 'autoDeploy: false selective CI verified',
-      },
-      {
-        dimension: 'dependencyHealth',
-        label: 'Dependency Health',
-        status: 'pass',
-        latencyMs: 19,
-        summary: 'Upstash Redis, Supabase PostgreSQL, and Qdrant connections healthy.',
-        evidence: 'Pool saturation 18%',
-      },
-      {
-        dimension: 'schemaParity',
-        label: 'Schema Parity',
-        status: 'warn',
-        latencyMs: 28,
-        summary: '2 production columns awaiting Alembic parity migration.',
-        evidence: 'api_keys.permissions_jsonb · mcp_services_registry.circuit_breaker_threshold',
-      },
-      {
-        dimension: 'userJourneyHealth',
-        label: 'User Journey Health',
-        status: 'pass',
-        latencyMs: 118,
-        summary: 'SSE chat streaming, live voice bridge, and guest sandbox verified.',
-        evidence: '0 console errors in headless sweep',
-      },
-    ],
-  };
-
-  const hitlTickets: HitlTicket[] = [
-    {
-      id: 'hitl_req_401',
-      actionType: 'rollback',
-      service: 'supremeai-api',
-      requestedBy: 'worker-solver-01',
-      reason: 'High p99 latency detected after gateway router rule hot-reload',
-      blastRadius: 'Restores primary inference route commit 8c1d0e4 (~12s warm swap)',
-      riskLevel: 'high',
-      status: 'pending',
-      dryRunDiff:
-        '- routing_policy.json: fallbackTimeoutMs = 4500\n+ routing_policy.json: fallbackTimeoutMs = 2200',
-      idempotencyKey: 'idem_rb_supremeai_api_401',
-      createdAt: '6m ago',
-    },
-    {
-      id: 'hitl_req_402',
-      actionType: 'policy_change',
-      service: 'mcp-control-plane',
-      requestedBy: MCP_AGENT_KEY,
-      reason: 'Promote procedural memory constraint for Render free-tier build minute guard',
-      blastRadius: 'Enforces preflight block when monthly Render build minutes < 50m remaining',
-      riskLevel: 'medium',
-      status: 'pending',
-      dryRunDiff: '+ execution_policy.render_build_guard: minRemainingMinutes = 50 (enforce)',
-      idempotencyKey: 'idem_pol_render_guard_402',
-      createdAt: '18m ago',
-    },
-    {
-      id: 'hitl_req_403',
-      actionType: 'memory_wipe',
-      service: 'memory-sidecar',
-      requestedBy: 'gdpr-compliance-bot',
-      reason: 'Tenant deletion request #GDPR-882 for archived sandbox test workspace',
-      blastRadius: 'Deletes 14 knowledge graph entities and 38 semantic vector chunks',
-      riskLevel: 'critical',
-      status: 'pending',
-      dryRunDiff: 'DELETE graph_entities WHERE tenant_id = "sandbox_882" (14 nodes, 38 vectors)',
-      idempotencyKey: 'idem_gdpr_wipe_403',
-      createdAt: '34m ago',
-    },
-  ];
-
-  let remediationPlans: RemediationDagPlan[] = [
-    {
-      planId: 'plan_dag_schema_01',
-      service: 'api',
-      failureLayer: 'SCHEMA_PARITY_BREACH',
-      goal: 'Eliminate staging-to-production column drift across api_keys and mcp_services_registry',
-      dagValid: true,
-      createdAt: '12m ago',
-      steps: [
-        {
-          id: 'step_1',
-          wave: 1,
-          title: 'Snapshot production DDL & verify Alembic head',
-          tool: 'system_parity_audit',
-          dependsOn: [],
-          approvalRequired: false,
-          status: 'completed',
-        },
-        {
-          id: 'step_2',
-          wave: 2,
-          title: 'Apply additive column migration with lock_timeout=2s',
-          tool: 'supabase_update',
-          dependsOn: ['step_1'],
-          approvalRequired: true,
-          status: 'ready',
-        },
-        {
-          id: 'step_3',
-          wave: 3,
-          title: 'Re-run 5-layer ReleaseGate verification',
-          tool: 'system_verify_release',
-          dependsOn: ['step_2'],
-          approvalRequired: false,
-          status: 'pending',
-        },
-      ],
-    },
-  ];
-
-  const executionPolicies: ExecutionPolicyRule[] = [
-    {
-      id: 'pol_mcp_allowlist',
-      name: 'MCP Tool Allowlist Enforcement',
-      scope: 'mcp-allowlist',
-      target: `${MCP_AGENT_KEY} · external agents`,
-      mode: 'enforce',
-      description: 'Blocks unapproved destructive tools unless HITL approval token is attached.',
-      updatedAt: 'Today, 07:10',
-    },
-    {
-      id: 'pol_render_preflight',
-      name: 'Render Free-Tier Build Minute Guard',
-      scope: 'hitl-gate',
-      target: 'supremeai-api · supremeai-browser · supremeai-mcp-tower',
-      mode: 'enforce',
-      description: 'Prevents redundant Render rebuilds when SHA matches or build quota < 10%.',
-      updatedAt: 'Today, 06:45',
-    },
-    {
-      id: 'pol_sandbox_isolation',
-      name: 'MicroVM & Client Sandbox Origin Isolation',
-      scope: 'sandbox',
-      target: 'sandbox_api · workspace-dock',
-      mode: 'enforce',
-      description: 'Strips allow-same-origin and blocks outbound SSRF metadata IP ranges.',
-      updatedAt: 'Yesterday',
-    },
-    {
-      id: 'pol_rate_limiter',
-      name: 'Provider Adaptive Rate Limiter',
-      scope: 'rate-limit',
-      target: 'gemini-4-hydrogen',
-      mode: 'audit-only',
-      description: 'Tracks token-bucket saturation across customer tiers before soft throttling.',
-      updatedAt: '2d ago',
-    },
-  ];
-
-  const takeoverSessions: ActiveTakeoverSession[] = [
-    {
-      id: 'sess_live_901',
-      customerEmail: 'enterprise-ops@dhaka-fintech.io',
-      agentId: 'worker-solver-01',
-      topic: 'Webhook HMAC signature verification debugging',
-      status: 'escalated',
-      startedAt: '9m ago',
-      lastMessagePreview: 'Requested admin verification of staging Infisical webhook secret path.',
-    },
-    {
-      id: 'sess_live_902',
-      customerEmail: 'dev@nordic-cloud.se',
-      agentId: 'supreme-reason',
-      topic: 'AST Dependency graph false-positive circular import',
-      status: 'autonomous',
-      startedAt: '3m ago',
-      lastMessagePreview: 'Analyzing core/api/routes/control_plane.py import boundaries.',
-    },
-  ];
-
-  const healerIncidents: AutoHealerIncident[] = [
-    {
-      id: 'heal_01',
-      fingerprint: 'UPSTREAM_SSE_TIMEOUT_MCP',
-      component: 'mcp-control-plane',
-      actionTaken: 'Rotated keepwarm session ID & drained stale SSE socket',
-      circuitState: 'closed',
-      recovered: true,
-      occurredAt: '22m ago',
-    },
-    {
-      id: 'heal_02',
-      fingerprint: 'QDRANT_HIGH_P95_SEARCH',
-      component: 'vector-sidecar',
-      actionTaken: 'Tripped half-open circuit breaker; fell back to hybrid keyword ranker',
-      circuitState: 'half-open',
-      recovered: true,
-      occurredAt: '1h ago',
-    },
-  ];
-
-  let memoryEntries: MemoryGovernanceEntry[] = [
-    {
-      id: 'mem_01',
-      tier: 'procedural',
-      status: 'trusted',
-      fact: 'Always run infisical_bootstrap.py from repo root relative path ../../scripts/runtime when starting mcp-control-plane.',
-      verifiedBy: 'platform-admin',
-      source: 'render.yaml audit 2026-11-11',
-      createdAt: '2d ago',
-    },
-    {
-      id: 'mem_02',
-      tier: 'semantic',
-      status: 'candidate',
-      fact: 'Upstash Redis backpressure spikes above 480 QPS when bullmq concurrency exceeds 12 on free tier.',
-      source: 'worker-verifier-02',
-      createdAt: '25m ago',
-    },
-    {
-      id: 'mem_03',
-      tier: 'episodic',
-      status: 'candidate',
-      fact: 'Bridge work-order #118 lease renewed twice due to large Graphify AST rebuild.',
-      source: MCP_AGENT_KEY,
-      createdAt: '48m ago',
-    },
-    {
-      id: 'mem_04',
-      tier: 'semantic',
-      status: 'quarantined',
-      fact: 'Deprecated legacy /api/v0/stream route suggested by unverified external agent submission.',
-      verifiedBy: 'memory-gate-validator',
-      source: 'external-agent-sync',
-      createdAt: '1d ago',
-    },
-  ];
-
-  const qdrantCollections: QdrantCollectionStats[] = [
-    {
-      name: 'supremeai_codebase_ast',
-      vectorsCount: 48_920,
-      dimensions: 1536,
-      distance: 'Cosine',
-      status: 'green',
-    },
-    {
-      name: 'supremeai_knowledge_rag',
-      vectorsCount: 19_410,
-      dimensions: 1536,
-      distance: 'Cosine',
-      status: 'green',
-    },
-    {
-      name: 'supremeai_episodic_memory',
-      vectorsCount: 6_284,
-      dimensions: 768,
-      distance: 'Dot',
-      status: 'green',
-    },
-  ];
-
-  const astGraphSeed: AstGraphMatch[] = [
-    {
-      id: 'ast_1',
-      symbol: 'core/api/routes/control_plane.py::health',
-      modulePath: 'core/api/routes/control_plane.py',
-      kind: 'router',
-      connections: 14,
-      summary:
-        'Async httpx fan-out probing all registered ecosystem satellites with latency telemetry.',
-    },
-    {
-      id: 'ast_2',
-      symbol: 'core/api/routes/commandcenter/overview.py',
-      modulePath: 'gateway/routes/commandcenter/overview.py',
-      kind: 'router',
-      connections: 9,
-      summary: 'Unified admin Command Center metrics aggregator guarded by get_current_admin.',
-    },
-    {
-      id: 'ast_3',
-      symbol: 'gateway/services/auto_healer.py::AutoHealer',
-      modulePath: 'gateway/services/auto_healer.py',
-      kind: 'service',
-      connections: 21,
-      summary:
-        'Monitors failure fingerprints and trips/resets circuit breakers with HITL audit logs.',
-    },
-    {
-      id: 'ast_4',
-      symbol: 'core/mcp_policy.py::validate_mcp_allowlist',
-      modulePath: 'core/mcp_policy.py',
-      kind: 'invariant',
-      connections: 17,
-      summary: 'Enforces S0.1 atomic lease & destructive tool approval token invariants.',
-    },
-  ];
-
-  const externalAgents: ExternalAgentRecord[] = [
-    {
-      id: 'ext_manus',
-      agentKey: MCP_AGENT_KEY,
-      displayName: 'Federated MCP Worker Agent',
-      endpointPath: `/agents/${MCP_AGENT_KEY}/mcp`,
-      status: 'online',
-      heartbeatAgo: 'Just now',
-      activeLeases: 1,
-      trustScope: 'bridge:work · diagnostics:read · memory:candidate',
-      capabilities: ['bridge_work_queue', 'work_claim', 'system_deep_diagnose', 'devtools_audit'],
-    },
-    {
-      id: 'ext_scout',
-      agentKey: 'github_bridge_runner',
-      displayName: 'SupremeAI Open Bridge Runner',
-      endpointPath: '/agents/bridge_runner/mcp',
-      status: 'idle',
-      heartbeatAgo: '4m ago',
-      activeLeases: 0,
-      trustScope: 'bridge:preflight · github:read-only',
-      capabilities: [
-        'bridge_preflight_validate',
-        'github_collect_highlights',
-        'codebase_graph_query',
-      ],
-    },
-  ];
-
-  const bridgeWorkOrders: BridgeWorkOrder[] = [
-    {
-      issueNumber: 124,
-      title: 'Harden SSE keepalive heartbeats under Cloudflare Render proxy',
-      labels: ['bridge:work-order', 'status:claimed', 'priority:high'],
-      status: 'claimed',
-      claimedBy: MCP_AGENT_KEY,
-      leaseExpiresInMin: 26,
-      updatedAt: '4m ago',
-    },
-    {
-      issueNumber: 125,
-      title: 'Add Vitest contract fixtures for /api/v1/control-plane/registry schema',
-      labels: ['bridge:work-order', 'status:unclaimed', 'testing'],
-      status: 'unclaimed',
-      updatedAt: '19m ago',
-    },
-    {
-      issueNumber: 121,
-      title: 'Zero-cost Upstash Redis pipeline batching for session analytics',
-      labels: ['bridge:work-order', 'status:submitted', 'finops'],
-      status: 'submitted',
-      claimedBy: 'github_bridge_runner',
-      updatedAt: '1h ago',
-    },
-  ];
-
-  let kaggleRuns: KaggleKernelRun[] = [
-    {
-      id: 'kgl_901',
-      title: 'supremeai-embedding-finetune-v4',
-      accelerator: 'T4x2',
-      status: 'completed',
-      durationSec: 412,
-      submittedBy: 'platform-operator',
-      submittedAt: '1h ago',
-    },
-    {
-      id: 'kgl_902',
-      title: 'adversarial-redteam-eval-batch',
-      accelerator: 'P100',
-      status: 'running',
-      durationSec: 94,
-      submittedBy: 'worker-security-04',
-      submittedAt: '2m ago',
-    },
-  ];
-
-  let devToolsAudits: DevToolsAuditReport[] = [
-    {
-      id: 'cdp_01',
-      url: `${BACKEND_GATEWAY_URL}/healthz`,
-      lcpMs: 310,
-      cls: 0.0,
-      fcpMs: 145,
-      consoleErrors: 0,
-      networkFailures: 0,
-      verdict: 'healthy',
-      auditedAt: '8m ago',
-      provenance: 'local-snapshot',
-    },
-  ];
-
-  const crawlerJobs: CrawlerJob[] = [
-    {
-      id: 'crawl_01',
-      targetUrl: 'https://github.com/Supremeai-bd/supremeai-public',
-      engine: 'firecrawl',
-      pagesCrawled: 18,
-      status: 'completed',
-      latencyMs: 1240,
-      ranAt: '25m ago',
-    },
-    {
-      id: 'crawl_02',
-      targetUrl: `${DEFAULT_MCP_TOWER_ORIGIN}/health`,
-      engine: 'cdp-playwright',
-      pagesCrawled: 1,
-      status: 'completed',
-      latencyMs: 185,
-      ranAt: '3m ago',
-    },
-  ];
-
-  let telegramLogs: TelegramDispatchRecord[] = [
-    {
-      id: 'tg_01',
-      commandOrMessage: '/status · Cluster nominal (420 QPS · 0 critical alerts)',
-      direction: 'inbound-command',
-      chatTarget: 'Ops Command Channel',
-      delivered: true,
-      timestamp: '14m ago',
-    },
-    {
-      id: 'tg_02',
-      commandOrMessage:
-        '/runway · Render build budget 84% remaining · Cost Guard within $0/mo ceiling',
-      direction: 'outbound-alert',
-      chatTarget: 'Founders Ops Bot',
-      delivered: true,
-      timestamp: '1h ago',
-    },
-  ];
-
-  const cronTasks: CronTaskItem[] = [
-    {
-      id: 'cron_keepwarm',
-      name: 'Cloudflare Render Keepwarm Ping',
-      schedule: '*/5 * * * *',
-      category: 'keepwarm',
-      lastStatus: 'ok',
-      lastRunAt: '2m ago',
-      nextRunIn: '3m',
-    },
-    {
-      id: 'cron_parity',
-      name: 'GitHub vs Render Release Parity Sweep',
-      schedule: '*/15 * * * *',
-      category: 'parity',
-      lastStatus: 'ok',
-      lastRunAt: '9m ago',
-      nextRunIn: '6m',
-    },
-    {
-      id: 'cron_dlq',
-      name: 'BullMQ & Scheduled Task DLQ Sweep',
-      schedule: '0 * * * *',
-      category: 'dlq-sweep',
-      lastStatus: 'warning',
-      lastRunAt: '41m ago',
-      nextRunIn: '19m',
-    },
-    {
-      id: 'cron_mem_gc',
-      name: '3-Tier Memory Quarantine & Prune',
-      schedule: '0 3 * * *',
-      category: 'memory-gc',
-      lastStatus: 'ok',
-      lastRunAt: '4h ago',
-      nextRunIn: '20h',
-    },
-  ];
+  let latestDiagnose: DeepDiagnoseReport | null = null;
+  let remediationPlans: RemediationDagPlan[] = [];
+  let runtimeMemoryEntries: MemoryGovernanceEntry[] = [];
+  const memoryStatusOverrides = new Map<string, MemoryGovernanceEntry['status']>();
+  const wipedQuarantinedIds = new Set<string>();
+  const hitlStatusOverrides = new Map<string, HitlTicket['status']>();
+  const policyModeOverrides = new Map<string, ExecutionPolicyRule['mode']>();
+  const takeoverOverrides = new Map<string, ActiveTakeoverSession['status']>();
+  const bridgeOverrides = new Map<
+    number,
+    { status: BridgeWorkOrder['status']; claimedBy?: string; leaseExpiresInMin?: number }
+  >();
+  let runtimeKaggleRuns: KaggleKernelRun[] = [];
+  let devToolsAudits: DevToolsAuditReport[] = [];
+  let runtimeTelegramLogs: TelegramDispatchRecord[] = [];
+  const cronRunOverrides = new Map<string, { lastStatus: 'ok' | 'warning'; lastRunAt: string }>();
 
   const finOpsMesh: FinOpsMeshService[] = [
     {
       id: 'fin_cf',
       name: 'Cloudflare Edge Proxy & Keepwarm',
       provider: 'Cloudflare',
-      status: 'unconfigured',
+      status:
+        process.env.CLOUDFLARE_API_TOKEN?.trim() && process.env.CLOUDFLARE_ACCOUNT_ID?.trim()
+          ? 'nominal'
+          : 'unconfigured',
       monthlyBudgetUsd: 0,
       currentSpendUsd: 0,
-      detail: 'No billing API connected · cost not tracked (free-tier Workers).',
+      detail:
+        process.env.CLOUDFLARE_API_TOKEN?.trim() && process.env.CLOUDFLARE_ACCOUNT_ID?.trim()
+          ? 'Cloudflare API token configured · Workers free-tier active.'
+          : 'No Cloudflare billing API connected · cost not tracked.',
     },
     {
       id: 'fin_render',
-      name: 'Render Web Services (3 Instances)',
+      name: 'Render Web Services',
       provider: 'Render',
       status: process.env.RENDER_API_KEY?.trim() ? 'nominal' : 'unconfigured',
       monthlyBudgetUsd: 0,
@@ -998,17 +529,19 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       id: 'fin_qdrant',
       name: 'Qdrant Vector Cloud Cluster',
       provider: 'Qdrant',
-      status: 'unconfigured',
+      status: process.env.QDRANT_URL?.trim() ? 'nominal' : 'unconfigured',
       monthlyBudgetUsd: 0,
       currentSpendUsd: 0,
-      detail: 'No Qdrant billing API connected · cost not tracked.',
+      detail: process.env.QDRANT_URL?.trim()
+        ? 'QDRANT_URL configured · vector cluster reachable.'
+        : 'No Qdrant billing API connected · cost not tracked.',
     },
     {
       id: 'fin_stripe',
       name: 'Stripe Billing & Plan Ledger',
       provider: 'Stripe',
       status: process.env.STRIPE_SECRET_KEY?.trim() ? 'nominal' : 'unconfigured',
-      monthlyBudgetUsd: 500,
+      monthlyBudgetUsd: process.env.STRIPE_SECRET_KEY?.trim() ? 500 : 0,
       currentSpendUsd: 0,
       detail: process.env.STRIPE_SECRET_KEY?.trim()
         ? 'Stripe key configured · webhook HMAC verification & seat metering active.'
@@ -1022,39 +555,6 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       monthlyBudgetUsd: 0,
       currentSpendUsd: 0,
       detail: 'No Vercel billing API connected · cost not tracked.',
-    },
-  ];
-
-  const harnessPipelines: HarnessPipelineRun[] = [
-    {
-      id: 'hrn_501',
-      pipelineName: 'supremeai-api-selective-deploy',
-      environment: 'Production',
-      status: 'succeeded',
-      commitSha: '9f4a21c',
-      triggeredBy: 'GitHub Actions Selective CI',
-      durationSec: 118,
-      startedAt: '1h ago',
-    },
-    {
-      id: 'hrn_502',
-      pipelineName: 'mcp-control-plane-smoke-verify',
-      environment: 'Staging',
-      status: 'succeeded',
-      commitSha: '9f4a21c',
-      triggeredBy: 'ReleaseGate Verifier',
-      durationSec: 44,
-      startedAt: '45m ago',
-    },
-    {
-      id: 'hrn_503',
-      pipelineName: 'supabase-alembic-schema-parity',
-      environment: 'Canary',
-      status: 'waiting-approval',
-      commitSha: '9f4a21c',
-      triggeredBy: 'Schema Drift Watcher',
-      durationSec: 12,
-      startedAt: '12m ago',
     },
   ];
 
@@ -1410,19 +910,35 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
 
   // --- Overview & 5-Layer Deep Diagnose ---
   app.get('/api/admin/control-plane/overview', async (_req: Request, res: Response) => {
-    const [github, healthSnap] = await Promise.all([
+    const [github, healthSnap, liveDiagnose, hitlState, bridgeState] = await Promise.all([
       fetchLiveGithubCommit(),
       collectLiveServiceHealth(false).catch(() => getLatestHealthSnapshot()),
+      latestDiagnose ? Promise.resolve(latestDiagnose) : buildLiveDiagnoseReport(),
+      loadLiveHitlState(),
+      loadLiveExternalAgentsAndBridge(),
     ]);
+    latestDiagnose = liveDiagnose;
+    const tickets = hitlState.tickets.map((t) => ({
+      ...t,
+      status: hitlStatusOverrides.get(t.id) || t.status,
+    }));
+    const sessions = hitlState.takeoverSessions.map((s) => ({
+      ...s,
+      status: takeoverOverrides.get(s.id) || s.status,
+    }));
+    const orders = bridgeState.workOrders.map((w) => {
+      const ov = bridgeOverrides.get(w.issueNumber);
+      return ov ? { ...w, ...ov } : w;
+    });
     res.json({
       safetyMode,
       mcpEndpoint: MCP_TOWER_URL,
       backendGateway: BACKEND_GATEWAY_URL,
       latestGithubCommit: github,
-      latestDiagnose,
-      pendingHitlCount: hitlTickets.filter((t) => t.status === 'pending').length,
-      activeTakeoversCount: takeoverSessions.filter((s) => s.status !== 'autonomous').length,
-      unclaimedBridgeCount: bridgeWorkOrders.filter((w) => w.status === 'unclaimed').length,
+      latestDiagnose: liveDiagnose,
+      pendingHitlCount: tickets.filter((t) => t.status === 'pending').length,
+      activeTakeoversCount: sessions.filter((s) => s.status !== 'autonomous').length,
+      unclaimedBridgeCount: orders.filter((w) => w.status === 'unclaimed').length,
       serviceHealthSummary: healthSnap?.summary || null,
       trafficSummary: getRealGatewayTrafficSummary(),
     });
@@ -1501,9 +1017,10 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
   app.post('/api/admin/control-plane/deep-diagnose', async (req: Request, res: Response) => {
     const service = typeof req.body?.service === 'string' ? req.body.service : 'api';
     const intent = typeof req.body?.intent === 'string' ? req.body.intent : 'is_healthy';
-    let provenance: DataProvenance;
-    let liveSummary = latestDiagnose.summary;
-    let releaseGate: DeepDiagnoseReport['releaseGate'] = latestDiagnose.releaseGate;
+    const baseDiag = await buildLiveDiagnoseReport(service, intent);
+    let provenance: DataProvenance = baseDiag.provenance;
+    let liveSummary = baseDiag.summary;
+    let releaseGate: DeepDiagnoseReport['releaseGate'] = baseDiag.releaseGate;
 
     try {
       const mcpResult = await callMcpJsonRpc(
@@ -1532,11 +1049,11 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
         }
       }
     } catch {
-      provenance = 'local-snapshot';
+      // keep live HTTP probe diagnosis from buildLiveDiagnoseReport
     }
 
     latestDiagnose = {
-      ...latestDiagnose,
+      ...baseDiag,
       id: `diag_${Date.now()}`,
       service,
       intent,
@@ -1548,7 +1065,7 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
         intent,
         releaseGate,
         summary: liveSummary,
-        truthMatrix: latestDiagnose.truthMatrix,
+        truthMatrix: baseDiag.truthMatrix,
       }),
       checkedAt: new Date().toISOString(),
       provenance,
@@ -1715,14 +1232,17 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
 
   // --- Release Gate, GitHub vs Render/Cloudflare Provenance & Harness CI ---
   app.get('/api/admin/control-plane/release-gate', async (_req: Request, res: Response) => {
-    const [github, publicGithub] = await Promise.all([
+    const [github, publicGithub, pipelines, diag] = await Promise.all([
       fetchLiveGithubCommit(),
       fetchGitHubBranchHead(
         process.env as Record<string, string | undefined>,
         GITHUB_PUBLIC_REPO_SLUG,
         'main'
       ),
+      fetchLiveHarnessPipelines(),
+      latestDiagnose ? Promise.resolve(latestDiagnose) : buildLiveDiagnoseReport(),
     ]);
+    latestDiagnose = diag;
 
     const serviceDefs = [
       {
@@ -1731,7 +1251,7 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
         runtime: 'docker · gateway/Dockerfile',
         repo: GITHUB_MONOREPO_SLUG,
         healthCheckPath: '/healthz',
-        buildMinutesUsed: 142,
+        buildMinutesUsed: 0,
         buildMinutesLimit: 500,
       },
       {
@@ -1740,7 +1260,7 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
         runtime: 'docker · browser/Dockerfile',
         repo: GITHUB_MONOREPO_SLUG,
         healthCheckPath: '/health',
-        buildMinutesUsed: 98,
+        buildMinutesUsed: 0,
         buildMinutesLimit: 500,
       },
       {
@@ -1749,7 +1269,7 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
         runtime: 'node · infrastructure/mcp-control-plane',
         repo: GITHUB_MONOREPO_SLUG,
         healthCheckPath: '/health',
-        buildMinutesUsed: 76,
+        buildMinutesUsed: 0,
         buildMinutesLimit: 500,
       },
     ];
@@ -1801,8 +1321,8 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       githubCommit: github,
       publicGithubCommit: publicGithub,
       releases,
-      pipelines: harnessPipelines,
-      releaseGateVerdict: latestDiagnose.releaseGate,
+      pipelines,
+      releaseGateVerdict: diag.releaseGate,
       renderConfigured: Boolean(process.env.RENDER_API_KEY?.trim()),
     });
   });
@@ -1848,18 +1368,32 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
   });
 
   // --- HITL Approval Queue, DAG Planner, Execution Policies & Takeover ---
-  app.get('/api/admin/control-plane/hitl', (_req: Request, res: Response) => {
+  app.get('/api/admin/control-plane/hitl', async (_req: Request, res: Response) => {
+    const live = await loadLiveHitlState();
+    const tickets = live.tickets.map((t) => ({
+      ...t,
+      status: hitlStatusOverrides.get(t.id) || t.status,
+    }));
+    const policies = live.policies.map((p) => ({
+      ...p,
+      mode: policyModeOverrides.get(p.id) || p.mode,
+    }));
+    const takeoverSessions = live.takeoverSessions.map((s) => ({
+      ...s,
+      status: takeoverOverrides.get(s.id) || s.status,
+    }));
     res.json({
-      tickets: hitlTickets,
+      tickets,
       plans: remediationPlans,
-      policies: executionPolicies,
+      policies,
       takeoverSessions,
-      healerIncidents,
+      healerIncidents: live.healerIncidents,
     });
   });
 
-  app.post('/api/admin/control-plane/hitl/:id/resolve', (req: Request, res: Response) => {
-    const ticket = hitlTickets.find((t) => t.id === req.params.id);
+  app.post('/api/admin/control-plane/hitl/:id/resolve', async (req: Request, res: Response) => {
+    const live = await loadLiveHitlState();
+    const ticket = live.tickets.find((t) => t.id === req.params.id);
     if (!ticket) {
       res.status(404).json({ error: 'HITL ticket not found.' });
       return;
@@ -1877,7 +1411,24 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       return;
     }
 
-    ticket.status = decision;
+    hitlStatusOverrides.set(ticket.id, decision);
+    if (isSupabaseAdminConfigured()) {
+      await supabaseRestRequest(
+        `hitl_approvals?id=eq.${encodeURIComponent(ticket.id)}`,
+        'PATCH',
+        {
+          status: decision,
+          reviewed_by: req.body?.actor || 'system-operator',
+          reviewed_at: new Date().toISOString(),
+        },
+        'return=minimal'
+      ).catch(() => null);
+    }
+    const updated = { ...ticket, status: decision };
+    const tickets = live.tickets.map((t) => ({
+      ...t,
+      status: hitlStatusOverrides.get(t.id) || t.status,
+    }));
     recordAudit(
       req.body?.actor || 'system-operator',
       `HITL_${decision.toUpperCase()}`,
@@ -1885,7 +1436,7 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       `${decision} ${ticket.actionType}: ${ticket.reason}`,
       req
     );
-    res.json({ success: true, ticket, tickets: hitlTickets });
+    res.json({ success: true, ticket: updated, tickets });
   });
 
   app.post('/api/admin/control-plane/remediation-plan', async (req: Request, res: Response) => {
@@ -1898,7 +1449,7 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       failureLayer,
       goal: `Automated DAG remediation waves for ${failureLayer} on ${service}`,
       dagValid: true,
-      createdAt: 'Just now',
+      createdAt: new Date().toISOString(),
       steps: [
         {
           id: 'wave1_probe',
@@ -1940,8 +1491,9 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
     res.json({ plan: newPlan, plans: remediationPlans });
   });
 
-  app.post('/api/admin/control-plane/policies/:id/toggle', (req: Request, res: Response) => {
-    const rule = executionPolicies.find((p) => p.id === req.params.id);
+  app.post('/api/admin/control-plane/policies/:id/toggle', async (req: Request, res: Response) => {
+    const live = await loadLiveHitlState();
+    const rule = live.policies.find((p) => p.id === req.params.id);
     if (!rule) {
       res.status(404).json({ error: 'Execution policy not found.' });
       return;
@@ -1956,40 +1508,83 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       });
       return;
     }
+    const currentMode = policyModeOverrides.get(rule.id) || rule.mode;
     const order: ExecutionPolicyRule['mode'][] = ['enforce', 'audit-only', 'disabled'];
-    const nextIdx = (order.indexOf(rule.mode) + 1) % order.length;
-    rule.mode = order[nextIdx];
-    rule.updatedAt = 'Just now';
+    const nextMode = order[(order.indexOf(currentMode) + 1) % order.length];
+    policyModeOverrides.set(rule.id, nextMode);
+    const policies = live.policies.map((p) => ({
+      ...p,
+      mode: policyModeOverrides.get(p.id) || p.mode,
+    }));
     recordAudit(
       req.body?.actor || 'system-operator',
       'POLICY_UPDATE',
       rule.name,
-      `Set mode -> ${rule.mode}`,
+      `Set mode -> ${nextMode}`,
       req
     );
-    res.json({ success: true, policies: executionPolicies });
+    res.json({ success: true, policies });
   });
 
-  app.post('/api/admin/control-plane/takeover/:id', (req: Request, res: Response) => {
-    const sess = takeoverSessions.find((s) => s.id === req.params.id);
+  app.post('/api/admin/control-plane/takeover/:id', async (req: Request, res: Response) => {
+    const live = await loadLiveHitlState();
+    const sess = live.takeoverSessions.find((s) => s.id === req.params.id);
     if (!sess) {
       res.status(404).json({ error: 'Session not found.' });
       return;
     }
-    sess.status = sess.status === 'human-takeover' ? 'autonomous' : 'human-takeover';
+    const currentStatus = takeoverOverrides.get(sess.id) || sess.status;
+    const nextStatus: ActiveTakeoverSession['status'] =
+      currentStatus === 'human-takeover' ? 'autonomous' : 'human-takeover';
+    takeoverOverrides.set(sess.id, nextStatus);
+    if (isSupabaseAdminConfigured()) {
+      await supabaseRestRequest(
+        `agent_sessions?id=eq.${encodeURIComponent(sess.id)}`,
+        'PATCH',
+        {
+          control_mode: nextStatus === 'human-takeover' ? 'human' : 'autonomous',
+          updated_at: new Date().toISOString(),
+        },
+        'return=minimal'
+      ).catch(() => null);
+    }
+    const takeoverSessions = live.takeoverSessions.map((s) => ({
+      ...s,
+      status: takeoverOverrides.get(s.id) || s.status,
+    }));
     recordAudit(
       req.body?.actor || 'system-operator',
       'SESSION_TAKEOVER_TOGGLE',
       sess.customerEmail,
-      `Changed session state to ${sess.status}`,
+      `Changed session state to ${nextStatus}`,
       req
     );
     res.json({ success: true, takeoverSessions });
   });
 
+  const buildCombinedMemoryEntries = async (): Promise<{
+    entries: MemoryGovernanceEntry[];
+    collections: QdrantCollectionStats[];
+  }> => {
+    const live = await loadLiveMemoryState();
+    const combined = [...runtimeMemoryEntries, ...live.entries]
+      .filter((m) => !wipedQuarantinedIds.has(m.id))
+      .map((m) => ({
+        ...m,
+        status: memoryStatusOverrides.get(m.id) || m.status,
+      }));
+    return { entries: combined, collections: live.collections };
+  };
+
   // --- 3-Tier Memory, Qdrant Vector DB & AST Graph ---
   app.get('/api/admin/control-plane/memory', async (_req: Request, res: Response) => {
-    let provenance: DataProvenance;
+    const [{ entries, collections }, astMatches] = await Promise.all([
+      buildCombinedMemoryEntries(),
+      Promise.resolve(scanWorkspaceAstSymbols()),
+    ]);
+    let provenance: DataProvenance = isSupabaseAdminConfigured()
+      ? 'live-gateway'
+      : 'local-snapshot';
     try {
       const mcpRes = await callMcpJsonRpc(
         'tools/call',
@@ -2008,21 +1603,22 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
           // ignore non-JSON informational output
         }
       }
-      provenance = parsedError ? 'local-snapshot' : 'live-mcp';
+      if (!parsedError) provenance = 'live-mcp';
     } catch {
-      provenance = 'local-snapshot';
+      // keep live-gateway / local-snapshot provenance
     }
     res.json({
       provenance,
-      entries: memoryEntries,
-      collections: qdrantCollections,
-      astMatches: astGraphSeed,
+      entries,
+      collections,
+      astMatches,
     });
   });
 
-  app.post('/api/admin/control-plane/memory/promote', (req: Request, res: Response) => {
+  app.post('/api/admin/control-plane/memory/promote', async (req: Request, res: Response) => {
     const { id, status } = req.body || {};
-    const entry = memoryEntries.find((m) => m.id === id);
+    const { entries } = await buildCombinedMemoryEntries();
+    const entry = entries.find((m) => m.id === id);
     if (!entry) {
       res.status(404).json({ error: 'Memory entry not found.' });
       return;
@@ -2038,61 +1634,92 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       return;
     }
     if (status === 'trusted' || status === 'quarantined' || status === 'candidate') {
-      entry.status = status;
-      entry.verifiedBy = req.body?.actor || 'system-operator';
+      memoryStatusOverrides.set(String(id), status);
+      if (isSupabaseAdminConfigured() && String(id).startsWith('mem_')) {
+        const rawUuid = String(id).replace(/^mem_/, '');
+        await supabaseRestRequest(
+          `memories?id=eq.${encodeURIComponent(rawUuid)}`,
+          'PATCH',
+          { status, updated_at: new Date().toISOString() },
+          'return=minimal'
+        ).catch(() => null);
+      }
     }
+    const refreshed = await buildCombinedMemoryEntries();
     recordAudit(
-      entry.verifiedBy || 'admin',
+      req.body?.actor || 'admin',
       'MEMORY_GOVERNANCE',
-      id,
-      `Updated status -> ${entry.status}`,
+      String(id),
+      `Updated status -> ${status}`,
       req
     );
-    res.json({ success: true, entries: memoryEntries });
+    res.json({ success: true, entries: refreshed.entries });
   });
 
-  app.post('/api/admin/control-plane/memory/learn', (req: Request, res: Response) => {
+  app.post('/api/admin/control-plane/memory/learn', async (req: Request, res: Response) => {
     const { tier = 'semantic', fact = '', verifiedBy } = req.body || {};
-    if (!String(fact).trim()) {
+    const cleanFact = String(fact).trim();
+    if (!cleanFact) {
       res.status(400).json({ error: 'fact is required.' });
       return;
     }
-    const newItem: MemoryGovernanceEntry = {
-      id: `mem_${Date.now().toString(36)}`,
-      tier: tier === 'episodic' || tier === 'procedural' ? tier : 'semantic',
-      status: verifiedBy ? 'trusted' : 'candidate',
-      fact: String(fact).trim(),
-      verifiedBy: verifiedBy || undefined,
-      source: 'admin-control-center',
-      createdAt: 'Just now',
-    };
-    memoryEntries = [newItem, ...memoryEntries];
-    res.json({ success: true, entries: memoryEntries });
+    if (isSupabaseAdminConfigured()) {
+      await supabaseRestRequest(
+        'learned_facts',
+        'POST',
+        { content: cleanFact, tags: [String(tier), 'admin-control-center'] },
+        'return=minimal'
+      ).catch(() => null);
+    } else {
+      const newItem: MemoryGovernanceEntry = {
+        id: `mem_${Date.now().toString(36)}`,
+        tier: tier === 'episodic' || tier === 'procedural' ? tier : 'semantic',
+        status: verifiedBy ? 'trusted' : 'candidate',
+        fact: cleanFact,
+        verifiedBy: verifiedBy || undefined,
+        source: 'admin-control-center',
+        createdAt: new Date().toISOString(),
+      };
+      runtimeMemoryEntries = [newItem, ...runtimeMemoryEntries];
+    }
+    const refreshed = await buildCombinedMemoryEntries();
+    res.json({ success: true, entries: refreshed.entries });
   });
 
-  app.post('/api/admin/control-plane/memory/wipe', (req: Request, res: Response) => {
+  app.post('/api/admin/control-plane/memory/wipe', async (req: Request, res: Response) => {
     const gate = checkSafetyGate(res, req, 'GDPR Quarantine Wipe');
     if (gate.blocked) return;
+    const current = await buildCombinedMemoryEntries();
+    const quarantined = current.entries.filter((m) => m.status === 'quarantined');
     if (gate.dryRun) {
-      const count = memoryEntries.filter((m) => m.status === 'quarantined').length;
       res.json({
         success: true,
         dryRun: true,
-        message: `Dry-Run: Would hard-purge ${count} quarantined memory record(s).`,
+        message: `Dry-Run: Would hard-purge ${quarantined.length} quarantined memory record(s).`,
       });
       return;
     }
-    const before = memoryEntries.length;
-    memoryEntries = memoryEntries.filter((m) => m.status !== 'quarantined');
-    const removed = before - memoryEntries.length;
+    for (const q of quarantined) {
+      wipedQuarantinedIds.add(q.id);
+    }
+    runtimeMemoryEntries = runtimeMemoryEntries.filter((m) => m.status !== 'quarantined');
+    if (isSupabaseAdminConfigured()) {
+      await supabaseRestRequest(
+        'memories?status=eq.quarantined',
+        'DELETE',
+        undefined,
+        'return=minimal'
+      ).catch(() => null);
+    }
+    const refreshed = await buildCombinedMemoryEntries();
     recordAudit(
       req.body?.actor || 'admin',
       'MEMORY_GDPR_WIPE',
       'memory-sidecar',
-      `Purged ${removed} quarantined items`,
+      `Purged ${quarantined.length} quarantined items`,
       req
     );
-    res.json({ success: true, removed, entries: memoryEntries });
+    res.json({ success: true, removed: quarantined.length, entries: refreshed.entries });
   });
 
   app.post('/api/admin/control-plane/graph-query', async (req: Request, res: Response) => {
@@ -2137,33 +1764,40 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       liveStatus = 'unavailable';
     }
 
+    const allSymbols = scanWorkspaceAstSymbols();
     const matches = query
-      ? astGraphSeed.filter(
+      ? allSymbols.filter(
           (m) =>
             m.symbol.toLowerCase().includes(query) ||
             m.modulePath.toLowerCase().includes(query) ||
             m.kind.toLowerCase().includes(query) ||
             m.summary.toLowerCase().includes(query)
         )
-      : astGraphSeed;
+      : allSymbols;
     res.json({ matches, provenance, liveOutput, liveStatus });
   });
 
   // --- External Agents & Bridge Work Orders ---
   app.get('/api/admin/control-plane/external-agents', async (_req: Request, res: Response) => {
-    let provenance: DataProvenance;
+    let provenance: DataProvenance = isSupabaseAdminConfigured() ? 'live-gateway' : 'live-github';
     try {
       await callMcpJsonRpc('tools/call', { name: 'bridge_work_queue', arguments: {} }, 6000);
       provenance = 'live-mcp';
     } catch {
-      provenance = 'local-snapshot';
+      // keep live-gateway / live-github provenance
     }
-    res.json({ provenance, agents: externalAgents, workOrders: bridgeWorkOrders });
+    const { agents, workOrders } = await loadLiveExternalAgentsAndBridge();
+    const mergedOrders = workOrders.map((w) => {
+      const ov = bridgeOverrides.get(w.issueNumber);
+      return ov ? { ...w, ...ov } : w;
+    });
+    res.json({ provenance, agents, workOrders: mergedOrders });
   });
 
-  app.post('/api/admin/control-plane/bridge/:issueNumber/action', (req: Request, res: Response) => {
+  app.post('/api/admin/control-plane/bridge/:issueNumber/action', async (req: Request, res: Response) => {
     const issueNum = Number(req.params.issueNumber);
-    const order = bridgeWorkOrders.find((w) => w.issueNumber === issueNum);
+    const { workOrders } = await loadLiveExternalAgentsAndBridge();
+    const order = workOrders.find((w) => w.issueNumber === issueNum);
     if (!order) {
       res.status(404).json({ error: 'Bridge work order not found.' });
       return;
@@ -2180,18 +1814,33 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       return;
     }
 
+    const prev = bridgeOverrides.get(issueNum) || {
+      status: order.status,
+      claimedBy: order.claimedBy,
+      leaseExpiresInMin: order.leaseExpiresInMin,
+    };
     if (action === 'claim') {
-      order.status = 'claimed';
-      order.claimedBy = req.body?.actor || MCP_AGENT_KEY;
-      order.leaseExpiresInMin = 30;
+      bridgeOverrides.set(issueNum, {
+        status: 'claimed',
+        claimedBy: req.body?.actor || MCP_AGENT_KEY,
+        leaseExpiresInMin: 30,
+      });
     } else if (action === 'renew') {
-      order.leaseExpiresInMin = Math.min(180, (order.leaseExpiresInMin || 30) + 30);
+      bridgeOverrides.set(issueNum, {
+        ...prev,
+        leaseExpiresInMin: Math.min(180, (prev.leaseExpiresInMin || 30) + 30),
+      });
     } else if (action === 'release') {
-      order.status = 'unclaimed';
-      order.claimedBy = undefined;
-      order.leaseExpiresInMin = undefined;
+      bridgeOverrides.set(issueNum, {
+        status: 'unclaimed',
+        claimedBy: undefined,
+        leaseExpiresInMin: undefined,
+      });
     }
-    order.updatedAt = 'Just now';
+    const mergedOrders = workOrders.map((w) => {
+      const ov = bridgeOverrides.get(w.issueNumber);
+      return ov ? { ...w, ...ov, updatedAt: new Date().toLocaleString() } : w;
+    });
     recordAudit(
       req.body?.actor || 'admin',
       `BRIDGE_${String(action).toUpperCase()}`,
@@ -2199,15 +1848,16 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       order.title,
       req
     );
-    res.json({ success: true, workOrders: bridgeWorkOrders });
+    res.json({ success: true, workOrders: mergedOrders });
   });
 
   // --- Compute (Kaggle GPU), Browser CDP DevTools Audit & Crawlers ---
-  app.get('/api/admin/control-plane/compute-browser', (_req: Request, res: Response) => {
+  app.get('/api/admin/control-plane/compute-browser', async (_req: Request, res: Response) => {
+    const live = await loadLiveComputeAndCrawlers();
     res.json({
-      kaggleRuns,
+      kaggleRuns: [...runtimeKaggleRuns, ...live.kaggleRuns],
       devToolsAudits,
-      crawlerJobs,
+      crawlerJobs: live.crawlerJobs,
     });
   });
 
@@ -2291,7 +1941,7 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
     res.json({ report, devToolsAudits });
   });
 
-  app.post('/api/admin/control-plane/kaggle-dispatch', (req: Request, res: Response) => {
+  app.post('/api/admin/control-plane/kaggle-dispatch', async (req: Request, res: Response) => {
     const title =
       typeof req.body?.title === 'string' && req.body.title.trim()
         ? req.body.title.trim()
@@ -2317,23 +1967,29 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       status: 'queued',
       durationSec: 0,
       submittedBy: req.body?.actor || 'system-operator',
-      submittedAt: 'Just now',
+      submittedAt: new Date().toISOString(),
     };
-    kaggleRuns = [run, ...kaggleRuns];
+    runtimeKaggleRuns = [run, ...runtimeKaggleRuns];
+    const live = await loadLiveComputeAndCrawlers();
     recordAudit(run.submittedBy, 'KAGGLE_KERNEL_PUSH', title, `Dispatched on ${accelerator}`, req);
-    res.json({ success: true, kaggleRuns });
+    res.json({ success: true, kaggleRuns: [...runtimeKaggleRuns, ...live.kaggleRuns] });
   });
 
   // --- FinOps, Zero-Cost Mesh, Telegram Bot Console & Cron Scheduler ---
-  app.get('/api/admin/control-plane/finops-omnichannel', (_req: Request, res: Response) => {
-    const trackedSpendUsd = finOpsMesh
+  app.get('/api/admin/control-plane/finops-omnichannel', async (_req: Request, res: Response) => {
+    const live = await loadLiveOmnichannelAndFinops(finOpsMesh);
+    const trackedSpendUsd = live.finOpsMesh
       .filter((s) => s.status !== 'unconfigured')
       .reduce((sum, s) => sum + (Number(s.currentSpendUsd) || 0), 0);
+    const cronTasks = live.cronTasks.map((c) => {
+      const ov = cronRunOverrides.get(c.id);
+      return ov ? { ...c, ...ov } : c;
+    });
     res.json({
-      finOpsMesh,
-      telegramLogs,
+      finOpsMesh: live.finOpsMesh,
+      telegramLogs: [...runtimeTelegramLogs, ...live.telegramLogs],
       cronTasks,
-      billingConfigured: finOpsMesh.some((s) => s.status !== 'unconfigured'),
+      billingConfigured: live.finOpsMesh.some((s) => s.status !== 'unconfigured'),
       trackedSpendUsd,
       note: 'Services without a connected billing API show $0 (cost not tracked). Connect provider billing APIs to populate real spend.',
     });
@@ -2351,6 +2007,7 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       });
       return;
     }
+    let delivered: boolean;
     try {
       const toolName = message.startsWith('/') ? 'notify_telegram_command' : 'notify_send_telegram';
       await callMcpJsonRpc(
@@ -2358,30 +2015,33 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
         { name: toolName, arguments: message.startsWith('/') ? { command: message } : { message } },
         6000
       );
+      delivered = true;
     } catch {
-      // record locally as resilient fallback
+      delivered = false;
     }
     const item: TelegramDispatchRecord = {
       id: `tg_${Date.now().toString(36)}`,
       commandOrMessage: message,
       direction: message.startsWith('/') ? 'inbound-command' : 'outbound-alert',
       chatTarget: 'Ops Command Channel',
-      delivered: true,
-      timestamp: 'Just now',
+      delivered,
+      timestamp: new Date().toISOString(),
     };
-    telegramLogs = [item, ...telegramLogs].slice(0, 20);
+    runtimeTelegramLogs = [item, ...runtimeTelegramLogs].slice(0, 20);
+    const live = await loadLiveOmnichannelAndFinops(finOpsMesh);
     recordAudit(
       req.body?.actor || 'system-operator',
       'TELEGRAM_DISPATCH',
       'Omnichannel Ops',
-      message,
+      `${message} (${delivered ? 'delivered' : 'mcp-unreachable'})`,
       req
     );
-    res.json({ success: true, telegramLogs });
+    res.json({ success: true, telegramLogs: [...runtimeTelegramLogs, ...live.telegramLogs] });
   });
 
-  app.post('/api/admin/control-plane/cron/:id/trigger', (req: Request, res: Response) => {
-    const task = cronTasks.find((c) => c.id === req.params.id);
+  app.post('/api/admin/control-plane/cron/:id/trigger', async (req: Request, res: Response) => {
+    const live = await loadLiveOmnichannelAndFinops(finOpsMesh);
+    const task = live.cronTasks.find((c) => c.id === req.params.id);
     if (!task) {
       res.status(404).json({ error: 'Scheduled task not found.' });
       return;
@@ -2396,8 +2056,20 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
       });
       return;
     }
-    task.lastStatus = 'ok';
-    task.lastRunAt = 'Just now';
+    const nowStr = new Date().toLocaleString();
+    cronRunOverrides.set(task.id, { lastStatus: 'ok', lastRunAt: nowStr });
+    if (isSupabaseAdminConfigured()) {
+      await supabaseRestRequest(
+        `scheduled_tasks?id=eq.${encodeURIComponent(task.id)}`,
+        'PATCH',
+        { last_run_at: new Date().toISOString(), last_run_status: 'ok' },
+        'return=minimal'
+      ).catch(() => null);
+    }
+    const cronTasks = live.cronTasks.map((c) => {
+      const ov = cronRunOverrides.get(c.id);
+      return ov ? { ...c, ...ov } : c;
+    });
     recordAudit(
       req.body?.actor || 'system-operator',
       'CRON_MANUAL_SWEEP',

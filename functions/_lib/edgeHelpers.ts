@@ -218,7 +218,13 @@ export function createAuthenticatedPagesRelay(
   };
 }
 
-export function createAdminPagesRelay() {
+export type AdminLocalFallbackHandler = (
+  context: PagesContext,
+  auth: AdminAuthorization,
+  fetchImpl: typeof fetch
+) => Promise<Response | null>;
+
+export function createAdminPagesRelay(localFallback?: AdminLocalFallbackHandler) {
   return async (context: PagesContext, fetchImpl: typeof fetch = fetch): Promise<Response> => {
     const { request, env } = context;
     if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
@@ -237,7 +243,19 @@ export function createAdminPagesRelay() {
         env
       );
     }
-    return onRequestViaEdgeGateway(context, fetchImpl);
+    const relayed = await relayPagesToEdgeGateway(context, fetchImpl);
+    if (relayed) return relayed;
+    if (localFallback) {
+      const handled = await localFallback(context, auth, fetchImpl);
+      if (handled) return handled;
+    }
+    return jsonEdgeResponse(
+      { error: 'SUPREMEAI_EDGE_GATEWAY_URL is not configured.' },
+      503,
+      request,
+      undefined,
+      env
+    );
   };
 }
 

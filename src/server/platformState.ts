@@ -55,7 +55,7 @@ export interface ServerAuditRecord {
 }
 
 export const createAuditSeed = (isProduction: boolean): ServerAuditRecord[] =>
-  isProduction
+  isProduction || process.env.ENABLE_DEMO_SEED !== 'true'
     ? []
     : [
         {
@@ -105,7 +105,7 @@ export const getClientIp = (req: Request): string => {
 export type BlockedIpEntry = { ip: string; reason: string; date: string };
 
 export const createBlockedIpsSeed = (isProduction: boolean): BlockedIpEntry[] =>
-  isProduction
+  isProduction || process.env.ENABLE_DEMO_SEED !== 'true'
     ? []
     : [
         { ip: '45.154.255.8', reason: 'Internal MCP Port Scanner', date: '2 days ago' },
