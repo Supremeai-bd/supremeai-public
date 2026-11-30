@@ -8,12 +8,25 @@ import {
   X,
   KeyRound,
   AlertTriangle,
+  Smartphone,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import { useControlCenterStore } from '../../stores/useControlCenterStore';
 import { useAuthStore } from '../../stores/useAuthStore';
-import { apiClient } from '../../services/apiClient';
 import { secureRandomToken } from '../../utils/secureRandom';
-import type { ControlPlaneSafetyMode, DataProvenance } from '../../types/controlCenter';
+import {
+  controlCenterService,
+  getActiveStepUpSession,
+  clearStepUpSession,
+  subscribeStepUpSession,
+} from '../../services/controlCenterService';
+import type {
+  AdminStepUpMethod,
+  AdminStepUpSession,
+  ControlPlaneSafetyMode,
+  DataProvenance,
+} from '../../types/controlCenter';
 
 const PROVENANCE_LABELS: Record<DataProvenance, string> = {
   'live-mcp': 'Live MCP Tower',
@@ -22,6 +35,13 @@ const PROVENANCE_LABELS: Record<DataProvenance, string> = {
   'live-render': 'Live Render Deploy',
   'local-snapshot': 'Resilient Snapshot Fallback',
 };
+
+function formatCountdown(expiresAt: string, nowMs: number): string {
+  const remainingSec = Math.max(0, Math.floor((Date.parse(expiresAt) - nowMs) / 1000));
+  const mins = Math.floor(remainingSec / 60);
+  const secs = remainingSec % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
 
 interface ControlCenterSafetyBarProps {
   provenance?: DataProvenance;
@@ -38,7 +58,7 @@ export const ControlCenterSafetyBar: React.FC<ControlCenterSafetyBarProps> = ({
 
   const modes: { id: ControlPlaneSafetyMode; label: string }[] = [
     { id: 'read-only', label: 'Read-Only' },
-    { id: 'dry-run-hitl', label: 'Dry-Run + HITL' },
+    { id: 'dry-run-hitl', label: 'Dry-Run + Step-Up' },
     { id: 'operator-override', label: 'Fast Override' },
   ];
 
@@ -91,6 +111,8 @@ export const ControlCenterSafetyBar: React.FC<ControlCenterSafetyBarProps> = ({
   );
 };
 
+// বাংলা মন্তব্য: আগের ক্লায়েন্ট-সাইড Math.random() ভুয়া টোকেন সম্পূর্ণ বাদ দিয়ে
+// সার্ভার-যাচাইকৃত HMAC স্টেপ-আপ টোকেন (TOTP বা Admin Passkey) ব্যবহার করা হচ্ছে।
 export const ControlCenterSafetyGateModal: React.FC = () => {
   const safetyMode = useControlCenterStore((s) => s.safetyMode);
   const setSafetyMode = useControlCenterStore((s) => s.setSafetyMode);
@@ -100,71 +122,83 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
   const executeGuardedAction = useControlCenterStore((s) => s.executeGuardedAction);
   const authUser = useAuthStore((s) => s.authUser);
 
-  const [approvalToken, setApprovalToken] = useState('');
+  const [stepUpSession, setStepUpSession] = useState<AdminStepUpSession | null>(() =>
+    getActiveStepUpSession()
+  );
+  const [verifyMethod, setVerifyMethod] = useState<AdminStepUpMethod>('totp');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [operatorReason, setOperatorReason] = useState('');
   const [idempotencyKey, setIdempotencyKey] = useState('');
-  const [stepUpPasskey, setStepUpPasskey] = useState('');
-  const [showStepUpPrompt, setShowStepUpPrompt] = useState(false);
-  const [isVerifyingToken, setIsVerifyingToken] = useState(false);
-  const [tokenVerifyError, setTokenVerifyError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const unsub = subscribeStepUpSession(() => {
+      setStepUpSession(getActiveStepUpSession());
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!stepUpSession) return;
+    const timer = window.setInterval(() => {
+      const active = getActiveStepUpSession();
+      setStepUpSession(active);
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [stepUpSession]);
 
   useEffect(() => {
     if (pendingGate) {
-      setApprovalToken('');
-      setStepUpPasskey('');
-      setShowStepUpPrompt(false);
-      setTokenVerifyError(null);
+      setVerificationCode('');
+      setVerifyError(null);
+      setOperatorReason('');
+      setStepUpSession(getActiveStepUpSession());
       setIdempotencyKey(`idem_${Date.now().toString(36)}_${secureRandomToken(6)}`);
     }
   }, [pendingGate]);
 
   if (!pendingGate) return null;
 
-  // বাংলা মন্তব্য: ক্লায়েন্টে ভুয়া Math.random() টোকেন না বানিয়ে সার্ভারের /api/admin/auth/verify দিয়ে যাচাই করার পরই HITL টোকেন ইস্যু হয়।
-  const handleIssueVerifiedToken = async (candidatePasskey?: string) => {
-    const storedToken =
-      typeof sessionStorage !== 'undefined'
-        ? (sessionStorage.getItem('supremeai_admin_token') || '').trim()
-        : '';
-    const passkeyToVerify = (candidatePasskey ?? storedToken).trim();
-    if (!passkeyToVerify) {
-      setShowStepUpPrompt(true);
-      setTokenVerifyError(null);
+  const isReadOnly = safetyMode === 'read-only';
+  const requiresStepUp = safetyMode === 'dry-run-hitl';
+  const hasVerifiedStepUp = Boolean(stepUpSession && getActiveStepUpSession());
+  const canExecuteLive =
+    !isReadOnly &&
+    (!requiresStepUp || (hasVerifiedStepUp && idempotencyKey.trim().length >= 8));
+
+  const handleVerifyStepUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = verificationCode.trim();
+    if (!cleanCode) {
+      setVerifyError(
+        verifyMethod === 'totp'
+          ? 'Enter the 6-digit authenticator code.'
+          : 'Enter the configured admin passkey.'
+      );
       return;
     }
-
-    setIsVerifyingToken(true);
-    setTokenVerifyError(null);
+    setIsVerifying(true);
+    setVerifyError(null);
     try {
-      const res = await apiClient.post<{ success?: boolean; authenticated?: boolean }>(
-        '/api/admin/auth/verify',
-        { passkey: passkeyToVerify }
-      );
-      if (res?.authenticated || res?.success) {
-        setApprovalToken(`HITL-${secureRandomToken(6).toUpperCase()}`);
-        setShowStepUpPrompt(false);
-        setStepUpPasskey('');
-      } else {
-        setShowStepUpPrompt(true);
-        setTokenVerifyError('অ্যাডমিন পাসকী যাচাই ব্যর্থ হয়েছে।');
-      }
-    } catch (err) {
-      setShowStepUpPrompt(true);
-      setTokenVerifyError(
-        err instanceof Error ? err.message : 'সার্ভারে অ্যাডমিন যাচাই সম্পন্ন করা যায়নি।'
-      );
+      const session = await controlCenterService.verifyAdminStepUp(verifyMethod, cleanCode);
+      setStepUpSession(session);
+      setVerificationCode('');
+      setNowMs(Date.now());
+    } catch (err: unknown) {
+      setVerifyError(err instanceof Error ? err.message : 'Step-up verification failed.');
     } finally {
-      setIsVerifyingToken(false);
+      setIsVerifying(false);
     }
   };
 
-  const isReadOnly = safetyMode === 'read-only';
-  const requiresToken = safetyMode === 'dry-run-hitl';
-  const canExecuteLive =
-    !isReadOnly &&
-    (!requiresToken || (approvalToken.trim().length >= 4 && idempotencyKey.trim().length >= 8));
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+    <div
+      data-testid="control-center-safety-gate-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+    >
       <div className="w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden text-slate-800 dark:text-slate-200">
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5">
@@ -178,7 +212,8 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
                 {pendingGate.title}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Risk: {String(pendingGate.riskLevel || 'medium').toUpperCase()} · Posture: {safetyMode}
+                Risk: {String(pendingGate.riskLevel || 'medium').toUpperCase()} · Posture:{' '}
+                {safetyMode}
               </p>
             </div>
           </div>
@@ -214,75 +249,149 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
                 onClick={() => setSafetyMode('dry-run-hitl', authUser?.email)}
                 className="px-2.5 py-1 rounded-md border border-amber-400 dark:border-amber-700 font-medium whitespace-nowrap shrink-0 cursor-pointer hover:bg-amber-100 dark:hover:bg-amber-900/40"
               >
-                Enable HITL Mode
+                Enable Step-Up Mode
               </button>
             </div>
           )}
 
-          {requiresToken && (
+          {requiresStepUp && (
             <div className="space-y-3 pt-1">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-medium text-slate-700 dark:text-slate-300">
-                    HITL Approval Token
-                  </label>
+              {hasVerifiedStepUp && stepUpSession ? (
+                <div
+                  data-testid="step-up-verified-banner"
+                  className="p-3 rounded-lg border border-emerald-300 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/30 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <div>
+                      <div className="font-semibold">
+                        Step-Up Verified ({stepUpSession.method.toUpperCase()})
+                      </div>
+                      <div className="text-[11px] opacity-80 font-mono tabular-nums">
+                        Held in memory only · expires in {formatCountdown(stepUpSession.expiresAt, nowMs)}
+                      </div>
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    disabled={isVerifyingToken}
-                    onClick={() => void handleIssueVerifiedToken()}
-                    className="inline-flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer disabled:opacity-50"
+                    onClick={() => {
+                      clearStepUpSession();
+                      setStepUpSession(null);
+                    }}
+                    className="px-2.5 py-1 rounded-md border border-emerald-400/60 dark:border-emerald-700 text-[11px] font-medium hover:bg-emerald-100 dark:hover:bg-emerald-900/40 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <KeyRound className="w-3 h-3" />
-                    <span>
-                      {isVerifyingToken ? 'Verifying Admin...' : 'Verify & Issue Admin Token'}
-                    </span>
+                    Revoke
                   </button>
                 </div>
-                {showStepUpPrompt && (
-                  <div className="mb-2 p-2.5 rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/30 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="password"
-                        value={stepUpPasskey}
-                        onChange={(e) => setStepUpPasskey(e.target.value)}
-                        placeholder="Enter admin passkey to mint HITL token"
-                        className="flex-1 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs focus:outline-none focus:border-blue-500"
-                      />
+              ) : (
+                <form
+                  onSubmit={handleVerifyStepUp}
+                  data-testid="step-up-verify-form"
+                  className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/70 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                      Server Step-Up Verification Required
+                    </span>
+                    <div className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-slate-900">
                       <button
                         type="button"
-                        disabled={isVerifyingToken || !stepUpPasskey.trim()}
-                        onClick={() => void handleIssueVerifiedToken(stepUpPasskey)}
-                        className="px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-medium whitespace-nowrap cursor-pointer disabled:opacity-50"
+                        onClick={() => {
+                          setVerifyMethod('totp');
+                          setVerifyError(null);
+                        }}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                          verifyMethod === 'totp'
+                            ? 'bg-slate-900 text-white dark:bg-cyan-500 dark:text-slate-950'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
                       >
-                        Verify
+                        <Smartphone className="w-3 h-3" />
+                        <span>TOTP</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVerifyMethod('passkey');
+                          setVerifyError(null);
+                        }}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                          verifyMethod === 'passkey'
+                            ? 'bg-slate-900 text-white dark:bg-cyan-500 dark:text-slate-950'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        <KeyRound className="w-3 h-3" />
+                        <span>Passkey</span>
                       </button>
                     </div>
-                    {tokenVerifyError && (
-                      <p className="text-[11px] text-rose-600 dark:text-rose-400">
-                        {tokenVerifyError}
-                      </p>
-                    )}
                   </div>
-                )}
-                <input
-                  type="text"
-                  value={approvalToken}
-                  onChange={(e) => setApprovalToken(e.target.value)}
-                  placeholder="Enter approval token (min 4 chars)"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs focus:outline-none focus:border-blue-500"
-                />
-              </div>
 
-              <div>
-                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Idempotency Key
-                </label>
-                <input
-                  type="text"
-                  value={idempotencyKey}
-                  onChange={(e) => setIdempotencyKey(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs focus:outline-none focus:border-blue-500"
-                />
+                  <div className="flex items-center gap-2">
+                    <input
+                      data-testid="step-up-code-input"
+                      type={verifyMethod === 'passkey' ? 'password' : 'text'}
+                      inputMode={verifyMethod === 'totp' ? 'numeric' : 'text'}
+                      autoComplete="one-time-code"
+                      value={verificationCode}
+                      onChange={(e) => setVerificationCode(e.target.value)}
+                      placeholder={
+                        verifyMethod === 'totp'
+                          ? 'Enter 6-digit authenticator code'
+                          : 'Enter configured admin passkey'
+                      }
+                      className="flex-1 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs focus:outline-none focus:border-cyan-500"
+                    />
+                    <button
+                      type="submit"
+                      data-testid="step-up-verify-submit"
+                      disabled={isVerifying || !verificationCode.trim()}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 dark:bg-cyan-600 hover:bg-slate-800 dark:hover:bg-cyan-500 text-white font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45"
+                    >
+                      {isVerifying ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isVerifying ? 'Verifying…' : 'Verify'}</span>
+                    </button>
+                  </div>
+
+                  {verifyError && (
+                    <p
+                      role="alert"
+                      className="text-[11px] text-rose-600 dark:text-rose-400 font-medium"
+                    >
+                      {verifyError}
+                    </p>
+                  )}
+                </form>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Operator Reason (Audit Trail)
+                  </label>
+                  <input
+                    type="text"
+                    value={operatorReason}
+                    onChange={(e) => setOperatorReason(e.target.value)}
+                    placeholder="Why is this change needed?"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Idempotency Key
+                  </label>
+                  <input
+                    type="text"
+                    value={idempotencyKey}
+                    onChange={(e) => setIdempotencyKey(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
               </div>
             </div>
           )}
@@ -314,11 +423,13 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
             </button>
             <button
               type="button"
+              data-testid="safety-gate-execute-live"
               disabled={!canExecuteLive || isExecutingGate}
               onClick={() =>
                 executeGuardedAction({
                   dryRun: false,
-                  approvalToken: approvalToken.trim() || 'ADMIN_OVERRIDE',
+                  stepUpToken: stepUpSession?.token,
+                  operatorReason: operatorReason.trim() || undefined,
                   idempotencyKey: idempotencyKey.trim() || `idem_${Date.now()}`,
                   actor: authUser?.email || 'platform-admin',
                 })

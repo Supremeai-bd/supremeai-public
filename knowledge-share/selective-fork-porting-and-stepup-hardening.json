@@ -1,0 +1,20 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "security-and-architecture",
+  "topic": "Selective porting from diverged forks after W7 Edge Gateway hard-cut",
+  "insight": "When porting features from a fork cut prior to a thin-relay hard-cut (W1-W7), copying Edge route handlers or public scratch prototypes breaks module boundaries and reintroduces removed _lib dependencies. Server-verified HMAC step-up tokens must also close legacy client-side approvalToken fallbacks and never accept client-supplied probe URLs.",
+  "pitfalls": [
+    "Leaving a legacy approvalToken length check alongside HMAC X-Admin-StepUp-Token allows unverified 4-character strings to bypass step-up auth",
+    "Accepting req.body.targetUrl in admin topology health probes creates an SSRF / DNS-rebinding primitive even when literal private IPs are filtered",
+    "Querying a PostgREST table (admin_incidents) without a corresponding RLS-locked Supabase migration silently degrades production persistence to ephemeral memory"
+  ],
+  "reusable_pattern": "Diff fork commits from the exact merge-base, exclude pre-hard-cut Edge handlers and public scratch assets, add explicit RLS migrations for new Supabase tables, and enforce fail-closed server-only step-up and probe allowlists",
+  "touched_files": [
+    "src/shared/adminStepUp.ts",
+    "src/server/controlPlaneRouter.ts",
+    "src/server/routes/admin/incidents.ts",
+    "supabase/migrations/20261129233000_admin_incidents.sql"
+  ],
+  "source": "Selective port & hardening from paykaribazaronline/supremeAI-trail onto W7 hard-cut main",
+  "confidence": 0.96
+}

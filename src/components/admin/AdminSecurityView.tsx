@@ -23,6 +23,7 @@ import {
   ADMIN_TOOLTIP_CURSOR,
   AdminChartTooltip,
 } from './AdminChartTooltip';
+import { CrawlDomainPolicyCard } from './governance/CrawlDomainPolicyCard';
 
 interface AdminSecurityViewProps {
   securityEvents: SecurityEventLog[];
@@ -500,6 +501,8 @@ export const AdminSecurityView: React.FC<AdminSecurityViewProps> = ({
           </table>
         </div>
       </div>
+
+      <CrawlDomainPolicyCard />
 
       {/* --- ADD BLOCKED IP MODAL --- */}
       {isBlockModalOpen && (

@@ -18,23 +18,23 @@ import { AdminVizTooltipCard } from './AdminChartTooltip';
 const TONE_BAR: Record<VizTone, string> = {
   good: 'bg-emerald-500 dark:bg-emerald-400',
   warn: 'bg-amber-500 dark:bg-amber-400',
-  bad: 'bg-rose-500 dark:bg-rose-400',
-  info: 'bg-blue-500 dark:bg-blue-400',
+  bad: 'bg-red-500 dark:bg-red-400',
+  info: 'bg-sky-500 dark:bg-sky-400',
   muted: 'bg-slate-300 dark:bg-slate-700',
 };
 
 const TONE_STROKE: Record<VizTone, string> = {
   good: '#10b981',
   warn: '#f59e0b',
-  bad: '#f43f5e',
-  info: '#3b82f6',
+  bad: '#ef4444',
+  info: '#38bdf8',
   muted: '#64748b',
 };
 
 const STATUS_STROKE: Record<AdminAreaStatus, string> = {
   ok: '#10b981',
   warning: '#f59e0b',
-  critical: '#f43f5e',
+  critical: '#ef4444',
   unknown: '#94a3b8',
 };
 
@@ -48,8 +48,8 @@ const STATUS_LABEL: Record<AdminAreaStatus, string> = {
 export const TONE_TEXT: Record<VizTone, string> = {
   good: 'text-emerald-700 dark:text-emerald-400',
   warn: 'text-amber-700 dark:text-amber-400',
-  bad: 'text-rose-700 dark:text-rose-400',
-  info: 'text-blue-700 dark:text-blue-400',
+  bad: 'text-red-700 dark:text-red-400',
+  info: 'text-sky-700 dark:text-sky-400',
   muted: 'text-slate-600 dark:text-slate-400',
 };
 

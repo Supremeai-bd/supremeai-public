@@ -1,22 +1,77 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { env } from '../../config/env';
 import { useI18n } from '../../utils/i18n';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useDataSource } from '../../hooks/useDataSource';
-import { VisualQueueConveyor } from './VisualQueueConveyor';
+import { adminIncidentService } from '../../services/adminIncidentService';
+import { toast } from '../../stores/useToastStore';
+import {
+  VisualQueueConveyor,
+} from './VisualQueueConveyor';
 import { ProviderRadar } from './ProviderRadar';
+import {
+  buildPlanetaryLayout,
+  CENTER,
+  EDGE_COLORS,
+  edgePath,
+  KIND_META,
+  KIND_ORDER,
+  mapOverviewToMeshNodes,
+  STATUS_META,
+  SUPREMEAI_MESH_EDGES,
+  WORLD,
+  type MeshNode,
+  type MeshNodeKind,
+  type OverviewMeshPayload,
+} from './meshGraphLayout';
+import { TopologyNodeDrawer } from './TopologyNodeDrawer';
+import { TopologyConstellationView } from './TopologyConstellationView';
+import {
+  NodeStatusIconOverlay,
+  normalizeOverlayHealth,
+} from './graph/NodeStatusIconOverlay';
+import { NodeLogsModal, type NodeLogsModalTarget } from './graph/NodeLogsModal';
+import {
+  NodeMaintenanceConfirmModal,
+  type EmergencyMaintenanceAction,
+  type NodeMaintenanceTarget,
+} from './graph/NodeMaintenanceConfirmModal';
+import { controlCenterService } from '../../services/controlCenterService';
+import type { GraphNodeLogEntry } from './graph/adminGraphTypes';
+import {
+  computeNeighborTopology,
+  computeShortestPathBFS,
+  type TopologyActionId,
+} from '../../shared/topologyActions';
+import type { TopologyNodeAuditEvent } from '../../types/controlCenter';
 import {
   Server,
   FolderGit2,
   Network,
-  AlertOctagon,
+  Orbit,
   RefreshCw,
   Layers,
   FileCode2,
+  Search,
+  ZoomIn,
+  ZoomOut,
+  LocateFixed,
   X,
+  ArrowUpRight,
+  Pause,
+  Play,
+  Compass,
+  Route,
+  RotateCcw,
+  AlertTriangle,
 } from 'lucide-react';
 
-export type TopologyViewMode = 'render-mesh' | 'full-ecosystem' | 'codebase-matrix';
+export type TopologyViewMode =
+  | 'planetary-mesh'
+  | 'constellation'
+  | 'render-mesh'
+  | 'full-ecosystem'
+  | 'codebase-matrix';
 
 export interface ServiceNodeDef {
   id: string;
@@ -444,18 +499,88 @@ const STATUS_COLOR: Record<string, string> = {
   unknown: '#64748b',
 };
 
-export const AdminArchitectureTopologyView: React.FC = () => {
+type IncidentStage = 'open' | 'acknowledged' | 'mitigated' | 'resolved';
+
+interface NodeIncident {
+  id: string;
+  backendId?: string;
+  nodeId: string;
+  stage: IncidentStage;
+  severity: 'critical' | 'warning';
+  summary: string;
+  updatedAt: number;
+}
+
+interface AdminArchitectureTopologyViewProps {
+  onNavigateTab?: (tab: string) => void;
+}
+
+export const AdminArchitectureTopologyView: React.FC<AdminArchitectureTopologyViewProps> = ({
+  onNavigateTab,
+}) => {
   const { t } = useI18n();
-  const [viewMode, setViewMode] = useState<TopologyViewMode>('full-ecosystem');
+  const [viewMode, setViewMode] = useState<TopologyViewMode>('planetary-mesh');
   const [healthMap, setHealthMap] = useState<Record<string, NodeHealth>>({});
+  const [latencyHistory, setLatencyHistory] = useState<Record<string, number[]>>({});
   // বাংলা মন্তব্য: প্রোব-ফলাফলের সারসংক্ষেপ — ব্যাজ এটাই দেখায় (মিথ্যা "Live" নয়)।
   const [probeMeta, setProbeMeta] = useState<{ at?: number; error?: string; okCount?: number }>(
     {}
   );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [selectedEdge, setSelectedEdge] = useState<[string, string] | null>(null);
+  const [graphSearch, setGraphSearch] = useState('');
+  const [kindFilter, setKindFilter] = useState<MeshNodeKind | 'all'>('all');
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  const [pathStartId, setPathStartId] = useState<string>('');
+  const [pathEndId, setPathEndId] = useState<string>('');
+  const [zoomScale, setZoomScale] = useState(1);
+  const [zoomHistory, setZoomHistory] = useState<Array<{ zoom: number; pan: { x: number; y: number } }>>([]);
+  const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [nodeOffsets, setNodeOffsets] = useState<Record<string, { dx: number; dy: number }>>({});
+  const dragStateRef = useRef<{
+    type: 'pan' | 'node';
+    nodeId?: string;
+    startClientX: number;
+    startClientY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+  const [auditByNode, setAuditByNode] = useState<Record<string, TopologyNodeAuditEvent[]>>({});
+  const [nodeFlags, setNodeFlags] = useState<
+    Record<string, { muted?: boolean; maintenance?: boolean }>
+  >({});
+  const [incidentsByNode, setIncidentsByNode] = useState<Record<string, NodeIncident>>({});
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [isProbing, setIsProbing] = useState<boolean>(false);
+  const [autoProbeEnabled, setAutoProbeEnabled] = useState<boolean>(true);
   const [lastProbeTime, setLastProbeTime] = useState<number>(Date.now());
   const [simulatedFailureIds, setSimulatedFailureIds] = useState<Set<string>>(new Set());
+  const [logModalTarget, setLogModalTarget] = useState<NodeLogsModalTarget | null>(null);
+  const [pendingMaintenance, setPendingMaintenance] = useState<{
+    node: NodeMaintenanceTarget;
+    action: EmergencyMaintenanceAction;
+  } | null>(null);
+  const [overviewPayload, setOverviewPayload] = useState<OverviewMeshPayload | null>(null);
+  const [overviewMeta, setOverviewMeta] = useState<{
+    provenance?: string;
+    gatewayRpm?: number;
+    avgLatencyMs?: number;
+    totalUsers?: number;
+    activeIncidents?: number;
+    criticalIncidents?: number;
+    connectedCount?: number;
+    totalConnections?: number;
+    deployments?: Array<{
+      id: string;
+      provider: string;
+      service: string;
+      status: string;
+      commit: string | null;
+    }>;
+    grafanaStatus?: 'connected' | 'missing' | 'error';
+  } | null>(null);
 
   // বাংলা মন্তব্য: টপোলজির হেলথ আসলে রিয়েল প্রোব (gateway /api/health + MCP endpoint)
   // থেকে আসে — তাই ব্যাজও প্রোব-ফলাফলের উপর ভিত্তি করে, লেবেল থেকে নয়।
@@ -694,14 +819,146 @@ export const AdminArchitectureTopologyView: React.FC = () => {
       // Unprobed stays unknown
     }
 
-    // 6. Studio UI client runtime (self)
-    next['eco-studio'] = {
-      id: 'eco-studio',
-      name: 'Studio UI',
-      status: 'healthy',
-      message: 'Browser SPA Active',
-      lastChecked: now,
-    };
+    // বাংলা মন্তব্য: ক্যানোনিকাল একক এন্ডপয়েন্ট /api/admin/overview থেকে লাইভ টপোলজি ও ইনসিডেন্ট ডেটা ফেচ করা হচ্ছে।
+    try {
+      const overviewAttempt = await safeFetchJson('/api/admin/overview');
+      const { res, ms, body } = overviewAttempt;
+      if (res?.ok && body && typeof body === 'object') {
+        const overview = body as OverviewMeshPayload;
+        setOverviewPayload(overview);
+
+        const activeIncidents =
+          (overview.incidents?.open ?? 0) +
+          (overview.incidents?.acknowledged ?? 0) +
+          (overview.incidents?.mitigated ?? 0);
+        const conns = Array.isArray(overview.connections) ? overview.connections : [];
+        const connectedCount = conns.filter((c) => c.status === 'connected').length;
+
+        setOverviewMeta({
+          provenance: overview.provenance,
+          gatewayRpm: overview.summary?.gatewayRpm,
+          avgLatencyMs: overview.summary?.avgLatencyMs,
+          totalUsers: overview.summary?.totalUsers,
+          activeIncidents,
+          criticalIncidents: overview.incidents?.criticalOpen ?? 0,
+          connectedCount,
+          totalConnections: conns.length,
+          deployments: Array.isArray(overview.deployments) ? overview.deployments : [],
+          grafanaStatus: overview.grafana?.status,
+        });
+
+        // Map reported services from /api/admin/overview into healthMap where missing
+        for (const svc of overview.services ?? []) {
+          const svcKey = String(svc?.id || svc?.name || '').toLowerCase();
+          const st: NodeHealth['status'] =
+            svc?.status === 'healthy'
+              ? 'healthy'
+              : svc?.status === 'degraded' || svc?.status === 'rebooting'
+                ? 'warning'
+                : svc?.status === 'unhealthy' || svc?.status === 'down' || svc?.status === 'unreachable'
+                  ? 'error'
+                  : 'unknown';
+          const entry: NodeHealth = {
+            id: svcKey,
+            name: String(svc?.name || svcKey),
+            status: st,
+            message: `/api/admin/overview: ${svc?.status || 'unknown'}`,
+            response_time_ms: typeof svc?.latencyMs === 'number' ? svc.latencyMs : undefined,
+            lastChecked: now,
+          };
+          if (svcKey.includes('mcp') && !next['render-mcp']) {
+            next['render-mcp'] = entry;
+            next['eco-mcp'] = entry;
+          } else if ((svcKey.includes('api') || svcKey.includes('gateway')) && !next['render-api']) {
+            next['render-api'] = entry;
+            next['eco-gateway'] = entry;
+          } else if ((svcKey.includes('core') || svcKey.includes('primary')) && !next['render-core']) {
+            next['render-core'] = entry;
+            next['eco-core'] = entry;
+          } else if (svcKey.includes('worker') && !next['render-worker']) {
+            next['render-worker'] = entry;
+            next['eco-worker'] = entry;
+          } else if ((svcKey.includes('browser') || svcKey.includes('scraper')) && !next['render-browser']) {
+            next['render-browser'] = entry;
+            next['eco-browser'] = entry;
+          } else if (svcKey.includes('brain') && !next['render-brain']) {
+            next['render-brain'] = entry;
+            next['eco-brain'] = entry;
+          }
+        }
+
+        for (const conn of conns) {
+          const mapped: NodeHealth['status'] =
+            conn.status === 'connected' ? 'healthy' : conn.status === 'error' ? 'error' : 'warning';
+          if (conn.id === 'supabase' && !next['eco-supabase']) {
+            next['eco-supabase'] = {
+              id: 'eco-supabase',
+              name: 'Supabase Postgres & Auth',
+              status: mapped,
+              message: conn.detail,
+              response_time_ms: ms,
+              lastChecked: now,
+            };
+          } else if (conn.id === 'github' && !next['eco-github']) {
+            next['eco-github'] = {
+              id: 'eco-github',
+              name: 'GitHub CI/CD',
+              status: mapped,
+              message: conn.detail,
+              response_time_ms: ms,
+              lastChecked: now,
+            };
+          } else if (conn.id === 'infisical' && !next['eco-infisical']) {
+            next['eco-infisical'] = {
+              id: 'eco-infisical',
+              name: 'Infisical Secret Vault',
+              status: mapped,
+              message: conn.detail,
+              response_time_ms: ms,
+              lastChecked: now,
+            };
+          }
+        }
+
+        for (const dep of overview.deployments ?? []) {
+          if (dep.id === 'github-core' || dep.id === 'github-public') {
+            const existing = next['eco-github'];
+            const depOk = dep.status === 'success' || dep.status === 'live';
+            next['eco-github'] = {
+              id: 'eco-github',
+              name: 'GitHub CI/CD',
+              status: existing?.status === 'error' ? 'error' : depOk ? 'healthy' : 'warning',
+              message: `${dep.service}: ${dep.status}${dep.commit ? ` (${dep.commit})` : ''}`,
+              response_time_ms: existing?.response_time_ms ?? ms,
+              lastChecked: now,
+            };
+          } else if (dep.id === 'cloudflare-studio' && dep.status !== 'unconfigured') {
+            const cfOk = dep.status === 'success' || dep.status === 'active' || dep.status === 'live';
+            next['eco-studio'] = {
+              id: 'eco-studio',
+              name: 'Studio UI',
+              status: cfOk ? 'healthy' : 'warning',
+              message: `Cloudflare Pages: ${dep.status}${dep.commit ? ` (${dep.commit})` : ''}`,
+              response_time_ms: ms,
+              lastChecked: now,
+            };
+          }
+        }
+      }
+    } catch {
+      // Direct probes remain intact even if /admin-api/overview is unavailable
+    }
+
+    // 6. Studio UI client runtime (self fallback if Cloudflare deploy check was not available)
+    if (!next['eco-studio']) {
+      next['eco-studio'] = {
+        id: 'eco-studio',
+        name: 'Studio UI',
+        status: 'healthy',
+        message: 'Browser SPA Active',
+        lastChecked: now,
+      };
+    }
 
     // Ensure every defined node has an explicit honest state (unknown if no live collector reported it)
     for (const def of [...RENDER_7_SERVICES, ...ECOSYSTEM_NODES]) {
@@ -729,6 +986,16 @@ export const AdminArchitectureTopologyView: React.FC = () => {
     });
 
     setHealthMap(next);
+    setLatencyHistory((prev) => {
+      const updated = { ...prev };
+      for (const [id, h] of Object.entries(next)) {
+        if (typeof h.response_time_ms === 'number') {
+          const list = [...(updated[id] || []), h.response_time_ms];
+          updated[id] = list.slice(-8);
+        }
+      }
+      return updated;
+    });
     // বাংলা মন্তব্য: কয়টি নোড সত্যিই প্রোব সফল হয়েছে — সব ব্যর্থ হলে ব্যাজ DEGRADED।
     const okCount = Object.values(next).filter((h) => h.status === 'healthy').length;
     setProbeMeta({
@@ -741,9 +1008,62 @@ export const AdminArchitectureTopologyView: React.FC = () => {
 
   useEffect(() => {
     probeAllServices();
+    if (!autoProbeEnabled) return;
     const interval = setInterval(probeAllServices, 30000);
     return () => clearInterval(interval);
-  }, [simulatedFailureIds]);
+  }, [simulatedFailureIds, autoProbeEnabled]);
+
+  useEffect(() => {
+    let active = true;
+    adminIncidentService
+      .list()
+      .then((res) => {
+        if (!active || res.incidents.length === 0) return;
+        const mapped: Record<string, NodeIncident> = {};
+        const allNodes = [...RENDER_7_SERVICES, ...ECOSYSTEM_NODES];
+        for (const inc of res.incidents) {
+          if (inc.status === 'resolved') continue;
+          const node = allNodes.find(
+            (n) =>
+              inc.sourceAlertId === `topo-${n.id}` ||
+              inc.service === n.id ||
+              inc.service === n.name
+          );
+          if (node && !mapped[node.id]) {
+            mapped[node.id] = {
+              id: inc.id,
+              backendId: inc.id,
+              nodeId: node.id,
+              stage: inc.status,
+              severity: inc.severity === 'critical' ? 'critical' : 'warning',
+              summary: inc.description || inc.title,
+              updatedAt: new Date(inc.updatedAt).getTime() || Date.now(),
+            };
+          }
+        }
+        if (Object.keys(mapped).length > 0) {
+          setIncidentsByNode((prev) => ({ ...mapped, ...prev }));
+        }
+      })
+      .catch(() => {
+        // Offline / unauthenticated tests gracefully skip hydration
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const toggleSimulateFailure = (nodeId: string) => {
     setSimulatedFailureIds((prev) => {
@@ -765,27 +1085,434 @@ export const AdminArchitectureTopologyView: React.FC = () => {
     return viewMode === 'render-mesh' ? RENDER_EDGES : ECOSYSTEM_EDGES;
   }, [viewMode]);
 
+  const meshNodes = useMemo(
+    () =>
+      mapOverviewToMeshNodes(overviewPayload, healthMap, incidentsByNode, simulatedFailureIds),
+    [overviewPayload, healthMap, incidentsByNode, simulatedFailureIds]
+  );
+
+  const placedMeshMap = useMemo(() => {
+    const base = buildPlanetaryLayout(meshNodes);
+    const adjusted = new Map(base);
+    for (const [id, node] of adjusted.entries()) {
+      const off = nodeOffsets[id];
+      if (off) {
+        adjusted.set(id, { ...node, x: node.x + off.dx, y: node.y + off.dy });
+      }
+    }
+    return adjusted;
+  }, [meshNodes, nodeOffsets]);
+  const placedMeshNodes = useMemo(() => Array.from(placedMeshMap.values()), [placedMeshMap]);
+
+  // বাংলা মন্তব্য: নির্বাচিত বা হোভার করা নোডের সংযুক্ত এজ ও প্রতিবেশীদের ব্লেম-পাথ হাইলাইট করা হয়।
+  const focusNodeId = hoveredNodeId || selectedNodeId;
+  const activeNeighborhood = useMemo(() => {
+    if (!focusNodeId || viewMode !== 'planetary-mesh') return null;
+    if (!placedMeshMap.has(focusNodeId)) return null;
+    return computeNeighborTopology(focusNodeId, SUPREMEAI_MESH_EDGES);
+  }, [focusNodeId, viewMode, placedMeshMap]);
+
+  // বাংলা মন্তব্য: From -> To দুটি নোডের সংক্ষিপ্ত পথ (Shortest-Path BFS) নির্ণয়।
+  const tracedPath = useMemo(() => {
+    if (!pathStartId || !pathEndId) {
+      return { found: false, nodeIds: [] as string[], edgeIds: [] as string[] };
+    }
+    return computeShortestPathBFS(pathStartId, pathEndId, SUPREMEAI_MESH_EDGES);
+  }, [pathStartId, pathEndId]);
+
+  const tracedNodeSet = useMemo(() => new Set(tracedPath.nodeIds), [tracedPath]);
+  const tracedEdgeSet = useMemo(() => new Set(tracedPath.edgeIds), [tracedPath]);
+
+  // বাংলা মন্তব্য: বাস্তবে offline / degraded / drift থাকা নোডগুলোর প্রায়োরিটি তালিকা (কোনো ডামি আইটেম নয়)।
+  const attentionNodes = useMemo(() => {
+    const rank: Record<string, number> = { offline: 0, degraded: 1, drift: 2 };
+    return meshNodes
+      .filter((n) => n.status === 'offline' || n.status === 'degraded' || n.status === 'drift')
+      .sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9));
+  }, [meshNodes]);
+
   // Broken / Error Nodes Counter
   const brokenNodes = useMemo(() => {
+    if (viewMode === 'planetary-mesh' || viewMode === 'constellation') {
+      return meshNodes.filter((n) => n.status === 'offline');
+    }
     return Object.values(healthMap).filter(
       (h) => h.status === 'error' || (h.statusCode && h.statusCode >= 400)
     );
-  }, [healthMap]);
+  }, [viewMode, meshNodes, healthMap]);
 
   const warningNodes = useMemo(() => {
+    if (viewMode === 'planetary-mesh' || viewMode === 'constellation') {
+      return meshNodes.filter((n) => n.status === 'degraded' || n.status === 'drift');
+    }
     return Object.values(healthMap).filter((h) => h.status === 'warning');
-  }, [healthMap]);
+  }, [viewMode, meshNodes, healthMap]);
+
+  const meshNodeToDrawerDef = (m: MeshNode): ServiceNodeDef => {
+    const kindMeta = KIND_META[m.kind];
+    const incidentsCount = Number(m.metadata.activeIncidents || 0);
+    return {
+      id: m.id,
+      name: m.label,
+      platform: (m.provider as ServiceNodeDef['platform']) || 'Render',
+      renderName: m.id,
+      role: `${kindMeta.description} (${m.subtitle})`,
+      codebasePath: m.sha ? `commit ${m.sha}` : m.url || kindMeta.label,
+      port: m.latencyMs !== undefined ? `${m.latencyMs}ms` : 'Unmeasured',
+      healthPath: m.url || '/api/admin/overview',
+      category: m.kind === 'provider' ? 'storage' : 'render',
+      icon: m.kind === 'tower' ? '🗼' : m.kind === 'provider' ? '☁️' : m.kind === 'repo' ? '📦' : m.kind === 'frontend' ? '🌐' : m.kind === 'agent' ? '🤖' : '⚙️',
+      x: 0,
+      y: 0,
+      blastRadius:
+        incidentsCount > 0
+          ? `${incidentsCount} active incident${incidentsCount > 1 ? 's' : ''} mapped from /api/admin/overview`
+          : `Orbital Ring: ${kindMeta.label}`,
+    };
+  };
+
+  const selectedMeshNode = useMemo(() => {
+    if (!selectedNodeId) return null;
+    return meshNodes.find((n) => n.id === selectedNodeId) || null;
+  }, [selectedNodeId, meshNodes]);
 
   const selectedNode = useMemo(() => {
     if (!selectedNodeId) return null;
-    return (
+    const direct =
       RENDER_7_SERVICES.find((n) => n.id === selectedNodeId) ||
-      ECOSYSTEM_NODES.find((n) => n.id === selectedNodeId) ||
-      null
-    );
-  }, [selectedNodeId]);
+      ECOSYSTEM_NODES.find((n) => n.id === selectedNodeId);
+    if (direct) return direct;
+    return selectedMeshNode ? meshNodeToDrawerDef(selectedMeshNode) : null;
+  }, [selectedNodeId, selectedMeshNode]);
 
-  const selectedHealth = selectedNodeId ? healthMap[selectedNodeId] : null;
+  const selectedHealth: NodeHealth | null = useMemo(() => {
+    if (!selectedNodeId) return null;
+    if (healthMap[selectedNodeId]) return healthMap[selectedNodeId];
+    if (!selectedMeshNode) return null;
+    const st: NodeHealth['status'] =
+      selectedMeshNode.status === 'healthy'
+        ? 'healthy'
+        : selectedMeshNode.status === 'degraded' || selectedMeshNode.status === 'drift'
+          ? 'warning'
+          : selectedMeshNode.status === 'unknown'
+            ? 'unknown'
+            : 'error';
+    const activeInc = Number(selectedMeshNode.metadata.activeIncidents || 0);
+    return {
+      id: selectedMeshNode.id,
+      name: selectedMeshNode.label,
+      status: st,
+      response_time_ms: selectedMeshNode.latencyMs,
+      message: `${STATUS_META[selectedMeshNode.status].label}${selectedMeshNode.sha ? ` · SHA ${selectedMeshNode.sha}` : ''}${activeInc > 0 ? ` · ${activeInc} active incident(s)` : ''}`,
+      lastChecked: lastProbeTime,
+    };
+  }, [selectedNodeId, healthMap, selectedMeshNode, lastProbeTime]);
+
+  const activeIncident = selectedNodeId ? incidentsByNode[selectedNodeId] : undefined;
+
+  const isMeshNodeHighlighted = (node: MeshNode): boolean => {
+    if (kindFilter !== 'all' && node.kind !== kindFilter) return false;
+    const q = graphSearch.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      node.label.toLowerCase().includes(q) ||
+      node.subtitle.toLowerCase().includes(q) ||
+      (node.provider || '').toLowerCase().includes(q) ||
+      node.kind.toLowerCase().includes(q);
+    if (!matchesSearch) return false;
+    if (issuesOnly) {
+      const activeInc = Number(node.metadata.activeIncidents || 0);
+      if (!(node.status === 'offline' || node.status === 'degraded' || node.status === 'drift' || activeInc > 0)) {
+        return false;
+      }
+    }
+    if (tracedPath.found && !tracedNodeSet.has(node.id)) {
+      return false;
+    }
+    if (!tracedPath.found && activeNeighborhood && !activeNeighborhood.connectedNodeIds.has(node.id)) {
+      return false;
+    }
+    return true;
+  };
+
+  const isNodeHighlighted = (node: ServiceNodeDef): boolean => {
+    const q = graphSearch.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      node.name.toLowerCase().includes(q) ||
+      node.platform.toLowerCase().includes(q) ||
+      node.role.toLowerCase().includes(q);
+    if (!issuesOnly) return matchesSearch;
+    const st = healthMap[node.id]?.status;
+    return matchesSearch && (st === 'error' || st === 'warning');
+  };
+
+  const handleTopologyActionCompleted = (payload: {
+    nodeId: string;
+    actionId: TopologyActionId;
+    event: TopologyNodeAuditEvent;
+    latencyMs?: number;
+    probeStatus?: 'healthy' | 'degraded' | 'offline';
+  }) => {
+    setAuditByNode((prev) => ({
+      ...prev,
+      [payload.nodeId]: [payload.event, ...(prev[payload.nodeId] ?? [])].slice(0, 25),
+    }));
+
+    if (payload.actionId === 'mute' || payload.actionId === 'unmute') {
+      setNodeFlags((prev) => ({
+        ...prev,
+        [payload.nodeId]: { ...prev[payload.nodeId], muted: payload.actionId === 'mute' },
+      }));
+    } else if (payload.actionId === 'maintenance_on' || payload.actionId === 'maintenance_off') {
+      setNodeFlags((prev) => ({
+        ...prev,
+        [payload.nodeId]: {
+          ...prev[payload.nodeId],
+          maintenance: payload.actionId === 'maintenance_on',
+        },
+      }));
+    } else if (payload.actionId === 'probe' && typeof payload.latencyMs === 'number') {
+      setLatencyHistory((prev) => ({
+        ...prev,
+        [payload.nodeId]: [...(prev[payload.nodeId] ?? []), payload.latencyMs!].slice(-12),
+      }));
+      if (payload.probeStatus) {
+        const mapped: NodeHealth['status'] =
+          payload.probeStatus === 'healthy'
+            ? 'healthy'
+            : payload.probeStatus === 'degraded'
+              ? 'warning'
+              : 'error';
+        setHealthMap((prev) => ({
+          ...prev,
+          [payload.nodeId]: {
+            id: payload.nodeId,
+            name: prev[payload.nodeId]?.name || payload.nodeId,
+            status: mapped,
+            response_time_ms: payload.latencyMs,
+            message: payload.event.message,
+            lastChecked: Date.now(),
+          },
+        }));
+      }
+    }
+    toast.success(
+      payload.event.outcome === 'queued' ? 'Action queued' : 'Action recorded',
+      payload.event.message
+    );
+  };
+
+  // বাংলা মন্তব্য: নির্দিষ্ট টপোলজি নোডের জন্য রিয়েল প্রোব, অডিট, ইনসিডেন্ট ও মেটাডেটা থেকে লগ ইভেন্ট তৈরি করে মোডাল খোলে।
+  const openNodeLogsModal = (params: {
+    id: string;
+    title: string;
+    subtitle: string;
+    status: string;
+    statusText: string;
+    latencyMs?: number | null;
+    sha?: string | null;
+    healthMsg?: string;
+    blastRadius?: string;
+  }) => {
+    const events: GraphNodeLogEntry[] = [];
+    const h = healthMap[params.id];
+    const inc = incidentsByNode[params.id];
+    const audits = auditByNode[params.id] ?? [];
+
+    if (inc && inc.stage !== 'resolved') {
+      events.push({
+        id: `inc-${inc.id}`,
+        timestamp: new Date(inc.updatedAt).toISOString(),
+        source: 'Incident Manager',
+        level: inc.severity === 'critical' ? 'error' : 'warning',
+        message: `[${inc.stage.toUpperCase()}] ${inc.summary}`,
+      });
+    }
+
+    if (h) {
+      events.push({
+        id: `probe-${params.id}-${h.lastChecked || lastProbeTime}`,
+        timestamp: new Date(h.lastChecked || lastProbeTime).toISOString(),
+        source: 'Health Prober',
+        level: h.status === 'error' ? 'error' : h.status === 'warning' ? 'warning' : 'info',
+        message:
+          h.message ||
+          `Status: ${h.status}${typeof h.response_time_ms === 'number' ? ` (${h.response_time_ms}ms)` : ''}`,
+        detail: h.statusCode ? `HTTP ${h.statusCode}` : undefined,
+      });
+    } else if (params.healthMsg) {
+      events.push({
+        id: `overview-${params.id}-${lastProbeTime}`,
+        timestamp: new Date(lastProbeTime).toISOString(),
+        source: '/api/admin/overview',
+        level:
+          params.status === 'offline' || params.status === 'error'
+            ? 'error'
+            : params.status === 'degraded' || params.status === 'drift' || params.status === 'warning'
+              ? 'warning'
+              : 'info',
+        message: params.healthMsg,
+      });
+    }
+
+    for (const ev of audits) {
+      events.push({
+        id: ev.id,
+        timestamp: ev.createdAt,
+        source: ev.actor || 'Operator Action',
+        level: ev.outcome === 'failed' ? 'error' : ev.outcome === 'queued' ? 'warning' : 'info',
+        message: `${ev.actionId}: ${ev.message}`,
+      });
+    }
+
+    setLogModalTarget({
+      id: params.id,
+      title: params.title,
+      subtitle: params.subtitle,
+      status: params.status,
+      statusText: params.statusText,
+      latencyMs: params.latencyMs ?? h?.response_time_ms ?? null,
+      metrics: [
+        { label: 'Status', value: params.statusText },
+        ...(typeof (params.latencyMs ?? h?.response_time_ms) === 'number'
+          ? [{ label: 'Latency', value: `${params.latencyMs ?? h?.response_time_ms}ms` }]
+          : []),
+        ...(params.sha ? [{ label: 'Commit', value: params.sha }] : []),
+        ...(params.blastRadius ? [{ label: 'Impact', value: params.blastRadius }] : []),
+      ],
+      logs: events,
+      legacyTabId: 'admin-logs',
+    });
+  };
+
+  // বাংলা মন্তব্য: জরুরি Restart Node / Drain Traffic কনফার্মেশন শেষে অডিটেড কন্ট্রোল-প্লেন অ্যাকশন চালায়।
+  const handleConfirmMaintenance = async ({
+    node,
+    action,
+    reason,
+  }: {
+    node: NodeMaintenanceTarget;
+    action: EmergencyMaintenanceAction;
+    reason: string;
+  }) => {
+    const actionId = action === 'restart' ? 'restart_request' : 'maintenance_on';
+    const res = await controlCenterService.executeTopologyAction({
+      nodeId: node.topologyNodeId || node.id,
+      nodeLabel: node.title,
+      actionId,
+      reason,
+    });
+    setPendingMaintenance(null);
+    if (res.event) {
+      handleTopologyActionCompleted({
+        nodeId: node.id,
+        actionId,
+        event: res.event,
+        latencyMs: res.latencyMs,
+        probeStatus: res.probeStatus,
+      });
+    } else {
+      toast.success(
+        action === 'restart' ? 'Restart requested' : 'Traffic drain active',
+        res.message || `${node.title} updated`
+      );
+    }
+  };
+
+  const handleMeshPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag) return;
+    const dxScreen = e.clientX - drag.startClientX;
+    const dyScreen = e.clientY - drag.startClientY;
+    if (!drag.moved && Math.hypot(dxScreen, dyScreen) < 4) return;
+    drag.moved = true;
+
+    const svgRect = e.currentTarget.getBoundingClientRect();
+    const scaleX = svgRect.width > 0 ? WORLD.width / (svgRect.width * zoomScale) : 1;
+    const scaleY = svgRect.height > 0 ? WORLD.height / (svgRect.height * zoomScale) : 1;
+
+    if (drag.type === 'pan') {
+      setPanOffset({
+        x: drag.origX + dxScreen * scaleX,
+        y: drag.origY + dyScreen * scaleY,
+      });
+    } else if (drag.type === 'node' && drag.nodeId) {
+      setNodeOffsets((prev) => ({
+        ...prev,
+        [drag.nodeId!]: {
+          dx: drag.origX + dxScreen * scaleX,
+          dy: drag.origY + dyScreen * scaleY,
+        },
+      }));
+    }
+  };
+
+  const handleMeshPointerUp = () => {
+    dragStateRef.current = null;
+  };
+
+  const transitionIncident = async (node: ServiceNodeDef, stage: IncidentStage) => {
+    const h = healthMap[node.id];
+    const existing = incidentsByNode[node.id];
+    const localId = existing?.id || `inc_${node.id}_${Date.now()}`;
+    const summary = h?.message || node.blastRadius;
+
+    setIncidentsByNode((prev) => ({
+      ...prev,
+      [node.id]: {
+        id: localId,
+        backendId: existing?.backendId,
+        nodeId: node.id,
+        stage,
+        severity: h?.status === 'error' ? 'critical' : 'warning',
+        summary,
+        updatedAt: Date.now(),
+      },
+    }));
+
+    try {
+      if (stage === 'open' && (!existing?.backendId || existing.stage === 'resolved')) {
+        const res = await adminIncidentService.create({
+          title: `${node.name} disruption (${node.platform})`,
+          service: node.id,
+          severity: h?.status === 'error' ? 'critical' : 'high',
+          description: summary,
+          sourceAlertId: `topo-${node.id}`,
+        });
+        setIncidentsByNode((prev) => ({
+          ...prev,
+          [node.id]: {
+            id: res.incident.id,
+            backendId: res.incident.id,
+            nodeId: node.id,
+            stage: res.incident.status,
+            severity: res.incident.severity === 'critical' ? 'critical' : 'warning',
+            summary: res.incident.description || summary,
+            updatedAt: Date.now(),
+          },
+        }));
+        toast.success('Incident tracked', `${node.name} synced to Incident Manager`);
+      } else if (existing?.backendId) {
+        const res = await adminIncidentService.update(existing.backendId, {
+          status: stage,
+          note: `Transitioned to ${stage} from Architecture Topology (${node.name})`,
+        });
+        setIncidentsByNode((prev) => ({
+          ...prev,
+          [node.id]: {
+            ...prev[node.id],
+            backendId: res.incident.id,
+            stage: res.incident.status,
+            updatedAt: Date.now(),
+          },
+        }));
+        toast.success(`Incident ${stage}`, node.name);
+      }
+    } catch {
+      // Keep optimistic node state even if API write fails
+    }
+  };
 
   return (
     <div className="bg-slate-950/80 backdrop-blur-md border border-slate-800/80 rounded-2xl p-5 text-slate-100 shadow-2xl space-y-4">
@@ -818,11 +1545,37 @@ export const AdminArchitectureTopologyView: React.FC = () => {
 
         {/* View Switcher Tabs & Live Health Badge */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1">
+          <div className="flex flex-wrap items-center bg-slate-900 border border-slate-800 rounded-xl p-1">
+            <button
+              type="button"
+              data-testid="topology-tab-planetary-mesh"
+              onClick={() => setViewMode('planetary-mesh')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'planetary-mesh'
+                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Orbit className="w-3.5 h-3.5" />
+              <span>Planetary Mesh</span>
+            </button>
+            <button
+              type="button"
+              data-testid="topology-tab-constellation"
+              onClick={() => setViewMode('constellation')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'constellation'
+                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>8-Domain Atlas</span>
+            </button>
             <button
               type="button"
               onClick={() => setViewMode('full-ecosystem')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 viewMode === 'full-ecosystem'
                   ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
@@ -834,7 +1587,7 @@ export const AdminArchitectureTopologyView: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('render-mesh')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 viewMode === 'render-mesh'
                   ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
@@ -846,7 +1599,7 @@ export const AdminArchitectureTopologyView: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('codebase-matrix')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 viewMode === 'codebase-matrix'
                   ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
@@ -859,19 +1612,19 @@ export const AdminArchitectureTopologyView: React.FC = () => {
 
           {/* Dynamic Status Counter Badge */}
           {brokenNodes.length > 0 ? (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-red-950/80 border border-red-500/50 text-red-300 font-bold text-xs animate-pulse shadow-lg shadow-red-950/50">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping" />
-              <span>🔴 {brokenNodes.length} Broken Services in Map</span>
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-rose-950/80 border border-rose-500/50 text-rose-200 font-semibold text-xs font-mono tabular-nums">
+              <span className="w-2 h-2 rounded-full bg-rose-500" />
+              <span>{brokenNodes.length} Offline</span>
             </div>
           ) : warningNodes.length > 0 ? (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-300 font-semibold text-xs">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-              <span>🟡 {warningNodes.length} Degraded</span>
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-200 font-semibold text-xs font-mono tabular-nums">
+              <span className="w-2 h-2 rounded-full bg-amber-400" />
+              <span>{warningNodes.length} Degraded / Drift</span>
             </div>
           ) : (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-semibold text-xs">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-              <span>🟢 All Systems Healthy</span>
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 font-semibold text-xs">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span>Nominal</span>
             </div>
           )}
 
@@ -887,8 +1640,124 @@ export const AdminArchitectureTopologyView: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Content Area: SVG Graph or Codebase Matrix */}
-      {viewMode === 'codebase-matrix' ? (
+      {/* Control Tower Overview Telemetry Strip (populated from /api/admin/overview) */}
+      {overviewMeta && (
+        <div
+          data-testid="topology-control-tower-strip"
+          className="grid grid-cols-2 lg:grid-cols-4 gap-2.5"
+        >
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+              Gateway Traffic
+            </div>
+            <div className="text-sm font-bold font-mono tabular-nums text-white mt-0.5">
+              {overviewMeta.gatewayRpm ?? 0} RPM
+              {typeof overviewMeta.avgLatencyMs === 'number' && (
+                <span className="text-xs font-normal text-cyan-300 ml-1.5">
+                  · {overviewMeta.avgLatencyMs}ms
+                </span>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab?.('incidents')}
+            className="text-left rounded-xl border border-slate-800 bg-slate-900/60 hover:border-cyan-500/40 px-3 py-2 transition-colors cursor-pointer"
+          >
+            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+              Active Incidents
+            </div>
+            <div
+              className={`text-sm font-bold font-mono tabular-nums mt-0.5 ${
+                (overviewMeta.criticalIncidents ?? 0) > 0
+                  ? 'text-rose-400'
+                  : (overviewMeta.activeIncidents ?? 0) > 0
+                    ? 'text-amber-300'
+                    : 'text-emerald-400'
+              }`}
+            >
+              {overviewMeta.activeIncidents ?? 0} open
+              {(overviewMeta.criticalIncidents ?? 0) > 0
+                ? ` (${overviewMeta.criticalIncidents} critical)`
+                : ''}
+            </div>
+          </button>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+              Integrations & Auth
+            </div>
+            <div className="text-sm font-bold font-mono tabular-nums text-white mt-0.5">
+              {overviewMeta.totalConnections
+                ? `${overviewMeta.connectedCount ?? 0}/${overviewMeta.totalConnections} connected`
+                : `${overviewMeta.totalUsers ?? 0} users`}
+              {overviewMeta.grafanaStatus === 'connected' && (
+                <span className="text-[11px] text-emerald-400 ml-1.5">· Grafana OK</span>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+              Latest Deployments
+            </div>
+            <div className="text-[11px] font-mono text-cyan-300 truncate mt-1">
+              {overviewMeta.deployments && overviewMeta.deployments.length > 0
+                ? overviewMeta.deployments
+                    .filter((d) => d.commit)
+                    .slice(0, 2)
+                    .map((d) => `${d.provider.split(' ')[0]}:${d.commit}`)
+                    .join(' · ') || `${overviewMeta.deployments.length} tracked`
+                : overviewMeta.provenance || 'live-gateway'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Priority Attention Strip — renders ONLY when real offline/degraded/drift nodes exist */}
+      {attentionNodes.length > 0 && (
+        <div
+          data-testid="topology-attention-strip"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-950/25 px-3 py-2 text-xs"
+        >
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-amber-300 shrink-0">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+            <span>Attention ({attentionNodes.length})</span>
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {attentionNodes.slice(0, 6).map((node) => {
+              const st = STATUS_META[node.status];
+              return (
+                <button
+                  key={node.id}
+                  type="button"
+                  data-testid={`attention-jump-${node.id}`}
+                  onClick={() => setSelectedNodeId(node.id)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-700/80 bg-slate-900/80 hover:border-cyan-400 text-[11px] font-medium text-slate-100 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: st.color }}
+                  />
+                  <span>{node.label}</span>
+                  <span className="font-mono text-[10px] opacity-75">{st.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Area: Constellation Atlas, Codebase Matrix, or SVG Graph */}
+      {viewMode === 'constellation' ? (
+        <TopologyConstellationView
+          meshNodes={meshNodes}
+          selectedNodeId={selectedNodeId}
+          onSelectNode={(id) => setSelectedNodeId(id)}
+          onNavigateTab={onNavigateTab}
+        />
+      ) : viewMode === 'codebase-matrix' ? (
         <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40">
           <table className="w-full text-left text-xs text-slate-300">
             <thead className="bg-slate-900/80 text-slate-400 font-mono uppercase tracking-wider border-b border-slate-800">
@@ -957,11 +1826,715 @@ export const AdminArchitectureTopologyView: React.FC = () => {
           </table>
         </div>
       ) : (
-        <div className="relative rounded-xl border border-slate-800/80 bg-slate-900/60 overflow-hidden">
+        <div className="space-y-2.5">
+          {/* Graph UX Toolbar: Search (/), Issues-only filter, Zoom & Center */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-900/70 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[200px]">
+              <div className="relative flex-1 max-w-xs">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  data-testid="topology-graph-search"
+                  value={graphSearch}
+                  onChange={(e) => setGraphSearch(e.target.value)}
+                  placeholder="Filter services… (press /)"
+                  aria-label="Filter topology services"
+                  className="w-full pl-8 pr-3 py-1 rounded-lg text-xs bg-slate-950 border border-slate-800 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                />
+              </div>
+              <button
+                type="button"
+                data-testid="topology-issues-only"
+                onClick={() => setIssuesOnly((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                  issuesOnly
+                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Issues only
+              </button>
+              <button
+                type="button"
+                data-testid="topology-autoprobe-toggle"
+                aria-pressed={autoProbeEnabled}
+                onClick={() => setAutoProbeEnabled((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                  autoProbeEnabled
+                    ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {autoProbeEnabled ? (
+                  <Pause className="w-3 h-3" />
+                ) : (
+                  <Play className="w-3 h-3" />
+                )}
+                <span>Auto 30s</span>
+              </button>
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  data-testid="topology-open-incidents-btn"
+                  onClick={() => onNavigateTab('incidents')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border bg-slate-950 border-slate-800 text-slate-300 hover:border-cyan-500/50 hover:text-white transition-colors cursor-pointer"
+                >
+                  <span>Incidents</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = Math.max(0.75, +(zoomScale - 0.15).toFixed(2));
+                  if (next !== zoomScale) {
+                    setZoomHistory((prev) => [...prev.slice(-19), { zoom: zoomScale, pan: panOffset }]);
+                    setZoomScale(next);
+                  }
+                }}
+                aria-label="Zoom out"
+                className="p-1.5 rounded-lg bg-transparent border border-sky-500/30 text-slate-500 dark:text-slate-300 hover:text-sky-500 cursor-pointer"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-1.5 text-[11px] font-mono tabular-nums text-sky-600 dark:text-sky-300">
+                {Math.round(zoomScale * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = Math.min(1.6, +(zoomScale + 0.15).toFixed(2));
+                  if (next !== zoomScale) {
+                    setZoomHistory((prev) => [...prev.slice(-19), { zoom: zoomScale, pan: panOffset }]);
+                    setZoomScale(next);
+                  }
+                }}
+                aria-label="Zoom in"
+                className="p-1.5 rounded-lg bg-transparent border border-sky-500/30 text-slate-500 dark:text-slate-300 hover:text-sky-500 cursor-pointer"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                data-testid="topology-zoom-back-btn"
+                onClick={() => {
+                  setZoomHistory((prev) => {
+                    if (prev.length === 0) {
+                      setZoomScale(1);
+                      setPanOffset({ x: 0, y: 0 });
+                      return prev;
+                    }
+                    const last = prev[prev.length - 1];
+                    setZoomScale(last.zoom);
+                    setPanOffset(last.pan);
+                    return prev.slice(0, -1);
+                  });
+                }}
+                aria-label="Zoom back"
+                title={
+                  zoomHistory.length > 0
+                    ? 'Zoom back to previous zoom/pan'
+                    : 'Zoom back (reset to 100%)'
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-transparent border border-sky-500/35 text-[11px] font-mono text-sky-600 dark:text-sky-300 hover:bg-sky-500/10 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Zoom Back</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoomScale(1);
+                  setPanOffset({ x: 0, y: 0 });
+                  setZoomHistory([]);
+                  setNodeOffsets({});
+                  setKindFilter('all');
+                  setPathStartId('');
+                  setPathEndId('');
+                  setSelectedNodeId(null);
+                  setSelectedEdge(null);
+                }}
+                aria-label="Center graph view"
+                title="Reset pan, zoom, drag positions & selection"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-transparent border border-sky-500/30 text-[11px] text-slate-600 dark:text-slate-300 hover:text-sky-500 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <LocateFixed className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Fit / Reset</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Kind Filter Bar for Planetary Mesh */}
+          {viewMode === 'planetary-mesh' && (
+            <div
+              data-testid="topology-kind-filters"
+              className="flex flex-wrap items-center gap-1.5 px-1"
+            >
+              <button
+                type="button"
+                onClick={() => setKindFilter('all')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  kindFilter === 'all'
+                    ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200'
+                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                All ({meshNodes.length})
+              </button>
+              {KIND_ORDER.map((kind) => {
+                const count = meshNodes.filter((n) => n.kind === kind).length;
+                const active = kindFilter === kind;
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    data-testid={`topology-filter-${kind}`}
+                    onClick={() => setKindFilter(active ? 'all' : kind)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-slate-800 border-cyan-400 text-white'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full"
+                      style={{ backgroundColor: KIND_META[kind].accent }}
+                    />
+                    <span>{KIND_META[kind].label}</span>
+                    <span className="font-mono tabular-nums opacity-70">{count}</span>
+                  </button>
+                );
+              })}
+
+              {/* Shortest-Path BFS Tracer (From -> To) */}
+              <div className="ml-auto flex flex-wrap items-center gap-1.5 pt-1 sm:pt-0">
+                <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-400">
+                  <Route className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Trace:</span>
+                </span>
+                <select
+                  aria-label="Trace path start node"
+                  data-testid="topology-path-start"
+                  value={pathStartId}
+                  onChange={(e) => setPathStartId(e.target.value)}
+                  className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-200 focus:outline-none focus:border-cyan-500"
+                >
+                  <option value="">From node…</option>
+                  {meshNodes.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-slate-500 text-xs">→</span>
+                <select
+                  aria-label="Trace path end node"
+                  data-testid="topology-path-end"
+                  value={pathEndId}
+                  onChange={(e) => setPathEndId(e.target.value)}
+                  className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-200 focus:outline-none focus:border-cyan-500"
+                >
+                  <option value="">To node…</option>
+                  {meshNodes.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.label}
+                    </option>
+                  ))}
+                </select>
+                {(pathStartId || pathEndId) && (
+                  <button
+                    type="button"
+                    data-testid="topology-path-clear"
+                    onClick={() => {
+                      setPathStartId('');
+                      setPathEndId('');
+                    }}
+                    className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-mono text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {viewMode === 'planetary-mesh' && pathStartId && pathEndId && (
+            <div
+              data-testid="topology-path-summary"
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] font-mono ${
+                tracedPath.found
+                  ? 'border-cyan-500/40 bg-cyan-950/30 text-cyan-200'
+                  : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+              }`}
+            >
+              {tracedPath.found ? (
+                <span>
+                  Shortest path ({tracedPath.edgeIds.length} hop
+                  {tracedPath.edgeIds.length === 1 ? '' : 's'}):{' '}
+                  {tracedPath.nodeIds
+                    .map((id) => placedMeshMap.get(id)?.label ?? id)
+                    .join(' → ')}
+                </span>
+              ) : (
+                <span>No connected graph path between selected nodes.</span>
+              )}
+            </div>
+          )}
+
+          {selectedEdge && (() => {
+            const srcMesh = placedMeshMap.get(selectedEdge[0]);
+            const tgtMesh = placedMeshMap.get(selectedEdge[1]);
+            const srcNode = activeNodes.find((n) => n.id === selectedEdge[0]);
+            const tgtNode = activeNodes.find((n) => n.id === selectedEdge[1]);
+            const srcLabel = srcNode?.name ?? srcMesh?.label;
+            const tgtLabel = tgtNode?.name ?? tgtMesh?.label;
+            const tgtMeta = tgtNode
+              ? `${tgtNode.port} · ${tgtNode.healthPath}`
+              : tgtMesh
+                ? `${KIND_META[tgtMesh.kind].label}${tgtMesh.latencyMs !== undefined ? ` · ${tgtMesh.latencyMs}ms` : ''}`
+                : '';
+            if (!srcLabel || !tgtLabel) return null;
+            return (
+              <div
+                data-testid="topology-edge-inspector"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-500/40 bg-cyan-950/30 px-3 py-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-cyan-300 font-semibold">
+                    {srcLabel} → {tgtLabel}
+                  </span>
+                  <span className="text-[11px] text-slate-400 font-mono tabular-nums">
+                    {tgtMeta}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedNodeId(selectedEdge[0])}
+                    className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-[11px] text-slate-200 hover:border-cyan-400 cursor-pointer"
+                  >
+                    Inspect {srcLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedNodeId(selectedEdge[1])}
+                    className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-[11px] text-slate-200 hover:border-cyan-400 cursor-pointer"
+                  >
+                    Inspect {tgtLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEdge(null)}
+                    aria-label="Close edge inspector"
+                    className="p-0.5 text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
+        <div className="relative rounded-xl border border-[var(--theme-admin-border)] bg-transparent overflow-hidden">
+          {viewMode === 'planetary-mesh' ? (
+            <svg
+              data-testid="planetary-mesh-svg"
+              viewBox={`${(-panOffset.x).toFixed(1)} ${(-panOffset.y).toFixed(1)} ${(WORLD.width / zoomScale).toFixed(1)} ${(WORLD.height / zoomScale).toFixed(1)}`}
+              className="w-full h-auto max-h-[640px] select-none block bg-transparent cursor-grab active:cursor-grabbing"
+              onPointerDown={(e) => {
+                if ((e.target as Element).closest('[data-mesh-node="true"]')) return;
+                dragStateRef.current = {
+                  type: 'pan',
+                  startClientX: e.clientX,
+                  startClientY: e.clientY,
+                  origX: panOffset.x,
+                  origY: panOffset.y,
+                  moved: false,
+                };
+              }}
+              onPointerMove={handleMeshPointerMove}
+              onPointerUp={handleMeshPointerUp}
+              onPointerLeave={() => {
+                handleMeshPointerUp();
+                setHoveredNodeId(null);
+              }}
+              onWheel={(e) => {
+                if (!e.ctrlKey && !e.metaKey) return;
+                e.preventDefault();
+                const delta = e.deltaY > 0 ? -0.1 : 0.1;
+                setZoomScale((z) => Math.max(0.65, Math.min(2.0, +(z + delta).toFixed(2))));
+              }}
+            >
+              <defs>
+                <pattern id="planetary-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+                  <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1e293b" strokeWidth="0.5" />
+                </pattern>
+              </defs>
+              <rect
+                x={-WORLD.width}
+                y={-WORLD.height}
+                width={WORLD.width * 3}
+                height={WORLD.height * 3}
+                fill="url(#planetary-grid)"
+                opacity="0.45"
+              />
+
+              {/* Concentric Orbital Rings matching buildPlanetaryLayout */}
+              {[145, 245, 345, 395].map((ring) => (
+                <ellipse
+                  key={`orbit-${ring}`}
+                  cx={CENTER.x}
+                  cy={CENTER.y}
+                  rx={ring * 1.18}
+                  ry={ring * 0.92}
+                  fill="none"
+                  stroke="#1e293b"
+                  strokeWidth="1"
+                  strokeDasharray="4 6"
+                  opacity="0.85"
+                />
+              ))}
+
+              {/* Curved Bezier Edges with Blame-Path, Shortest-Path & Inline Labels */}
+              {SUPREMEAI_MESH_EDGES.map((edge) => {
+                const src = placedMeshMap.get(edge.source);
+                const tgt = placedMeshMap.get(edge.target);
+                if (!src || !tgt) return null;
+
+                const isOfflineEdge = src.status === 'offline' || tgt.status === 'offline';
+                const isSelected =
+                  selectedEdge?.[0] === edge.source && selectedEdge?.[1] === edge.target;
+                const isTraced = tracedPath.found && tracedEdgeSet.has(edge.id);
+                const isBlamePath = Boolean(
+                  !tracedPath.found && activeNeighborhood?.connectedEdgeIds.has(edge.id)
+                );
+                const isDimmed = Boolean(
+                  (tracedPath.found && !isTraced) ||
+                    (!tracedPath.found && activeNeighborhood && !isBlamePath && !isSelected)
+                );
+                const showLabel = isTraced || isSelected || isBlamePath;
+                const d = edgePath(src, tgt);
+                const stroke = isTraced
+                  ? '#22d3ee'
+                  : isSelected
+                    ? '#38bdf8'
+                    : isBlamePath
+                      ? '#38bdf8'
+                      : isOfflineEdge
+                        ? 'rgba(239,68,68,0.75)'
+                        : EDGE_COLORS[edge.kind];
+                const midX = (src.x + tgt.x) / 2;
+                const midY = (src.y + tgt.y) / 2;
+                const labelText = edge.label || edge.kind;
+
+                return (
+                  <g
+                    key={edge.id}
+                    onClick={() => setSelectedEdge([edge.source, edge.target])}
+                    opacity={isDimmed ? 0.14 : 1}
+                    className="cursor-pointer transition-opacity"
+                  >
+                    <path d={d} fill="none" stroke="transparent" strokeWidth={12} />
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={
+                        isTraced ? 3 : isSelected || isBlamePath ? 2.6 : isOfflineEdge ? 2.1 : 1.4
+                      }
+                      strokeDasharray={isOfflineEdge && !isTraced ? '5 4' : undefined}
+                    />
+                    {showLabel && (
+                      <g transform={`translate(${midX}, ${midY})`}>
+                        <rect
+                          x={-(labelText.length * 3.2 + 8)}
+                          y={-8}
+                          width={labelText.length * 6.4 + 16}
+                          height={15}
+                          rx={4}
+                          fill="#0b1220"
+                          stroke={stroke}
+                          strokeWidth="0.9"
+                          opacity="0.94"
+                        />
+                        <text
+                          textAnchor="middle"
+                          dy="2.8"
+                          fontSize="8.5"
+                          fontFamily="monospace"
+                          fill="#e2e8f0"
+                        >
+                          {labelText}
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Planetary Nodes mapped from /api/admin/overview (Draggable + Blame-Path Aware) */}
+              {placedMeshNodes.map((node) => {
+                const statusMeta = STATUS_META[node.status];
+                const kindMeta = KIND_META[node.kind];
+                const isSelected = selectedNodeId === node.id;
+                const highlighted = isMeshNodeHighlighted(node);
+                const activeInc = Number(node.metadata.activeIncidents || 0);
+                const criticalInc = Number(node.metadata.criticalIncidents || 0);
+                const globalInc = Number(node.metadata.globalActiveIncidents || 0);
+                const flags = nodeFlags[node.id];
+
+                return (
+                  <g
+                    key={node.id}
+                    data-mesh-node="true"
+                    data-testid={`mesh-node-${node.id}`}
+                    transform={`translate(${node.x}, ${node.y})`}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      const existing = nodeOffsets[node.id] ?? { dx: 0, dy: 0 };
+                      dragStateRef.current = {
+                        type: 'node',
+                        nodeId: node.id,
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        origX: existing.dx,
+                        origY: existing.dy,
+                        moved: false,
+                      };
+                    }}
+                    onClick={() => {
+                      if (dragStateRef.current?.moved) return;
+                      setSelectedNodeId(node.id);
+                    }}
+                    onMouseEnter={() => setHoveredNodeId(node.id)}
+                    onMouseLeave={() => setHoveredNodeId((prev) => (prev === node.id ? null : prev))}
+                    opacity={highlighted ? 1 : 0.22}
+                    className="cursor-pointer transition-opacity hover:opacity-100"
+                  >
+                    {/* Outer Status Halo */}
+                    <circle
+                      r={node.r + 5}
+                      fill="none"
+                      stroke={isSelected ? '#38bdf8' : statusMeta.color}
+                      strokeWidth={isSelected ? 2.5 : node.status === 'offline' ? 2.2 : 1.4}
+                      strokeDasharray={
+                        flags?.maintenance || node.status === 'drift' ? '4 3' : undefined
+                      }
+                      opacity={isSelected || node.status !== 'healthy' ? 0.95 : 0.65}
+                    />
+
+                    {/* Node Core */}
+                    <circle
+                      r={node.r}
+                      fill="#0f172a"
+                      stroke={kindMeta.accent}
+                      strokeWidth={1.6}
+                    />
+
+                    {/* Center Status Indicator */}
+                    <circle r={4.5} fill={statusMeta.color} />
+
+                    {/* Status Icon Overlay (Green=Healthy, Yellow=Warning, Red=Critical) */}
+                    <NodeStatusIconOverlay
+                      cx={-node.r * 0.72}
+                      cy={-node.r * 0.72}
+                      radius={7.5}
+                      health={normalizeOverlayHealth(node.status)}
+                      title={`${node.label} — ${statusMeta.label}`}
+                      testId={`mesh-status-overlay-${node.id}`}
+                    />
+
+                    {/* Incident Count Badge on Node when active incidents > 0 */}
+                    {activeInc > 0 && (
+                      <g
+                        data-testid={`mesh-incident-badge-${node.id}`}
+                        transform={`translate(${node.r * 0.72}, ${-node.r * 0.72})`}
+                      >
+                        <circle
+                          r={10}
+                          fill={criticalInc > 0 ? '#dc2626' : '#d97706'}
+                          stroke="#0f172a"
+                          strokeWidth={1.5}
+                        />
+                        <text
+                          textAnchor="middle"
+                          dy="3.5"
+                          fontSize="9.5"
+                          fontWeight="700"
+                          fontFamily="monospace"
+                          fill="#ffffff"
+                        >
+                          {activeInc}
+                        </text>
+                      </g>
+                    )}
+
+                    {/* Node Label */}
+                    <text
+                      y={node.r + 16}
+                      textAnchor="middle"
+                      fontSize="11"
+                      fontWeight="600"
+                      fill="#f8fafc"
+                      fontFamily="system-ui, sans-serif"
+                    >
+                      {node.label}
+                    </text>
+
+                    {/* Telemetry Line: Latency + SHA / Global Incidents */}
+                    <text
+                      y={node.r + 29}
+                      textAnchor="middle"
+                      fontSize="9.5"
+                      fontFamily="monospace"
+                      fill={node.status === 'offline' ? '#fca5a5' : '#94a3b8'}
+                    >
+                      {[
+                        flags?.maintenance ? 'Maint' : statusMeta.label,
+                        typeof node.latencyMs === 'number' ? `${node.latencyMs}ms` : '—',
+                        node.sha ? node.sha : null,
+                        node.id === 'tower-mcp' && globalInc > 0 ? `${globalInc} inc` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </text>
+
+                    {/* Node Overlay Quick-Actions: Show Logs | Restart Node | Drain Traffic */}
+                    <g transform={`translate(0, ${node.r + 44})`}>
+                      <g
+                        transform="translate(-44, 0)"
+                        data-testid={`mesh-show-logs-${node.id}`}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Show Logs for ${node.label}`}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openNodeLogsModal({
+                            id: node.id,
+                            title: node.label,
+                            subtitle: `${KIND_META[node.kind].label} · ${node.subtitle}`,
+                            status: node.status,
+                            statusText: flags?.maintenance ? 'Maint' : statusMeta.label,
+                            latencyMs: node.latencyMs,
+                            sha: node.sha,
+                            healthMsg: `Live status: ${statusMeta.label}${typeof node.latencyMs === 'number' ? ` · ${node.latencyMs}ms` : ''}${node.sha ? ` · SHA ${node.sha}` : ''}`,
+                          });
+                        }}
+                      >
+                        <title>Show latest system &amp; health events for {node.label}</title>
+                        <rect
+                          x={-28}
+                          y={-8}
+                          width={56}
+                          height={16}
+                          rx={4}
+                          fill="rgba(14, 165, 233, 0.16)"
+                          stroke="rgba(56, 189, 248, 0.55)"
+                          strokeWidth={0.9}
+                        />
+                        <text
+                          x={0}
+                          y={3}
+                          textAnchor="middle"
+                          fontSize="8"
+                          fontWeight="700"
+                          fontFamily="monospace"
+                          fill="#7dd3fc"
+                        >
+                          Show Logs
+                        </text>
+                      </g>
+
+                      {(
+                        [
+                          {
+                            action: 'restart' as const,
+                            tx: 10,
+                            w: 44,
+                            label: 'Restart',
+                            title: `Restart Node (${node.label}) — requires confirmation`,
+                            aria: `Restart Node for ${node.label}`,
+                            fill: 'rgba(239, 68, 68, 0.16)',
+                            stroke: 'rgba(248, 113, 113, 0.6)',
+                            textFill: '#fca5a5',
+                          },
+                          {
+                            action: 'drain' as const,
+                            tx: 54,
+                            w: 36,
+                            label: 'Drain',
+                            title: `Drain Traffic (${node.label}) — requires confirmation`,
+                            aria: `Drain Traffic for ${node.label}`,
+                            fill: 'rgba(245, 158, 11, 0.16)',
+                            stroke: 'rgba(251, 191, 36, 0.6)',
+                            textFill: '#fde68a',
+                          },
+                        ] as const
+                      ).map((btn) => (
+                        <g
+                          key={btn.action}
+                          transform={`translate(${btn.tx}, 0)`}
+                          data-testid={`mesh-${btn.action}-${node.id}`}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={btn.aria}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingMaintenance({
+                              action: btn.action,
+                              node: {
+                                id: node.id,
+                                topologyNodeId: node.id,
+                                title: node.label,
+                                subtitle: `${KIND_META[node.kind].label} · ${node.subtitle}`,
+                                status: node.status,
+                                statusText: statusMeta.label,
+                              },
+                            });
+                          }}
+                        >
+                          <title>{btn.title}</title>
+                          <rect
+                            x={-btn.w / 2}
+                            y={-8}
+                            width={btn.w}
+                            height={16}
+                            rx={4}
+                            fill={btn.fill}
+                            stroke={btn.stroke}
+                            strokeWidth={0.9}
+                          />
+                          <text
+                            x={0}
+                            y={3}
+                            textAnchor="middle"
+                            fontSize="8"
+                            fontWeight="700"
+                            fontFamily="monospace"
+                            fill={btn.textFill}
+                          >
+                            {btn.label}
+                          </text>
+                        </g>
+                      ))}
+                    </g>
+                  </g>
+                );
+              })}
+            </svg>
+          ) : (
           <svg
             viewBox={viewMode === 'render-mesh' ? '0 0 760 520' : '0 0 980 620'}
-            className="w-full h-auto max-h-[620px] select-none block"
-            style={{ background: 'radial-gradient(ellipse at center, #0d1527 0%, #080d1a 100%)' }}
+            className="w-full h-auto max-h-[620px] select-none block origin-top-left transition-transform"
+            style={{
+              background: 'radial-gradient(ellipse at center, #0d1527 0%, #080d1a 100%)',
+              transform: `scale(${zoomScale})`,
+            }}
           >
             {/* Background Grid Pattern */}
             <defs>
@@ -980,15 +2553,33 @@ export const AdminArchitectureTopologyView: React.FC = () => {
               const srcHealth = healthMap[sourceId];
               const tgtHealth = healthMap[targetId];
               const isBrokenEdge = srcHealth?.status === 'error' || tgtHealth?.status === 'error';
+              const isEdgeSelected =
+                selectedEdge?.[0] === sourceId && selectedEdge?.[1] === targetId;
 
-              const edgeColor = isBrokenEdge ? '#ef4444' : '#334155';
-              const strokeWidth = isBrokenEdge ? 2.5 : 1.5;
+              const edgeColor = isEdgeSelected
+                ? '#38bdf8'
+                : isBrokenEdge
+                  ? '#ef4444'
+                  : '#334155';
+              const strokeWidth = isEdgeSelected ? 3 : isBrokenEdge ? 2.5 : 1.5;
 
               const xOffset = viewMode === 'render-mesh' ? 65 : 70;
               const yOffset = viewMode === 'render-mesh' ? 30 : 31;
 
               return (
-                <g key={`edge-${idx}`}>
+                <g
+                  key={`edge-${idx}`}
+                  onClick={() => setSelectedEdge([sourceId, targetId])}
+                  className="cursor-pointer"
+                >
+                  <line
+                    x1={srcNode.x + xOffset}
+                    y1={srcNode.y + yOffset}
+                    x2={tgtNode.x + xOffset}
+                    y2={tgtNode.y + yOffset}
+                    stroke="transparent"
+                    strokeWidth={12}
+                  />
                   <line
                     x1={srcNode.x + xOffset}
                     y1={srcNode.y + yOffset}
@@ -997,7 +2588,7 @@ export const AdminArchitectureTopologyView: React.FC = () => {
                     stroke={edgeColor}
                     strokeWidth={strokeWidth}
                     strokeDasharray={isBrokenEdge ? '4 3' : '6 4'}
-                    opacity={isBrokenEdge ? 0.95 : 0.6}
+                    opacity={isEdgeSelected || isBrokenEdge ? 0.95 : 0.6}
                   >
                     <animate
                       attributeName="stroke-dashoffset"
@@ -1017,6 +2608,7 @@ export const AdminArchitectureTopologyView: React.FC = () => {
               const status = h?.status || 'unknown';
               const isError = status === 'error';
               const isSelected = selectedNodeId === node.id;
+              const highlighted = isNodeHighlighted(node);
               const color = STATUS_COLOR[status];
 
               const cardWidth = viewMode === 'render-mesh' ? 130 : 140;
@@ -1027,7 +2619,8 @@ export const AdminArchitectureTopologyView: React.FC = () => {
                   key={node.id}
                   transform={`translate(${node.x}, ${node.y})`}
                   onClick={() => setSelectedNodeId(node.id)}
-                  className="cursor-pointer transition-transform hover:scale-[1.03]"
+                  opacity={highlighted ? 1 : 0.25}
+                  className="cursor-pointer transition-opacity hover:opacity-100"
                 >
                   {/* Glowing Pulse Ring when Broken / Error */}
                   {isError && (
@@ -1067,13 +2660,14 @@ export const AdminArchitectureTopologyView: React.FC = () => {
                     {node.icon}
                   </text>
 
-                  {/* Live Status Circle */}
-                  <circle
-                    cx={cardWidth - 14}
-                    cy="14"
-                    r="4.5"
-                    fill={color}
-                    className={isError ? 'animate-pulse' : ''}
+                  {/* Live Status Icon Overlay (Green/Yellow/Red/Slate) */}
+                  <NodeStatusIconOverlay
+                    cx={cardWidth - 13}
+                    cy={13}
+                    radius={7.5}
+                    health={normalizeOverlayHealth(status)}
+                    title={`${node.name} — ${status}`}
+                    testId={`svc-status-overlay-${node.id}`}
                   />
 
                   {/* Service Title */}
@@ -1108,187 +2702,213 @@ export const AdminArchitectureTopologyView: React.FC = () => {
                     fontFamily="monospace"
                     fill={isError ? '#fca5a5' : '#94a3b8'}
                   >
-                    {node.codebasePath.length > 19
-                      ? node.codebasePath.slice(0, 17) + '..'
+                    {node.codebasePath.length > 13
+                      ? node.codebasePath.slice(0, 11) + '..'
                       : node.codebasePath}
                   </text>
+
+                  {/* Service Card Overlay Quick-Actions: Logs | Restart | Drain */}
+                  <g transform={`translate(10, ${cardHeight - 17})`}>
+                    <g
+                      data-testid={`svc-show-logs-${node.id}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Show Logs for ${node.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openNodeLogsModal({
+                          id: node.id,
+                          title: node.name,
+                          subtitle: `${node.platform} · ${node.codebasePath}`,
+                          status,
+                          statusText: status,
+                          latencyMs: h?.response_time_ms ?? null,
+                          healthMsg: h?.message || `${node.name} health: ${status}`,
+                          blastRadius: node.blastRadius,
+                        });
+                      }}
+                    >
+                      <title>Show latest system &amp; health events for {node.name}</title>
+                      <rect
+                        width={36}
+                        height={13}
+                        rx={3}
+                        fill="rgba(14, 165, 233, 0.16)"
+                        stroke="rgba(56, 189, 248, 0.55)"
+                        strokeWidth={0.75}
+                      />
+                      <text
+                        x={18}
+                        y={9}
+                        textAnchor="middle"
+                        fontSize="7"
+                        fontWeight="700"
+                        fontFamily="monospace"
+                        fill="#7dd3fc"
+                      >
+                        Logs
+                      </text>
+                    </g>
+
+                    {(
+                      [
+                        {
+                          action: 'restart' as const,
+                          tx: 40,
+                          w: 38,
+                          label: 'Restart',
+                          title: `Restart Node (${node.name}) — requires confirmation`,
+                          aria: `Restart Node for ${node.name}`,
+                          fill: 'rgba(239, 68, 68, 0.16)',
+                          stroke: 'rgba(248, 113, 113, 0.55)',
+                          textFill: '#fca5a5',
+                        },
+                        {
+                          action: 'drain' as const,
+                          tx: 82,
+                          w: 34,
+                          label: 'Drain',
+                          title: `Drain Traffic (${node.name}) — requires confirmation`,
+                          aria: `Drain Traffic for ${node.name}`,
+                          fill: 'rgba(245, 158, 11, 0.16)',
+                          stroke: 'rgba(251, 191, 36, 0.55)',
+                          textFill: '#fde68a',
+                        },
+                      ] as const
+                    ).map((btn) => (
+                      <g
+                        key={btn.action}
+                        transform={`translate(${btn.tx}, 0)`}
+                        data-testid={`svc-${btn.action}-${node.id}`}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={btn.aria}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPendingMaintenance({
+                            action: btn.action,
+                            node: {
+                              id: node.id,
+                              topologyNodeId: node.id,
+                              title: node.name,
+                              subtitle: `${node.platform} · ${node.codebasePath}`,
+                              status,
+                              statusText: status,
+                              blastRadius: node.blastRadius,
+                            },
+                          });
+                        }}
+                      >
+                        <title>{btn.title}</title>
+                        <rect
+                          width={btn.w}
+                          height={13}
+                          rx={3}
+                          fill={btn.fill}
+                          stroke={btn.stroke}
+                          strokeWidth={0.75}
+                        />
+                        <text
+                          x={btn.w / 2}
+                          y={9}
+                          textAnchor="middle"
+                          fontSize="7"
+                          fontWeight="700"
+                          fontFamily="monospace"
+                          fill={btn.textFill}
+                        >
+                          {btn.label}
+                        </text>
+                      </g>
+                    ))}
+                  </g>
                 </g>
               );
             })}
           </svg>
+          )}
+
+          {/* Hover Telemetry Tooltip Overlay */}
+          {viewMode === 'planetary-mesh' && hoveredNodeId && (() => {
+            const hovered = placedMeshMap.get(hoveredNodeId);
+            if (!hovered) return null;
+            const st = STATUS_META[hovered.status];
+            const nb = computeNeighborTopology(hovered.id, SUPREMEAI_MESH_EDGES);
+            return (
+              <div className="pointer-events-none absolute top-3 right-3 max-w-xs rounded-xl border border-slate-700/90 bg-slate-950/92 px-3 py-2 text-[11px] shadow-xl">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-semibold text-white">{hovered.label}</span>
+                  <span className="font-mono text-[10px]" style={{ color: st.color }}>
+                    {st.label}
+                  </span>
+                </div>
+                <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                  {KIND_META[hovered.kind].label} · {hovered.subtitle}
+                </div>
+                <div className="text-[10px] font-mono tabular-nums text-cyan-300 mt-1">
+                  {typeof hovered.latencyMs === 'number' ? `${hovered.latencyMs}ms` : 'Latency unmeasured'} ·{' '}
+                  {nb.upstream.length} upstream · {nb.downstream.length} downstream
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Quick Legend at bottom */}
-          <div className="absolute bottom-2 left-3 flex flex-wrap items-center gap-4 text-[10px] text-slate-400 font-mono bg-slate-950/80 px-2.5 py-1 rounded-lg border border-slate-800/80">
+          <div className="absolute bottom-2 left-3 flex flex-wrap items-center gap-4 text-[10px] text-slate-400 font-mono bg-slate-950/85 px-2.5 py-1 rounded-lg border border-slate-800/80">
             <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" /> Healthy (200 OK)
+              <span className="w-2 h-2 rounded-full bg-emerald-400" /> Healthy
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-amber-400" /> Degraded / Warning
+              <span className="w-2 h-2 rounded-full bg-amber-400" /> Degraded
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" /> Broken
-              (Offline/Error)
+              <span className="w-2 h-2 rounded-full bg-rose-500" /> Offline / Drift
             </span>
-            <span className="text-slate-500 hidden sm:inline">|</span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-slate-400" /> Unverified
+            </span>
+            <span className="text-slate-600 hidden sm:inline">|</span>
             <span className="text-cyan-400">
-              Click any service for deep diagnostic & fault simulation
+              Drag canvas to pan · drag nodes to arrange · click any node or edge to inspect
             </span>
           </div>
+        </div>
         </div>
       )}
 
-      {/* Slide-out Diagnostic Drawer when Node Selected */}
+      {/* Modular Tabbed Slide-out Diagnostic & Operator Drawer */}
       {selectedNode && (
-        <div className="fixed inset-y-0 right-0 w-84 sm:w-96 bg-slate-900 border-l border-slate-800 p-6 shadow-2xl z-50 flex flex-col justify-between overflow-y-auto">
-          <div className="space-y-5">
-            <div className="flex items-start justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2.5">
-                <span className="text-2xl">{selectedNode.icon}</span>
-                <div>
-                  <h3 className="font-bold text-base text-white">{selectedNode.name}</h3>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <span className="text-xs px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 font-mono border border-cyan-800/50">
-                      {selectedNode.platform}
-                    </span>
-                    <span className="text-xs text-slate-400 font-mono">
-                      {selectedNode.renderName || selectedNode.id}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedNodeId(null)}
-                className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Health Status Banner */}
-            <div
-              className={`p-3 rounded-xl border flex items-center justify-between ${
-                selectedHealth?.status === 'error'
-                  ? 'bg-red-950/60 border-red-500/50 text-red-200'
-                  : selectedHealth?.status === 'warning'
-                    ? 'bg-amber-950/60 border-amber-500/50 text-amber-200'
-                    : 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200'
-              }`}
-            >
-              <div>
-                <span className="text-[10px] font-mono uppercase tracking-wider block opacity-75">
-                  Live Probe State
-                </span>
-                <span className="text-sm font-bold capitalize flex items-center gap-1.5">
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      selectedHealth?.status === 'error'
-                        ? 'bg-red-500 animate-ping'
-                        : 'bg-emerald-400'
-                    }`}
-                  />
-                  {selectedHealth?.status || 'unknown'}
-                </span>
-              </div>
-              <span className="font-mono text-xs font-semibold px-2 py-1 rounded bg-black/40">
-                {selectedHealth?.response_time_ms !== undefined
-                  ? `${selectedHealth.response_time_ms}ms`
-                  : '—'}
-              </span>
-            </div>
-
-            {/* Details Table */}
-            <div className="space-y-3 text-xs">
-              <div>
-                <span className="text-slate-500 font-mono uppercase text-[10px] block">
-                  Service Role
-                </span>
-                <p className="text-slate-300 mt-0.5 leading-relaxed">{selectedNode.role}</p>
-              </div>
-
-              <div>
-                <span className="text-slate-500 font-mono uppercase text-[10px] block">
-                  Owning Codebase Domain
-                </span>
-                <p className="text-cyan-400 font-mono mt-0.5 flex items-center gap-1.5">
-                  <FolderGit2 className="w-3.5 h-3.5" />
-                  <span>{selectedNode.codebasePath}</span>
-                </p>
-              </div>
-
-              <div>
-                <span className="text-slate-500 font-mono uppercase text-[10px] block">
-                  Failure Blast Radius
-                </span>
-                <p className="text-amber-300/90 font-sans mt-0.5 text-[11px] bg-slate-950 p-2 rounded-lg border border-slate-800">
-                  {selectedNode.blastRadius}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800">
-                  <span className="text-slate-500 text-[10px] block">Port / Protocol</span>
-                  <span className="font-mono text-white font-semibold">{selectedNode.port}</span>
-                </div>
-                <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800">
-                  <span className="text-slate-500 text-[10px] block">Health Path</span>
-                  <span className="font-mono text-white font-semibold truncate block">
-                    {selectedNode.healthPath}
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <span className="text-slate-500 font-mono uppercase text-[10px] block">
-                  Last Diagnostic Message
-                </span>
-                <p
-                  className={`font-mono text-[11px] p-2 rounded-lg border mt-1 break-all ${
-                    selectedHealth?.status === 'error'
-                      ? 'bg-red-950/40 border-red-900/50 text-red-300'
-                      : 'bg-slate-950 border-slate-800 text-slate-300'
-                  }`}
-                >
-                  {selectedHealth?.message || 'Awaiting initial probe...'}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="pt-4 border-t border-slate-800 space-y-2">
-            <button
-              type="button"
-              onClick={probeAllServices}
-              disabled={isProbing}
-              className="w-full py-2.5 px-4 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-cyan-950/50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isProbing ? 'animate-spin' : ''}`} />
-              <span>Probe This Service Again</span>
-            </button>
-
-            {/* Test Simulation Button */}
-            <button
-              type="button"
-              onClick={() => toggleSimulateFailure(selectedNode.id)}
-              className={`w-full py-2 px-3 rounded-xl border text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
-                simulatedFailureIds.has(selectedNode.id)
-                  ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300 hover:bg-emerald-900/60'
-                  : 'bg-red-950/40 border-red-500/30 text-red-300 hover:bg-red-950/70'
-              }`}
-            >
-              <AlertOctagon className="w-3.5 h-3.5" />
-              <span>
-                {simulatedFailureIds.has(selectedNode.id)
-                  ? 'Restore Service to Normal'
-                  : 'Simulate Service Outage (Test Red Alert)'}
-              </span>
-            </button>
-
-            <div className="text-[10px] text-slate-500 text-center font-mono">
-              Auto-refreshes every 30s · Live Ecosystem Monitored
-            </div>
-          </div>
-        </div>
+        <TopologyNodeDrawer
+          selectedNode={{
+            id: selectedNode.id,
+            name: selectedNode.name,
+            platform: selectedNode.platform,
+            renderName: selectedNode.renderName,
+            role: selectedNode.role,
+            codebasePath: selectedNode.codebasePath,
+            port: String(selectedNode.port),
+            healthPath: selectedNode.healthPath,
+            icon: selectedNode.icon,
+            blastRadius: selectedNode.blastRadius,
+          }}
+          selectedMeshNode={selectedMeshNode}
+          selectedHealth={selectedHealth}
+          allMeshNodes={meshNodes}
+          edges={SUPREMEAI_MESH_EDGES}
+          latencySamples={latencyHistory[selectedNode.id] ?? []}
+          activeIncident={activeIncident}
+          auditEvents={auditByNode[selectedNode.id] ?? []}
+          nodeFlags={nodeFlags[selectedNode.id] ?? {}}
+          isProbing={isProbing}
+          isSimulatedOutage={simulatedFailureIds.has(selectedNode.id)}
+          onClose={() => setSelectedNodeId(null)}
+          onSelectNode={(id) => setSelectedNodeId(id)}
+          onProbeAll={probeAllServices}
+          onToggleSimulateFailure={toggleSimulateFailure}
+          onTransitionIncident={(stage) => void transitionIncident(selectedNode, stage)}
+          onTopologyActionCompleted={handleTopologyActionCompleted}
+          onNavigateTab={onNavigateTab}
+        />
       )}
 
       {/* Footer Info */}
@@ -1298,6 +2918,21 @@ export const AdminArchitectureTopologyView: React.FC = () => {
           7 Render Services + Supabase, Upstash, Kaggle, Infisical, AI Squad, Telegram & GitHub
         </span>
       </div>
+
+      {/* Node System & Health Events Modal opened from any node's 'Show Logs' button */}
+      <NodeLogsModal
+        node={logModalTarget}
+        onClose={() => setLogModalTarget(null)}
+        onRefresh={probeAllServices}
+        onOpenFullView={onNavigateTab}
+      />
+
+      {/* Emergency Maintenance Confirmation Dialog (Restart Node / Drain Traffic) */}
+      <NodeMaintenanceConfirmModal
+        pending={pendingMaintenance}
+        onCancel={() => setPendingMaintenance(null)}
+        onConfirm={handleConfirmMaintenance}
+      />
 
       {/* বাংলা মন্তব্য: আগে visual-cockpit ট্যাবে থাকা VisualQueueConveyor ও ProviderRadar
           এখন এখানে মেরামত করা হয়েছে — আলাদা ট্যাবের দরকার নেই */}

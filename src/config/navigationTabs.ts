@@ -30,6 +30,7 @@ export const ADMIN_ONLY_TABS = new Set([
   'backups',
   'usage-limits',
   'sessions',
+  'incidents',
   'alerts',
   'packages',
 ]);
@@ -74,6 +75,7 @@ export const SUBVIEW_TITLES: Record<string, string> = {
   backups: 'Backups',
   'usage-limits': 'Usage Limits',
   sessions: 'Sessions',
+  incidents: 'Incident Management',
   alerts: 'Alerts',
   packages: 'Plans & Packages',
   'mcp-tower': 'MCP Service Tower',
@@ -126,6 +128,7 @@ export function getLocalizedSubviewTitle(
     backups: t.bkTitle,
     'usage-limits': t.foTitle,
     sessions: t.ssTitle,
+    incidents: t.subviewIncidents,
     alerts: t.alTitle,
     'mcp-tower': t.subviewMcpTower,
   };

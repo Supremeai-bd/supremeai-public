@@ -132,12 +132,15 @@ describe('BoostLimitView — লিমিট বাড়ান ট্যাব'
     expect(screen.queryByTestId('boost-advanced')).toBeNull();
   });
 
-  it('Part 1 (free) comes before Part 2 (paid)', async () => {
+  it('defaults to Free Boost tab and switches cleanly to Paid Plans tab without an All tab', async () => {
     render(<BoostLimitView />);
-    const free = screen.getByTestId('boost-part-free');
-    const paid = screen.getByTestId('boost-part-paid');
-    expect(free.compareDocumentPosition(paid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(free.textContent).toMatch(/free|ফ্রি/i);
+    expect(screen.queryByTestId('boost-mode-all')).toBeNull();
+    expect(screen.getByTestId('boost-part-free')).toBeTruthy();
+    expect(screen.queryByTestId('boost-part-paid')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('boost-mode-paid'));
+    expect(screen.queryByTestId('boost-part-free')).toBeNull();
+    expect(screen.getByTestId('boost-part-paid')).toBeTruthy();
     await screen.findByTestId('boost-package-p-growth');
   });
 
@@ -157,26 +160,30 @@ describe('BoostLimitView — লিমিট বাড়ান ট্যাব'
     );
   });
 
-  it('Tips Card shows the steps for the provider the user picks', async () => {
+  it('How? button opens a popup modal with provider steps instead of inline scrolling', async () => {
     render(<BoostLimitView />);
     await waitFor(() => expect(screen.getByTestId('boost-daily-bonus').textContent).toBe('+150K'));
-    // kilo is already added → tips start at the first provider not yet added (gemini)
-    expect(screen.getByTestId('boost-tips-card').textContent).toMatch(/Gemini/);
-    expect(screen.getByTestId('boost-tips-link').getAttribute('href')).toBe(
-      'https://aistudio.google.com/apikey'
-    );
-    fireEvent.click(screen.getByTestId('boost-get-key-kilo'));
+    // Popup is closed until user clicks How?
+    expect(screen.queryByTestId('boost-tips-modal')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('boost-how-kilo'));
+    const modal = screen.getByTestId('boost-tips-modal');
+    expect(modal).toBeTruthy();
     const tips = screen.getByTestId('boost-tips-card');
     expect(tips.textContent).toMatch(/Kilo/);
     expect(tips.querySelectorAll('li').length).toBeGreaterThanOrEqual(3);
     expect(screen.getByTestId('boost-tips-link').getAttribute('href')).toBe(
       'https://app.kilo.ai/profile'
     );
+
+    fireEvent.click(screen.getByTestId('boost-tips-close'));
+    expect(screen.queryByTestId('boost-tips-modal')).toBeNull();
   });
 
   it('Part 2 lists DB packages; buying needs a second confirm click', async () => {
     const buy = vi.fn();
     render(<BoostLimitView onBuyPackage={buy} />);
+    fireEvent.click(screen.getByTestId('boost-mode-paid'));
     const card = await screen.findByTestId('boost-package-p-growth');
     expect(card.textContent).toContain('Growth pack');
     expect(card.textContent).toContain('$50');
@@ -193,15 +200,17 @@ describe('BoostLimitView — লিমিট বাড়ান ট্যাব'
   it('Part 2 is honest when there are no packages or the list fails', async () => {
     vi.spyOn(creditPackageService, 'listActive').mockResolvedValue([]);
     const { unmount } = render(<BoostLimitView />);
+    fireEvent.click(screen.getByTestId('boost-mode-paid'));
     expect(await screen.findByTestId('boost-packages-empty')).toBeTruthy();
     unmount();
 
     vi.spyOn(creditPackageService, 'listActive').mockRejectedValue(new Error('down'));
     render(<BoostLimitView />);
+    fireEvent.click(screen.getByTestId('boost-mode-paid'));
     expect(await screen.findByTestId('boost-packages-unavailable')).toBeTruthy();
   });
 
-  it('shows Monthly Credits summary and switches cleanly between All, Totally Free Boost, and Paid Plans', async () => {
+  it('shows Monthly Credits summary and switches cleanly between Totally Free Boost and Paid Plans', async () => {
     render(
       <BoostLimitView
         planTier="Pro"
@@ -214,20 +223,17 @@ describe('BoostLimitView — লিমিট বাড়ান ট্যাব'
     expect(summary.textContent).toContain('250K');
     expect(summary.textContent).toContain('1.0M');
 
-    await screen.findByTestId('boost-package-p-growth');
-    expect(screen.getByTestId('boost-part-free')).toBeTruthy();
-    expect(screen.getByTestId('boost-part-paid')).toBeTruthy();
-
-    fireEvent.click(screen.getByTestId('boost-mode-free'));
+    expect(screen.queryByTestId('boost-mode-all')).toBeNull();
     expect(screen.getByTestId('boost-part-free')).toBeTruthy();
     expect(screen.queryByTestId('boost-part-paid')).toBeNull();
 
     fireEvent.click(screen.getByTestId('boost-mode-paid'));
     expect(screen.queryByTestId('boost-part-free')).toBeNull();
     expect(screen.getByTestId('boost-part-paid')).toBeTruthy();
+    await screen.findByTestId('boost-package-p-growth');
 
-    fireEvent.click(screen.getByTestId('boost-mode-all'));
+    fireEvent.click(screen.getByTestId('boost-mode-free'));
     expect(screen.getByTestId('boost-part-free')).toBeTruthy();
-    expect(screen.getByTestId('boost-part-paid')).toBeTruthy();
+    expect(screen.queryByTestId('boost-part-paid')).toBeNull();
   });
 });

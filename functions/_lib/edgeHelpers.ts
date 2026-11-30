@@ -323,7 +323,7 @@ export function applyCorsHeaders(
   headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   headers.set(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, X-SupremeAI-Key, X-Admin-Token, Accept, Cache-Control, X-Vault-Cookie, X-Turnstile-Token'
+    'Content-Type, Authorization, X-SupremeAI-Key, X-Admin-Token, X-Admin-StepUp-Token, Accept, Cache-Control, X-Vault-Cookie, X-Turnstile-Token'
   );
   headers.set(
     'Access-Control-Expose-Headers',
@@ -480,6 +480,7 @@ const SENSITIVE_REDIRECT_HEADERS = new Set([
   'proxy-authorization',
   'x-api-key',
   'x-admin-token',
+  'x-admin-stepup-token',
 ]);
 
 /**

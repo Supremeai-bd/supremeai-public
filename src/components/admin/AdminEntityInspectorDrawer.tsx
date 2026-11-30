@@ -9,6 +9,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
   ShieldBan,
   ShieldCheck,
   UserCheck,
@@ -22,6 +23,7 @@ import { useAdminStore } from '../../stores/useAdminStore';
 import { useAdminOnDemandStore } from '../../stores/useAdminOnDemandStore';
 import { usePlatformStore } from '../../stores/usePlatformStore';
 import { adminAlertService } from '../../services/adminAlertService';
+import { adminIncidentService } from '../../services/adminIncidentService';
 import { adminTeamService, type TeamRole } from '../../services/adminTeamService';
 import { adminSessionService } from '../../services/adminSessionService';
 import { creditPackageService } from '../../services/creditPackageService';
@@ -29,6 +31,7 @@ import { requestAdminSubView } from '../../config/adminSections';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { toast } from '../../stores/useToastStore';
 import type { CustomerRecord } from '../../types';
+import type { IncidentSeverity } from '../../types/incidents';
 
 /**
  * বাংলা মন্তব্য: Topology ট্যাবের ডায়াগনস্টিক ড্রয়ারের আদলে তৈরি সর্বজনীন স্লাইড-আউট
@@ -210,6 +213,25 @@ export const AdminEntityInspectorDrawer: React.FC<AdminEntityInspectorDrawerProp
     setTimeout(() => setCopied(false), 1800);
   };
 
+  const handlePromoteToIncident = async (
+    service: string,
+    severity: IncidentSeverity,
+    sourceAlertId?: string
+  ) => {
+    await runAction('open-incident', async () => {
+      const res = await adminIncidentService.create({
+        title: entity.title,
+        service,
+        severity,
+        description: entity.summary || entity.statusLabel,
+        sourceAlertId: sourceAlertId ?? null,
+      });
+      toast.success('Incident opened', res.incident.title);
+      onNavigateTab('incidents');
+      closeInspector();
+    });
+  };
+
   const renderActions = () => {
     switch (entity.entityType) {
       case 'mcp-node':
@@ -249,14 +271,31 @@ export const AdminEntityInspectorDrawer: React.FC<AdminEntityInspectorDrawerProp
                 <span>Reboot</span>
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => handleOpenSource(entity.sourceTab || 'mcp-tower')}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border theme-admin-subtle hover:border-[var(--theme-accent)] text-xs font-medium cursor-pointer"
-            >
-              <span>Open Service Console</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() =>
+                  void handlePromoteToIncident(
+                    serviceId,
+                    entity.status === 'critical' ? 'critical' : entity.status === 'warning' ? 'high' : 'medium',
+                    `svc-${serviceId}`
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-amber-500/40 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                <span>Open Incident</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenSource(entity.sourceTab || 'mcp-tower')}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border theme-admin-subtle hover:border-[var(--theme-accent)] text-xs font-medium whitespace-nowrap cursor-pointer"
+              >
+                <span>Service Console</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         );
       }
@@ -298,14 +337,31 @@ export const AdminEntityInspectorDrawer: React.FC<AdminEntityInspectorDrawerProp
                 <span>Acknowledge Incident</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => handleOpenSource('alerts')}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border theme-admin-subtle hover:border-[var(--theme-accent)] text-xs font-medium cursor-pointer"
-            >
-              <span>Open Alerts & Telegram Ops</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() =>
+                  void handlePromoteToIncident(
+                    String(payload.area || 'alerts'),
+                    entity.status === 'critical' ? 'critical' : 'high',
+                    alertId
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-amber-500/40 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                <span>Track Incident</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenSource('alerts')}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border theme-admin-subtle hover:border-[var(--theme-accent)] text-xs font-medium whitespace-nowrap cursor-pointer"
+              >
+                <span>Alerts Ops</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         );
       }
@@ -762,6 +818,40 @@ export const AdminEntityInspectorDrawer: React.FC<AdminEntityInspectorDrawerProp
               <span>Open Platform Settings</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
+          </div>
+        );
+      }
+
+      case 'issue': {
+        const area = String(entity.subtitle?.split(' · ')[0] || 'platform');
+        return (
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              data-testid="inspector-open-incident-btn"
+              onClick={() =>
+                void handlePromoteToIncident(
+                  area,
+                  entity.status === 'critical' ? 'critical' : 'high',
+                  entity.id
+                )
+              }
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold theme-btn-primary cursor-pointer disabled:opacity-60"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>Track as Incident</span>
+            </button>
+            {entity.sourceTab && (
+              <button
+                type="button"
+                onClick={() => handleOpenSource(entity.sourceTab)}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border theme-admin-subtle hover:border-[var(--theme-accent)] text-xs font-medium cursor-pointer"
+              >
+                <span>Open Target View</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         );
       }

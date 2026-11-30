@@ -7,6 +7,7 @@ import { usePlatformStore } from '../../stores/usePlatformStore';
 import { useI18n } from '../../utils/i18n';
 import { AdminConnectionsCard } from './AdminConnectionsCard';
 import { guardAdminAction } from '../../utils/adminGuard';
+import { DbFeatureFlagsRolloutCard } from './governance/DbFeatureFlagsRolloutCard';
 
 /**
  * বাংলা মন্তব্য: প্ল্যাটফর্মের সব গুরুত্বপূর্ণ সেটিং এক জায়গায় — মেইনটেন্যান্স লক, ঘোষণা ব্যানার,
@@ -341,6 +342,8 @@ export const AdminPlatformSettingsView: React.FC<AdminPlatformSettingsViewProps>
             </div>
           </div>
         </div>
+
+        <DbFeatureFlagsRolloutCard />
       </div>
     </div>
   );
