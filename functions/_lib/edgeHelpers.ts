@@ -76,7 +76,17 @@ export function buildUpstreamForwardHeaders(request: Request, incomingUrl: URL):
 }
 
 export function resolveUpstreamOrigin(env?: Record<string, string | undefined>): string {
-  return (env?.SUPREMEAI_BACKEND_URL || DEFAULT_UPSTREAM_ORIGIN).replace(/\/+$/, '');
+  return (
+    env?.SUPREMEAI_CORE_URL ||
+    env?.SUPREMEAI_BACKEND_URL ||
+    DEFAULT_UPSTREAM_ORIGIN
+  )
+    .trim()
+    .replace(/\/+$/, '');
+}
+
+export function resolveUnifiedApiKey(env?: Record<string, string | undefined>): string {
+  return String(env?.SUPREMEAI_API_KEY || env?.SUPREMEAI_API_TOKEN || '').trim();
 }
 
 export function resolveEdgeGatewayOrigin(env?: Record<string, string | undefined>): string {
@@ -548,7 +558,8 @@ export async function safeEdgeFetch(
 
 export async function mintOrExtractAuthHeaders(
   request: Request,
-  upstreamOrigin: string
+  upstreamOrigin: string,
+  env?: Record<string, string | undefined>
 ): Promise<Record<string, string>> {
   const out: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -563,6 +574,12 @@ export async function mintOrExtractAuthHeaders(
   if (cookie) out['Cookie'] = cookie;
 
   if (!auth && !key) {
+    const unifiedKey = resolveUnifiedApiKey(env);
+    if (unifiedKey) {
+      out['Authorization'] = `Bearer ${unifiedKey}`;
+      out['X-SupremeAI-Key'] = unifiedKey;
+      return out;
+    }
     try {
       const guestRes = await fetchWithTimeout(
         `${upstreamOrigin}/api/v1/auth/guest`,
@@ -814,8 +831,9 @@ export async function callMcpTowerRpc(
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
   };
-  if (env?.SUPREMEAI_TOWER_TOKEN?.trim()) {
-    baseHeaders['Authorization'] = `Bearer ${env.SUPREMEAI_TOWER_TOKEN.trim()}`;
+  const towerBearer = env?.SUPREMEAI_TOWER_TOKEN?.trim() || resolveUnifiedApiKey(env);
+  if (towerBearer) {
+    baseHeaders['Authorization'] = `Bearer ${towerBearer}`;
   }
 
   let lastError: Error | null = null;

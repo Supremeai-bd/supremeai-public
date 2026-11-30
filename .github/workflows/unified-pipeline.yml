@@ -24,6 +24,7 @@ on:
       - 'vite*.config.ts'
       - '.npmrc'
       - 'packages/**'
+      - 'examples/**'
       - 'src-tauri/**'
       - 'server.ts'
       - 'index.html'
@@ -170,6 +171,21 @@ jobs:
         # পাবলিক রিপোতেই নতুন clone ব্লক হবে; sync/patch PR আর বারবার ফেল করবে না।
         run: python3 scripts/ci/detect_new_duplicates.py --base-ref "origin/${{ github.base_ref || 'main' }}" --max-new 0
 
+  ci-twin-parity:
+    name: 'CI Twin Consistency & Webhook Contract Guard'
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+
+      - name: Verify Declared CI Parity Twins & Stealth Webhook Contracts
+        run: |
+          python3 scripts/ci/verify_ci_parity_twins.py --run-tests
+          python3 examples/webhook-verification/verify.py --self-test
+          python3 examples/webhook-verification/ingest_demo.py --dry-run
+
   code-quality:
     name: 'Code Quality (ESLint + TypeScript warnings summary)'
     if: github.event_name != 'schedule'
@@ -252,12 +268,15 @@ jobs:
     concurrency:
       group: supremeai-build-web-${{ github.ref }}
       cancel-in-progress: true
-    needs: [smart-pr-guard]
+    needs: [smart-pr-guard, ci-twin-parity]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SUPREMEAI_CORE_URL: ${{ vars.SUPREMEAI_CORE_URL }}
+      SUPREMEAI_EDGE_GATEWAY_URL: ${{ vars.SUPREMEAI_EDGE_GATEWAY_URL }}
+      SUPREMEAI_API_KEY: ${{ secrets.SUPREMEAI_API_KEY }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v5
