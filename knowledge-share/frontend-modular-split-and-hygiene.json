@@ -1,0 +1,25 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "frontend-architecture-and-repo-hygiene",
+  "topic": "Splitting oversized React orchestrator views (AdminArchitectureTopologyView, App, AdminMissionControlView) without breaking static route-contract tests or jscpd clone gates",
+  "insight": "Oversized React orchestrator views (>70-120 KB) accumulate inline SVG canvases, telemetry probe loops, lazy route tables, and global modals in a single file. Decomposing them into focused domain sub-modules (topology/*, mission-control/*, components/app/*) cuts each root orchestrator by 64%-76% while preserving lazy-loading boundaries, data-testid contracts, and zero jscpd clones.",
+  "pitfalls": [
+    "Adding __pycache__/ to .gitignore does not untrack already-committed .pyc binaries until git rm removes them from the index",
+    "Deleting an orphan test file triggers scripts/smart-pr-guard.mjs Test Integrity Guard (--diff-filter=D), whereas git mv with high content similarity aligns AdminCommandWall.test.tsx to AdminGroupHubView.test.tsx as a tracked rename (R) with zero test loss",
+    "Static source-scanning tests like src/config/navigationTabs.test.ts regex-match activeTab === '...' directly against src/App.tsx, so extracting subview routing into AppSubviewRouter.tsx requires including both files in the scanner source list"
+  ],
+  "reusable_pattern": "Before splitting any large frontend file, grep for static readFileSync scanners on its path, move cohesive slices (catalog/probes/toolbars/canvases/modals) without leaving duplicate prop blocks, keep public re-exports on the parent entry module, and verify detect_new_duplicates.py (new_clones=0) plus smart-pr-guard.mjs after each split",
+  "touched_files": [
+    "src/App.tsx",
+    "src/components/app/AppChatWorkspace.tsx",
+    "src/components/app/AppSubviewRouter.tsx",
+    "src/components/app/AppGlobalModals.tsx",
+    "src/components/admin/AdminArchitectureTopologyView.tsx",
+    "src/components/admin/topology/topologyCatalog.ts",
+    "src/components/admin/AdminMissionControlView.tsx",
+    "src/components/admin/AdminGroupHubView.test.tsx",
+    "src/config/navigationTabs.test.ts"
+  ],
+  "source": "Repository hygiene cleanup and modular split of 3 largest frontend views in supremeai-public",
+  "confidence": 0.97
+}

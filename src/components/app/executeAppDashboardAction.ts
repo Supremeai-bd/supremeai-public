@@ -1,0 +1,150 @@
+// বাংলা মন্তব্য: ভয়েস, সিমান্টিক ইনটেন্ট ও ড্যাশবোর্ড কমান্ড অ্যাকশন ডিসপ্যাচার।
+
+import { useAppPreferencesStore } from '../../stores/useAppPreferencesStore';
+import { useChatStore } from '../../stores/useChatStore';
+import { LIVE_THEMES, type LiveThemeId, useThemeStore } from '../../stores/useThemeStore';
+import { toast } from '../../stores/useToastStore';
+import type { DashboardActionType } from '../../services/intentOrchestrator';
+import { FOCUS_CHAT_SEARCH_EVENT } from '../../utils/chatSearch';
+import { runLatestCodeFromMessages } from '../../utils/runLatestCode';
+
+export interface DashboardActionContext {
+  effectiveRole: 'admin' | 'user';
+  createNewSession: () => void;
+  setActiveTab: (tab: string) => void;
+  handleSelectTab: (tab: string) => void;
+  setDockOpen: (open: boolean) => void;
+  setSidebarOpen: (open: boolean) => void;
+  handleToggleJarvis: (forceNext?: boolean) => void;
+}
+
+export function executeAppDashboardAction(
+  action: DashboardActionType,
+  lang: 'en' | 'bn' | 'banglish',
+  payload: string | undefined,
+  ctx: DashboardActionContext
+): boolean {
+  const bn = lang === 'bn';
+  switch (action) {
+    case 'toggle_dark_mode':
+      useThemeStore.getState().setThemeMode('dark');
+      toast.success(
+        bn ? 'ডার্ক মোড চালু' : 'Dark Mode Active',
+        bn ? 'থিম ডার্ক মোডে পরিবর্তন করা হয়েছে।' : 'Switched workspace theme to dark mode.'
+      );
+      return true;
+    case 'toggle_light_mode':
+      useThemeStore.getState().setThemeMode('light');
+      toast.success(
+        bn ? 'লাইট মোড চালু' : 'Light Mode Active',
+        bn ? 'থিম লাইট মোডে পরিবর্তন করা হয়েছে।' : 'Switched workspace theme to light mode.'
+      );
+      return true;
+    case 'switch_lang_bn':
+      useAppPreferencesStore.getState().setLanguage('bn');
+      toast.success('ভাষা পরিবর্তন', 'এখন থেকে বাংলা ভাষা সক্রিয় থাকবে।');
+      return true;
+    case 'switch_lang_en':
+      useAppPreferencesStore.getState().setLanguage('en');
+      toast.success('Language Switched', 'Interface & replies switched to English.');
+      return true;
+    case 'set_live_theme': {
+      const matchedTheme = payload && LIVE_THEMES.find((th) => th.id === payload);
+      if (matchedTheme) {
+        useThemeStore.getState().setLiveTheme(matchedTheme.id as LiveThemeId);
+        toast.success(
+          bn ? 'থিম পরিবর্তন' : 'Theme Updated',
+          bn
+            ? `${matchedTheme.name} চালু করা হয়েছে।`
+            : `Switched scenic theme to ${matchedTheme.name}.`
+        );
+        return true;
+      }
+      return false;
+    }
+    case 'toggle_theme_motion': {
+      const nextMotion = !useThemeStore.getState().liveMotion;
+      useThemeStore.getState().setLiveMotion(nextMotion);
+      toast.info(
+        nextMotion ? 'Live Screen Active' : 'Still Background',
+        nextMotion
+          ? 'Background motion resumed.'
+          : 'Switched to distraction-free still background.'
+      );
+      return true;
+    }
+    case 'new_chat':
+      ctx.createNewSession();
+      ctx.setActiveTab('chat');
+      return true;
+    case 'open_projects':
+      ctx.handleSelectTab('user-projects');
+      return true;
+    case 'open_workspace_dock':
+      ctx.setActiveTab('chat');
+      ctx.setDockOpen(true);
+      return true;
+    case 'run_last_code': {
+      const chatState = useChatStore.getState();
+      const session =
+        chatState.sessions.find((s) => s.id === chatState.activeSessionId) ||
+        chatState.sessions[0];
+      const ran = runLatestCodeFromMessages(session?.messages);
+      if (ran === 'none') return false;
+      ctx.setActiveTab('chat');
+      return true;
+    }
+    case 'disable_jarvis':
+      ctx.handleToggleJarvis(false);
+      return true;
+    case 'toggle_voice':
+      ctx.handleToggleJarvis();
+      toast.info(
+        bn ? 'ভয়েস মোড' : 'Voice Mode',
+        bn
+          ? 'লাইভ ভয়েস ও জার্ভিস পরিবর্তন করা হয়েছে।'
+          : 'Toggled JARVIS & Live Voice companion.'
+      );
+      return true;
+    case 'open_usage':
+      ctx.handleSelectTab('user-billing');
+      return true;
+    case 'open_knowledge':
+      ctx.handleSelectTab('ai-memory');
+      return true;
+    case 'open_settings':
+      ctx.handleSelectTab('user-settings');
+      return true;
+    case 'open_history':
+      ctx.handleSelectTab('chat');
+      ctx.setSidebarOpen(true);
+      window.dispatchEvent(new Event(FOCUS_CHAT_SEARCH_EVENT));
+      return true;
+    case 'open_admin_health':
+      if (ctx.effectiveRole === 'admin') {
+        ctx.handleSelectTab('health-monitor');
+        return true;
+      }
+      return false;
+    case 'open_admin_ai':
+      if (ctx.effectiveRole === 'admin') {
+        ctx.handleSelectTab('llm-gateway');
+        return true;
+      }
+      return false;
+    case 'open_admin_security':
+      if (ctx.effectiveRole === 'admin') {
+        ctx.handleSelectTab('security');
+        return true;
+      }
+      return false;
+    case 'open_admin_releases':
+      if (ctx.effectiveRole === 'admin') {
+        ctx.handleSelectTab('github-pipeline');
+        return true;
+      }
+      return false;
+    default:
+      return false;
+  }
+}
