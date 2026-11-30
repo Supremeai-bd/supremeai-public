@@ -42,35 +42,27 @@ export interface VerifyStepUpResult {
 let ephemeralRuntimeSecret: string | null = null;
 
 function bytesToBase64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
+  const binary = Array.from(bytes, (b) => String.fromCharCode(b)).join('');
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-function base64UrlToBytes(input: string): Uint8Array | null {
+function base64UrlToBytes(input: string): Uint8Array<ArrayBuffer> | null {
+  if (typeof input !== 'string' || input.length === 0 || input.length > 1024) {
+    return null;
+  }
   try {
     const padded = input.replace(/-/g, '+').replace(/_/g, '/');
     const padLen = (4 - (padded.length % 4)) % 4;
     const raw = atob(padded + '='.repeat(padLen));
-    const out = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) {
-      out[i] = raw.charCodeAt(i);
+    if (raw.length === 0 || raw.length > 768) {
+      return null;
     }
+    const out = new Uint8Array(new ArrayBuffer(raw.length));
+    out.set(Array.from(raw, (ch) => ch.charCodeAt(0)));
     return out;
   } catch {
     return null;
   }
-}
-
-function constantTimeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length || a.length === 0) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a[i] ^ b[i];
-  }
-  return diff === 0;
 }
 
 function randomNonceHex(byteLen = 12): string {
@@ -110,17 +102,33 @@ export function resolveStepUpSecret(env?: Record<string, string | undefined>): s
   return ephemeralRuntimeSecret;
 }
 
-async function signHmacSha256(message: string, secret: string): Promise<Uint8Array> {
+async function importHmacKey(secret: string, usage: 'sign' | 'verify'): Promise<CryptoKey> {
   const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
+  return crypto.subtle.importKey(
     'raw',
     enc.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
-    ['sign']
+    [usage]
   );
+}
+
+async function signHmacSha256(message: string, secret: string): Promise<Uint8Array> {
+  const enc = new TextEncoder();
+  const key = await importHmacKey(secret, 'sign');
   const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
   return new Uint8Array(sig);
+}
+
+async function verifyHmacSha256(
+  message: string,
+  signature: Uint8Array<ArrayBuffer>,
+  secret: string
+): Promise<boolean> {
+  if (signature.byteLength !== 32) return false;
+  const enc = new TextEncoder();
+  const key = await importHmacKey(secret, 'verify');
+  return crypto.subtle.verify('HMAC', key, signature, enc.encode(message));
 }
 
 export async function mintStepUpToken(params: {
@@ -161,7 +169,7 @@ export async function mintStepUpToken(params: {
 }
 
 export async function verifyStepUpToken(
-  token: string | null | undefined,
+  token: unknown,
   options: {
     secret: string;
     expectedActor?: string;
@@ -171,8 +179,12 @@ export async function verifyStepUpToken(
   if (!options.secret || options.secret.trim().length < 16) {
     return { valid: false, reason: 'unconfigured' };
   }
-  const clean = String(token || '').trim();
+  if (typeof token !== 'string') {
+    return { valid: false, reason: 'missing' };
+  }
+  const clean = token.trim();
   if (!clean) return { valid: false, reason: 'missing' };
+  if (clean.length > 2048) return { valid: false, reason: 'malformed' };
 
   const parts = clean.split('.');
   if (parts.length !== 3 || parts[0] !== TOKEN_PREFIX) {
@@ -186,8 +198,12 @@ export async function verifyStepUpToken(
     return { valid: false, reason: 'malformed' };
   }
 
-  const expectedSig = await signHmacSha256(`${TOKEN_PREFIX}.${payloadPart}`, options.secret);
-  if (!constantTimeEqualBytes(sigBytes, expectedSig)) {
+  const sigValid = await verifyHmacSha256(
+    `${TOKEN_PREFIX}.${payloadPart}`,
+    sigBytes,
+    options.secret
+  );
+  if (!sigValid) {
     return { valid: false, reason: 'invalid_signature' };
   }
 
