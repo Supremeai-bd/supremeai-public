@@ -47,7 +47,8 @@ export async function supabaseRestRequest(
     return JSON.parse(text);
   } catch (err: unknown) {
     console.warn(
-      `[supabase:rest] Non-JSON response for ${method} ${pathAndQuery.split('?')[0]}:`,
+      '[supabase:rest] Non-JSON PostgREST response (%s): %s',
+      method,
       err instanceof Error ? err.message : String(err)
     );
     return null;

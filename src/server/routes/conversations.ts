@@ -125,7 +125,8 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
       return JSON.parse(text);
     } catch (err: unknown) {
       console.warn(
-        `[conversations:rest] Non-JSON response for ${method} ${pathAndQuery.split('?')[0]}:`,
+        '[conversations:rest] Non-JSON PostgREST response (%s): %s',
+        method,
         err instanceof Error ? err.message : String(err)
       );
       return null;
