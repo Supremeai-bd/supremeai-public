@@ -7,7 +7,7 @@
  *   L3 একটা নোডের বিস্তারিত (ল্যাটেন্সি গ্রাফ, ত্রুটি, অ্যালার্ট, সম্পর্কিত সমস্যা ও লগ)
  *
  * পুরনো InteractiveMeshGraph-এর মতো হাতে-লেখা নকল ডেটা নেই — সবই লাইভ স্টোর থেকে।
- * এই ফাইল খাঁটি (pure); UI `AdminCommandWall.tsx`-এ।
+ * এই ফাইল খাঁটি (pure) ডোমেইন ইউটিলিটি; UI রেন্ডারিং `AdminGroupHubView.tsx` ও `AdminMissionControlView.tsx`-এ।
  */
 
 import type {
