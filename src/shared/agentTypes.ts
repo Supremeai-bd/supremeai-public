@@ -38,23 +38,17 @@ export interface AgentOpenBrowserActionPayload {
   url: string;
 }
 
-export interface AgentUpdateProjectActionPayload {
-  title?: string;
-  runtime?: 'web' | 'react' | 'python' | 'node' | 'php' | 'static';
-  entryFile?: string;
-  files: Array<{ path: string; lang: string; content: string }>;
-}
+import type {
+  AgentGenerateImageActionPayload,
+  AgentRunTerminalActionPayload,
+  AgentUpdateProjectActionPayload,
+} from '../contracts';
 
-export interface AgentRunTerminalActionPayload {
-  command: string;
-}
-
-export interface AgentGenerateImageActionPayload {
-  prompt: string;
-  dataUrl: string;
-  mimeType: string;
-  aspectRatio: '1:1' | '16:9' | '9:16';
-}
+export type {
+  AgentGenerateImageActionPayload,
+  AgentRunTerminalActionPayload,
+  AgentUpdateProjectActionPayload,
+};
 
 export interface AgentSaveMemoryActionPayload {
   content: string;

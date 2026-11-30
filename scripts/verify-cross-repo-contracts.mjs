@@ -5,6 +5,7 @@
  * এবং প্রাইভেট `Supremeai-bd/supremeai/api-schemas/*` (যখন উপস্থিত থাকে)-এর মধ্যে স্বয়ংক্রিয় স্কিমা ও কন্ট্রাক্ট যাচাই।
  */
 
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -98,6 +99,31 @@ for (const jsonName of ['models.json', 'roles.json', 'themes.json', 'sync-protoc
       );
     }
   }
+}
+
+// 5b. Verify `studio-runtime-spec.json` and generated Studio contract surface (`src/contracts.ts`)
+const runtimeSpec = readJson(
+  join(contractsDir, 'studio-runtime-spec.json'),
+  'packages/contracts/studio-runtime-spec.json'
+);
+if (
+  runtimeSpec &&
+  (typeof runtimeSpec.schemaVersion !== 'string' ||
+    !runtimeSpec.endpoints ||
+    !Array.isArray(runtimeSpec.poolProviders))
+) {
+  errors.push('studio-runtime-spec.json must define `schemaVersion`, `endpoints`, and `poolProviders`.');
+}
+try {
+  execFileSync(process.execPath, [join(root, 'scripts/generate-contracts.mjs'), '--check'], {
+    stdio: 'pipe',
+  });
+} catch (err) {
+  errors.push(
+    `Generated Studio contract drift detected: ${
+      err instanceof Error ? err.message : String(err)
+    }`
+  );
 }
 
 // 6. Optional Cross-Repo `api-schemas/` parity check when private sibling checkout is present
