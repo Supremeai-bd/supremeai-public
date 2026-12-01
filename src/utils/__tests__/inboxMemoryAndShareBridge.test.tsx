@@ -153,7 +153,7 @@ describe('Inbox + Browser Memory Extractor & Play-Protect-Safe Share Bridge', ()
         'Prefers Bengali + English technical explanations',
         'Uses Tauri v2 for desktop and mobile',
       ]);
-      expect(onSelectTab).toHaveBeenCalledWith('memory');
+      expect(onSelectTab).toHaveBeenCalledWith('ai-memory');
     });
   });
 });

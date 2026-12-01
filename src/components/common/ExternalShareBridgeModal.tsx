@@ -125,7 +125,7 @@ export const ExternalShareBridgeModal: React.FC<ExternalShareBridgeModalProps> =
         `${res.added} memory item(s) imported from ${sourceBadge.label}`
       );
       setPayload(null);
-      onSelectTab('memory');
+      onSelectTab('ai-memory');
     } catch (err: unknown) {
       toast.error(
         'Could not save to AI Memory',
