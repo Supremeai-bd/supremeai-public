@@ -86,7 +86,12 @@ describe('Audit Batch 1 Fixes (#287, #288, #289, #290, #292, #293, #294, #298)',
 
   it('eliminates Render 404 sync fallback, tight 1.5s reconnect loop, and cross-tab BroadcastChannel drop (#288, #293)', async () => {
     const candidates = getSyncBaseCandidates();
-    expect(candidates.some((c) => c.includes('onrender.com'))).toBe(false);
+    const hasLegacyRenderHost = candidates.some((candidate) => {
+      if (!candidate) return false;
+      const host = new URL(candidate, 'https://supremeai-studio.pages.dev').hostname.toLowerCase();
+      return host === 'onrender.com' || host.endsWith('.onrender.com');
+    });
+    expect(hasLegacyRenderHost).toBe(false);
 
     // Cross-tab live sync between two tabs sharing the same localStorage deviceId
     const receivedTab1: SyncEnvelope[] = [];
