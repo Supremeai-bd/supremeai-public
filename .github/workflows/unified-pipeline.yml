@@ -616,6 +616,7 @@ jobs:
       - name: Determine Release Tag & Prerelease Mode
         id: version
         env:
+          GH_TOKEN: ${{ github.token }}
           REQUESTED_TAG: ${{ inputs.release_version }}
           REQUESTED_PRERELEASE: ${{ inputs.prerelease }}
         run: |
@@ -625,13 +626,22 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             tag="$GITHUB_REF_NAME"
             is_pre=false
+            if [[ "$tag" != "v$version" ]]; then
+              echo "::error::Release tag must match package.json (v$version)."
+              exit 1
+            fi
           elif [[ -n "$REQUESTED_TAG" ]]; then
             tag="$REQUESTED_TAG"
             is_pre="${REQUESTED_PRERELEASE:-false}"
-          fi
-          if [[ "$tag" != latest && "$tag" != "v$version" ]]; then
-            echo "::error::Release tag must match package.json (v$version)."
-            exit 1
+          else
+            # বাংলা মন্তব্য: workflow_dispatch-এ tag খালি থাকলে সর্বশেষ vX.Y.Z রিলিজ থেকে অটো-প্যাচ বাম্প
+            last_tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq '[.[].tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0] // ""' 2>/dev/null || echo "")
+            if [[ "$last_tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+              tag="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+            else
+              tag="v$version"
+            fi
+            is_pre="${REQUESTED_PRERELEASE:-false}"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "is_pre=$is_pre" >> "$GITHUB_OUTPUT"
