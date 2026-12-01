@@ -32,6 +32,7 @@ import {
   extractTextFromImages,
   type OcrProgressUpdate,
 } from '../utils/browserOcr';
+import { toChatLanguage } from '../utils/appLanguage';
 
 interface ChatThreadProps {
   messages: ChatMessage[];
@@ -290,7 +291,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
     const prompt = buildOcrExplanationPrompt(
       ocrDraft,
       lastUserMsg?.content,
-      lang === 'bn' ? 'bn' : 'en'
+      toChatLanguage(lang)
     );
     clearInferenceError();
     onSendPrompt(prompt);

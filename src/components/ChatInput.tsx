@@ -30,6 +30,7 @@ import {
   MAX_CHAT_ATTACHMENTS,
   processSelectedFiles,
 } from '../utils/imageAttachmentUtils';
+import { isBanglaAppLanguage } from '../utils/appLanguage';
 
 interface BrowserSpeechRecognitionInstance {
   lang: string;
@@ -83,7 +84,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const [deepResearchMode, setDeepResearchMode] = useState(false);
   const [isDictating, setIsDictating] = useState(false);
   const { t, lang } = useI18n();
-  const isBn = lang === 'bn' || String(lang).startsWith('bn');
+  const isBn = isBanglaAppLanguage(lang);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);

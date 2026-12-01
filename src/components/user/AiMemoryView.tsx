@@ -47,6 +47,7 @@ import {
   USER_MEMORY_UPDATED_EVENT,
   type UserMemoryProfile,
 } from '../../services/intentOrchestrator';
+import { isBanglaAppLanguage } from '../../utils/appLanguage';
 
 /**
  * বাংলা মন্তব্য: AI Memory — সব AI-এর মেমরি এক জায়গায় দেখা ও সামলানো।
@@ -66,7 +67,7 @@ type Filter = 'all' | 'device' | string;
 
 export const AiMemoryView: React.FC<AiMemoryViewProps> = ({ isGuest = false }) => {
   const { t, lang } = useI18n();
-  const bn = lang === 'bn';
+  const bn = isBanglaAppLanguage(lang);
   const L = (bnText: string, enText: string) => (bn ? bnText : enText);
 
   // ── এই ডিভাইসে শেখা ─────────────────────────────────────────────

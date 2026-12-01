@@ -7,6 +7,7 @@ import { toast } from '../../stores/useToastStore';
 import type { DashboardActionType } from '../../services/intentOrchestrator';
 import { FOCUS_CHAT_SEARCH_EVENT } from '../../utils/chatSearch';
 import { runLatestCodeFromMessages } from '../../utils/runLatestCode';
+import { isBanglaAppLanguage } from '../../utils/appLanguage';
 
 export interface DashboardActionContext {
   effectiveRole: 'admin' | 'user';
@@ -24,7 +25,8 @@ export function executeAppDashboardAction(
   payload: string | undefined,
   ctx: DashboardActionContext
 ): boolean {
-  const bn = lang === 'bn';
+  // বাংলা মন্তব্য (root-fix): ডায়ালেক্ট কোড (bn-raj…) বাংলা-শাখায় পড়বে — শেয়ার্ড হেল্পার।
+  const bn = isBanglaAppLanguage(lang);
   switch (action) {
     case 'toggle_dark_mode':
       useThemeStore.getState().setThemeMode('dark');
