@@ -1,10 +1,12 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { defineConfig, type PluginOption } from 'vite';
+import { injectCspNonceIntoHtmlTags } from './src/utils/cspPreviewCompiler';
 
 const require = createRequire(import.meta.url);
 
@@ -26,6 +28,47 @@ function resolveBuildCommitSha(): string {
   } catch {
     return 'unknown';
   }
+}
+
+function injectNonceIntoHtmlDocument(html: string, nonce: string): string {
+  const withMeta = html.includes('name="csp-nonce"')
+    ? html
+    : html.replace(
+        '<meta charset="UTF-8" />',
+        `<meta charset="UTF-8" />\n    <meta name="csp-nonce" content="${nonce}" />`
+      );
+  return injectCspNonceIntoHtmlTags(withMeta, nonce);
+}
+
+function createWebCspNoncePlugin(): PluginOption {
+  const buildNonce = randomBytes(16).toString('base64');
+  let resolvedOutDir = path.resolve(import.meta.dirname, 'dist');
+
+  return {
+    name: 'supremeai-web-csp-nonce',
+    configResolved(config) {
+      resolvedOutDir = path.resolve(config.root, config.build.outDir);
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        return injectNonceIntoHtmlDocument(html, buildNonce);
+      },
+    },
+    closeBundle() {
+      const headersPath = path.join(resolvedOutDir, '_headers');
+      // বাংলা মন্তব্য: TOCTOU রেস এড়াতে existsSync ছাড়া সরাসরি readFileSync ও ENOENT হ্যান্ডলিং।
+      let rawHeaders: string;
+      try {
+        rawHeaders = readFileSync(headersPath, 'utf8');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return;
+        throw err;
+      }
+      if (!rawHeaders.includes('__CSP_NONCE__')) return;
+      writeFileSync(headersPath, rawHeaders.replaceAll('__CSP_NONCE__', buildNonce), 'utf8');
+    },
+  };
 }
 
 function createVersionProvenancePlugin(): PluginOption {
@@ -71,16 +114,26 @@ function loadVitePwaPlugin(): ((options: Record<string, unknown>) => PluginOptio
   }
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   const isTauriBuild = Boolean(process.env.TAURI_ENV_PLATFORM);
   const VitePWA = !isTauriBuild ? loadVitePwaPlugin() : null;
 
   return {
     base: isTauriBuild ? './' : '/',
+    define:
+      command === 'build'
+        ? {
+            'console.log': 'console.debug',
+          }
+        : undefined,
+    esbuild: {
+      pure: ['console.log', 'console.debug'],
+    },
     plugins: [
       react(),
       tailwindcss(),
       createVersionProvenancePlugin(),
+      ...(!isTauriBuild ? [createWebCspNoncePlugin()] : []),
       ...(VitePWA
         ? [
             VitePWA({
@@ -231,6 +284,8 @@ export default defineConfig(() => {
               return 'theme-backdrops';
             }
             if (
+              id.includes('node_modules/sucrase') ||
+              id.includes('/src/utils/cspPreviewCompiler') ||
               id.includes('/src/hooks/useLiveVoiceSession') ||
               id.includes('/src/utils/phpPreviewRuntime') ||
               id.includes('/src/utils/documentTextExtractor') ||

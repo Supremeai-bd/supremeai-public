@@ -1,3 +1,5 @@
+import { DEFAULT_MCP_TOWER_ORIGIN } from './platformEndpoints';
+
 const getEnvVar = (key: string, fallback: string): string => {
   try {
     const val = (import.meta as unknown as { env?: Record<string, string> }).env?.[key];
@@ -12,10 +14,6 @@ const getEnvVar = (key: string, fallback: string): string => {
 
 export const EXTERNAL_URLS = {
   tailwindCdn: getEnvVar('VITE_CDN_TAILWIND_URL', 'https://cdn.tailwindcss.com'),
-  babelStandaloneCdn: getEnvVar(
-    'VITE_CDN_BABEL_URL',
-    'https://unpkg.com/@babel/standalone/babel.min.js'
-  ),
   mermaidCdn: getEnvVar(
     'VITE_CDN_MERMAID_URL',
     'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'
@@ -41,7 +39,7 @@ export const EXTERNAL_URLS = {
   ),
   umdReactDom18: getEnvVar(
     'VITE_CDN_UMD_REACT_DOM_URL',
-    'https://unpkg.com/react-dom@18/umd/react-dom.development.js'
+    'https://unpkg.com/react-dom@18/umd/react.development.js'
   ),
   esmCdnOrigin: getEnvVar('VITE_CDN_ESM_ORIGIN', 'https://esm.sh'),
   esmPreviewReact: getEnvVar('VITE_CDN_ESM_PREVIEW_REACT_URL', 'https://esm.sh/react@18.3.1'),
@@ -63,7 +61,7 @@ export const EXTERNAL_URLS = {
     'https://github.com/Supremeai-bd/supremeai'
   ),
   webStudioUrl: getEnvVar('VITE_WEB_STUDIO_URL', 'https://supremeai-studio.pages.dev'),
-  mcpTowerUrl: getEnvVar('VITE_MCP_TOWER_URL', 'https://supremeai-mcp-tower-live.onrender.com/mcp'),
+  mcpTowerUrl: getEnvVar('VITE_MCP_TOWER_URL', `${DEFAULT_MCP_TOWER_ORIGIN}/mcp`),
 };
 
 export const getRuntimeOrigin = (): string => {

@@ -4,6 +4,7 @@
  */
 
 import { EXTERNAL_URLS } from '../config/externalUrls';
+import { applyRuntimeCspNonceToHtml } from './cspPreviewCompiler';
 
 export interface PyodideSandboxHtmlOptions {
   code: string;
@@ -42,7 +43,7 @@ export function buildPyodideSandboxHtml(options: PyodideSandboxHtmlOptions): str
   const cardBg = darkMode ? '#0b111e' : '#ffffff';
   const border = darkMode ? '#1e293b' : '#cbd5e1';
 
-  return `<!DOCTYPE html>
+  return applyRuntimeCspNonceToHtml(`<!DOCTYPE html>
 <html class="${darkMode ? 'dark' : ''}">
 <head>
   <meta charset="UTF-8" />
@@ -181,7 +182,7 @@ export function buildPyodideSandboxHtml(options: PyodideSandboxHtmlOptions): str
     })();
   </script>
 </body>
-</html>`;
+</html>`);
 }
 
 /**

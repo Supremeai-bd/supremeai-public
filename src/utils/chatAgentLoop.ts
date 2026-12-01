@@ -1,6 +1,7 @@
 import { AgentExecutionStep } from '../types';
 import { resolveApiUrl } from '../config/env';
 import { ExtractedVirtualProject } from './artifactStreamParser';
+import { validateJavaScriptSyntax } from './cspPreviewCompiler';
 import { getWorkspaceAuthHeaders } from './workspaceAuth';
 import { checkPythonSyntaxClientFallback } from './pyodideRunner';
 
@@ -34,20 +35,9 @@ function checkNodeSyntaxFallback(project: ExtractedVirtualProject): {
   if (!entry || !/\.(?:js|cjs)$/i.test(entry.path)) {
     return { checked: false, syntaxError: null };
   }
-  // Skip ES module syntax that `new Function` cannot parse natively without transform
-  if (/^\s*(?:import|export)\s/m.test(entry.content)) {
-    return { checked: false, syntaxError: null };
-  }
-  try {
-    // Parse syntax without executing code on the main thread
-    new Function(entry.content);
-    return { checked: true, syntaxError: null };
-  } catch (err: unknown) {
-    return {
-      checked: true,
-      syntaxError: err instanceof Error ? err.message : 'JavaScript syntax error',
-    };
-  }
+  // Parse syntax via bundled Sucrase AST without `new Function` / `eval` on main thread
+  const syntaxError = validateJavaScriptSyntax(entry.content);
+  return { checked: true, syntaxError };
 }
 
 export async function runSandboxVerificationStep(

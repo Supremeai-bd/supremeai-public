@@ -36,12 +36,43 @@ export default defineConfig({
         'src/**/types.ts',
         'src/**/*.types.ts',
       ],
-      // বাংলা মন্তব্য: নতুন সিকিউরিটি ও সার্ভার ইউনিট টেস্ট যুক্ত হওয়ার পর কভারেজ র‍্যাচেট আরও শক্তিশালী করা হয়েছে
+      // বাংলা মন্তব্য: পাথ-ভিত্তিক ও গ্লোবাল কভারেজ র‍্যাচেট (Sprint +1: ৪২% -> ৫০% গ্লোবাল, লক্ষ্য ৭০%)।
+      // থ্রেশহোল্ড কেবল ধাপে ধাপে বাড়ানো যাবে, কখনো কমানো যাবে না।
       thresholds: {
-        lines: 42,
-        statements: 42,
-        functions: 38,
-        branches: 38,
+        'src/api/**': {
+          lines: 78,
+          statements: 76,
+          functions: 75,
+          branches: 62,
+        },
+        'src/shared/**': {
+          lines: 78,
+          statements: 74,
+          functions: 78,
+          branches: 60,
+        },
+        'src/utils/**': {
+          lines: 69,
+          statements: 67,
+          functions: 75,
+          branches: 56,
+        },
+        'functions/api/**': {
+          lines: 54,
+          statements: 51,
+          functions: 45,
+          branches: 41,
+        },
+        'src/server/routes/auth*': {
+          lines: 52,
+          statements: 49,
+          functions: 40,
+          branches: 42,
+        },
+        lines: 50,
+        statements: 49,
+        functions: 50,
+        branches: 41,
       },
     },
   },

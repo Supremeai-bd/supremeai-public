@@ -2,6 +2,7 @@ import type { Express, Request, Response } from 'express';
 import crypto from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
+import { resolveServerBackendOrigin } from '../../config/endpoints';
 import { routeRateLimit } from '../routeRateLimit';
 import { registerSyncRoutes, type ServerSyncPlatform } from './sync';
 
@@ -109,8 +110,7 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
     }
 
     if (!token.startsWith('tok_') && !token.startsWith('mock_tok_')) {
-      const remoteGatewayUrl =
-        process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com';
+      const remoteGatewayUrl = resolveServerBackendOrigin();
       try {
         const meRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/me`, {
           method: 'GET',
@@ -169,8 +169,7 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
       }
 
       if (!token.startsWith('tok_') && !token.startsWith('mock_tok_')) {
-        const remoteGatewayUrl =
-          process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com';
+        const remoteGatewayUrl = resolveServerBackendOrigin();
         try {
           const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/user/preferences`, {
             method: 'GET',
@@ -268,8 +267,7 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
     );
 
     if (!token.startsWith('tok_') && !token.startsWith('mock_tok_')) {
-      const remoteGatewayUrl =
-        process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com';
+      const remoteGatewayUrl = resolveServerBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/user/preferences`, {
           method: req.method === 'PUT' ? 'PUT' : 'POST',

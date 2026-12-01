@@ -32,6 +32,10 @@ import { useChatStore } from '../../stores/useChatStore';
 import { toast } from '../../stores/useToastStore';
 import { useI18n } from '../../utils/i18n';
 import { classifyCodeLanguage, isShellCommandLanguage } from '../../utils/artifactStreamParser';
+import {
+  applyRuntimeCspNonceToHtml,
+  transpileForPreview,
+} from '../../utils/cspPreviewCompiler';
 import { transformCodeForBrowserPreview } from '../../utils/previewCodeTransform';
 import { publishPreviewArtifact } from '../../utils/previewShare';
 import { EXTERNAL_URLS } from '../../config/externalUrls';
@@ -153,6 +157,10 @@ const PREVIEW_ERROR_BRIDGE_SCRIPT = `<script>
 </script>`;
 
 export function buildSandboxSrcDoc(code: string, lang: string, darkMode: boolean): string {
+  return applyRuntimeCspNonceToHtml(buildRawSandboxSrcDoc(code, lang, darkMode));
+}
+
+function buildRawSandboxSrcDoc(code: string, lang: string, darkMode: boolean): string {
   const trimmed = code.trim();
   const normalizedLang = (lang || 'html').toLowerCase();
   const themeClass = darkMode ? 'dark bg-[#080b11] text-slate-100' : 'bg-slate-50 text-slate-900';
@@ -208,7 +216,7 @@ window.addEventListener('load', function() {
 </html>`;
   }
 
-  // React / JSX / TSX live runner (with esm.sh NPM bridge for external packages)
+  // React / JSX / TSX live runner (pre-transpiled locally via Sucrase — zero Babel CDN / unsafe-eval)
   const looksLikeJsx =
     normalizedLang === 'tsx' ||
     normalizedLang === 'jsx' ||
@@ -219,29 +227,10 @@ window.addEventListener('load', function() {
   if (looksLikeJsx) {
     const { transformedCode, usesEsmImports, importMapJson, reactBindings } =
       transformCodeForBrowserPreview(trimmed);
-    const safeTransformed = escapeScriptClose(transformedCode);
     const hookDestructure = reactBindings.join(', ');
-
-    if (usesEsmImports) {
-      // Unified esm.sh ESM bootstrap sharing exact React 18 instance via importmap
-      return `<!DOCTYPE html>
-<html class="${darkMode ? 'dark' : ''}">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  ${PREVIEW_ERROR_BRIDGE_SCRIPT}
-  <script type="importmap">${importMapJson}</script>
-  <script src="${EXTERNAL_URLS.tailwindCdn}"></script>
-  <script src="${EXTERNAL_URLS.babelStandaloneCdn}"></script>
-  <script>if (typeof tailwind !== 'undefined') { tailwind.config = { darkMode: 'class' }; }</script>
-</head>
-<body class="${themeClass} min-h-screen p-6 antialiased">
-  <div id="root"><div class="text-xs font-mono text-cyan-400/80 animate-pulse">Loading ESM modules...</div></div>
-  <div id="error-box" style="display:none;color:#fb7185;background:#1e1b2e;border:1px solid #f43f5e55;padding:14px;border-radius:12px;font-family:monospace;font-size:12px;white-space:pre-wrap;"></div>
-  <script type="text/plain" id="__supreme_user_tsx__">
-window.__mountSupremeApp__ = async function(React, createRoot) {
+    const mountSource = `window.__mountSupremeApp__ = async function(React, createRoot) {
   const { ${hookDestructure} } = React;
-  ${safeTransformed}
+  ${transformedCode}
 
   const RootComponent = typeof __DefaultExport__ !== 'undefined'
     ? __DefaultExport__
@@ -254,17 +243,32 @@ window.__mountSupremeApp__ = async function(React, createRoot) {
     document.getElementById('root').innerHTML = '<div class="text-xs font-mono text-cyan-400 p-4 border border-cyan-500/30 rounded-xl">Component compiled cleanly. Export a default React component to mount it visually.</div>';
     if (window.__supremeAiReportVerified) window.__supremeAiReportVerified();
   }
-};
-  </script>
+};`;
+    const transpiled = transpileForPreview(mountSource, 'tsx');
+
+    if (usesEsmImports) {
+      const moduleBody = transpiled.ok
+        ? `${escapeScriptClose(transpiled.code)}\n      await window.__mountSupremeApp__(React, createRoot);`
+        : `throw new Error(${JSON.stringify(transpiled.error)});`;
+      return `<!DOCTYPE html>
+<html class="${darkMode ? 'dark' : ''}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  ${PREVIEW_ERROR_BRIDGE_SCRIPT}
+  <script type="importmap">${importMapJson}</script>
+  <script src="${EXTERNAL_URLS.tailwindCdn}"></script>
+  <script>if (typeof tailwind !== 'undefined') { tailwind.config = { darkMode: 'class' }; }</script>
+</head>
+<body class="${themeClass} min-h-screen p-6 antialiased">
+  <div id="root"><div class="text-xs font-mono text-cyan-400/80 animate-pulse">Loading ESM modules...</div></div>
+  <div id="error-box" style="display:none;color:#fb7185;background:#1e1b2e;border:1px solid #f43f5e55;padding:14px;border-radius:12px;font-family:monospace;font-size:12px;white-space:pre-wrap;"></div>
   <script type="module">
     import React from 'react';
     import { createRoot } from 'react-dom/client';
     window.React = React;
     try {
-      const raw = document.getElementById('__supreme_user_tsx__').textContent || '';
-      const compiled = Babel.transform(raw, { presets: ['react', 'typescript'] }).code;
-      (0, eval)(compiled);
-      await window.__mountSupremeApp__(React, createRoot);
+      ${moduleBody}
     } catch (err) {
       const box = document.getElementById('error-box');
       if (box) {
@@ -278,7 +282,10 @@ window.__mountSupremeApp__ = async function(React, createRoot) {
 </html>`;
     }
 
-    // Zero-import fast synchronous UMD path
+    const umdBody = transpiled.ok
+      ? `${escapeScriptClose(transpiled.code)}\n      window.__mountSupremeApp__(React, function(el) { return ReactDOM.createRoot(el); });`
+      : `throw new Error(${JSON.stringify(transpiled.error)});`;
+
     return `<!DOCTYPE html>
 <html class="${darkMode ? 'dark' : ''}">
 <head>
@@ -288,35 +295,23 @@ window.__mountSupremeApp__ = async function(React, createRoot) {
   <script src="${EXTERNAL_URLS.tailwindCdn}"></script>
   <script crossorigin src="${EXTERNAL_URLS.umdReact18}"></script>
   <script crossorigin src="${EXTERNAL_URLS.umdReactDom18}"></script>
-  <script src="${EXTERNAL_URLS.babelStandaloneCdn}"></script>
   <script>if (typeof tailwind !== 'undefined') { tailwind.config = { darkMode: 'class' }; }</script>
 </head>
 <body class="${themeClass} min-h-screen p-6 antialiased">
   <div id="root"></div>
   <div id="error-box" style="display:none;color:#fb7185;background:#1e1b2e;border:1px solid #f43f5e55;padding:14px;border-radius:12px;font-family:monospace;font-size:12px;white-space:pre-wrap;"></div>
-  <script type="text/babel" data-presets="react,typescript">
-    const { ${hookDestructure} } = React;
-    try {
-      ${safeTransformed}
-
-      const RootComponent = typeof __DefaultExport__ !== 'undefined'
-        ? __DefaultExport__
-        : (typeof App !== 'undefined' ? App : null);
-
-      if (RootComponent) {
-        ReactDOM.createRoot(document.getElementById('root')).render(<RootComponent />);
-        if (window.__supremeAiReportVerified) window.__supremeAiReportVerified();
-      } else {
-        document.getElementById('root').innerHTML = '<div class="text-xs font-mono text-cyan-400 p-4 border border-cyan-500/30 rounded-xl">Component compiled cleanly. Export a default React component to mount it visually.</div>';
-        if (window.__supremeAiReportVerified) window.__supremeAiReportVerified();
+  <script>
+    (async function() {
+      try {
+        ${umdBody}
+      } catch (err) {
+        const box = document.getElementById('error-box');
+        box.style.display = 'block';
+        const msg = err && err.message ? err.message : String(err);
+        box.textContent = 'Preview Runtime Error:\\n' + msg;
+        try { window.parent.postMessage({ channel: 'supremeai-preview', type: 'error', message: msg }, '*'); } catch (_) { /* cross-origin frame may be torn down; nothing actionable */ }
       }
-    } catch (err) {
-      const box = document.getElementById('error-box');
-      box.style.display = 'block';
-      const msg = err && err.message ? err.message : String(err);
-      box.textContent = 'Preview Runtime Error:\\n' + msg;
-      try { window.parent.postMessage({ channel: 'supremeai-preview', type: 'error', message: msg }, '*'); } catch (_) { /* cross-origin frame may be torn down; nothing actionable */ }
-    }
+    })();
   </script>
 </body>
 </html>`;
@@ -494,17 +489,23 @@ window.__mountSupremeApp__ = async function(React, createRoot) {
 </html>`;
   }
 
-  // Executable JavaScript / TypeScript console + DOM sandbox runner
+  // Executable JavaScript / TypeScript console + DOM sandbox runner (pre-transpiled via Sucrase, zero eval)
   const isTypeScript =
     normalizedLang === 'typescript' || normalizedLang === 'ts' || normalizedLang === 'mts';
 
-  const cleanedScript = escapeScriptClose(
-    trimmed
-      .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
-      .replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '')
-      .replace(/export\s+default\s+/g, '')
-      .replace(/export\s+(const|let|var|function|class|type|interface)\s+/g, '$1 ')
-  );
+  const cleanedScript = trimmed
+    .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
+    .replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '')
+    .replace(/export\s+default\s+/g, '')
+    .replace(/export\s+(const|let|var|function|class|type|interface)\s+/g, '$1 ');
+
+  const scriptCompilation = isTypeScript
+    ? transpileForPreview(cleanedScript, 'ts')
+    : { ok: true as const, code: cleanedScript };
+
+  const executableBody = scriptCompilation.ok
+    ? escapeScriptClose(scriptCompilation.code)
+    : `throw new Error(${JSON.stringify(scriptCompilation.error)});`;
 
   return `<!DOCTYPE html>
 <html class="${darkMode ? 'dark' : ''}">
@@ -512,7 +513,6 @@ window.__mountSupremeApp__ = async function(React, createRoot) {
   <meta charset="UTF-8" />
   ${PREVIEW_ERROR_BRIDGE_SCRIPT}
   <script src="${EXTERNAL_URLS.tailwindCdn}"></script>
-  ${isTypeScript ? `<script src="${EXTERNAL_URLS.babelStandaloneCdn}"></script>` : ''}
 </head>
 <body class="${themeClass} min-h-screen p-6 font-mono text-xs antialiased space-y-4">
   <div id="app"></div>
@@ -545,14 +545,7 @@ window.__mountSupremeApp__ = async function(React, createRoot) {
       };
 
       try {
-        const rawSource = ${JSON.stringify(cleanedScript)};
-        ${
-          isTypeScript
-            ? `if (typeof Babel === 'undefined') { throw new Error('TypeScript transpiler unavailable.'); }
-               const compiled = Babel.transform(rawSource, { presets: ['typescript'] }).code;
-               (0, eval)(compiled);`
-            : `(0, eval)(rawSource);`
-        }
+        ${executableBody}
         if (!out.textContent) out.textContent = '✓ Script evaluated with 0 errors.';
         if (window.__supremeAiReportVerified) window.__supremeAiReportVerified();
       } catch (e) {

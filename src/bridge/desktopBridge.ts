@@ -1,6 +1,7 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
+import { ENDPOINTS } from '../config/endpoints';
 
-export const DEFAULT_GATEWAY_URL = 'https://supremeai-api-ulw0.onrender.com';
+export const DEFAULT_GATEWAY_URL = ENDPOINTS.gateway;
 const WEB_USER_SESSION_KEY = 'supremeai.desktop.web_user.v1';
 const WEB_ADMIN_SESSION_KEY = 'supremeai.desktop.web_admin.v1';
 const WEB_FEEDBACK_LOG_KEY = 'supremeai.desktop.web_feedback.v1';
@@ -241,7 +242,7 @@ function getGatewayBase(): string {
     typeof import.meta !== 'undefined'
       ? (import.meta.env?.VITE_SUPREMEAI_API_URL as string | undefined)
       : undefined;
-  return (custom || DEFAULT_GATEWAY_URL).trim().replace(/\/+$/, '');
+  return (custom || DEFAULT_GATEWAY_URL || ENDPOINTS.publicApiProxy).trim().replace(/\/+$/, '');
 }
 
 function parseSseToken(line: string, onConversationId: (id: string) => void): string | null {
