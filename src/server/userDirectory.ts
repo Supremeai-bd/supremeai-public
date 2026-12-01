@@ -11,6 +11,7 @@ import {
 } from '../shared/serverSecurity';
 import type { PlanTier } from './platformState';
 import { PersistentSessionMap } from './redisStore';
+import { resolveBackendOrigin } from './backendOrigin';
 
 /**
  * User & customer directory primitives for the Express bootstrap: admin identity
@@ -548,8 +549,7 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
     }
 
     if (!rawToken.startsWith('tok_') && !rawToken.startsWith('mock_tok_')) {
-      const remoteGatewayUrl =
-        process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com';
+      const remoteGatewayUrl = resolveBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/me`, {
           method: 'GET',
