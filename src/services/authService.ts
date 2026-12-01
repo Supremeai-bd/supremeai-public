@@ -9,6 +9,7 @@ import { nativeOrBrowserFetch } from '../bridge/platform';
 import { logger } from '../utils/logger';
 import { captchaHeaders } from '../utils/turnstile';
 import { isAuthorizedAdminEmail } from '../utils/adminIdentity';
+import { safeStorage } from '../utils/safeStorage';
 
 export interface LoginResponse {
   success: boolean;
@@ -288,9 +289,9 @@ export const authService = {
       // বাংলা মন্তব্য: সার্ভার যদি রেসপন্সে email ফিল্ড খালি রাখে, লোকাল স্টোরেজে থাকা পূর্বের ভ্যালিড সেশন থেকে email রিকভার করা হবে
       let effectiveEmail = fallbackEmail;
       let effectiveName = fallbackName;
-      if (!effectiveEmail && typeof localStorage !== 'undefined') {
+      if (!effectiveEmail) {
         try {
-          const raw = localStorage.getItem(AUTH_USER_STORAGE_KEY);
+          const raw = safeStorage.getItem(AUTH_USER_STORAGE_KEY);
           if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed?.email) effectiveEmail = parsed.email;
@@ -318,25 +319,25 @@ export const authService = {
     } catch (error) {
       logger.debug('authService: suppressed non-fatal error', error);
     }
-    localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
-    localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
-    localStorage.removeItem(AUTH_USER_STORAGE_KEY);
+    safeStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+    safeStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+    safeStorage.removeItem(AUTH_USER_STORAGE_KEY);
     authService.clearGuestToken();
   },
 
   /** Stores a freshly issued access token (and rotated refresh token). */
   persistSession(accessToken: string, refreshToken?: string | null): void {
     try {
-      localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, accessToken);
+      safeStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, accessToken);
       if (refreshToken) {
-        localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, String(refreshToken));
+        safeStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, String(refreshToken));
       }
-      const userRaw = localStorage.getItem(AUTH_USER_STORAGE_KEY);
+      const userRaw = safeStorage.getItem(AUTH_USER_STORAGE_KEY);
       if (userRaw) {
         const user = JSON.parse(userRaw);
         if (user && typeof user === 'object') {
           user.token = accessToken;
-          localStorage.setItem(AUTH_USER_STORAGE_KEY, JSON.stringify(user));
+          safeStorage.setItem(AUTH_USER_STORAGE_KEY, JSON.stringify(user));
         }
       }
       authService.clearGuestToken();
@@ -355,7 +356,7 @@ export const authService = {
 
     let refreshToken: string | null;
     try {
-      refreshToken = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+      refreshToken = safeStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
     } catch {
       refreshToken = null;
     }
@@ -377,8 +378,8 @@ export const authService = {
       if (status !== 401 && status !== 403) {
         try {
           const existing =
-            localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) ||
-            localStorage.getItem('supremeai_token');
+            safeStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) ||
+            safeStorage.getItem('supremeai_token');
           if (existing) return existing;
         } catch {
           // ignore storage errors

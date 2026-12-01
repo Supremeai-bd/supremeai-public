@@ -6,6 +6,7 @@ import {
 import { nativeOrBrowserFetch } from '../bridge/platform';
 import { logger } from '../utils/logger';
 import { storedAuthUserIsAdmin } from '../utils/adminIdentity';
+import { safeStorage } from '../utils/safeStorage';
 
 export interface ApiRequestOptions extends RequestInit {
   timeoutMs?: number;
@@ -160,10 +161,10 @@ class ApiClient {
 
   private getAuthToken(): string | null {
     try {
-      const directToken = localStorage.getItem('supremeai_access_token');
+      const directToken = safeStorage.getItem('supremeai_access_token');
       if (directToken) return directToken;
 
-      const userRaw = localStorage.getItem('supremeai_auth_user');
+      const userRaw = safeStorage.getItem('supremeai_auth_user');
       if (userRaw) {
         const user = JSON.parse(userRaw);
         return user.token || null;
@@ -183,7 +184,7 @@ class ApiClient {
       if (explicit) return explicit;
 
       // বাংলা মন্তব্য: অনুমোদিত প্রোজেক্ট অ্যাডমিনের ক্ষেত্রে সেশন টোকেনটিকেই অ্যাডমিন টোকেন হিসেবে ব্রিজ করা হচ্ছে
-      const userRaw = typeof localStorage !== 'undefined' ? localStorage.getItem('supremeai_auth_user') : null;
+      const userRaw = safeStorage.getItem('supremeai_auth_user');
       if (storedAuthUserIsAdmin(userRaw)) {
         return this.getAuthToken();
       }

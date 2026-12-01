@@ -9,6 +9,7 @@ import {
   DEFAULT_BACKEND_ORIGIN,
   DEFAULT_PUBLIC_API_PROXY_URL,
 } from './platformEndpoints';
+import { safeStorage } from '../utils/safeStorage';
 
 export interface AppEnvConfig {
   isMockEnabled: boolean;
@@ -57,10 +58,10 @@ const getEnvString = (key: string, defaultValue: string): string => {
 const getRuntimeMockOverride = (): boolean | null => {
   if (isProdEnvironment()) return false;
   try {
-    if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem('supremeai_mock_override');
+    
+      const saved = safeStorage.getItem('supremeai_mock_override');
       if (saved !== null) return saved === 'true';
-    }
+    
   } catch {}
   return null;
 };
@@ -151,9 +152,9 @@ export function resolveApiUrl(endpoint: string, baseUrl?: string): string {
 export const setRuntimeMockMode = (enabled: boolean): void => {
   // বাংলা মন্তব্য: প্রাইভেসি মোড বা স্টোরেজ-ব্লকড ব্রাউজারে যাতে localStorage/window অ্যাক্সেস ক্র্যাশ না করে সেজন্য try-catch ব্যবহৃত
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('supremeai_mock_override', String(enabled));
-    }
+    
+      safeStorage.setItem('supremeai_mock_override', String(enabled));
+    
   } catch (err) {
     console.warn('[env] Failed to persist runtime mock override in localStorage:', err);
   }

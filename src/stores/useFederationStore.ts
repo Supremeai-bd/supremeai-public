@@ -7,6 +7,7 @@ import {
   federationSync,
 } from '../services/federationSyncService';
 import { FEDERATION_SOURCES, FederationSource } from '../config/federationSources';
+import { safeStorage } from '../utils/safeStorage';
 
 interface FederationState {
   snapshots: Record<string, FederationSnapshot>;
@@ -156,7 +157,7 @@ export const useFederationStore = create<FederationState>((set, get) => ({
 
   clearCache: () => {
     try {
-      localStorage.removeItem('supremeai.federation.sync.cache.v1');
+      safeStorage.removeItem('supremeai.federation.sync.cache.v1');
     } catch {
       /* ignore */
     }

@@ -4,6 +4,7 @@ import { resolveApiUrl } from '../config/env';
 import { useAppPreferencesStore } from '../stores/useAppPreferencesStore';
 import { EN_DICT } from '../locales/en';
 import type { TranslationKeys } from '../locales/en';
+import { safeStorage } from './safeStorage';
 
 export type { TranslationKeys };
 export { EN_DICT } from '../locales/en';
@@ -124,9 +125,9 @@ const listeners = new Set<() => void>();
 const inflightLoads = new Map<string, Promise<void>>();
 
 function readCachedDict(lang: string): Record<TranslationKeys, string> | null {
-  if (typeof localStorage === 'undefined') return null;
+  
   try {
-    const raw = localStorage.getItem(`supremeai_i18n_cache_${lang}`);
+    const raw = safeStorage.getItem(`supremeai_i18n_cache_${lang}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Record<string, string>;
     if (parsed && typeof parsed === 'object') {
@@ -162,9 +163,9 @@ export async function loadLanguageDictionary(lang: string): Promise<void> {
         const merged = { ...EN_DICT, ...data.translations };
         DYNAMIC_TRANSLATIONS[code] = merged;
         try {
-          if (typeof localStorage !== 'undefined') {
-            localStorage.setItem(`supremeai_i18n_cache_${code}`, JSON.stringify(merged));
-          }
+          
+            safeStorage.setItem(`supremeai_i18n_cache_${code}`, JSON.stringify(merged));
+          
         } catch {
           // ignore storage quota errors
         }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiClient } from '../../src/services/apiClient';
-import { teamService } from '../../src/services/teamService';
-import { onRequest as teamOnRequest } from '../api/user/team/[[path]]';
+import { apiClient } from '../../../../src/services/apiClient';
+import { teamService } from '../../../../src/services/teamService';
+import { onRequest as teamOnRequest } from './[[path]]';
 
 describe('User Team W3/W7 Edge Gateway relay & teamService', () => {
   afterEach(() => {

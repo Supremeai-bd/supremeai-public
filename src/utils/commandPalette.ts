@@ -1,3 +1,4 @@
+import { safeStorage } from './safeStorage';
 /**
  * বাংলা মন্তব্য: Ctrl+K কমান্ড প্যালেটের খাঁটি (pure) লজিক — খোঁজা, সাজানো, আর সাম্প্রতিক
  * ব্যবহার মনে রাখা। UI নেই বলে সহজে টেস্ট করা যায়।
@@ -113,7 +114,7 @@ export function flattenGroups(groups: RankedGroup[]): PaletteItem[] {
 
 export function loadRecentPaletteIds(): string[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+    const raw = JSON.parse(safeStorage.getItem(RECENT_KEY) || '[]');
     return Array.isArray(raw) ? raw.filter((x) => typeof x === 'string').slice(0, RECENT_MAX) : [];
   } catch {
     return [];
@@ -123,7 +124,7 @@ export function loadRecentPaletteIds(): string[] {
 export function rememberPaletteItem(id: string): string[] {
   const next = [id, ...loadRecentPaletteIds().filter((x) => x !== id)].slice(0, RECENT_MAX);
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    safeStorage.setItem(RECENT_KEY, JSON.stringify(next));
   } catch {
     /* storage full / private mode — recents are optional */
   }

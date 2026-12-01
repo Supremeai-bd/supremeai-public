@@ -7,6 +7,7 @@ import {
   type NodeHealth,
   type OverviewTelemetryMeta,
 } from './topologyCatalog';
+import { safeStorage } from '../../../utils/safeStorage';
 
 export interface TopologyLiveProbeResult {
   now: number;
@@ -28,7 +29,7 @@ export async function runTopologyLiveProbes(params: {
   let overviewMeta: OverviewTelemetryMeta | null = null;
 
   const token =
-    typeof window !== 'undefined' ? localStorage.getItem('supremeai_access_token') : null;
+    typeof window !== 'undefined' ? safeStorage.getItem('supremeai_access_token') : null;
   const adminToken =
     typeof sessionStorage !== 'undefined'
       ? sessionStorage.getItem('supremeai_admin_token')

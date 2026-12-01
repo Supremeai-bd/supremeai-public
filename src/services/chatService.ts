@@ -38,6 +38,7 @@ import {
   isWebRelayFailure,
   markWebRelayDown,
 } from './webRelayHealth';
+import { safeStorage } from '../utils/safeStorage';
 
 export function prepareConversationMessagesForGateway(messages: ChatMessage[]): {
   preparedMessages: ChatMessage[];
@@ -277,7 +278,7 @@ export const chatService = {
     const reasoningEffort = derivedThinking?.reasoningEffort;
 
     try {
-      const userToken = localStorage.getItem('supremeai_access_token');
+      const userToken = safeStorage.getItem('supremeai_access_token');
       let activeToken = userToken || authService.getCachedGuestToken();
       if (!activeToken) {
         const pendingGuest = authService.getInFlightGuestTokenPromise();

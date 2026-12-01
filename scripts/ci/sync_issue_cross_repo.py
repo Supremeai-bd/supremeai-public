@@ -1,0 +1,844 @@
+#!/usr/bin/env python3
+"""
+scripts/ci/sync_issue_cross_repo.py — Real-time Cross-Repo Issue & Label Sync + 4-Layer Duplicate Guard.
+
+বাংলা মন্তব্য:
+  ইস্যু #310 (পিয়ার: Supremeai-bd/supremeai#1071) অনুসারে দুই রেপোর (`Supremeai-bd/supremeai` SSOT
+  এবং `Supremeai-bd/supremeai-public` মিরর) মধ্যে রিয়েল-টাইম ইস্যু সিঙ্ক, প্রায়োরিটি/স্ট্যাটাস লেবেল সিঙ্ক,
+  ক্রস-ভিজিবিলিটি সিক্রেট স্যানিটাইজেশন, দ্বিভাষিক (বাংলা+ইংরেজি) ডুপ্লিকেট শনাক্তকরণ (similarity > 0.86),
+  এবং পরমাণবিক ক্রস-রেপো ক্লেইম যাচাই (409 Conflict) বাস্তবায়ন করে।
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import Counter
+from typing import Any, Callable
+
+SSOT_REPO = "Supremeai-bd/supremeai"
+PUBLIC_REPO = "Supremeai-bd/supremeai-public"
+MIRROR_LABEL = "cross-repo-mirror"
+DUPLICATE_LABEL = "possible-duplicate"
+DUPLICATE_SIMILARITY_THRESHOLD = 0.86
+
+PRIORITY_LABELS = frozenset(
+    {
+        "P0-critical",
+        "P1-high",
+        "P2-medium",
+        "P3-low",
+        "medium",
+        "low",
+        "risk:major",
+        "risk:minor",
+    }
+)
+
+TITLE_PRIORITY_MAP = {
+    "P0": "P0-critical",
+    "P1": "P1-high",
+    "P2": "medium",
+    "P3": "low",
+}
+
+SECRET_PATTERNS = [
+    r"ghp_[A-Za-z0-9]{16,}",
+    r"ghs_[A-Za-z0-9]{16,}",
+    r"github_pat_[A-Za-z0-9_]{16,}",
+    r"sk-[A-Za-z0-9_-]{16,}",
+    r"ak-[A-Za-z0-9_-]{16,}",
+    r"as-[A-Za-z0-9_-]{16,}",
+    r"cfk_[A-Za-z0-9_-]{16,}",
+    r"cfut_[A-Za-z0-9_-]{16,}",
+    r"sbp_[A-Za-z0-9]{16,}",
+    r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
+    r"Bearer\s+[A-Za-z0-9_\-\.]{16,}",
+]
+
+SYNC_MARKER_RE = re.compile(
+    r"<!--\s*cross-repo-sync:pair=(?P<pair>[0-9a-f]{12}),src=(?P<src>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\d+)(?:,peer=(?P<peer>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\d+))?\s*-->"
+)
+CLAIM_COMMENT_RE = re.compile(
+    r"(?:<!--\s*claim-marker:agent=(?P<marker_agent>[^\s,>]+)|claimed[_ -]?by[:=]\s*`?(?P<plain_agent>[A-Za-z0-9_.-]+)`?)",
+    re.IGNORECASE,
+)
+
+ApiFn = Callable[[str, str, dict[str, Any] | None], tuple[int, Any]]
+
+
+def resolve_peer_repo(repo: str) -> str:
+    clean = repo.strip()
+    if clean.lower() == SSOT_REPO.lower():
+        return PUBLIC_REPO
+    if clean.lower() == PUBLIC_REPO.lower():
+        return SSOT_REPO
+    return os.environ.get("PEER_REPO", SSOT_REPO).strip()
+
+
+def compute_pair_id(repo_a: str, num_a: int, repo_b: str, num_b: int) -> str:
+    """ক্রম-নিরপেক্ষ ১২-ক্যারেক্টার হেক্স পেয়ার হ্যাশ — যেকোনো দিক থেকে একই মান দেয়।"""
+    endpoints = sorted(
+        [
+            f"{repo_a.strip().lower()}#{int(num_a)}",
+            f"{repo_b.strip().lower()}#{int(num_b)}",
+        ]
+    )
+    digest = hashlib.sha256("|".join(endpoints).encode("utf-8")).hexdigest()
+    return digest[:12]
+
+
+def format_sync_marker(
+    pair_id: str,
+    src_repo: str,
+    src_num: int,
+    peer_repo: str | None = None,
+    peer_num: int | None = None,
+) -> str:
+    base = f"pair={pair_id},src={src_repo}#{int(src_num)}"
+    if peer_repo and peer_num is not None:
+        base += f",peer={peer_repo}#{int(peer_num)}"
+    return f"<!-- cross-repo-sync:{base} -->"
+
+
+def parse_sync_marker(body: str | None) -> dict[str, Any] | None:
+    if not body:
+        return None
+    match = SYNC_MARKER_RE.search(body)
+    if not match:
+        return None
+    src_raw = match.group("src")
+    src_repo, src_num_str = src_raw.split("#", 1)
+    peer_raw = match.group("peer")
+    peer_repo = None
+    peer_num = None
+    if peer_raw and "#" in peer_raw:
+        peer_repo, peer_num_str = peer_raw.split("#", 1)
+        peer_num = int(peer_num_str)
+    return {
+        "pair": match.group("pair"),
+        "src_repo": src_repo,
+        "src_num": int(src_num_str),
+        "peer_repo": peer_repo,
+        "peer_num": peer_num,
+    }
+
+
+def strip_sync_marker(body: str | None) -> str:
+    if not body:
+        return ""
+    cleaned = SYNC_MARKER_RE.sub("", body)
+    return cleaned.lstrip("\r\n")
+
+
+def upsert_sync_marker(body: str | None, marker: str) -> str:
+    core = strip_sync_marker(body)
+    if not core:
+        return marker
+    return f"{marker}\n\n{core}"
+
+
+def sanitize_cross_repo_text(text: str | None) -> str:
+    if not text:
+        return ""
+    sanitized = text
+    for pattern in SECRET_PATTERNS:
+        sanitized = re.sub(pattern, "[REDACTED_SECRET]", sanitized)
+    return sanitized
+
+
+def is_synced_plane_label(label: str) -> bool:
+    clean = label.strip()
+    return clean in PRIORITY_LABELS or clean.startswith("status:")
+
+
+def infer_title_priority_label(title: str | None) -> str | None:
+    if not title:
+        return None
+    match = re.search(r"\[(P[0-3])\]", title, re.IGNORECASE)
+    if not match:
+        return None
+    return TITLE_PRIORITY_MAP.get(match.group(1).upper())
+
+
+def compute_desired_labels(
+    source_labels: list[str],
+    target_existing_labels: list[str],
+    title: str | None = None,
+    add_mirror_label: bool = True,
+) -> list[str]:
+    """শুধু priority plane + status:* plane ভ্রমণ করে; স্থানীয় লেবেল অপরিবর্তিত থাকে।"""
+    local_target = [
+        lbl
+        for lbl in target_existing_labels
+        if not is_synced_plane_label(lbl) and lbl != MIRROR_LABEL
+    ]
+    synced_from_source = [lbl for lbl in source_labels if is_synced_plane_label(lbl)]
+
+    has_priority = any(lbl in PRIORITY_LABELS for lbl in synced_from_source)
+    if not has_priority:
+        inferred = infer_title_priority_label(title)
+        if inferred:
+            synced_from_source.append(inferred)
+
+    combined = set(local_target) | set(synced_from_source)
+    if add_mirror_label or MIRROR_LABEL in target_existing_labels:
+        combined.add(MIRROR_LABEL)
+    return sorted(combined)
+
+
+def _feature_counter(title: str, body: str) -> Counter[str]:
+    snippet = f"{title.strip()}\n{strip_sync_marker(body)[:500]}".lower()
+    snippet = re.sub(r"https?://\S+", " ", snippet)
+    snippet = re.sub(r"[`*_>#\[\](){}|—–:;,.!?/\\-]+", " ", snippet)
+    collapsed = re.sub(r"\s+", " ", snippet).strip()
+    counts: Counter[str] = Counter()
+    for token in collapsed.split(" "):
+        if len(token) >= 2:
+            counts[f"w:{token}"] += 2
+    compact = collapsed.replace(" ", "")
+    for idx in range(max(0, len(compact) - 2)):
+        counts[f"g:{compact[idx : idx + 3]}"] += 1
+    return counts
+
+
+def compute_issue_similarity(
+    title_a: str, body_a: str, title_b: str, body_b: str
+) -> float:
+    vec_a = _feature_counter(title_a, body_a)
+    vec_b = _feature_counter(title_b, body_b)
+    if not vec_a or not vec_b:
+        return 0.0
+    dot = sum(val * vec_b.get(key, 0) for key, val in vec_a.items())
+    norm_a = math.sqrt(sum(val * val for val in vec_a.values()))
+    norm_b = math.sqrt(sum(val * val for val in vec_b.values()))
+    if norm_a == 0.0 or norm_b == 0.0:
+        return 0.0
+    return dot / (norm_a * norm_b)
+
+
+def extract_priority_bucket(title: str, labels: list[str]) -> str:
+    for lbl in labels:
+        if lbl in ("P0-critical",):
+            return "P0"
+        if lbl in ("P1-high", "risk:major"):
+            return "P1"
+        if lbl in ("P2-medium", "medium", "risk:minor"):
+            return "P2"
+        if lbl in ("P3-low", "low"):
+            return "P3"
+    inferred = infer_title_priority_label(title)
+    if inferred == "P0-critical":
+        return "P0"
+    if inferred == "P1-high":
+        return "P1"
+    if inferred == "medium":
+        return "P2"
+    if inferred == "low":
+        return "P3"
+    return "UNSPECIFIED"
+
+
+def get_github_token() -> str:
+    for key in (
+        "ORG_SYNC_TOKEN",
+        "ORGANIZATION_SYNC_TOKEN",
+        "SELF_HEAL_PAT",
+        "OPEN_SYNC_PAT",
+        "SYNC_PAT",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+    ):
+        val = os.environ.get(key, "").strip()
+        if val:
+            return val
+    return ""
+
+
+def gh_api_request(
+    url: str, method: str = "GET", data: dict[str, Any] | None = None
+) -> tuple[int, Any]:
+    token = get_github_token()
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "SupremeAI-CrossRepoIssueSync/1.0",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    payload = json.dumps(data).encode("utf-8") if data is not None else None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+
+    req = urllib.request.Request(url, data=payload, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read().decode("utf-8")
+            return resp.status, json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        err_raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            return exc.code, json.loads(err_raw)
+        except Exception:
+            return exc.code, {"error": err_raw}
+    except Exception as exc:
+        return 500, {"error": str(exc)}
+
+
+def _extract_label_names(issue: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+    for item in issue.get("labels") or []:
+        if isinstance(item, dict) and item.get("name"):
+            out.append(str(item["name"]))
+        elif isinstance(item, str):
+            out.append(item)
+    return out
+
+
+def list_repo_issues(
+    repo: str, state: str = "all", per_page: int = 100, api_fn: ApiFn = gh_api_request
+) -> list[dict[str, Any]]:
+    url = f"https://api.github.com/repos/{repo}/issues?state={state}&per_page={per_page}"
+    status, payload = api_fn(url, "GET", None)
+    if status != 200 or not isinstance(payload, list):
+        raise RuntimeError(f"Failed listing issues for {repo} (HTTP {status}): {payload}")
+    return [item for item in payload if isinstance(item, dict) and "pull_request" not in item]
+
+
+def find_peer_issue(
+    source_repo: str,
+    source_issue: dict[str, Any],
+    peer_repo: str,
+    peer_issues: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    src_num = int(source_issue["number"])
+    src_marker = parse_sync_marker(source_issue.get("body"))
+    if src_marker:
+        if (
+            src_marker.get("peer_repo")
+            and src_marker["peer_repo"].lower() == peer_repo.lower()
+            and src_marker.get("peer_num")
+        ):
+            for candidate in peer_issues:
+                if int(candidate["number"]) == int(src_marker["peer_num"]):
+                    return candidate
+        if (
+            src_marker.get("src_repo")
+            and src_marker["src_repo"].lower() == peer_repo.lower()
+            and src_marker.get("src_num")
+        ):
+            for candidate in peer_issues:
+                if int(candidate["number"]) == int(src_marker["src_num"]):
+                    return candidate
+
+    for candidate in peer_issues:
+        cand_marker = parse_sync_marker(candidate.get("body"))
+        if not cand_marker:
+            continue
+        if (
+            cand_marker["src_repo"].lower() == source_repo.lower()
+            and int(cand_marker["src_num"]) == src_num
+        ):
+            return candidate
+        if (
+            cand_marker.get("peer_repo")
+            and cand_marker["peer_repo"].lower() == source_repo.lower()
+            and int(cand_marker["peer_num"]) == src_num
+        ):
+            return candidate
+        expected_pair = compute_pair_id(
+            source_repo, src_num, peer_repo, int(candidate["number"])
+        )
+        if cand_marker["pair"] == expected_pair:
+            return candidate
+    return None
+
+
+def extract_active_claimant(
+    issue: dict[str, Any], comments: list[dict[str, Any]]
+) -> str | None:
+    labels = _extract_label_names(issue)
+    assignees = issue.get("assignees") or []
+    if assignees and isinstance(assignees[0], dict) and assignees[0].get("login"):
+        return str(assignees[0]["login"])
+
+    claimed_agent: str | None = None
+    for comment in comments:
+        body = str(comment.get("body") or "")
+        if "<!-- claim-release" in body or "status:unclaimed" in body:
+            claimed_agent = None
+            continue
+        match = CLAIM_COMMENT_RE.search(body)
+        if match:
+            claimed_agent = match.group("marker_agent") or match.group("plain_agent")
+
+    if claimed_agent:
+        return claimed_agent
+    for lbl in labels:
+        if lbl.startswith("status:claimed"):
+            parts = lbl.split(":", 2)
+            return parts[2] if len(parts) == 3 else "claimed-agent"
+    return None
+
+
+def check_or_claim_atomic(
+    repo: str,
+    issue_number: int,
+    agent_id: str,
+    apply_claim: bool = False,
+    api_fn: ApiFn = gh_api_request,
+) -> tuple[int, dict[str, Any]]:
+    """দ্বি-রেপো পরমাণবিক ক্লেইম যাচাই — অন্য এজেন্টের সক্রিয় ক্লেইম থাকলে 409 Conflict।"""
+    peer_repo = resolve_peer_repo(repo)
+    status, issue = api_fn(
+        f"https://api.github.com/repos/{repo}/issues/{issue_number}", "GET", None
+    )
+    if status != 200 or not isinstance(issue, dict):
+        return status, {"error": f"Unable to fetch {repo}#{issue_number}", "detail": issue}
+
+    _, local_comments = api_fn(
+        f"https://api.github.com/repos/{repo}/issues/{issue_number}/comments?per_page=100",
+        "GET",
+        None,
+    )
+    local_claimant = extract_active_claimant(
+        issue, local_comments if isinstance(local_comments, list) else []
+    )
+    if local_claimant and local_claimant != agent_id:
+        return 409, {
+            "conflict": True,
+            "repo": repo,
+            "issue": issue_number,
+            "claimedBy": local_claimant,
+            "message": f"Conflict: {repo}#{issue_number} is already claimed by {local_claimant}.",
+        }
+
+    peer_issues = list_repo_issues(peer_repo, state="open", api_fn=api_fn)
+    peer_issue = find_peer_issue(repo, issue, peer_repo, peer_issues)
+    peer_claimant: str | None = None
+    if peer_issue:
+        peer_num = int(peer_issue["number"])
+        _, peer_comments = api_fn(
+            f"https://api.github.com/repos/{peer_repo}/issues/{peer_num}/comments?per_page=100",
+            "GET",
+            None,
+        )
+        peer_claimant = extract_active_claimant(
+            peer_issue, peer_comments if isinstance(peer_comments, list) else []
+        )
+        if peer_claimant and peer_claimant != agent_id:
+            return 409, {
+                "conflict": True,
+                "repo": peer_repo,
+                "issue": peer_num,
+                "claimedBy": peer_claimant,
+                "message": (
+                    f"Conflict: peer issue {peer_repo}#{peer_num} is already claimed by "
+                    f"{peer_claimant}."
+                ),
+            }
+
+    if apply_claim:
+        claim_body = f"<!-- claim-marker:agent={agent_id} -->\nClaimed atomically by `{agent_id}`."
+        for target_repo, target_obj in [(repo, issue)] + (
+            [(peer_repo, peer_issue)] if peer_issue else []
+        ):
+            t_num = int(target_obj["number"])
+            existing_labels = [
+                lbl
+                for lbl in _extract_label_names(target_obj)
+                if not lbl.startswith("status:")
+            ]
+            existing_labels.append("status:claimed")
+            api_fn(
+                f"https://api.github.com/repos/{target_repo}/issues/{t_num}",
+                "PATCH",
+                {"labels": sorted(set(existing_labels))},
+            )
+            api_fn(
+                f"https://api.github.com/repos/{target_repo}/issues/{t_num}/comments",
+                "POST",
+                {"body": claim_body},
+            )
+
+    return 200, {
+        "conflict": False,
+        "repo": repo,
+        "issue": issue_number,
+        "peerRepo": peer_repo if peer_issue else None,
+        "peerIssue": int(peer_issue["number"]) if peer_issue else None,
+        "claimedBy": agent_id if apply_claim else (local_claimant or peer_claimant),
+    }
+
+
+def search_cross_repo_issues(
+    query: str,
+    repos: list[str] | None = None,
+    api_fn: ApiFn = gh_api_request,
+) -> list[dict[str, Any]]:
+    target_repos = repos or [SSOT_REPO, PUBLIC_REPO]
+    needle = query.strip().lower()
+    results: list[dict[str, Any]] = []
+    for repo in target_repos:
+        for issue in list_repo_issues(repo, state="open", api_fn=api_fn):
+            title = str(issue.get("title") or "")
+            body = str(issue.get("body") or "")
+            if needle and needle not in title.lower() and needle not in body.lower():
+                sim = compute_issue_similarity(query, "", title, body)
+                if sim < 0.35:
+                    continue
+            labels = _extract_label_names(issue)
+            results.append(
+                {
+                    "repo": repo,
+                    "number": int(issue["number"]),
+                    "title": title,
+                    "state": str(issue.get("state") or "open"),
+                    "priority": extract_priority_bucket(title, labels),
+                    "claimedBy": extract_active_claimant(issue, []),
+                    "url": str(issue.get("html_url") or ""),
+                }
+            )
+    return results
+
+
+def _build_mirrored_body(
+    marker: str, source_repo: str, source_num: int, sanitized_core_body: str
+) -> str:
+    header_note = (
+        f"> 🔗 **Cross-Repo Synced Issue** — Peer: `{source_repo}#{source_num}`\n"
+    )
+    if sanitized_core_body.startswith("> 🔗 **Cross-Repo Synced Issue**"):
+        return f"{marker}\n\n{sanitized_core_body}"
+    return f"{marker}\n\n{header_note}\n{sanitized_core_body}".rstrip()
+
+
+def detect_and_flag_duplicates(
+    source_repo: str,
+    source_issue: dict[str, Any],
+    peer_repo: str,
+    peer_issues: list[dict[str, Any]],
+    exclude_peer_num: int | None = None,
+    dry_run: bool = False,
+    api_fn: ApiFn = gh_api_request,
+) -> list[dict[str, Any]]:
+    src_num = int(source_issue["number"])
+    src_title = str(source_issue.get("title") or "")
+    src_body = str(source_issue.get("body") or "")
+    src_labels = _extract_label_names(source_issue)
+    src_prio = extract_priority_bucket(src_title, src_labels)
+
+    matches: list[dict[str, Any]] = []
+    for cand in peer_issues:
+        cand_num = int(cand["number"])
+        if exclude_peer_num is not None and cand_num == exclude_peer_num:
+            continue
+        if str(cand.get("state") or "open") != "open":
+            continue
+        cand_title = str(cand.get("title") or "")
+        cand_body = str(cand.get("body") or "")
+        cand_labels = _extract_label_names(cand)
+        cand_prio = extract_priority_bucket(cand_title, cand_labels)
+        if (
+            src_prio != "UNSPECIFIED"
+            and cand_prio != "UNSPECIFIED"
+            and src_prio != cand_prio
+        ):
+            continue
+        sim = compute_issue_similarity(src_title, src_body, cand_title, cand_body)
+        if sim >= DUPLICATE_SIMILARITY_THRESHOLD:
+            matches.append({"repo": peer_repo, "number": cand_num, "similarity": round(sim, 4)})
+            if not dry_run and DUPLICATE_LABEL not in src_labels:
+                api_fn(
+                    f"https://api.github.com/repos/{source_repo}/issues/{src_num}",
+                    "PATCH",
+                    {"labels": sorted(set(src_labels) | {DUPLICATE_LABEL})},
+                )
+                api_fn(
+                    f"https://api.github.com/repos/{source_repo}/issues/{src_num}/comments",
+                    "POST",
+                    {
+                        "body": (
+                            f"⚠️ সম্ভাব্য ডুপ্লিকেট — `{source_repo}#{src_num}` ↔ "
+                            f"`{peer_repo}#{cand_num}` (similarity `{sim:.2f}`)"
+                        )
+                    },
+                )
+    return matches
+
+
+def sync_single_issue(
+    source_repo: str,
+    issue_number: int,
+    peer_repo: str | None = None,
+    dry_run: bool = False,
+    verify_honest: bool = False,
+    detect_duplicates: bool = True,
+    api_fn: ApiFn = gh_api_request,
+) -> dict[str, Any]:
+    resolved_peer = peer_repo or resolve_peer_repo(source_repo)
+    status, source_issue = api_fn(
+        f"https://api.github.com/repos/{source_repo}/issues/{issue_number}", "GET", None
+    )
+    if status != 200 or not isinstance(source_issue, dict):
+        raise RuntimeError(
+            f"Unable to load source issue {source_repo}#{issue_number} (HTTP {status}): {source_issue}"
+        )
+    if "pull_request" in source_issue:
+        return {"skipped": True, "reason": "pull_request"}
+
+    peer_issues = list_repo_issues(resolved_peer, state="all", api_fn=api_fn)
+    existing_peer = find_peer_issue(source_repo, source_issue, resolved_peer, peer_issues)
+
+    src_title = sanitize_cross_repo_text(str(source_issue.get("title") or "").strip())
+    raw_core_body = strip_sync_marker(str(source_issue.get("body") or ""))
+    sanitized_core_body = sanitize_cross_repo_text(raw_core_body)
+    src_labels = _extract_label_names(source_issue)
+    src_state = str(source_issue.get("state") or "open")
+    src_state_reason = source_issue.get("state_reason")
+
+    action_taken = "noop"
+    if existing_peer is None:
+        if src_state != "open":
+            return {
+                "action": "skipped_closed_unmirrored",
+                "source": f"{source_repo}#{issue_number}",
+            }
+        provisional_labels = compute_desired_labels(
+            src_labels, [], title=src_title, add_mirror_label=True
+        )
+        if dry_run:
+            return {
+                "action": "would_create",
+                "source": f"{source_repo}#{issue_number}",
+                "peer_repo": resolved_peer,
+                "labels": provisional_labels,
+            }
+        placeholder_pair = hashlib.sha256(
+            f"{source_repo.lower()}#{issue_number}".encode("utf-8")
+        ).hexdigest()[:12]
+        initial_marker = format_sync_marker(placeholder_pair, source_repo, issue_number)
+        initial_body = _build_mirrored_body(
+            initial_marker, source_repo, issue_number, sanitized_core_body
+        )
+        c_status, created = api_fn(
+            f"https://api.github.com/repos/{resolved_peer}/issues",
+            "POST",
+            {
+                "title": src_title,
+                "body": initial_body,
+                "labels": provisional_labels,
+            },
+        )
+        if c_status not in (200, 201) or not isinstance(created, dict):
+            raise RuntimeError(
+                f"Failed creating mirror in {resolved_peer} (HTTP {c_status}): {created}"
+            )
+        peer_num = int(created["number"])
+        pair_id = compute_pair_id(source_repo, issue_number, resolved_peer, peer_num)
+        final_peer_marker = format_sync_marker(
+            pair_id, source_repo, issue_number, resolved_peer, peer_num
+        )
+        final_peer_body = _build_mirrored_body(
+            final_peer_marker, source_repo, issue_number, sanitized_core_body
+        )
+        api_fn(
+            f"https://api.github.com/repos/{resolved_peer}/issues/{peer_num}",
+            "PATCH",
+            {"body": final_peer_body},
+        )
+        src_marker = format_sync_marker(
+            pair_id, source_repo, issue_number, resolved_peer, peer_num
+        )
+        updated_src_body = upsert_sync_marker(str(source_issue.get("body") or ""), src_marker)
+        if updated_src_body != str(source_issue.get("body") or ""):
+            api_fn(
+                f"https://api.github.com/repos/{source_repo}/issues/{issue_number}",
+                "PATCH",
+                {"body": updated_src_body},
+            )
+        action_taken = "created"
+    else:
+        peer_num = int(existing_peer["number"])
+        pair_id = compute_pair_id(source_repo, issue_number, resolved_peer, peer_num)
+        peer_existing_labels = _extract_label_names(existing_peer)
+        desired_labels = compute_desired_labels(
+            src_labels, peer_existing_labels, title=src_title, add_mirror_label=True
+        )
+        existing_peer_marker = parse_sync_marker(existing_peer.get("body"))
+        origin_repo = (
+            existing_peer_marker["src_repo"] if existing_peer_marker else source_repo
+        )
+        origin_num = (
+            int(existing_peer_marker["src_num"]) if existing_peer_marker else issue_number
+        )
+        peer_partner_repo = (
+            resolved_peer
+            if origin_repo.lower() == source_repo.lower()
+            else source_repo
+        )
+        peer_partner_num = (
+            peer_num
+            if origin_repo.lower() == source_repo.lower()
+            else issue_number
+        )
+        desired_marker = format_sync_marker(
+            pair_id, origin_repo, origin_num, peer_partner_repo, peer_partner_num
+        )
+
+        # Preserve peer's body layout when only labels/state changed, or update body if content changed
+        peer_current_body = str(existing_peer.get("body") or "")
+        if existing_peer_marker and origin_repo.lower() == resolved_peer.lower():
+            desired_body = upsert_sync_marker(peer_current_body, desired_marker)
+        else:
+            desired_body = _build_mirrored_body(
+                desired_marker, source_repo, issue_number, sanitized_core_body
+            )
+
+        patch_payload: dict[str, Any] = {}
+        if str(existing_peer.get("title") or "").strip() != src_title:
+            patch_payload["title"] = src_title
+        if peer_current_body.strip() != desired_body.strip():
+            patch_payload["body"] = desired_body
+        if sorted(peer_existing_labels) != desired_labels:
+            patch_payload["labels"] = desired_labels
+        if str(existing_peer.get("state") or "open") != src_state:
+            patch_payload["state"] = src_state
+            if src_state_reason:
+                patch_payload["state_reason"] = src_state_reason
+
+        if patch_payload and not dry_run:
+            p_status, patched = api_fn(
+                f"https://api.github.com/repos/{resolved_peer}/issues/{peer_num}",
+                "PATCH",
+                patch_payload,
+            )
+            if p_status != 200:
+                raise RuntimeError(
+                    f"Failed updating peer {resolved_peer}#{peer_num} (HTTP {p_status}): {patched}"
+                )
+            action_taken = "updated"
+        elif patch_payload and dry_run:
+            action_taken = "would_update"
+
+    duplicates: list[dict[str, Any]] = []
+    if detect_duplicates and src_state == "open":
+        duplicates = detect_and_flag_duplicates(
+            source_repo,
+            source_issue,
+            resolved_peer,
+            peer_issues,
+            exclude_peer_num=peer_num,
+            dry_run=dry_run,
+            api_fn=api_fn,
+        )
+
+    if verify_honest and not dry_run:
+        v_status, verified_peer = api_fn(
+            f"https://api.github.com/repos/{resolved_peer}/issues/{peer_num}", "GET", None
+        )
+        if v_status != 200 or not isinstance(verified_peer, dict):
+            raise RuntimeError(
+                f"Fail-honest verification failed: peer {resolved_peer}#{peer_num} unreadable."
+            )
+        verified_marker = parse_sync_marker(verified_peer.get("body"))
+        if not verified_marker or verified_marker["pair"] != pair_id:
+            raise RuntimeError(
+                f"Fail-honest verification failed: {resolved_peer}#{peer_num} missing pair={pair_id}."
+            )
+
+    return {
+        "action": action_taken,
+        "pair_id": pair_id,
+        "source": f"{source_repo}#{issue_number}",
+        "peer": f"{resolved_peer}#{peer_num}",
+        "duplicates": duplicates,
+    }
+
+
+def reconcile_repos(
+    ssot_repo: str = SSOT_REPO,
+    mirror_repo: str = PUBLIC_REPO,
+    limit: int = 50,
+    dry_run: bool = False,
+    api_fn: ApiFn = gh_api_request,
+) -> list[dict[str, Any]]:
+    summary: list[dict[str, Any]] = []
+    for repo, peer in ((ssot_repo, mirror_repo), (mirror_repo, ssot_repo)):
+        open_issues = list_repo_issues(repo, state="open", per_page=limit, api_fn=api_fn)
+        for item in open_issues[:limit]:
+            res = sync_single_issue(
+                source_repo=repo,
+                issue_number=int(item["number"]),
+                peer_repo=peer,
+                dry_run=dry_run,
+                verify_honest=not dry_run,
+                detect_duplicates=True,
+                api_fn=api_fn,
+            )
+            summary.append(res)
+    return summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Real-time cross-repo issue + label sync + multi-agent duplicate guard."
+    )
+    parser.add_argument("--source-repo", default=os.environ.get("GITHUB_REPOSITORY", PUBLIC_REPO))
+    parser.add_argument("--peer-repo", default="")
+    parser.add_argument("--issue-number", type=int, default=0)
+    parser.add_argument("--reconcile", action="store_true")
+    parser.add_argument("--limit", type=int, default=50)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--verify", action="store_true", help="Fail-honest peer verification")
+    parser.add_argument("--search", default="", help="Cross-repo pre-create search query")
+    parser.add_argument("--check-claim", type=int, default=0, help="Check cross-repo claim status")
+    parser.add_argument("--claim", type=int, default=0, help="Atomically claim across both repos")
+    parser.add_argument("--agent-id", default=os.environ.get("AGENT_ID", "arena-agent"))
+    args = parser.parse_args(argv)
+
+    if args.search:
+        matches = search_cross_repo_issues(args.search)
+        print(json.dumps(matches, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.check_claim or args.claim:
+        target_num = args.claim or args.check_claim
+        code, payload = check_or_claim_atomic(
+            args.source_repo,
+            target_num,
+            agent_id=args.agent_id,
+            apply_claim=bool(args.claim),
+        )
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0 if code == 200 else 4
+
+    if args.reconcile:
+        results = reconcile_repos(limit=args.limit, dry_run=args.dry_run)
+        print(json.dumps({"reconciled": len(results), "results": results}, ensure_ascii=False))
+        return 0
+
+    if args.issue_number <= 0:
+        parser.error("Provide --issue-number, --reconcile, --search, or --claim/--check-claim.")
+
+    result = sync_single_issue(
+        source_repo=args.source_repo,
+        issue_number=args.issue_number,
+        peer_repo=args.peer_repo or None,
+        dry_run=args.dry_run,
+        verify_honest=args.verify,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

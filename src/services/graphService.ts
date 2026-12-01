@@ -1,5 +1,6 @@
 import { apiClient } from './apiClient';
 import { env } from '../config/env';
+import { safeStorage } from '../utils/safeStorage';
 
 export interface GraphNode {
   id: string;
@@ -114,11 +115,9 @@ const STUDIO_FALLBACK_GRAPH: GraphData = {
 };
 
 export function loadCustomGraph(): StoredCustomGraph {
-  if (typeof localStorage === 'undefined') {
-    return { graph: { nodes: [], edges: [] }, positions: {} };
-  }
+  
   try {
-    const raw = localStorage.getItem(CUSTOM_GRAPH_STORAGE_KEY);
+    const raw = safeStorage.getItem(CUSTOM_GRAPH_STORAGE_KEY);
     if (!raw) return { graph: { nodes: [], edges: [] }, positions: {} };
     const parsed = JSON.parse(raw) as Partial<StoredCustomGraph>;
     const nodes = Array.isArray(parsed?.graph?.nodes) ? parsed.graph!.nodes : [];
@@ -132,9 +131,9 @@ export function loadCustomGraph(): StoredCustomGraph {
 }
 
 export function saveCustomGraph(graph: GraphData, positions: GraphPositionMap): void {
-  if (typeof localStorage === 'undefined') return;
+  
   try {
-    localStorage.setItem(CUSTOM_GRAPH_STORAGE_KEY, JSON.stringify({ graph, positions }));
+    safeStorage.setItem(CUSTOM_GRAPH_STORAGE_KEY, JSON.stringify({ graph, positions }));
   } catch {
     // Ignore storage quota errors
   }

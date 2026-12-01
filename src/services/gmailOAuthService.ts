@@ -1,6 +1,7 @@
 import type { FirebaseApp } from 'firebase/app';
 import type { Auth, User } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { safeStorage } from '../utils/safeStorage';
 
 export const GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly'] as const;
 
@@ -120,7 +121,7 @@ interface RestoredGmailSession {
 function getWorkspaceAuthHeaders(extra?: Record<string, string>): Record<string, string> {
   const headers: Record<string, string> = { ...(extra || {}) };
   if (typeof window !== 'undefined') {
-    const token = (localStorage.getItem('supremeai_access_token') || '').trim();
+    const token = (safeStorage.getItem('supremeai_access_token') || '').trim();
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }

@@ -85,6 +85,40 @@ export default tseslint.config(
       eqeqeq: ['warn', 'smart'],
       'prefer-const': 'warn',
       'no-var': 'error',
+
+      // বাংলা মন্তব্য: Safari Private Mode ও সীমিত WebView ক্র্যাশ রোধে সরাসরি আনগার্ডেড localStorage নিষিদ্ধ (Issue #309)।
+      'no-restricted-globals': [
+        'error',
+        {
+          name: 'localStorage',
+          message:
+            'Use safeStorage from src/utils/safeStorage.ts instead of direct localStorage (#309).',
+        },
+      ],
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'window',
+          property: 'localStorage',
+          message:
+            'Use safeStorage from src/utils/safeStorage.ts instead of window.localStorage (#309).',
+        },
+        {
+          object: 'globalThis',
+          property: 'localStorage',
+          message:
+            'Use safeStorage from src/utils/safeStorage.ts instead of globalThis.localStorage (#309).',
+        },
+      ],
+    },
+  },
+
+  // Canonical safeStorage wrapper + tests may access native localStorage directly
+  {
+    files: ['src/utils/safeStorage.ts'],
+    rules: {
+      'no-restricted-globals': 'off',
+      'no-restricted-properties': 'off',
     },
   },
 
@@ -94,6 +128,8 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-unused-vars': 'off',
+      'no-restricted-globals': 'off',
+      'no-restricted-properties': 'off',
     },
   }
 );

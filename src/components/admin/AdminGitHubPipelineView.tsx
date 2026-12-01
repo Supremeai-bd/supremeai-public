@@ -59,15 +59,16 @@ import {
   type GitHubRunErrorLogsResponse,
   type GitHubWorkflowRun,
 } from '../../utils/githubPipelineMetrics';
+import { safeStorage } from '../../utils/safeStorage';
 
 const DURATION_THRESHOLD_STORAGE_KEY = 'supremeai_gh_duration_threshold_ms';
 
 function loadStoredDurationThreshold(): number {
   try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = Number(localStorage.getItem(DURATION_THRESHOLD_STORAGE_KEY));
+    
+      const raw = Number(safeStorage.getItem(DURATION_THRESHOLD_STORAGE_KEY));
       if (Number.isFinite(raw) && raw > 0) return raw;
-    }
+    
   } catch {
     // Ignore storage access errors in privacy/sandboxed browsers
   }
@@ -339,9 +340,9 @@ export const AdminGitHubPipelineView: React.FC = () => {
     setAlertAcknowledged(false);
     lastAlertedKeyRef.current = null;
     try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(DURATION_THRESHOLD_STORAGE_KEY, String(nextMs));
-      }
+      
+        safeStorage.setItem(DURATION_THRESHOLD_STORAGE_KEY, String(nextMs));
+      
     } catch {
       // Ignore storage persistence errors
     }

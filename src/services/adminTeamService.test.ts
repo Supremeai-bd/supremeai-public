@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { adminTeamService } from '../../src/services/adminTeamService';
-import { apiClient } from '../../src/services/apiClient';
+import { adminTeamService } from './adminTeamService';
+import { apiClient } from './apiClient';
 
 describe('adminTeamService W7 Edge Gateway client', () => {
   afterEach(() => {

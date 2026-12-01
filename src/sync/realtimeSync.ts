@@ -14,6 +14,7 @@ import type {
   SurfaceTone,
   ThemeMode,
 } from '../stores/useThemeStore';
+import { safeStorage } from '../utils/safeStorage';
 
 /** বাংলা মন্তব্য: সব সারফেস (Web, Desktop, Mobile Android/iOS, এবং VS Code Extension) জুড়ে অভিন্ন লাইভ সিঙ্ক ইঞ্জিন */
 export type SyncPlatform = 'web' | 'desktop' | 'android' | 'ios' | 'vsix';
@@ -134,10 +135,10 @@ export function getSyncPlatform(): SyncPlatform {
 
 export function getSyncDeviceId(): string {
   try {
-    const existing = localStorage.getItem(SYNC_DEVICE_ID_KEY);
+    const existing = safeStorage.getItem(SYNC_DEVICE_ID_KEY);
     if (existing) return existing;
     const generated = `dev-${getSyncPlatform()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    localStorage.setItem(SYNC_DEVICE_ID_KEY, generated);
+    safeStorage.setItem(SYNC_DEVICE_ID_KEY, generated);
     return generated;
   } catch {
     return `dev-${getSyncPlatform()}-ephemeral`;
@@ -146,7 +147,7 @@ export function getSyncDeviceId(): string {
 
 export function loadSyncEnabled(): boolean {
   try {
-    const raw = localStorage.getItem(SYNC_ENABLED_KEY);
+    const raw = safeStorage.getItem(SYNC_ENABLED_KEY);
     return raw === null ? true : raw === 'true';
   } catch {
     return true;
@@ -155,7 +156,7 @@ export function loadSyncEnabled(): boolean {
 
 export function saveSyncEnabled(enabled: boolean): void {
   try {
-    localStorage.setItem(SYNC_ENABLED_KEY, enabled ? 'true' : 'false');
+    safeStorage.setItem(SYNC_ENABLED_KEY, enabled ? 'true' : 'false');
   } catch {
     // Ignore storage errors
   }
@@ -163,7 +164,7 @@ export function saveSyncEnabled(enabled: boolean): void {
 
 export function loadLastSyncedAt(): number {
   try {
-    const raw = localStorage.getItem(SYNC_LAST_AT_KEY);
+    const raw = safeStorage.getItem(SYNC_LAST_AT_KEY);
     if (!raw) return 0;
     const parsed = Number(raw);
     return Number.isFinite(parsed) ? parsed : 0;
@@ -174,26 +175,27 @@ export function loadLastSyncedAt(): number {
 
 function recordLastSyncedAt(ts: number): void {
   try {
-    localStorage.setItem(SYNC_LAST_AT_KEY, String(ts));
+    safeStorage.setItem(SYNC_LAST_AT_KEY, String(ts));
   } catch {
     // Ignore
   }
 }
 
-function getAuthToken(): string | null {
-  try {
-    const tok =
-      localStorage.getItem('supremeai_access_token') ||
-      localStorage.getItem('supremeai_api_key') ||
-      '';
-    const clean = tok.trim();
-    if (!clean || clean.startsWith('tok_guest_') || clean.startsWith('sk-supreme-guest')) {
-      return null;
-    }
-    return clean;
-  } catch {
+export function getSyncAuthToken(): string | null {
+  // বাংলা মন্তব্য: গেস্ট টোকেন বাদ দিয়ে শুধুমাত্র যাচাইকৃত ইউজার সিঙ্ক টোকেন প্রদান করে
+  const tok =
+    safeStorage.getItem('supremeai_access_token') ||
+    safeStorage.getItem('supremeai_api_key') ||
+    '';
+  const clean = tok.trim();
+  if (!clean || clean.startsWith('tok_guest_') || clean.startsWith('sk-supreme-guest')) {
     return null;
   }
+  return clean;
+}
+
+function getAuthToken(): string | null {
+  return getSyncAuthToken();
 }
 
 export function getSyncBaseCandidates(): string[] {
@@ -378,7 +380,7 @@ export class RealtimeSyncClient {
     }
 
     try {
-      localStorage.setItem(SYNC_STORAGE_EVENT_KEY, JSON.stringify(envelope));
+      safeStorage.setItem(SYNC_STORAGE_EVENT_KEY, JSON.stringify(envelope));
     } catch {
       // Ignore storage quota errors
     }
