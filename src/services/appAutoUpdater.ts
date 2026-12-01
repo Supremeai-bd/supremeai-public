@@ -32,7 +32,8 @@ export interface PendingUpdateRecord {
   fileName: string;
   url: string;
   stagedAt: string;
-  sha256?: string;
+  sha256: string;
+  signature: string;
 }
 
 export interface StagedUpdateInfo {
@@ -42,7 +43,51 @@ export interface StagedUpdateInfo {
   sizeBytes: number;
   alreadyCached: boolean;
   pendingOnNextStartup: boolean;
-  sha256?: string;
+  sha256: string;
+}
+
+// বাংলা মন্তব্য: কেবল অফিসিয়াল GitHub Release asset পাথ, ৬৪-ক্যারেক্টার SHA-256 এবং Ed25519 সিগনেচার অনুমোদন (fail-closed, Issue #303)।
+export function isAllowedReleaseAssetUrl(rawUrl: string): boolean {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || /\s/.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.username ||
+      parsed.password ||
+      parsed.port ||
+      parsed.search ||
+      parsed.hash ||
+      parsed.hostname !== 'github.com'
+    ) {
+      return false;
+    }
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    if (parts.length !== 6) return false;
+    const [owner, repo, releasesKw, downloadKw, tag, asset] = parts;
+    if (
+      owner !== 'Supremeai-bd' ||
+      (repo !== 'supremeai-public' && repo !== 'supremeai') ||
+      releasesKw !== 'releases' ||
+      downloadKw !== 'download' ||
+      !tag ||
+      tag.includes('..') ||
+      !asset ||
+      asset.length > 160 ||
+      asset.includes('..') ||
+      !/^[A-Za-z0-9._-]+$/.test(asset)
+    ) {
+      return false;
+    }
+    return /\.(?:exe|msi|apk)$/i.test(asset);
+  } catch {
+    return false;
+  }
+}
+
+export function isValidSha256Hex(raw: unknown): raw is string {
+  return typeof raw === 'string' && /^[0-9a-f]{64}$/i.test(raw.trim());
 }
 
 export interface ApplyUpdateResult {
@@ -210,7 +255,14 @@ export async function syncPendingUpdateOnStartup(): Promise<AutoUpdateState> {
         invoke<PendingUpdateRecord | null>('get_pending_update'),
       ]);
       const currentVersion = info?.version || CLIENT_VERSION_INFO.version;
-      if (pending && compareSemver(pending.version, currentVersion) > 0) {
+      if (
+        pending &&
+        compareSemver(pending.version, currentVersion) > 0 &&
+        isAllowedReleaseAssetUrl(pending.url) &&
+        isValidSha256Hex(pending.sha256) &&
+        typeof pending.signature === 'string' &&
+        pending.signature.trim().length > 0
+      ) {
         return setState({
           status: 'ready',
           currentVersion,
@@ -326,6 +378,19 @@ export async function checkAndStageBackgroundUpdate(force = false): Promise<Auto
       }
 
       if (runtimeTarget === 'desktop' && isWindowsNative && manifest.windowsExeUrl) {
+        // বাংলা মন্তব্য: ডাউনলোড ও স্টেজিংয়ের পূর্বে URL allowlist, SHA-256 চেকসাম এবং Ed25519 সিগনেচার বাধ্যতামূলকভাবে যাচাই (fail-closed, Issue #303)।
+        const expectedSha256 = manifest.checksums?.windowsExeSha256?.trim() || '';
+        const expectedSignature = manifest.signatures?.windowsExeSignature?.trim() || '';
+        if (!isAllowedReleaseAssetUrl(manifest.windowsExeUrl)) {
+          throw new Error('Blocked update: Windows installer URL is outside official GitHub Release assets.');
+        }
+        if (!isValidSha256Hex(expectedSha256)) {
+          throw new Error('Blocked update: missing or invalid SHA-256 checksum for Windows installer.');
+        }
+        if (!expectedSignature) {
+          throw new Error('Blocked update: missing Ed25519 cryptographic signature for Windows installer.');
+        }
+
         setState({
           status: 'staging',
           latestVersion: resolvedVersion,
@@ -345,7 +410,8 @@ export async function checkAndStageBackgroundUpdate(force = false): Promise<Auto
           fileName,
           version: resolvedVersion,
           tag: resolvedTag,
-          expectedSha256: manifest.checksums?.windowsExeSha256 || null,
+          expectedSha256,
+          expectedSignature,
         });
 
         return setState({
@@ -366,6 +432,18 @@ export async function checkAndStageBackgroundUpdate(force = false): Promise<Auto
       if (runtimeTarget === 'android' || isAndroidNative) {
         const apkUrl = manifest.androidApkUrl;
         if (isTauri() && apkUrl) {
+          const expectedSha256 = manifest.checksums?.androidApkSha256?.trim() || '';
+          const expectedSignature = manifest.signatures?.androidApkSignature?.trim() || '';
+          if (!isAllowedReleaseAssetUrl(apkUrl)) {
+            throw new Error('Blocked update: Android APK URL is outside official GitHub Release assets.');
+          }
+          if (!isValidSha256Hex(expectedSha256)) {
+            throw new Error('Blocked update: missing or invalid SHA-256 checksum for Android APK.');
+          }
+          if (!expectedSignature) {
+            throw new Error('Blocked update: missing Ed25519 cryptographic signature for Android APK.');
+          }
+
           setState({
             status: 'staging',
             latestVersion: resolvedVersion,
@@ -383,7 +461,8 @@ export async function checkAndStageBackgroundUpdate(force = false): Promise<Auto
             fileName,
             version: resolvedVersion,
             tag: resolvedTag,
-            expectedSha256: manifest.checksums?.androidApkSha256 || null,
+            expectedSha256,
+            expectedSignature,
           });
 
           return setState({

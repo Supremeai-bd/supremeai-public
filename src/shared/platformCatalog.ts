@@ -14,6 +14,7 @@ import type {
   RolePersona,
   WorkbenchThinkingLevel,
 } from '../types';
+import { toChatLanguage } from '../utils/appLanguage';
 
 export type CanonicalModelId =
   | 'supreme-spark'
@@ -194,7 +195,7 @@ export const DEFAULT_SYNCED_FEATURE_OPTIONS: SyncedFeatureOptions = {
   autoModelRouting: Boolean(syncContract.defaultFeatureOptions.autoModelRouting),
   activeRoleId: syncContract.defaultFeatureOptions.activeRoleId || DEFAULT_ROLE_ID,
   customInstruction: syncContract.defaultFeatureOptions.customInstruction || '',
-  language: syncContract.defaultFeatureOptions.language === 'bn' ? 'bn' : 'en',
+  language: toChatLanguage(syncContract.defaultFeatureOptions.language),
   themeMode:
     syncContract.defaultFeatureOptions.themeMode === 'dark' ||
     syncContract.defaultFeatureOptions.themeMode === 'light'

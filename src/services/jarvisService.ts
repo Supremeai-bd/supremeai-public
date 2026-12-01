@@ -1,5 +1,6 @@
 import type { AppLanguage } from '../types';
 import { resolveApiUrl } from '../config/env';
+import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { ttsService } from './ttsService';
 import { logger } from '../utils/logger';
 
@@ -78,8 +79,8 @@ export function narrationForEvent(
   event: JarvisNarrationEvent,
   options: NarrationOptions = {}
 ): string {
-  const language = options.language === 'bn' ? 'bn' : 'en';
-  const bn = language === 'bn';
+  // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডের ক্ষেত্রেও বাংলা জার্ভিস ন্যারেশন নিশ্চিত করা হচ্ছে (Issue #307)।
+  const bn = isBanglaAppLanguage(options.language);
 
   switch (event) {
     case 'task_accepted':

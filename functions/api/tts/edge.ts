@@ -12,15 +12,28 @@ import {
   resolveEdgeTtsClientConfig,
 } from '../../../src/shared/edgeTtsConfig';
 import {
+  createSlidingWindowRateLimiter,
+  extractClientIp,
+} from '../../../src/shared/requestGuard';
+import {
   TTS_INTL_VOICES,
   googleTlForLocale,
   normalizeTtsLanguage,
 } from '../../../src/shared/ttsLanguages';
+import {
+  applyCorsHeaders,
+  guardEdgePostMethod,
+  isAllowedEdgeOrigin,
+  jsonEdgeResponse,
+  type PagesContext,
+} from '../../_lib/edgeHelpers';
 
-interface PagesContext {
-  request: Request;
-  env?: Record<string, string | undefined>;
-}
+// বাংলা মন্তব্য: ওপেন প্রক্সি ও কোটা অপব্যবহার রোধে প্রতি ক্লায়েন্ট IP-তে মিনিটে সর্বোচ্চ ৩০টি TTS রিকোয়েস্ট অনুমোদিত (Issue #306)।
+const edgeTtsRateLimit = createSlidingWindowRateLimiter({
+  maxEvents: 30,
+  windowMs: 60_000,
+  maxTrackedKeys: 4000,
+});
 
 interface TtsAudioChunk {
   audioBase64: string;
@@ -139,16 +152,6 @@ function concatBytes(chunks: Uint8Array[]): Uint8Array {
 
 function escapeXml(input: string): string {
   return input.replace(/[&<>"']/g, (ch) => XML_ENTITY_TABLE[ch] ?? ch);
-}
-
-function applyCorsHeaders(headers: Headers, requestOrigin: string): void {
-  headers.set('Access-Control-Allow-Origin', requestOrigin || '*');
-  headers.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  headers.set(
-    'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, X-SupremeAI-Key, Accept'
-  );
-  headers.set('Vary', 'Origin');
 }
 
 async function computeSecMsGec(trustedToken: string): Promise<string> {
@@ -350,18 +353,38 @@ async function synthesizeViaUnifiedMp3(
 }
 
 export async function onRequest(context: PagesContext): Promise<Response> {
-  const { request } = context;
-  const requestOrigin = request.headers.get('Origin') || '*';
-  const headers = new Headers({ 'Content-Type': 'application/json' });
-  applyCorsHeaders(headers, requestOrigin);
-
-  if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers });
+  const { request, env = {} } = context;
+  // বাংলা মন্তব্য: ওয়াইল্ডকার্ড CORS সরিয়ে অনুমোদিত অরিজিন-গার্ড ও স্লাইডিং-উইন্ডো রেট-লিমিট প্রয়োগ (Issue #306)।
+  const originHeader = request.headers.get('Origin');
+  if (originHeader && !isAllowedEdgeOrigin(originHeader, new URL(request.url).origin, env)) {
+    return jsonEdgeResponse(
+      { error: 'Origin is not permitted for Edge TTS synthesis.' },
+      403,
+      request,
+      undefined,
+      env
+    );
   }
 
-  if (request.method !== 'POST') {
-    return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405, headers });
+  const methodBlocked = guardEdgePostMethod(request, env);
+  if (methodBlocked) return methodBlocked;
+
+  const limit = edgeTtsRateLimit(extractClientIp(request.headers));
+  if (!limit.allowed) {
+    return jsonEdgeResponse(
+      {
+        error: 'Edge TTS rate limit reached. Please wait before retrying.',
+        retryAfterSec: limit.retryAfterSec,
+      },
+      429,
+      request,
+      { 'Retry-After': String(limit.retryAfterSec) },
+      env
+    );
   }
+
+  const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8' });
+  applyCorsHeaders(headers, originHeader, new URL(request.url).origin, env);
 
   try {
     const body = (await request.json().catch(() => ({}))) as {

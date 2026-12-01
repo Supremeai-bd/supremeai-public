@@ -20,6 +20,7 @@ import {
 } from '../utils/speechUtils';
 import { schedulePreferencesPatch } from './userPreferencesSyncBus';
 import { TTS_INTL_VOICES, normalizeTtsLanguage, sampleTtsPhrase } from '../shared/ttsLanguages';
+import { isBanglaAppLanguage } from '../utils/appLanguage';
 
 export type TtsLocale = 'en-US' | 'bn-BD' | 'bn-IN' | (string & {});
 
@@ -87,7 +88,8 @@ export function resolveLocaleForLanguage(
   language: AppLanguage,
   banglaAccent: BanglaAccentId = DEFAULT_BANGLA_ACCENT
 ): TtsLocale {
-  if (language === 'bn') {
+  // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট (bn-raj, bn-ctg…) সরাসরি কল করলেও বাংলা লোকেল রিটার্ন করবে (Issue #305)।
+  if (isBanglaAppLanguage(language)) {
     return normalizeBanglaAccent(banglaAccent) === 'bn-in' ? 'bn-IN' : 'bn-BD';
   }
   const intl = TTS_INTL_VOICES[normalizeTtsLanguage(language)];
@@ -109,14 +111,25 @@ function buildResolvedConfig(params: {
 
   const bengaliResolved = resolveEdgeNeuralVoice('বাংলা', voicePersona, 'bn', banglaAccent);
   const englishResolved = resolveEdgeNeuralVoice('Hello', voicePersona, 'en', banglaAccent);
-  const edgeVoice = language === 'bn' ? bengaliResolved.voice : englishResolved.voice;
+  // বাংলা মন্তব্য: আন্তর্জাতিক ভাষা (hi, ar, es…) ইংরেজি ভয়েসে ফলব্যাক না হয়ে নিজস্ব Edge Neural ভয়েস পাবে (Issue #305)।
+  const activeResolved = isBanglaAppLanguage(language)
+    ? bengaliResolved
+    : language === 'en'
+      ? englishResolved
+      : resolveEdgeNeuralVoice(
+          sampleTtsPhrase(language, banglaAccent),
+          voicePersona,
+          language,
+          banglaAccent
+        );
+  const edgeVoice = activeResolved.voice;
 
   return {
     language,
     locale,
     voicePersona,
     pitch,
-    rate: language === 'bn' ? 0.98 : 1.02,
+    rate: locale === 'en-US' ? 1.02 : 0.98,
     banglaAccent,
     edgeVoice,
     bengaliEdgeVoice: bengaliResolved.voice,

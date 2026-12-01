@@ -1,16 +1,14 @@
 #!/usr/bin/env node
 /**
- * i18n অখণ্ডতা গার্ড — root-fix.
+ * i18n অখণ্ডতা গার্ড — root-fix (Issue #307).
  *
- * বাংলা মন্তব্য: `src/locales/en.ts`-এর হেডার-কমেন্ট বহুদিন দাবি করত
- * "hardcoded JSX copy is caught by scripts/check-i18n.mjs" — অথচ ফাইলটি রিপোতেই ছিল না।
- * এখন দাবিটি সত্য। দুই যাচাই:
- *
+ * বাংলা মন্তব্য: দুই স্তরের কঠোর CI এনফোর্সমেন্ট:
  *  (১) EN_DICT বনাম BN_DICT কী-প্যারিটি — মিসম্যাচ হলে exit 1 (CI লাল)।
- *  (২) src/components/**-এ হার্ডকোড raw `lang === 'bn'` স্ক্যান — ডায়ালেক্ট-কোড
- *      (bn-raj/bn-ctg/…) বাংলা-শাখায় না পড়ে ইংরেজি-ফলব্যাকে চলে যাওয়া বাগ-ক্লাস
- *      শনাক্ত করে (root-fix: সব বাংলা-শাখা এখন শেয়ার্ড `isBanglaAppLanguage()`
- *      হেল্পার দিয়ে চলে)। এটি রিপোর্ট-অনলি; STRICT_I18N=1 এনভায়রনমেন্টে ফেইল করায়।
+ *  (২) পুরো `src/**` জুড়ে হার্ডকোড raw `=== 'bn'` / `!== 'bn'` স্ক্যান — ডায়ালেক্ট কোড
+ *      (bn-raj/bn-ctg/bn-syl/bn-nkh) বাংলা-শাখায় না পড়ে ইংরেজি ফলব্যাকে চলে যাওয়া
+ *      বাগ-ক্লাস শনাক্ত করে এবং ডিফল্টভাবে হার্ড-ফেইল (`exit 1`) করে।
+ *      কেবল ৩টি ক্যানোনিকাল লিফ ভাষা-রেজিস্ট্রি মডিউল (`appLanguage.ts`, `ttsLanguages.ts`,
+ *      `languageVoiceOptions.ts`) ভিত্তি `'bn'` কোড সংজ্ঞায়িত করার জন্য অনুমোদিত।
  *
  * চালানো: `node scripts/check-i18n.mjs` (lint:structure-এর অংশ হিসেবে স্বয়ংক্রিয়)
  */
@@ -51,7 +49,13 @@ if (missingInBn.length || missingInEn.length) {
 }
 console.log(`[check-i18n] ✅ কী-প্যারিটি OK — en ${en.size} = bn ${bn.size}`);
 
-/** হার্ডকোড raw `lang === 'bn'` স্ক্যান — ডায়ালেক্ট-ফলব্যাক বাগ-ক্লাস শনাক্তকারী। */
+// বাংলা মন্তব্য: কেবল এই ৩টি লিফ রেজিস্ট্রি ফাইলে ভিত্তি কোড 'bn' সংজ্ঞায়িত হতে পারে।
+const CANONICAL_LEAF_REGISTRY_FILES = new Set([
+  'src/utils/appLanguage.ts',
+  'src/shared/ttsLanguages.ts',
+  'src/config/languageVoiceOptions.ts',
+]);
+
 const offenders = [];
 function walk(dir) {
   for (const name of readdirSync(dir)) {
@@ -59,28 +63,43 @@ function walk(dir) {
     const st = statSync(p);
     if (st.isDirectory()) {
       walk(p);
-    } else if (/\.(tsx|ts)$/.test(name) && !/\.test\.tsx?$/.test(name)) {
-      const lines = readFileSync(p, 'utf8').split('\n');
-      lines.forEach((line, i) => {
-        if (
-          /\blang\b\s*===\s*'bn'/.test(line) &&
-          !/isBanglaAppLanguage|startsWith\('bn'\)/.test(line)
-        ) {
-          offenders.push(`${relative(root, p)}:${i + 1}: ${line.trim().slice(0, 120)}`);
-        }
-      });
+      continue;
     }
+    if (!/\.(tsx|ts)$/.test(name) || /\.(test|spec)\.tsx?$/.test(name)) {
+      continue;
+    }
+    const relPath = relative(root, p).replace(/\\/g, '/');
+    if (CANONICAL_LEAF_REGISTRY_FILES.has(relPath)) {
+      continue;
+    }
+    const lines = readFileSync(p, 'utf8').split('\n');
+    lines.forEach((line, i) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) {
+        return;
+      }
+      const codePart = line.replace(/\/\/.*$/, '');
+      if (
+        /(?:===|!==)\s*['"]bn['"]/.test(codePart) &&
+        !/isBanglaAppLanguage|isBanglaLanguage|startsWith\(['"]bn['"]\)/.test(codePart)
+      ) {
+        offenders.push(`${relPath}:${i + 1}: ${trimmed.slice(0, 120)}`);
+      }
+    });
   }
 }
-walk(join(root, 'src', 'components'));
+walk(join(root, 'src'));
 
+const strictEnforcement = process.env.STRICT_I18N !== '0';
 if (offenders.length) {
-  console.warn(
-    `[check-i18n] ⚠️ সম্ভাব্য ডায়ালেক্ট-বাগ — raw "lang === 'bn'" (${offenders.length} সাইট):`
+  console.error(
+    `[check-i18n] ❌ ডায়ালেক্ট-বাগ শনাক্ত — raw "=== 'bn' / !== 'bn'" (${offenders.length} সাইট):`
   );
-  for (const o of offenders) console.warn(`  ${o}`);
-  console.warn('  → ফিক্স: `isBanglaAppLanguage(lang)` (src/utils/appLanguage) ব্যবহার করুন');
-  if (process.env.STRICT_I18N === '1') process.exit(1);
+  for (const o of offenders) console.error(`  ${o}`);
+  console.error(
+    '  → ফিক্স: `isBanglaAppLanguage(lang)` অথবা `toChatLanguage(lang)` (src/utils/appLanguage) ব্যবহার করুন'
+  );
+  if (strictEnforcement) process.exit(1);
 } else {
-  console.log("[check-i18n] ✅ হার্ডকোড স্ক্যান ক্লিন — components-এ কোনো raw `lang === 'bn'` নেই");
+  console.log("[check-i18n] ✅ হার্ডকোড স্ক্যান ক্লিন — পুরো src/-এ কোনো raw `=== 'bn'` নেই");
 }

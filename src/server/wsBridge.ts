@@ -323,7 +323,7 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
             ? 'Keep your vocal tone bright and crisp.'
             : '';
       const langDirective =
-        preferredLang === 'bn'
+        isBanglaAppLanguage(preferredLang)
           ? `Default spoken language: Bengali (বাংলা). Speak warmly and clearly in natural Bengali unless the user speaks or asks in another language. ${accentStyleDirective} ${pitchDirective} When reading or mixing Bengali (বাংলা) and English terms, pronounce EVERY Bengali word and EVERY English word audibly—never skip, silence, or drop the Bengali portion.`
           : `You are fluent in both English and Bengali (বাংলা). Default to English unless the user speaks or writes in Bengali or Romanized Bengali (Banglish), in which case respond in warm, natural Bengali (বাংলা). ${accentStyleDirective} ${pitchDirective} When speaking or reading mixed English and Bengali (বাংলা), pronounce BOTH English and Bengali portions clearly and audibly—never skip or drop Bengali words.`;
       // বাংলা মন্তব্য (root-fix): ডায়ালেক্ট সিলেক্ট থাকলে ভয়েস-ডেলিভারি নির্দেশও যুক্ত —

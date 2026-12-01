@@ -1,4 +1,5 @@
-import type { ChatAttachment } from '../types';
+import type { AppLanguage, ChatAttachment } from '../types';
+import { isBanglaAppLanguage } from './appLanguage';
 import { isImageAttachment } from './imageAttachmentUtils';
 
 export interface OcrProgressUpdate {
@@ -34,12 +35,13 @@ export function normalizeExtractedOcrText(raw: string): string {
 export function buildOcrExplanationPrompt(
   ocrText: string,
   originalUserQuestion?: string,
-  preferredLanguage: 'en' | 'bn' = 'en'
+  preferredLanguage: AppLanguage = 'en'
 ): string {
   const cleanOcr = normalizeExtractedOcrText(ocrText);
   const cleanQuestion = String(originalUserQuestion || '').trim();
 
-  if (preferredLanguage === 'bn') {
+  // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডগুলোতেও বাংলা OCR প্রম্পট ব্যবহার (Issue #307)।
+  if (isBanglaAppLanguage(preferredLanguage)) {
     return [
       '[ব্রাউজার OCR টেক্সট — দৃশ্যমান ছবি নয়, কেবল ছবি থেকে পড়া লেখা]',
       cleanQuestion

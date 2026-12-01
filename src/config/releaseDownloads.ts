@@ -39,6 +39,12 @@ export interface ReleaseManifest {
     androidArmv7ApkSha256?: string;
     vscodeVsixSha256?: string;
   };
+  signatures?: {
+    windowsExeSignature?: string;
+    windowsMsiSignature?: string;
+    androidApkSignature?: string;
+    androidArmv7ApkSignature?: string;
+  };
   provenance: 'live-github' | 'manifest' | 'fallback';
   assets: ReleaseAssetEntry[];
 }
@@ -164,10 +170,11 @@ export function normalizeRemoteReleaseManifest(
     releasePageUrl?: string;
     webUrl?: string;
     checksums?: Record<string, string | undefined>;
+    signatures?: Record<string, string | undefined>;
   };
   const platforms = (
     mf.platforms && typeof mf.platforms === 'object' ? mf.platforms : {}
-  ) as Record<string, { url?: string; sha256?: string } | undefined>;
+  ) as Record<string, { url?: string; sha256?: string; signature?: string } | undefined>;
 
   const windowsExeUrl = String(
     downloads.windowsExeUrl || platforms['windows-x86_64']?.url || rollingUrls.windowsExeUrl
@@ -231,6 +238,36 @@ export function normalizeRemoteReleaseManifest(
         : undefined),
   };
 
+  // বাংলা মন্তব্য: ডাউনলোড বাইনারি যাচাইয়ের জন্য Ed25519 (Minisign) রিলিজ সিগনেচার নরমালাইজেশন (Issue #303)।
+  const signatures = {
+    windowsExeSignature:
+      (typeof downloads.signatures?.windowsExeSignature === 'string' &&
+        downloads.signatures.windowsExeSignature) ||
+      (typeof platforms['windows-x86_64']?.signature === 'string'
+        ? platforms['windows-x86_64'].signature
+        : undefined),
+    windowsMsiSignature:
+      (typeof downloads.signatures?.windowsMsiSignature === 'string' &&
+        downloads.signatures.windowsMsiSignature) ||
+      (typeof platforms['windows-msi']?.signature === 'string'
+        ? platforms['windows-msi'].signature
+        : undefined),
+    androidApkSignature:
+      (typeof downloads.signatures?.androidApkSignature === 'string' &&
+        downloads.signatures.androidApkSignature) ||
+      (typeof platforms['android-arm64']?.signature === 'string'
+        ? platforms['android-arm64'].signature
+        : typeof platforms['android-apk']?.signature === 'string'
+          ? platforms['android-apk'].signature
+          : undefined),
+    androidArmv7ApkSignature:
+      (typeof downloads.signatures?.androidArmv7ApkSignature === 'string' &&
+        downloads.signatures.androidArmv7ApkSignature) ||
+      (typeof platforms['android-armv7']?.signature === 'string'
+        ? platforms['android-armv7'].signature
+        : undefined),
+  };
+
   return {
     version,
     tag,
@@ -244,6 +281,7 @@ export function normalizeRemoteReleaseManifest(
     ...(androidArmv7ApkUrl ? { androidArmv7ApkUrl } : {}),
     vscodeVsixUrl,
     checksums,
+    signatures,
     provenance: 'manifest',
     assets: [
       {
