@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { resolveServerBackendOrigin } from '../config/endpoints';
 import {
   ADMIN_SESSION_TTL_MS,
   parseCookieHeader,
@@ -548,8 +549,7 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
     }
 
     if (!rawToken.startsWith('tok_') && !rawToken.startsWith('mock_tok_')) {
-      const remoteGatewayUrl =
-        process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com';
+      const remoteGatewayUrl = resolveServerBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/me`, {
           method: 'GET',

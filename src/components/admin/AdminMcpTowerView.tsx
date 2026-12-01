@@ -28,6 +28,7 @@ import TowerIllustration from './TowerIllustration';
 import { useI18n } from '../../utils/i18n';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
+import { EXTERNAL_URLS } from '../../config/externalUrls';
 import { guardAdminAction } from '../../utils/adminGuard';
 import { ADMIN_SUBVIEW_EVENT, consumeAdminSubView } from '../../config/adminSections';
 
@@ -245,7 +246,7 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Real-time microservice orchestration, live MCP JSON-RPC tool caller (
                   <span className="font-mono text-slate-700 dark:text-slate-300">
-                    supremeai-mcp-tower-live.onrender.com/mcp
+                    {EXTERNAL_URLS.mcpTowerUrl.replace(/^https?:\/\//, '')}
                   </span>
                   ), and daemon reboot controls for{' '}
                   <span className="font-mono text-slate-700 dark:text-slate-300">

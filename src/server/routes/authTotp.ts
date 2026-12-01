@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import QRCode from 'qrcode';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { resolveServerBackendOrigin } from '../../config/endpoints';
 import { buildOtpAuthUri, generateTotpSecret, verifyTotpToken } from '../totp';
 import { parseCookieHeader } from '../../shared/serverSecurity';
 import { parseBody, totpConfirmSchema, verify2faSchema } from '../validation';
@@ -161,8 +162,7 @@ export function registerAuthTotpRoutes(app: Express, ctx: AuthTotpContext): void
     }
 
     if (bearer && !bearer.startsWith('tok_') && !bearer.startsWith('mock_tok_')) {
-      const remoteGatewayUrl =
-        process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com';
+      const remoteGatewayUrl = resolveServerBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/me`, {
           method: 'GET',

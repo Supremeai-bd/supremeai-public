@@ -1,0 +1,26 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "security-csp-hygiene-coverage",
+  "topic": "Per-build Web CSP cryptographic nonces with local Sucrase preview transpilation, endpoint centralization, and path-scoped coverage ratchets",
+  "insight": "Replacing runtime @babel/standalone CDN + eval/new Function inside WorkspacePreviewTab and WorkspaceSandboxTab with host-side Sucrase AST compilation eliminates unsafe-eval across the entire web surface, allowing Cloudflare Pages _headers and dist/index.html to share a single per-build 128-bit cryptographic nonce identical to Tauri Desktop.",
+  "pitfalls": [
+    "Avoid putting the literal string Content-Security-Policy inside # comment lines of public/_headers because tests that match the first line containing Content-Security-Policy will match the comment instead of the header directive.",
+    "Avoid regex-based <script> tag rewrites that trigger CodeQL js/bad-tag-filter alerts; use deterministic character-index tag scanning shared between vite.config.ts and src/utils/cspPreviewCompiler.ts.",
+    "esbuild.pure strips direct console.log(...) calls, while build-only define console.log -> console.debug also eliminates property-reference occurrences (such as xterm fallback loggers) from production dist/assets/*.js."
+  ],
+  "reusable_pattern": "Centralize runtime and server origins in src/config/endpoints.ts, compile user JSX/TSX/TS previews on the host with transpileForPreview() before setting iframe srcdoc, and enforce per-directory Vitest V8 thresholds on high-risk server/edge/shared/api globs alongside strictly monotonic global ratchets.",
+  "touched_files": [
+    "public/_headers",
+    "index.html",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "src/utils/cspPreviewCompiler.ts",
+    "src/utils/logger.ts",
+    "src/config/endpoints.ts",
+    "src/components/workspace/WorkspacePreviewTab.tsx",
+    "src/components/workspace/WorkspaceSandboxTab.tsx",
+    "src/utils/__tests__/auditIssuesBatch2.test.ts"
+  ],
+  "source": "Issues #295, #296, #299",
+  "confidence": 0.98
+}

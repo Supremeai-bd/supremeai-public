@@ -1,3 +1,9 @@
+import {
+  resolveCanonicalMcpTowerUrl,
+  resolveMeshServiceOrigin,
+} from '../../config/endpoints';
+import { DEFAULT_BACKEND_ORIGIN } from '../../config/platformEndpoints';
+
 // বাংলা মন্তব্য: প্ল্যানেটারি অরবিটাল লেআউট ইঞ্জিন — সমস্ত হার্ডকোডেড ভুয়া SHA ও স্ট্যাটিক কোটা
 // বাদ দিয়ে /api/admin/overview ও লাইভ প্রোব থেকে সৎভাবে নোড স্ট্যাটাস ও ড্রিফ্ট গণনা করা হয়।
 
@@ -156,7 +162,7 @@ export const SUPREMEAI_MESH_NODES: MeshNode[] = [
     subtitle: 'Control Plane · JSON-RPC',
     status: 'unknown',
     provider: 'Render',
-    url: 'https://supremeai-mcp-tower-live.onrender.com/mcp',
+    url: resolveCanonicalMcpTowerUrl(),
     metadata: { region: 'Singapore', role: 'Central Orchestrator' },
   },
   // Providers (Ring 1)
@@ -253,7 +259,7 @@ export const SUPREMEAI_MESH_NODES: MeshNode[] = [
     subtitle: 'core/main.py',
     status: 'unknown',
     provider: 'Render',
-    url: 'https://supremeai-primary-node-5xso.onrender.com',
+    url: resolveMeshServiceOrigin('supremeai-primary-node-5xso', 'VITE_MESH_PRIMARY_NODE_URL'),
     metadata: { region: 'Singapore', role: 'decision-core' },
   },
   {
@@ -263,7 +269,7 @@ export const SUPREMEAI_MESH_NODES: MeshNode[] = [
     subtitle: 'gateway/service/app.py',
     status: 'unknown',
     provider: 'Render',
-    url: 'https://supremeai-api-ulw0.onrender.com',
+    url: DEFAULT_BACKEND_ORIGIN,
     metadata: { corsHardened: true, role: 'api-gateway' },
   },
   {
@@ -273,7 +279,7 @@ export const SUPREMEAI_MESH_NODES: MeshNode[] = [
     subtitle: 'Background jobs',
     status: 'unknown',
     provider: 'Render',
-    url: 'https://supremeai-worker-node.onrender.com',
+    url: resolveMeshServiceOrigin('supremeai-worker-node', 'VITE_MESH_WORKER_NODE_URL'),
     metadata: { role: 'async-worker' },
   },
   {
@@ -283,7 +289,7 @@ export const SUPREMEAI_MESH_NODES: MeshNode[] = [
     subtitle: 'Browser / Extraction',
     status: 'unknown',
     provider: 'Render',
-    url: 'https://supremeai-scraper-node.onrender.com',
+    url: resolveMeshServiceOrigin('supremeai-scraper-node', 'VITE_MESH_SCRAPER_NODE_URL'),
     metadata: { role: 'browser-scraper' },
   },
   {
@@ -293,7 +299,7 @@ export const SUPREMEAI_MESH_NODES: MeshNode[] = [
     subtitle: 'Fast Router & Guard',
     status: 'unknown',
     provider: 'Render',
-    url: 'https://supremeai-tiny-brain.onrender.com',
+    url: resolveMeshServiceOrigin('supremeai-tiny-brain', 'VITE_MESH_TINY_BRAIN_URL'),
     metadata: { role: 'micro-ai-brain' },
   },
   // Agents (Ring 4)

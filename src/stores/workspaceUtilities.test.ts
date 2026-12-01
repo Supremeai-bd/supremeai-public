@@ -1764,10 +1764,12 @@ describe('Multi-Tab Virtual Browser & Git OAuth Helpers', () => {
     expect(jsonDoc).toContain('Valid JSON');
     expect(jsonDoc).not.toContain('(0, eval)');
 
-    // TypeScript transpiles via Babel typescript preset instead of crashing on type annotations
-    const tsDoc = buildSandboxSrcDoc('const count: number = 42;\nconsole.log(count);', 'ts', true);
+    // TypeScript transpiles locally via bundled Sucrase without CDN Babel or eval
+    const tsDoc = buildSandboxSrcDoc('const count: number = 42;\nconsole.info(count);', 'ts', true);
     expect(tsDoc).toContain('TS Console Output');
-    expect(tsDoc).toContain("presets: ['typescript']");
+    expect(tsDoc).toContain('const count = 42;');
+    expect(tsDoc).not.toContain('babel.min.js');
+    expect(tsDoc).not.toContain('(0, eval)');
   });
 
   it('handles Cloudflare Pages HTML SPA fallback safely in browserService and parses proxy status in Terminal ping', async () => {

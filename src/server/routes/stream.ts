@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
+import { resolveServerBackendOrigin } from '../../config/endpoints';
 import { routeRateLimit } from '../routeRateLimit';
 import type { PlanTier } from '../../types';
 import type { ClassifiedVisionError } from '../../shared/visionRouting';
@@ -110,8 +111,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
   const streamRateLimit = routeRateLimit(120);
   // Same-origin /api/v1/stream/chat proxy & preview SSE handler (supports live upstream token, webhook, or local Gemini streaming)
   app.post('/api/v1/stream/chat', streamRateLimit, async (req: Request, res: Response) => {
-    const remoteGatewayUrl =
-      process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com';
+    const remoteGatewayUrl = resolveServerBackendOrigin();
     const authHeader = String(req.headers.authorization || '').trim();
     const apiKeyHeader = String(req.headers['x-supremeai-key'] || '').trim();
     const effectiveToken =
