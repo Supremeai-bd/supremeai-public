@@ -29,6 +29,7 @@ import {
 } from '../utils/artifactStreamParser';
 import type { ServerProjectRunResult } from '../utils/projectBundler';
 import { getWorkspaceAuthHeaders } from '../utils/workspaceAuth';
+import { safeStorage } from '../utils/safeStorage';
 
 export type WorkspaceTab =
   'sandbox' | 'preview' | 'terminal' | 'browser' | 'schedule' | 'code' | 'graph';
@@ -48,9 +49,9 @@ const VALID_WORKSPACE_TABS = new Set<WorkspaceTab>([
 ]);
 
 export function loadLiveArtifactSyncPref(): boolean {
-  if (typeof localStorage === 'undefined') return true;
+  
   try {
-    const raw = localStorage.getItem(LIVE_ARTIFACT_SYNC_STORAGE_KEY);
+    const raw = safeStorage.getItem(LIVE_ARTIFACT_SYNC_STORAGE_KEY);
     if (raw === 'false') return false;
     return true;
   } catch {
@@ -59,9 +60,9 @@ export function loadLiveArtifactSyncPref(): boolean {
 }
 
 export function saveLiveArtifactSyncPref(enabled: boolean): void {
-  if (typeof localStorage === 'undefined') return;
+  
   try {
-    localStorage.setItem(LIVE_ARTIFACT_SYNC_STORAGE_KEY, enabled ? 'true' : 'false');
+    safeStorage.setItem(LIVE_ARTIFACT_SYNC_STORAGE_KEY, enabled ? 'true' : 'false');
   } catch {
     // Ignore storage quota errors
   }
@@ -224,9 +225,9 @@ export function loadPersistedWorkspaceBrowserState(): {
     browserTabs: [fallbackTab],
     activeBrowserTabId: fallbackTab.id,
   };
-  if (typeof localStorage === 'undefined') return fallback;
+  
   try {
-    const raw = localStorage.getItem(WORKSPACE_BROWSER_STATE_STORAGE_KEY);
+    const raw = safeStorage.getItem(WORKSPACE_BROWSER_STATE_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedWorkspaceBrowserState>;
     const rawTabs = Array.isArray(parsed.tabs) ? parsed.tabs : [];
@@ -284,7 +285,7 @@ function persistWorkspaceBrowserState(state: {
   activeBrowserTabId: string;
   browserTabs: BrowserTabSession[];
 }): void {
-  if (typeof localStorage === 'undefined') return;
+  
   try {
     const payload: PersistedWorkspaceBrowserState = {
       isDockOpen: state.isDockOpen,
@@ -299,7 +300,7 @@ function persistWorkspaceBrowserState(state: {
         activeVaultId: tab.activeVaultId,
       })),
     };
-    localStorage.setItem(WORKSPACE_BROWSER_STATE_STORAGE_KEY, JSON.stringify(payload));
+    safeStorage.setItem(WORKSPACE_BROWSER_STATE_STORAGE_KEY, JSON.stringify(payload));
   } catch {
     // Ignore storage quota errors
   }

@@ -21,6 +21,7 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { useI18n } from '../../utils/i18n';
 import { fetchTurnstileSiteKey } from '../../utils/turnstile';
 import { TurnstileWidget } from './TurnstileWidget';
+import { safeStorage } from '../../utils/safeStorage';
 
 interface AuthPageProps {
   onLoginSuccess: (user: AuthUser, token?: string) => void;
@@ -117,14 +118,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         if (!ok || !state.authUser) {
           throw new Error(state.authError || t.authLoginErrorFallback);
         }
-        onLoginSuccess(state.authUser, localStorage.getItem('supremeai_access_token') || undefined);
+        onLoginSuccess(state.authUser, safeStorage.getItem('supremeai_access_token') || undefined);
       } else {
         const ok = await signup(name.trim(), email.trim(), password, 'Free', false, captchaToken);
         const state = useAuthStore.getState();
         if (!ok || !state.authUser) {
           throw new Error(state.authError || t.authSignupErrorFallback);
         }
-        onLoginSuccess(state.authUser, localStorage.getItem('supremeai_access_token') || undefined);
+        onLoginSuccess(state.authUser, safeStorage.getItem('supremeai_access_token') || undefined);
       }
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : t.authLoginErrorFallback);

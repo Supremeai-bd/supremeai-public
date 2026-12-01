@@ -44,6 +44,7 @@ import {
 } from '../config/languageVoiceOptions';
 import { AiMemoryPanel } from './user/AiMemoryPanel';
 import { FOCUS_CHAT_SEARCH_EVENT, searchChatSessions } from '../utils/chatSearch';
+import { safeStorage } from '../utils/safeStorage';
 
 // বাংলা মন্তব্য: সাইডবার পরিচ্ছন্ন রাখতে প্রথমে ৬টি সাম্প্রতিক চ্যাট; বাকিগুলো "Show all" অথবা Hide/Unhide করা যায়
 const RECENT_CHATS_INITIAL = 6;
@@ -106,7 +107,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // বাংলা মন্তব্য: সাম্প্রতিক চ্যাটগুলো Hide/Unhide করে সাইডবার আরও পরিচ্ছন্ন রাখা যায়
   const [recentChatsHidden, setRecentChatsHidden] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(RECENT_HIDDEN_KEY) === 'true';
+      return safeStorage.getItem(RECENT_HIDDEN_KEY) === 'true';
     } catch {
       return false;
     }
@@ -172,7 +173,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setRecentChatsHidden((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem(RECENT_HIDDEN_KEY, String(next));
+        safeStorage.setItem(RECENT_HIDDEN_KEY, String(next));
       } catch {
         // Ignore storage quota errors
       }
@@ -989,7 +990,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   data-testid="sidebar-admin-console-btn"
                   onClick={() => {
                     useAuthStore.setState({ currentRole: 'admin' });
-                    localStorage.setItem('supremeai_studio_user_role', 'admin');
+                    safeStorage.setItem('supremeai_studio_user_role', 'admin');
                     onSelectTab('admin-overview');
                   }}
                   title={t.cpGroupAdmin}

@@ -10,6 +10,7 @@ import { DEFAULT_GATEWAY_URL } from '../bridge/desktopBridge';
 import { nativeOrBrowserFetch } from '../bridge/platform';
 import { env, isEmbeddedAppOrigin } from '../config/env';
 import { DEFAULT_PUBLIC_API_PROXY_URL } from '../config/platformEndpoints';
+import { safeStorage } from '../utils/safeStorage';
 
 export interface PasskeyDevice {
   credential_id: string;
@@ -73,10 +74,10 @@ async function fetchWithFallback(path: string, init?: RequestInit): Promise<Resp
 }
 
 function getStoredAccessToken(): string {
-  if (typeof localStorage === 'undefined') return '';
+  
   return (
-    localStorage.getItem('supremeai_access_token') ||
-    localStorage.getItem('supremeai_token') ||
+    safeStorage.getItem('supremeai_access_token') ||
+    safeStorage.getItem('supremeai_token') ||
     ''
   );
 }
@@ -471,9 +472,9 @@ export async function loginWithPasskey(
     if (!data.access_token) {
       return { ok: false, error: 'Server did not return an access_token.' };
     }
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('supremeai_access_token', data.access_token);
-    }
+    
+      safeStorage.setItem('supremeai_access_token', data.access_token);
+    
     return {
       ok: true,
       token: data.access_token,

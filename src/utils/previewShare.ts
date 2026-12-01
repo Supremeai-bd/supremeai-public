@@ -1,5 +1,6 @@
 import { resolveApiUrl } from '../config/env';
 import { getRuntimeOrigin } from '../config/externalUrls';
+import { safeStorage } from './safeStorage';
 
 export interface ArtifactSharePayload {
   code: string;
@@ -77,8 +78,8 @@ export async function publishPreviewArtifact(
   const fallbackUrl = buildArtifactShareUrl(payload);
 
   // Attempt optional backend share storage when user is authenticated; seamlessly degrade to serverless URL
-  if (typeof fetch !== 'undefined' && typeof localStorage !== 'undefined') {
-    const token = localStorage.getItem('supremeai_access_token');
+  if (typeof fetch !== 'undefined') {
+    const token = safeStorage.getItem('supremeai_access_token');
     if (token) {
       try {
         const controller = new AbortController();

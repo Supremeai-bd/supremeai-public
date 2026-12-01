@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiClient } from '../../src/services/apiClient';
+import { apiClient } from './apiClient';
 import {
   creditPackageService,
   formatCredits,
   formatPrice,
-} from '../../src/services/creditPackageService';
+} from './creditPackageService';
 
 describe('creditPackageService & formatting helpers', () => {
   afterEach(() => {

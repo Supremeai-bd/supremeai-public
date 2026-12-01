@@ -1,3 +1,4 @@
+import { safeStorage } from '../utils/safeStorage';
 /**
  * SupremeAI Federation Live-Data Source Registry
  *
@@ -594,10 +595,10 @@ const ADMIN_TOKEN_KEY = 'supremeai_admin_token';
 
 function readAccessToken(): string | null {
   try {
-    if (typeof localStorage === 'undefined') return null;
-    const direct = localStorage.getItem(ACCESS_TOKEN_KEY);
+    
+    const direct = safeStorage.getItem(ACCESS_TOKEN_KEY);
     if (direct) return direct;
-    const raw = localStorage.getItem(AUTH_USER_KEY);
+    const raw = safeStorage.getItem(AUTH_USER_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return typeof parsed?.token === 'string' ? parsed.token : null;

@@ -26,6 +26,7 @@ import {
 } from '../config/federationSources';
 import { PayloadSummary, summarizePayload } from '../utils/federationNormalize';
 import { logSettledRejections } from '../utils/settledDiagnostics';
+import { safeStorage } from '../utils/safeStorage';
 
 export type FederationSourceState =
   | 'idle'
@@ -202,12 +203,7 @@ export class FederationSyncEngine {
         }
         return fetch(input, init);
       }) as unknown as FetchLike);
-    this.storage =
-      options.storage === undefined
-        ? typeof localStorage !== 'undefined'
-          ? localStorage
-          : null
-        : options.storage;
+    this.storage = options.storage === undefined ? safeStorage : options.storage;
     this.now = options.now ?? (() => Date.now());
     this.random = options.random ?? Math.random;
     this.schedule = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));

@@ -13,6 +13,7 @@ import {
   normalizeRemoteReleaseManifest,
   type ReleaseManifest,
 } from '../config/releaseDownloads';
+import { safeStorage } from '../utils/safeStorage';
 
 export type AutoUpdateStatus =
   'idle' | 'checking' | 'up-to-date' | 'staging' | 'ready' | 'applying' | 'error';
@@ -292,7 +293,7 @@ export async function syncPendingUpdateOnStartup(): Promise<AutoUpdateState> {
 
   if (typeof window !== 'undefined' && runtimeTarget === 'web') {
     try {
-      const raw = window.localStorage.getItem(WEB_PENDING_UPDATE_STORAGE_KEY);
+      const raw = safeStorage.getItem(WEB_PENDING_UPDATE_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as { version?: string; tag?: string; url?: string };
         if (parsed?.version && compareSemver(parsed.version, CLIENT_VERSION_INFO.version) > 0) {
@@ -309,7 +310,7 @@ export async function syncPendingUpdateOnStartup(): Promise<AutoUpdateState> {
             message: `v${parsed.version} ready · loads automatically on next startup/refresh`,
           });
         }
-        window.localStorage.removeItem(WEB_PENDING_UPDATE_STORAGE_KEY);
+        safeStorage.removeItem(WEB_PENDING_UPDATE_STORAGE_KEY);
       }
     } catch {
       // Ignore storage failures
@@ -361,7 +362,7 @@ export async function checkAndStageBackgroundUpdate(force = false): Promise<Auto
       if (!mismatch) {
         if (typeof window !== 'undefined') {
           try {
-            window.localStorage.removeItem(WEB_PENDING_UPDATE_STORAGE_KEY);
+            safeStorage.removeItem(WEB_PENDING_UPDATE_STORAGE_KEY);
           } catch {
             // Ignore
           }
@@ -497,7 +498,7 @@ export async function checkAndStageBackgroundUpdate(force = false): Promise<Auto
       // Web runtime: persist mismatch & clear stale service worker/browser caches so next startup loads new build
       if (typeof window !== 'undefined') {
         try {
-          window.localStorage.setItem(
+          safeStorage.setItem(
             WEB_PENDING_UPDATE_STORAGE_KEY,
             JSON.stringify({
               version: resolvedVersion,
@@ -567,7 +568,7 @@ export async function applyReadyUpdate(): Promise<ApplyUpdateResult | null> {
   if (currentState.downloadUrl) {
     if (currentState.runtimeTarget === 'web') {
       try {
-        window.localStorage.removeItem(WEB_PENDING_UPDATE_STORAGE_KEY);
+        safeStorage.removeItem(WEB_PENDING_UPDATE_STORAGE_KEY);
       } catch {
         // Ignore
       }
@@ -597,7 +598,7 @@ export async function dismissPendingUpdate(): Promise<void> {
   }
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage.removeItem(WEB_PENDING_UPDATE_STORAGE_KEY);
+      safeStorage.removeItem(WEB_PENDING_UPDATE_STORAGE_KEY);
     } catch {
       // Ignore
     }

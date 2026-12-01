@@ -12,6 +12,7 @@ import {
   isSupportedAppLanguage,
   normalizeSupportedLanguage,
 } from './appLanguage';
+import { safeStorage } from './safeStorage';
 
 export const VOICE_AVATAR_SYNC_EVENT = 'supremeai:voice-avatar-updated';
 
@@ -127,7 +128,7 @@ export function normalizeBanglaAccent(raw: unknown): BanglaAccentId {
 
 export function loadBanglaAccentPreference(): BanglaAccentId {
   try {
-    const raw = localStorage.getItem(BANGLA_ACCENT_STORAGE_KEY);
+    const raw = safeStorage.getItem(BANGLA_ACCENT_STORAGE_KEY);
     if (raw === 'bn-in' || raw === 'bn-bd') return raw;
   } catch {
     // Ignore storage issues gracefully
@@ -161,7 +162,7 @@ export function buildVoiceTtsSyncSnapshotFromStorage(
 
   let hasUserSettingsLanguage = false;
   try {
-    const rawSettings = localStorage.getItem('supremeai_studio_user_settings');
+    const rawSettings = safeStorage.getItem('supremeai_studio_user_settings');
     if (rawSettings) {
       const parsedSettings = JSON.parse(rawSettings) as { language?: unknown };
       // বাংলা মন্তব্য: আঞ্চলিক ডায়ালেক্ট (bn-raj, bn-ctg…) এবং আন্তর্জাতিক ভাষা অবিকৃতভাবে সংরক্ষণ করা হচ্ছে (Issue #305)।
@@ -170,11 +171,11 @@ export function buildVoiceTtsSyncSnapshotFromStorage(
         hasUserSettingsLanguage = true;
       }
     }
-    const rawVoice = localStorage.getItem('supremeai_live_voice_name_v1') as LiveVoiceName | null;
+    const rawVoice = safeStorage.getItem('supremeai_live_voice_name_v1') as LiveVoiceName | null;
     if (rawVoice && ['Zephyr', 'Puck', 'Kore', 'Charon', 'Fenrir'].includes(rawVoice)) {
       voicePersona = rawVoice;
     }
-    const rawTts = localStorage.getItem('supremeai_global_tts_config_v1');
+    const rawTts = safeStorage.getItem('supremeai_global_tts_config_v1');
     if (rawTts) {
       const parsedTts = JSON.parse(rawTts) as {
         language?: unknown;
@@ -221,7 +222,7 @@ export function saveBanglaAccentPreference(
 ): void {
   const safe = normalizeBanglaAccent(accent);
   try {
-    localStorage.setItem(BANGLA_ACCENT_STORAGE_KEY, safe);
+    safeStorage.setItem(BANGLA_ACCENT_STORAGE_KEY, safe);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(VOICE_AVATAR_SYNC_EVENT));
     }
@@ -242,7 +243,7 @@ export function clampVoicePitch(pitch: number): number {
 
 export function loadVoicePitchPreference(): number {
   try {
-    const raw = localStorage.getItem(VOICE_PITCH_STORAGE_KEY);
+    const raw = safeStorage.getItem(VOICE_PITCH_STORAGE_KEY);
     if (raw !== null) {
       const parsed = Number.parseFloat(raw);
       if (Number.isFinite(parsed)) {
@@ -258,7 +259,7 @@ export function loadVoicePitchPreference(): number {
 export function saveVoicePitchPreference(pitch: number, syncRemote: boolean = true): void {
   const safe = clampVoicePitch(pitch);
   try {
-    localStorage.setItem(VOICE_PITCH_STORAGE_KEY, String(safe));
+    safeStorage.setItem(VOICE_PITCH_STORAGE_KEY, String(safe));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(VOICE_AVATAR_SYNC_EVENT));
     }
@@ -444,7 +445,7 @@ export function clampMicInputGain(gain: number): number {
 
 export function loadMicInputGainPreference(): number {
   try {
-    const raw = localStorage.getItem(MIC_INPUT_GAIN_STORAGE_KEY);
+    const raw = safeStorage.getItem(MIC_INPUT_GAIN_STORAGE_KEY);
     if (raw !== null) {
       const parsed = Number.parseFloat(raw);
       if (Number.isFinite(parsed)) {
@@ -460,7 +461,7 @@ export function loadMicInputGainPreference(): number {
 export function saveMicInputGainPreference(gain: number, syncRemote: boolean = true): void {
   const safe = clampMicInputGain(gain);
   try {
-    localStorage.setItem(MIC_INPUT_GAIN_STORAGE_KEY, String(safe));
+    safeStorage.setItem(MIC_INPUT_GAIN_STORAGE_KEY, String(safe));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(VOICE_AVATAR_SYNC_EVENT));
     }

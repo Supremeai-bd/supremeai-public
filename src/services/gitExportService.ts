@@ -1,4 +1,5 @@
 import { resolveApiUrl } from '../config/env';
+import { safeStorage } from '../utils/safeStorage';
 
 export const GIT_TOKENS_STORAGE_KEY = 'supremeai_git_tokens_v1';
 
@@ -59,11 +60,9 @@ const sessionGitSettings: GitTokenSettings = {
 };
 
 export function loadGitTokens(): GitTokenSettings {
-  if (typeof localStorage === 'undefined') {
-    return { ...sessionGitSettings };
-  }
+  
   try {
-    const raw = localStorage.getItem(GIT_TOKENS_STORAGE_KEY);
+    const raw = safeStorage.getItem(GIT_TOKENS_STORAGE_KEY);
     if (!raw) {
       return { ...sessionGitSettings };
     }
@@ -108,15 +107,15 @@ export function saveGitTokens(partial: Partial<GitTokenSettings>): GitTokenSetti
   sessionGitSettings.gitlabHost = next.gitlabHost;
   sessionGitSettings.defaultGithubRepo = next.defaultGithubRepo;
   sessionGitSettings.defaultGitlabProject = next.defaultGitlabProject;
-  if (typeof localStorage !== 'undefined') {
+  
     try {
       // বাংলা মন্তব্য: OAuth/PAT টোকেন ও সংযুক্ত সেশন তথ্য কখনোই localStorage-এ সংরক্ষণ করা হয় না;
       // লিগ্যাসি প্লেইনটেক্সট এন্ট্রি থাকলে তা মুছে ফেলা হয়।
-      localStorage.removeItem(GIT_TOKENS_STORAGE_KEY);
+      safeStorage.removeItem(GIT_TOKENS_STORAGE_KEY);
     } catch {
       // Ignore storage access errors
     }
-  }
+  
   return { ...sessionGitSettings };
 }
 

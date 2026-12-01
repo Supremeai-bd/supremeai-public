@@ -4,6 +4,7 @@ import { env } from '../../config/env';
 import { toast } from '../../stores/useToastStore';
 import { useI18n } from '../../utils/i18n';
 import { logger } from '../../utils/logger';
+import { safeStorage } from '../../utils/safeStorage';
 
 export interface WorkspaceTipItem {
   id: string;
@@ -171,7 +172,7 @@ export const WorkspaceMicroSurvey: React.FC<WorkspaceMicroSurveyProps> = ({
 
   const [persisted, setPersisted] = useState<SurveyPersistedState>(() => {
     try {
-      const saved = localStorage.getItem(SURVEY_STORAGE_KEY);
+      const saved = safeStorage.getItem(SURVEY_STORAGE_KEY);
       if (saved) return JSON.parse(saved);
     } catch (error) {
       logger.debug('WorkspaceTipsAndSurvey: suppressed non-fatal error', error);
@@ -201,7 +202,7 @@ export const WorkspaceMicroSurvey: React.FC<WorkspaceMicroSurveyProps> = ({
   const savePersisted = (next: SurveyPersistedState) => {
     setPersisted(next);
     try {
-      localStorage.setItem(SURVEY_STORAGE_KEY, JSON.stringify(next));
+      safeStorage.setItem(SURVEY_STORAGE_KEY, JSON.stringify(next));
     } catch (error) {
       logger.debug('WorkspaceTipsAndSurvey: suppressed non-fatal error', error);
     }

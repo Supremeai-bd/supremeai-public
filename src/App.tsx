@@ -55,6 +55,7 @@ import {
 import { AppChatWorkspace } from './components/app/AppChatWorkspace';
 import { AppSubviewRouter } from './components/app/AppSubviewRouter';
 import { AppGlobalModals } from './components/app/AppGlobalModals';
+import { safeStorage } from './utils/safeStorage';
 
 // বাংলা মন্তব্য: SupremeAI Studio রুট অ্যাপ্লিকেশন শেল — লাইভ সিঙ্ক, JARVIS/Voice ব্রিজ, চ্যাট ওয়ার্কস্পেস ও সাব-ভিউ রাউটার সমন্বয় করে।
 export default function App() {
@@ -304,9 +305,9 @@ export default function App() {
 
     let token: string;
     try {
-      token = (localStorage.getItem('supremeai_access_token') || '').trim();
+      token = (safeStorage.getItem('supremeai_access_token') || '').trim();
       if (!token) {
-        const rawUser = localStorage.getItem('supremeai_auth_user');
+        const rawUser = safeStorage.getItem('supremeai_auth_user');
         const parsed = rawUser ? (JSON.parse(rawUser) as { token?: unknown }) : null;
         token = typeof parsed?.token === 'string' ? parsed.token.trim() : '';
       }

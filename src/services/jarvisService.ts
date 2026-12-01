@@ -3,6 +3,7 @@ import { resolveApiUrl } from '../config/env';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { ttsService } from './ttsService';
 import { logger } from '../utils/logger';
+import { safeStorage } from '../utils/safeStorage';
 
 /**
  * বাংলা মন্তব্য: JARVIS মোড = ভয়েস + অটোনমাস টাস্ক এক্সিকিউশনের সেতুবন্ধ।
@@ -136,10 +137,10 @@ let narrationMuted = false;
 let lastSpokenKey = '';
 
 try {
-  if (typeof localStorage !== 'undefined') {
-    jarvisModeEnabled = localStorage.getItem(JARVIS_MODE_STORAGE_KEY) === 'true';
-    narrationMuted = localStorage.getItem(JARVIS_MUTE_STORAGE_KEY) === 'true';
-  }
+  
+    jarvisModeEnabled = safeStorage.getItem(JARVIS_MODE_STORAGE_KEY) === 'true';
+    narrationMuted = safeStorage.getItem(JARVIS_MUTE_STORAGE_KEY) === 'true';
+  
 } catch {
   // Storage unavailable (private mode etc.) — default off.
 }
@@ -173,9 +174,9 @@ export function stopJarvisSpeech(): void {
 export function setJarvisNarrationMuted(muted: boolean): void {
   narrationMuted = muted;
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(JARVIS_MUTE_STORAGE_KEY, muted ? 'true' : 'false');
-    }
+    
+      safeStorage.setItem(JARVIS_MUTE_STORAGE_KEY, muted ? 'true' : 'false');
+    
   } catch {
     // Non-fatal.
   }
@@ -191,9 +192,9 @@ export function isJarvisModeEnabled(): boolean {
 export function setJarvisModeEnabled(enabled: boolean, options?: { announce?: boolean }): void {
   jarvisModeEnabled = enabled;
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(JARVIS_MODE_STORAGE_KEY, enabled ? 'true' : 'false');
-    }
+    
+      safeStorage.setItem(JARVIS_MODE_STORAGE_KEY, enabled ? 'true' : 'false');
+    
   } catch {
     // Non-fatal.
   }

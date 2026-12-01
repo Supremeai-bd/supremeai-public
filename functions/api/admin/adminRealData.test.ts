@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { onRequest as adminOnRequest } from '../api/admin/[[path]]';
+import { onRequest as adminOnRequest } from './[[path]]';
 
 describe('Admin Connections & Customers W7 Edge Gateway relay', () => {
   it('relays /api/admin/connections to supremeai-core-edge when authorized', async () => {

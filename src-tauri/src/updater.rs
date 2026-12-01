@@ -183,10 +183,14 @@ pub fn has_valid_binary_header(file_name: &str, bytes: &[u8]) -> bool {
 
 // বাংলা মন্তব্য: SHA-256 চেকসাম ঐচ্ছিক রাখা যাবে না — অনুপস্থিত বা অবৈধ হলে fail-closed ত্রুটি রিটার্ন করবে (Issue #303)।
 pub fn normalize_sha256_hex(raw: Option<&str>) -> Result<String, String> {
-    let val = raw
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| "Expected SHA-256 checksum is required for update verification.".to_string())?;
+    let val = match raw {
+        Some(s) if !s.trim().is_empty() => s.trim(),
+        _ => {
+            return Err(
+                "Expected SHA-256 checksum is required for update verification.".to_string(),
+            );
+        }
+    };
     let lower = val.to_ascii_lowercase();
     if lower.len() != 64 || !lower.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         return Err("Expected SHA-256 checksum must be a 64-character hex string.".to_string());
@@ -204,10 +208,10 @@ pub fn verify_file_sha256(path: &Path, expected: Option<&str>) -> Result<String,
 }
 
 fn active_updater_pubkey_raw() -> &'static str {
-    option_env!("SUPREMEAI_UPDATER_PUBKEY")
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .unwrap_or(DEFAULT_UPDATER_PUBKEY_B64)
+    match option_env!("SUPREMEAI_UPDATER_PUBKEY") {
+        Some(val) if !val.trim().is_empty() => val.trim(),
+        _ => DEFAULT_UPDATER_PUBKEY_B64,
+    }
 }
 
 pub fn parse_minisign_public_key(raw: &str) -> Result<PublicKey, String> {
@@ -238,13 +242,15 @@ pub fn parse_minisign_public_key(raw: &str) -> Result<PublicKey, String> {
 }
 
 pub fn parse_minisign_signature(raw: Option<&str>) -> Result<(String, Signature), String> {
-    let clean = raw
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            "Expected Ed25519 release signature is required; unsigned binary execution is blocked."
-                .to_string()
-        })?;
+    let clean = match raw {
+        Some(s) if !s.trim().is_empty() => s.trim(),
+        _ => {
+            return Err(
+                "Expected Ed25519 release signature is required; unsigned binary execution is blocked."
+                    .to_string(),
+            );
+        }
+    };
     if let Ok(sig) = Signature::decode(clean) {
         return Ok((clean.to_string(), sig));
     }
@@ -264,10 +270,10 @@ pub fn verify_file_ed25519_signature(
     expected_signature: Option<&str>,
     pubkey_override: Option<&str>,
 ) -> Result<String, String> {
-    let pubkey_str = pubkey_override
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(active_updater_pubkey_raw);
+    let pubkey_str: &str = match pubkey_override {
+        Some(s) if !s.trim().is_empty() => s.trim(),
+        _ => active_updater_pubkey_raw(),
+    };
     let public_key = parse_minisign_public_key(pubkey_str)?;
     let (normalized_sig, signature) = parse_minisign_signature(expected_signature)?;
 
@@ -541,12 +547,10 @@ pub async fn stage_silent_update(
         .map(|v| v.trim().trim_start_matches(['v', 'V']).to_string())
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| extract_version_hint(&clean_name, &app.package_info().version.to_string()));
-    let resolved_tag = tag
-        .as_deref()
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .unwrap_or("latest")
-        .to_string();
+    let resolved_tag = match tag.as_deref() {
+        Some(t) if !t.trim().is_empty() => t.trim().to_string(),
+        _ => "latest".to_string(),
+    };
 
     let dir = updates_dir(&app)?;
     let final_path = dir.join(&clean_name);

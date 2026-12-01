@@ -33,6 +33,7 @@ import type {
   ProactiveHealthThresholds,
   GatewayTrafficPoint,
 } from '../types/controlCenter';
+import { safeStorage } from '../utils/safeStorage';
 
 // বাংলা মন্তব্য: স্টেপ-আপ টোকেন শুধুমাত্র ব্রাউজার মেমরিতে সংরক্ষিত হয় — localStorage বা sessionStorage-এ কখনো নয়।
 let inMemoryStepUpSession: AdminStepUpSession | null = null;
@@ -74,23 +75,20 @@ export function subscribeStepUpSession(listener: () => void): () => void {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  // বাংলা মন্তব্য: localStorage ও sessionStorage থেকে নিরাপদে ইউজার এবং অ্যাডমিন টোকেন সংগ্রহ করা হচ্ছে।
-  let token: string | null = null;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      token = localStorage.getItem('supremeai_access_token');
-      if (!token) {
-        const rawUser = localStorage.getItem('supremeai_auth_user');
-        if (rawUser) {
-          const parsed = JSON.parse(rawUser);
-          if (typeof parsed?.token === 'string' && parsed.token.trim()) {
-            token = parsed.token.trim();
-          }
+  // বাংলা মন্তব্য: safeStorage ও sessionStorage থেকে নিরাপদে ইউজার এবং অ্যাডমিন টোকেন সংগ্রহ করা হচ্ছে।
+  let token = safeStorage.getItem('supremeai_access_token');
+  if (!token) {
+    try {
+      const rawUser = safeStorage.getItem('supremeai_auth_user');
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        if (typeof parsed?.token === 'string' && parsed.token.trim()) {
+          token = parsed.token.trim();
         }
       }
+    } catch {
+      token = null;
     }
-  } catch {
-    token = null;
   }
   let adminToken: string | null;
   try {
@@ -100,8 +98,8 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
         : null;
 
     // বাংলা মন্তব্য: লগইন করা ইউজার যদি অ্যাডমিন হন, তবে আলাদা পাসকি ছাড়াই তার টোকেনকে অ্যাডমিন কল-এ ব্রিজ করা হচ্ছে
-    if (!adminToken && token && typeof localStorage !== 'undefined') {
-      if (storedAuthUserIsAdmin(localStorage.getItem('supremeai_auth_user'))) {
+    if (!adminToken && token) {
+      if (storedAuthUserIsAdmin(safeStorage.getItem('supremeai_auth_user'))) {
         adminToken = token;
       }
     }
@@ -123,15 +121,15 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     headers[ADMIN_STEP_UP_HEADER] = activeStepUp.token;
   }
   try {
-    if (typeof localStorage !== 'undefined') {
-      const rawUser = localStorage.getItem('supremeai_auth_user');
+    
+      const rawUser = safeStorage.getItem('supremeai_auth_user');
       if (rawUser) {
         const parsed = JSON.parse(rawUser);
         if (parsed?.email) {
           headers['X-Admin-Email'] = String(parsed.email).trim().toLowerCase();
         }
       }
-    }
+    
   } catch {
     // ignore
   }

@@ -25,6 +25,7 @@ import { computeLineDiff, summarizeDiff } from '../../utils/lineDiff';
 import { classifyCodeLanguage } from '../../utils/artifactStreamParser';
 import { downloadProjectZip } from '../../utils/projectZipExport';
 import { GitExportModal } from './GitExportModal';
+import { safeStorage } from '../../utils/safeStorage';
 
 export interface LocalScratchpadFile {
   id: string;
@@ -111,30 +112,30 @@ export function inferLanguageFromFilename(fileName: string, fallback: string = '
 }
 
 function persistLocalScratchpadFiles(files: LocalScratchpadFile[]): void {
-  if (typeof localStorage === 'undefined') return;
+  
   try {
-    localStorage.setItem(CODE_SCRATCHPAD_STORAGE_KEY, JSON.stringify(files));
+    safeStorage.setItem(CODE_SCRATCHPAD_STORAGE_KEY, JSON.stringify(files));
   } catch {
     // Ignore storage quota errors
   }
 }
 
 export function loadActiveScratchpadId(): string {
-  if (typeof localStorage === 'undefined') return '';
+  
   try {
-    return localStorage.getItem(CODE_SCRATCHPAD_ACTIVE_KEY) || '';
+    return safeStorage.getItem(CODE_SCRATCHPAD_ACTIVE_KEY) || '';
   } catch {
     return '';
   }
 }
 
 export function saveActiveScratchpadId(id: string): void {
-  if (typeof localStorage === 'undefined') return;
+  
   try {
     if (id) {
-      localStorage.setItem(CODE_SCRATCHPAD_ACTIVE_KEY, id);
+      safeStorage.setItem(CODE_SCRATCHPAD_ACTIVE_KEY, id);
     } else {
-      localStorage.removeItem(CODE_SCRATCHPAD_ACTIVE_KEY);
+      safeStorage.removeItem(CODE_SCRATCHPAD_ACTIVE_KEY);
     }
   } catch {
     // Ignore storage quota errors
@@ -142,9 +143,9 @@ export function saveActiveScratchpadId(id: string): void {
 }
 
 export function loadLocalScratchpadFiles(): LocalScratchpadFile[] {
-  if (typeof localStorage === 'undefined') return [];
+  
   try {
-    const raw = localStorage.getItem(CODE_SCRATCHPAD_STORAGE_KEY);
+    const raw = safeStorage.getItem(CODE_SCRATCHPAD_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];

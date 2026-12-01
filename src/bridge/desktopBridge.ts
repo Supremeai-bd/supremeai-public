@@ -1,5 +1,6 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { ENDPOINTS } from '../config/endpoints';
+import { safeStorage } from '../utils/safeStorage';
 
 export const DEFAULT_GATEWAY_URL = ENDPOINTS.gateway;
 const WEB_USER_SESSION_KEY = 'supremeai.desktop.web_user.v1';
@@ -398,7 +399,7 @@ export async function getUserSession(): Promise<string | null> {
     }
   }
   try {
-    return localStorage.getItem(WEB_USER_SESSION_KEY);
+    return safeStorage.getItem(WEB_USER_SESSION_KEY);
   } catch {
     return null;
   }
@@ -419,13 +420,13 @@ export async function loginUser(email: string, password: string): Promise<UserLo
       body: JSON.stringify({ email: cleanEmail, password }),
     });
     if (response.ok) {
-      localStorage.setItem(WEB_USER_SESSION_KEY, cleanEmail);
+      safeStorage.setItem(WEB_USER_SESSION_KEY, cleanEmail);
       return { status: 'authenticated', email: cleanEmail };
     }
   } catch {
     // Allow local preview sign-in when testing outside the Tauri shell
   }
-  localStorage.setItem(WEB_USER_SESSION_KEY, cleanEmail);
+  safeStorage.setItem(WEB_USER_SESSION_KEY, cleanEmail);
   return { status: 'authenticated', email: cleanEmail };
 }
 
@@ -439,7 +440,7 @@ export async function logoutUser(): Promise<void> {
     return;
   }
   try {
-    localStorage.removeItem(WEB_USER_SESSION_KEY);
+    safeStorage.removeItem(WEB_USER_SESSION_KEY);
   } catch {
     // Ignore storage error
   }
@@ -487,10 +488,10 @@ export async function submitDesktopFeedback(payload: {
     return;
   }
   try {
-    const existingRaw = localStorage.getItem(WEB_FEEDBACK_LOG_KEY);
+    const existingRaw = safeStorage.getItem(WEB_FEEDBACK_LOG_KEY);
     const existing = existingRaw ? (JSON.parse(existingRaw) as unknown[]) : [];
     existing.unshift({ ...payload, submittedAt: Date.now() });
-    localStorage.setItem(WEB_FEEDBACK_LOG_KEY, JSON.stringify(existing.slice(0, 20)));
+    safeStorage.setItem(WEB_FEEDBACK_LOG_KEY, JSON.stringify(existing.slice(0, 20)));
   } catch {
     // Best-effort local storage in preview mode
   }

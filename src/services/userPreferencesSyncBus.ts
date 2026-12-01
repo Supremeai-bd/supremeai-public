@@ -1,6 +1,6 @@
 import { env, resolveApiUrl } from '../config/env';
 import { nativeOrBrowserFetch } from '../bridge/platform';
-import { getSyncDeviceId, getSyncPlatform } from '../sync/realtimeSync';
+import { getSyncAuthToken, getSyncDeviceId, getSyncPlatform } from '../sync/realtimeSync';
 
 let isHydrating = false;
 let pendingPatch: Record<string, unknown> = {};
@@ -8,20 +8,7 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let flushInFlight: Promise<boolean> | null = null;
 
 function getAuthToken(): string | null {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    const token =
-      localStorage.getItem('supremeai_access_token') ||
-      localStorage.getItem('supremeai_api_key') ||
-      '';
-    const clean = token.trim();
-    if (!clean || clean.startsWith('tok_guest_') || clean.startsWith('sk-supreme-guest')) {
-      return null;
-    }
-    return clean;
-  } catch {
-    return null;
-  }
+  return getSyncAuthToken();
 }
 
 export function isPreferencesHydrating(): boolean {

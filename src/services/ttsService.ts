@@ -21,6 +21,7 @@ import {
 import { schedulePreferencesPatch } from './userPreferencesSyncBus';
 import { TTS_INTL_VOICES, normalizeTtsLanguage, sampleTtsPhrase } from '../shared/ttsLanguages';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
+import { safeStorage } from '../utils/safeStorage';
 
 export type TtsLocale = 'en-US' | 'bn-BD' | 'bn-IN' | (string & {});
 
@@ -70,7 +71,7 @@ function normalizeVoicePersona(raw: unknown): LiveVoiceName {
 
 function readStoredSettingsLanguage(): AppLanguage {
   try {
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    const raw = safeStorage.getItem(SETTINGS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as { language?: unknown };
       // বাংলা মন্তব্য: আঞ্চলিক বাংলা (bn-ctg …) সেভ থাকলে TTS-এ সেটাও বাংলা।
@@ -145,7 +146,7 @@ function loadInitialConfig(): TtsServiceConfig {
   let storedAccent = loadBanglaAccentPreference();
 
   try {
-    const raw = localStorage.getItem(TTS_CONFIG_STORAGE_KEY);
+    const raw = safeStorage.getItem(TTS_CONFIG_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<TtsServiceConfig>;
       // User account settings language takes precedence when present
@@ -186,7 +187,7 @@ class GlobalTtsService {
   private persistAndNotify(next: TtsServiceConfig, emitEvents: boolean = true): TtsServiceConfig {
     this.config = next;
     try {
-      localStorage.setItem(TTS_CONFIG_STORAGE_KEY, JSON.stringify(next));
+      safeStorage.setItem(TTS_CONFIG_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Ignore storage quota issues gracefully
     }
