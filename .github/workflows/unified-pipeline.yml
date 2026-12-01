@@ -528,12 +528,16 @@ jobs:
             SIGNED="release-apks/SupremeAI-Studio-${BASENAME%-unsigned}.apk"
             "$BUILD_TOOLS/zipalign" -f -p 4 "$apk" "$ALIGNED"
             "$BUILD_TOOLS/apksigner" sign \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
               --ks "$KEYSTORE_PATH" \
               --ks-pass "pass:$KS_PASS" \
               --ks-key-alias "$KEY_ALIAS" \
               --key-pass "pass:$KEY_PASS" \
               --out "$SIGNED" \
               "$ALIGNED"
+            "$BUILD_TOOLS/apksigner" verify --verbose "$SIGNED"
           done < <(find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk")
 
           APK_COUNT=$(find release-apks -type f -name "*.apk" | wc -l)

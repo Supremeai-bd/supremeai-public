@@ -21,8 +21,8 @@ android {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "com.supremeai.desktop"
         minSdk = 26
-        targetSdk = 37
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
+        targetSdk = 35
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt() + 1
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
     buildTypes {
