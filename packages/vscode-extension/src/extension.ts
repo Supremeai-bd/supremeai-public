@@ -253,6 +253,64 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   });
 
+  // বাংলা মন্তব্য: VSIX Sign In বাটন ক্লিক করলে সরাসরি আমাদের Web Studio ফ্রন্টএন্ড ব্রাউজারে ওপেন হয় এবং URI কলব্যাকের মাধ্যমে সেশন যুক্ত করে
+  const applyAuthToken = async (rawToken: string) => {
+    const clean = rawToken.trim();
+    if (!clean) return;
+    await context.secrets.store('supremeai.authToken', clean);
+    await vscode.workspace
+      .getConfiguration('supremeai')
+      .update('apiKey', clean, vscode.ConfigurationTarget.Global);
+    syncEngine?.updateConfig({ apiKey: clean });
+    await syncEngine?.pullNow();
+    vscode.window.showInformationMessage('SupremeAI: Signed in and synced with Web Studio.');
+  };
+
+  void Promise.resolve(context.secrets.get('supremeai.authToken'))
+    .then((storedSecretToken) => {
+      const existingCfgKey = vscode.workspace.getConfiguration('supremeai').get<string>('apiKey', '');
+      if (storedSecretToken && !existingCfgKey.trim()) {
+        syncEngine?.updateConfig({ apiKey: storedSecretToken });
+      }
+    })
+    .catch(() => undefined);
+
+  const uriHandlerDisposable = vscode.window.registerUriHandler({
+    async handleUri(uri: vscode.Uri) {
+      if (uri.path === '/auth-callback') {
+        const params = new URLSearchParams(uri.query);
+        const token = params.get('token') || params.get('access_token') || '';
+        if (token.trim()) {
+          await applyAuthToken(token);
+        }
+      }
+    },
+  });
+
+  const signInDisposable = vscode.commands.registerCommand('supremeai.signIn', async () => {
+    const cfg = vscode.workspace.getConfiguration('supremeai');
+    const frontendBase = (cfg.get<string>('syncUrl', WEB_STUDIO_URL) || WEB_STUDIO_URL)
+      .trim()
+      .replace(/\/+$/, '');
+    const signInUrl = `${frontendBase}/?ide=vscode`;
+    await vscode.env.openExternal(vscode.Uri.parse(signInUrl));
+    const choice = await vscode.window.showInformationMessage(
+      `Opened SupremeAI Studio (${frontendBase}) in your browser to sign in.`,
+      'Paste Token / API Key'
+    );
+    if (choice === 'Paste Token / API Key') {
+      const entered = await vscode.window.showInputBox({
+        title: 'SupremeAI Sign In',
+        prompt: 'Paste your SupremeAI API Key or Access Token',
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (entered?.trim()) {
+        await applyAuthToken(entered);
+      }
+    }
+  });
+
   const selectModelDisposable = vscode.commands.registerCommand(
     'supremeai.selectModel',
     async () => {
@@ -438,6 +496,8 @@ export function activate(context: vscode.ExtensionContext): void {
     fixDiagnosticsDisposable,
     inlineCompletionDisposable,
     openChatDisposable,
+    uriHandlerDisposable,
+    signInDisposable,
     selectModelDisposable,
     selectRoleDisposable,
     syncNowDisposable,

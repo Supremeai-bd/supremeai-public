@@ -30,7 +30,7 @@ describe('LiveVoicePanel — অবতারের ব্যাকগ্রা�
     const panel = screen.getByTestId('live-voice-panel');
     const classes = panel.className.split(/\s+/);
     expect(classes).not.toContain('bg-slate-950/85');
-    expect(classes).toContain('bg-white/90');
+    expect(classes).toContain('bg-transparent');
     expect(classes).toContain('sm:bg-transparent');
     expect(panel.getAttribute('data-theme')).toBe('light');
     expect(screen.getByTestId('avatar-canvas').getAttribute('data-dark')).toBe('false');

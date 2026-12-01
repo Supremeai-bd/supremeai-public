@@ -68,6 +68,11 @@
         "category": "SupremeAI"
       },
       {
+        "command": "supremeai.signIn",
+        "title": "Sign In via SupremeAI Web Studio",
+        "category": "SupremeAI"
+      },
+      {
         "command": "supremeai.selectModel",
         "title": "Select SupremeAI Model (Synced Across Devices)",
         "category": "SupremeAI"

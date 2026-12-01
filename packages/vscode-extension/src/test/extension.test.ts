@@ -48,6 +48,7 @@ async function runTests(): Promise<void> {
     'supremeai.emergencyStop',
     'supremeai.applyCodeBlocks',
     'supremeai.fixDiagnostics',
+    'supremeai.signIn',
     'supremeai.selectModel',
     'supremeai.selectRole',
     'supremeai.syncNow',
@@ -353,6 +354,54 @@ async function runTests(): Promise<void> {
       console.log('  ✓ Gateway auth: signed guest token, 401 refresh, user-key fallback (VSIX 401 fix)');
     } finally {
       gw.close();
+      resetGatewayAuthCache();
+    }
+  }
+
+  // ── P0: VSIX 405 — gatewayFetch falls back to /api/chat when /v1/chat/completions returns 405 ──
+  {
+    resetGatewayAuthCache();
+    const gw405 = http.createServer((req, res) => {
+      if (req.url === '/api/v1/auth/guest' && req.method === 'POST') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ access_token: 'sk-supreme-guest-99.sig', expires_in: 3600 }));
+        return;
+      }
+      if (req.url === '/v1/chat/completions') {
+        res.writeHead(405, { 'Content-Type': 'text/plain' });
+        res.end('');
+        return;
+      }
+      if (req.url === '/api/chat' && req.method === 'POST') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ text: 'Recovered from 405 via /api/chat!' }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((r) => gw405.listen(0, '127.0.0.1', () => r()));
+    const port405 = (gw405.address() as { port: number }).port;
+    try {
+      const r405 = await gatewayFetch(
+        '/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: 'auto', messages: [{ role: 'user', content: 'hi' }] }),
+        },
+        { gatewayUrl: `http://127.0.0.1:${port405}` }
+      );
+      assert.strictEqual(r405.status, 200);
+      const j405 = (await r405.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      assert.strictEqual(j405.choices?.[0]?.message?.content, 'Recovered from 405 via /api/chat!');
+
+      const chatViewSrc = fs.readFileSync(path.resolve(__dirname, '../chat_view.ts'), 'utf-8');
+      assert.ok(!chatViewSrc.includes('<select '), 'VSIX chat_view should have no cluttered <select> dropdowns');
+      assert.ok(chatViewSrc.includes("executeCommand('supremeai.signIn')"));
+      console.log('  ✓ VSIX 405 -> /api/chat fallback & streamlined sign-in sidebar verified');
+    } finally {
+      gw405.close();
       resetGatewayAuthCache();
     }
   }

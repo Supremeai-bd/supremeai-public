@@ -284,6 +284,46 @@ export default function App() {
     }
   }, []);
 
+  // বাংলা মন্তব্য: VS Code VSIX থেকে Sign In ক্লিক করলে ফ্রন্টএন্ডে লগইন মোডাল খোলা হয় এবং সাইন-ইন শেষে স্বয়ংক্রিয়ভাবে VSIX-এ কলব্যাক পাঠায়
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('ide') !== 'vscode') return;
+
+    if (!authUser) {
+      setAuthModal({ open: true, reason: 'VS Code Extension Sign-In' });
+      return;
+    }
+
+    let token: string;
+    try {
+      token = (localStorage.getItem('supremeai_access_token') || '').trim();
+      if (!token) {
+        const rawUser = localStorage.getItem('supremeai_auth_user');
+        const parsed = rawUser ? (JSON.parse(rawUser) as { token?: unknown }) : null;
+        token = typeof parsed?.token === 'string' ? parsed.token.trim() : '';
+      }
+    } catch {
+      token = '';
+    }
+    if (!token || token.startsWith('tok_guest_') || token.startsWith('sk-supreme-guest')) {
+      return;
+    }
+
+    try {
+      params.delete('ide');
+      const remaining = params.toString();
+      const nextUrl = `${window.location.pathname}${remaining ? `?${remaining}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    } catch {
+      // Ignore history errors
+    }
+
+    toast.success('VS Code Connected', 'Redirecting session back to SupremeAI VS Code Extension...');
+    const callbackHref = `vscode://supremeai.supremeai-vscode/auth-callback?token=${encodeURIComponent(token)}`;
+    window.location.assign(callbackHref);
+  }, [authUser]);
+
   useEffect(() => {
     if (userSettings.customInstructions && !customInstruction) {
       setCustomInstruction(userSettings.customInstructions);

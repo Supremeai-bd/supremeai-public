@@ -14,10 +14,11 @@
       {
         "label": "main",
         "title": "SupremeAI Studio Desktop",
-        "width": 1380,
-        "height": 900,
-        "minWidth": 960,
-        "minHeight": 640,
+        "width": 1180,
+        "height": 720,
+        "minWidth": 800,
+        "minHeight": 520,
+        "center": true,
         "resizable": true
       }
     ],
