@@ -109,6 +109,24 @@ export interface LocalBrowserFetchOptions {
   body?: string;
 }
 
+export interface HomeTunnelStatus {
+  supported: boolean;
+  enabled: boolean;
+  connected: boolean;
+  relayedRequests: number;
+  nodeId: string;
+}
+
+export interface RemoteHomeTunnelStatus {
+  online: boolean;
+  nodes: Array<{
+    nodeId: string;
+    deviceName: string;
+    os: string;
+    lastHeartbeatAt: string;
+  }>;
+}
+
 /** বাংলা মন্তব্য: ডেস্কটপ/অ্যান্ড্রয়েড Tauri রিলে দিয়ে লোকাল ডিভাইস IP-তে URL ফেচ করে (ভল্ট কুকি ও ফর্ম সাবমিটসহ) */
 export async function localBrowserFetch(
   url: string,
@@ -125,6 +143,87 @@ export async function localBrowserFetch(
     });
   } catch (err) {
     console.warn('[desktopBridge] localBrowserFetch failed:', err);
+    return null;
+  }
+}
+
+export async function getHomeTunnelStatus(): Promise<HomeTunnelStatus | null> {
+  if (!isDesktopTauri()) return null;
+  try {
+    return await invoke<HomeTunnelStatus>('get_home_tunnel_status');
+  } catch {
+    return null;
+  }
+}
+
+export async function setHomeTunnelEnabled(enabled: boolean): Promise<HomeTunnelStatus | null> {
+  if (!isDesktopTauri()) return null;
+  try {
+    return await invoke<HomeTunnelStatus>('set_home_tunnel_enabled', { enabled });
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchRemoteHomeTunnelStatus(
+  authHeaders: Record<string, string>
+): Promise<RemoteHomeTunnelStatus> {
+  if (!authHeaders.Authorization) {
+    return { online: false, nodes: [] };
+  }
+  try {
+    const res = await fetch('/api/workspace/home-relay?action=status', {
+      headers: authHeaders,
+    });
+    if (!res.ok) return { online: false, nodes: [] };
+    const data = (await res.json()) as Partial<RemoteHomeTunnelStatus>;
+    return {
+      online: Boolean(data.online),
+      nodes: Array.isArray(data.nodes) ? data.nodes : [],
+    };
+  } catch {
+    return { online: false, nodes: [] };
+  }
+}
+
+/** বাংলা মন্তব্য: বাইরে থেকে Web Studio চালানোর সময় বাসার পিসির System Tray EXE টানেলের Home IP দিয়ে পেজ ফেচ করে */
+export async function remoteHomeBrowserFetch(
+  url: string,
+  authHeaders: Record<string, string>,
+  options?: LocalBrowserFetchOptions
+): Promise<LocalBrowserFetchResult | null> {
+  if (isDesktopTauri() || !authHeaders.Authorization) return null;
+  try {
+    const res = await fetch('/api/workspace/home-relay', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({
+        action: 'enqueue_and_wait',
+        url,
+        ...(options?.method ? { method: options.method } : {}),
+        ...(options?.cookie ? { cookie: options.cookie } : {}),
+        ...(options?.contentType ? { contentType: options.contentType } : {}),
+        ...(options?.body !== undefined ? { body: options.body } : {}),
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<LocalBrowserFetchResult>;
+    if (typeof data.body !== 'string') return null;
+    return {
+      status: typeof data.status === 'number' ? data.status : 200,
+      finalUrl: typeof data.finalUrl === 'string' && data.finalUrl ? data.finalUrl : url,
+      contentType:
+        typeof data.contentType === 'string' && data.contentType
+          ? data.contentType
+          : 'text/html; charset=utf-8',
+      body: data.body,
+      capturedCookieHeader:
+        typeof data.capturedCookieHeader === 'string' ? data.capturedCookieHeader : '',
+    };
+  } catch {
     return null;
   }
 }
