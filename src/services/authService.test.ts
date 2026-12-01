@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { normalizeAuthUser } from './authService';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { authService, normalizeAuthUser } from './authService';
 
 describe('normalizeAuthUser RBAC & DB admin email matching', () => {
   it('marks user admin-eligible when RBAC role is admin or super_admin even if top-level role is user', () => {
@@ -85,5 +85,69 @@ describe('normalizeAuthUser narrowing of untyped gateway JSON', () => {
     });
     expect(user).toMatchObject({ email: 'c@example.com', name: 'Cee', isAdminEligible: true });
     expect(user?.plan).toBe('Enterprise');
+  });
+});
+
+describe('authService.login cross-platform normalization & Tauri native relay', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('trims/lowercases mobile keyboard email input and logs in via native Tauri IPC on EXE/APK', async () => {
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+      clear: () => map.clear(),
+    } as Storage;
+    const invokeMock = vi.fn().mockResolvedValue({
+      status: 200,
+      statusText: '200 OK',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        access_token: 'exe-apk-token',
+        refresh_token: 'exe-apk-refresh',
+        user: {
+          id: 'usr_native_1',
+          email: 'member@supremeai.bd',
+          name: 'Native Member',
+          role: 'user',
+          plan: 'Pro',
+        },
+      }),
+    });
+
+    vi.stubGlobal('localStorage', storage);
+    vi.stubGlobal('sessionStorage', storage);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('WebView CORS blocked')));
+    vi.stubGlobal('window', {
+      isTauri: true,
+      __TAURI_INTERNALS__: { invoke: invokeMock },
+      dispatchEvent: vi.fn(),
+      addEventListener: vi.fn(),
+      location: {
+        origin: 'http://tauri.localhost',
+        protocol: 'http:',
+        hostname: 'tauri.localhost',
+      },
+    });
+
+    const result = await authService.login('  Member@SupremeAI.bd  ', 'MyExact Password ');
+
+    expect(result.success).toBe(true);
+    expect(result.token).toBe('exe-apk-token');
+    expect(result.user.email).toBe('member@supremeai.bd');
+    expect(map.get('supremeai_access_token')).toBe('exe-apk-token');
+    expect(map.get('supremeai_refresh_token')).toBe('exe-apk-refresh');
+    const sentBody = JSON.parse(invokeMock.mock.calls[0][1].request.body);
+    expect(sentBody.email).toBe('member@supremeai.bd');
+    expect(sentBody.username).toBe('member@supremeai.bd');
+    expect(sentBody.password).toBe('MyExact Password ');
   });
 });

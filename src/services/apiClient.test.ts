@@ -366,3 +366,46 @@ describe('apiClient abort semantics (pattern audit P3.1)', () => {
     });
   });
 });
+
+describe('apiClient native Tauri EXE & Android APK proxy transport', () => {
+  it('routes login and API requests via Tauri proxy_api_request IPC without browser CORS failures', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('CORS blocked'));
+    const invokeMock = vi.fn().mockResolvedValue({
+      status: 200,
+      statusText: '200 OK',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ access_token: 'native-jwt', user: { email: 'user@supremeai.bd' } }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('window', {
+      isTauri: true,
+      __TAURI_INTERNALS__: { invoke: invokeMock },
+      dispatchEvent,
+      addEventListener: vi.fn(),
+      location: {
+        origin: 'https://appassets.androidplatform.net',
+        protocol: 'https:',
+        hostname: 'appassets.androidplatform.net',
+      },
+    });
+
+    const result = await apiClient.post('/api/v1/auth/login', {
+      email: 'user@supremeai.bd',
+      password: 'secret',
+    });
+
+    expect(result).toEqual({
+      access_token: 'native-jwt',
+      user: { email: 'user@supremeai.bd' },
+    });
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock.mock.calls[0][0]).toBe('proxy_api_request');
+    expect(invokeMock.mock.calls[0][1]).toMatchObject({
+      request: {
+        endpoint: 'https://supremeai-studio.pages.dev/api/v1/auth/login',
+        method: 'POST',
+      },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

@@ -1,0 +1,33 @@
+{
+  "agent_name": "supremeai-agent",
+  "domain": "cross-platform-auth-and-ci-pipeline",
+  "topic": "Fixing GitHub Actions Android/Cloudflare Pages failures and end-to-end APK & Windows EXE login via native Tauri reqwest relay and Edge Origin sanitization",
+  "insight": "Embedded Tauri v2 apps on Windows WebView2 (http://tauri.localhost) and Android WebView (https://appassets.androidplatform.net) fail credential authentication that works on Web for three compounding reasons: (1) Cloudflare Pages reverse proxy forwarded Origin and Referer server-to-server to Render FastAPI CORSMiddleware, and omitted Android/IPC origins in Edge CORS & Turnstile allowlists; (2) WebView cross-origin fetch calls to Render are blocked by CORSMiddleware and Cloudflare Bot Fight Mode while direct failover gated on !env.apiBaseUrl was disabled when env.apiBaseUrl resolved to DEFAULT_PUBLIC_API_PROXY_URL, and fetchJson did not call resolveApiUrl; (3) routing API/auth calls through a native Rust reqwest Tauri IPC command (proxy_api_request) eliminates WebView CORS and challenge blocks completely while synchronizing encrypted native UserSessionState.",
+  "pitfalls": [
+    "Forwarding browser/WebView Origin headers inside buildUpstreamForwardHeaders causes server-to-server Cloudflare Worker -> Render FastAPI relays to fail Render CORSMiddleware checks for embedded origins",
+    "Allowing Dependabot to bump AGP/Gradle in src-tauri/gen/android ahead of @tauri-apps/cli template expectations breaks tauri android build in CI alongside unaccepted sdkmanager platform licenses",
+    "Running npx wrangler pages deploy without actions/setup-node and an idempotent wrangler pages project create fails when the target Cloudflare Pages redirect project has not been provisioned yet"
+  ],
+  "reusable_pattern": "Strip Origin and Referer on server-to-server edge relays, route Tauri v2 Desktop/Android JSON API calls through an allowlisted Rust reqwest IPC proxy returning standard Response objects via nativeOrBrowserFetch, and resolve relative /api paths dynamically in resolveApiUrl and fetchWithTimeout",
+  "touched_files": [
+    ".github/workflows/unified-pipeline.yml",
+    "src-tauri/src/auth.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/gen/android/build.gradle.kts",
+    "src-tauri/gen/android/app/build.gradle.kts",
+    "src-tauri/gen/android/app/src/main/java/com/supremeai/desktop/bridge/NotificationBridgeService.kt",
+    "src-tauri/gen/android/app/src/main/java/com/supremeai/desktop/bridge/Replies.kt",
+    "src-tauri/gen/android/app/src/main/java/com/supremeai/desktop/bridge/BridgeStore.kt",
+    "functions/_lib/edgeHelpers.ts",
+    "functions/_lib/turnstile.ts",
+    "src/bridge/platform.ts",
+    "src/config/env.ts",
+    "src/services/apiClient.ts",
+    "src/services/authService.ts",
+    "src/services/passkeyService.ts",
+    "src/services/userPreferencesSyncBus.ts",
+    "src/utils/http.ts"
+  ],
+  "source": "GitHub Actions run 46608982373 failure logs and APK/EXE vs Web authentication root-cause audit",
+  "confidence": 0.99
+}

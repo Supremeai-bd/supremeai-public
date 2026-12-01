@@ -3,8 +3,11 @@
 // origin/token/cookie context আলাদা থাকে; একই context শুধু TTL পর্যন্ত cache hit পায়।
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  applyCorsHeaders,
   authorizeAdminRequest,
+  buildUpstreamForwardHeaders,
   callMcpTowerRpc,
+  isAllowedEdgeOrigin,
   mintOrExtractAuthHeaders,
   relayUuidSessionViaEdgeGateway,
   resolveUnifiedApiKey,
@@ -243,5 +246,46 @@ describe('Unified-key & Core URL surface (P5)', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('Android APK & Windows EXE Edge CORS + Origin stripping', () => {
+  it('strips Origin and Referer when forwarding to Render upstream so CORSMiddleware never rejects embedded origins', () => {
+    const incoming = new Request('https://supremeai-studio.pages.dev/api/v1/auth/login', {
+      method: 'POST',
+      headers: {
+        Origin: 'http://tauri.localhost',
+        Referer: 'http://tauri.localhost/',
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer tok_test',
+      },
+      body: JSON.stringify({ email: 'user@example.com', password: 'pw' }),
+    });
+    const forwarded = buildUpstreamForwardHeaders(incoming, new URL(incoming.url));
+    expect(forwarded.has('origin')).toBe(false);
+    expect(forwarded.has('referer')).toBe(false);
+    expect(forwarded.get('authorization')).toBe('Bearer tok_test');
+    expect(forwarded.get('x-forwarded-host')).toBe('supremeai-studio.pages.dev');
+  });
+
+  it('allows Android WebView, Tauri Desktop, and Capacitor origins while blocking untrusted origins', () => {
+    const sameOrigin = 'https://supremeai-studio.pages.dev';
+    expect(isAllowedEdgeOrigin('https://appassets.androidplatform.net', sameOrigin)).toBe(true);
+    expect(isAllowedEdgeOrigin('http://tauri.localhost', sameOrigin)).toBe(true);
+    expect(isAllowedEdgeOrigin('https://tauri.localhost', sameOrigin)).toBe(true);
+    expect(isAllowedEdgeOrigin('http://ipc.localhost', sameOrigin)).toBe(true);
+    expect(isAllowedEdgeOrigin('https://app.tauri.localhost', sameOrigin)).toBe(true);
+    expect(isAllowedEdgeOrigin('capacitor://localhost', sameOrigin)).toBe(true);
+    expect(isAllowedEdgeOrigin('https://evil.tauri.localhost.attacker.example', sameOrigin)).toBe(
+      false
+    );
+
+    const headers = new Headers();
+    applyCorsHeaders(headers, 'https://appassets.androidplatform.net', sameOrigin);
+    expect(headers.get('Access-Control-Allow-Origin')).toBe(
+      'https://appassets.androidplatform.net'
+    );
+    expect(headers.get('Access-Control-Allow-Headers')).toContain('X-Turnstile-Token');
+    expect(headers.get('Access-Control-Allow-Headers')).toContain('X-Admin-Token');
   });
 });

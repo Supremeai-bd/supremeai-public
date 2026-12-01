@@ -43,6 +43,8 @@ describe('turnstile route matching', () => {
   it('recognises desktop, mobile and VS Code origins only', () => {
     expect(isEmbeddedClientOrigin('tauri://localhost')).toBe(true);
     expect(isEmbeddedClientOrigin('http://tauri.localhost')).toBe(true);
+    expect(isEmbeddedClientOrigin('https://appassets.androidplatform.net')).toBe(true);
+    expect(isEmbeddedClientOrigin('http://ipc.localhost')).toBe(true);
     expect(isEmbeddedClientOrigin('vscode-webview://abc123')).toBe(true);
     expect(isEmbeddedClientOrigin('capacitor://localhost')).toBe(true);
     expect(isEmbeddedClientOrigin('https://supremeai-studio.pages.dev')).toBe(false);

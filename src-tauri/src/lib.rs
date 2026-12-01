@@ -14,7 +14,8 @@ mod updater;
 
 use admin::{admin_dashboard, admin_login, admin_logout, admin_verify_totp, AdminSessionState};
 use auth::{
-    secure_get, secure_remove, secure_set, user_login, user_logout, user_session, UserSessionState,
+    proxy_api_request, secure_get, secure_remove, secure_set, user_login, user_logout,
+    user_session, UserSessionState,
 };
 use feedback::submit_feedback;
 use speech::synthesize_speech;
@@ -293,6 +294,7 @@ pub fn run() {
             user_login,
             user_logout,
             user_session,
+            proxy_api_request,
             secure_get,
             secure_set,
             secure_remove,

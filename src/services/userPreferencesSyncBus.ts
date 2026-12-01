@@ -1,4 +1,5 @@
-import { env } from '../config/env';
+import { env, resolveApiUrl } from '../config/env';
+import { nativeOrBrowserFetch } from '../bridge/platform';
 import { getSyncDeviceId, getSyncPlatform } from '../sync/realtimeSync';
 
 let isHydrating = false;
@@ -45,21 +46,25 @@ export async function pushPreferencesNow(patch: Record<string, unknown>): Promis
   if (!patch || Object.keys(patch).length === 0) return true;
 
   try {
-    const endpoint = `${env.apiBaseUrl}/api/v1/user/preferences`;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        Authorization: `Bearer ${token}`,
-        'X-SupremeAI-Key': token,
-        'X-Device-Id': getSyncDeviceId(),
-        'X-Sync-Platform': getSyncPlatform(),
+    const endpoint = resolveApiUrl('/api/v1/user/preferences');
+    const res = await nativeOrBrowserFetch(
+      endpoint,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-SupremeAI-Key': token,
+          'X-Device-Id': getSyncDeviceId(),
+          'X-Sync-Platform': getSyncPlatform(),
+        },
+        credentials: 'same-origin',
+        keepalive: true,
+        body: JSON.stringify(patch),
       },
-      credentials: 'same-origin',
-      keepalive: true,
-      body: JSON.stringify(patch),
-    });
+      15_000
+    );
     return res.ok;
   } catch {
     return false;
@@ -122,17 +127,21 @@ export async function fetchRemotePreferences(): Promise<Record<string, unknown> 
   if (!token || env.isMockEnabled) return null;
 
   try {
-    const endpoint = `${env.apiBaseUrl}/api/v1/user/preferences`;
-    const res = await fetch(endpoint, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        Authorization: `Bearer ${token}`,
-        'X-SupremeAI-Key': token,
+    const endpoint = resolveApiUrl('/api/v1/user/preferences');
+    const res = await nativeOrBrowserFetch(
+      endpoint,
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-SupremeAI-Key': token,
+        },
+        credentials: 'same-origin',
+        cache: 'no-store',
       },
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
+      15_000
+    );
     if (!res.ok) return null;
     const data = await res.json().catch(() => null);
     if (!data || typeof data !== 'object') return null;

@@ -7,6 +7,9 @@
  */
 
 import { DEFAULT_GATEWAY_URL } from '../bridge/desktopBridge';
+import { nativeOrBrowserFetch } from '../bridge/platform';
+import { env, isEmbeddedAppOrigin } from '../config/env';
+import { DEFAULT_PUBLIC_API_PROXY_URL } from '../config/platformEndpoints';
 
 export interface PasskeyDevice {
   credential_id: string;
@@ -24,6 +27,9 @@ function getGatewayUrl(): string {
           ?.VITE_SUPREMEAI_GATEWAY_URL
       : undefined;
   if (fromEnv) return fromEnv.replace(/\/+$/, '');
+  if (isEmbeddedAppOrigin()) {
+    return (env.apiBaseUrl || DEFAULT_PUBLIC_API_PROXY_URL).replace(/\/+$/, '');
+  }
   // On browser web (Cloudflare Pages), relative path avoids cross-origin preflight issues:
   if (
     typeof window !== 'undefined' &&
@@ -49,7 +55,7 @@ async function fetchWithFallback(path: string, init?: RequestInit): Promise<Resp
 
   const primaryUrl = base ? `${base}${path}` : path;
   try {
-    const res = await fetch(primaryUrl, { ...init, headers });
+    const res = await nativeOrBrowserFetch(primaryUrl, { ...init, headers }, 25_000);
     if (res.ok || (res.status !== 404 && res.status !== 502 && res.status !== 503)) {
       return res;
     }
@@ -61,9 +67,9 @@ async function fetchWithFallback(path: string, init?: RequestInit): Promise<Resp
 
   if (DEFAULT_GATEWAY_URL && !primaryUrl.startsWith(DEFAULT_GATEWAY_URL)) {
     const fallbackUrl = `${DEFAULT_GATEWAY_URL.replace(/\/+$/, '')}${path}`;
-    return fetch(fallbackUrl, { ...init, headers });
+    return nativeOrBrowserFetch(fallbackUrl, { ...init, headers }, 25_000);
   }
-  return fetch(primaryUrl, { ...init, headers });
+  return nativeOrBrowserFetch(primaryUrl, { ...init, headers }, 25_000);
 }
 
 function getStoredAccessToken(): string {

@@ -90,4 +90,34 @@ describe('fetchJson', () => {
       message: 'Response was not valid JSON',
     });
   });
+
+  it('resolves relative /api paths to canonical proxy and relays through native Tauri IPC on EXE/APK', async () => {
+    const invokeMock = vi.fn().mockResolvedValue({
+      status: 200,
+      statusText: '200 OK',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ authenticated: true, token: 'adm_tok' }),
+    });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('blocked')));
+    vi.stubGlobal('window', {
+      isTauri: true,
+      __TAURI_INTERNALS__: { invoke: invokeMock },
+      location: {
+        origin: 'http://tauri.localhost',
+        protocol: 'http:',
+        hostname: 'tauri.localhost',
+      },
+    });
+
+    await expect(
+      fetchJson('/api/admin/auth/verify', {
+        method: 'POST',
+        body: JSON.stringify({ passkey: 'ok' }),
+      })
+    ).resolves.toEqual({ authenticated: true, token: 'adm_tok' });
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock.mock.calls[0][1].request.endpoint).toBe(
+      'https://supremeai-studio.pages.dev/api/admin/auth/verify'
+    );
+  });
 });
