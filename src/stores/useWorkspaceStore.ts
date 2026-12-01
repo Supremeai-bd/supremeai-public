@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { resolveApiUrl } from '../config/env';
+import { isDesktopTauri, localBrowserFetch } from '../bridge/desktopBridge';
 import { toast } from './useToastStore';
 import { resolveDomainSessionCookieHeader } from '../services/browserVaultService';
 import {
@@ -1195,26 +1196,37 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const proxyHeaders = getWorkspaceAuthHeaders(
         mergedOutboundCookies ? { 'X-Vault-Cookie': mergedOutboundCookies } : undefined
       );
-      const res = await fetch(
-        `/api/workspace/browser-proxy?url=${encodeURIComponent(formattedUrl)}`,
-        {
-          headers: Object.keys(proxyHeaders).length > 0 ? proxyHeaders : undefined,
-        }
-      );
-      const rawResponseText = await res.text();
       let data: Record<string, unknown> = {};
-      try {
-        data = rawResponseText ? (JSON.parse(rawResponseText) as Record<string, unknown>) : {};
-      } catch {
-        throw new Error(
-          res.ok
-            ? 'Browser proxy returned an unexpected non-JSON response.'
-            : `HTTP ${res.status} ${res.statusText}`
+      const nativeRes = isDesktopTauri() ? await localBrowserFetch(formattedUrl) : null;
+      if (nativeRes && nativeRes.body) {
+        data = {
+          html: nativeRes.body,
+          url: nativeRes.finalUrl || formattedUrl,
+          status: nativeRes.status,
+          contentType: nativeRes.contentType,
+          source: 'local-device-relay',
+        };
+      } else {
+        const res = await fetch(
+          `/api/workspace/browser-proxy?url=${encodeURIComponent(formattedUrl)}`,
+          {
+            headers: Object.keys(proxyHeaders).length > 0 ? proxyHeaders : undefined,
+          }
         );
-      }
+        const rawResponseText = await res.text();
+        try {
+          data = rawResponseText ? (JSON.parse(rawResponseText) as Record<string, unknown>) : {};
+        } catch {
+          throw new Error(
+            res.ok
+              ? 'Browser proxy returned an unexpected non-JSON response.'
+              : `HTTP ${res.status} ${res.statusText}`
+          );
+        }
 
-      if (!res.ok) {
-        throw new Error((typeof data.error === 'string' && data.error) || `HTTP ${res.status}`);
+        if (!res.ok) {
+          throw new Error((typeof data.error === 'string' && data.error) || `HTTP ${res.status}`);
+        }
       }
 
       const hasHtml = typeof data.html === 'string' && data.html.trim().length > 0;
@@ -1236,7 +1248,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             .replace(/</g, '&lt;')}</pre></body></html>`;
 
       const resolvedUrl = typeof data.url === 'string' && data.url.trim() ? data.url : formattedUrl;
-      const resolvedStatusCode = typeof data.statusCode === 'number' ? data.statusCode : res.status;
+      const resolvedStatusCode =
+        typeof data.statusCode === 'number'
+          ? data.statusCode
+          : typeof data.status === 'number'
+            ? data.status
+            : 200;
       const resolvedLatencyMs =
         typeof data.latencyMs === 'number' ? data.latencyMs : Date.now() - startedAt;
       const resolvedLinks = Array.isArray(data.extractedLinks)
@@ -1384,7 +1401,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
 
       const resolvedUrl = typeof data.url === 'string' && data.url.trim() ? data.url : formattedUrl;
-      const resolvedStatusCode = typeof data.statusCode === 'number' ? data.statusCode : res.status;
+      const resolvedStatusCode =
+        typeof data.statusCode === 'number'
+          ? data.statusCode
+          : typeof data.status === 'number'
+            ? data.status
+            : 200;
       const resolvedLatencyMs =
         typeof data.latencyMs === 'number' ? data.latencyMs : Date.now() - startedAt;
       const resolvedLinks = Array.isArray(data.extractedLinks)
