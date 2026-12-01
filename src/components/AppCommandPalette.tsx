@@ -15,6 +15,7 @@ import {
 } from '../utils/commandPalette';
 import { useI18n } from '../utils/i18n';
 import type { TranslationKeys } from '../locales/en';
+import { isBanglaAppLanguage, toChatLanguage } from '../utils/appLanguage';
 
 /**
  * বাংলা মন্তব্য: Ctrl+K (⌘K) — যেকোনো জায়গা থেকে পেজ, ৪টি অ্যাডমিন গ্রুপ হাব, লাইভ এনটিটি
@@ -41,7 +42,7 @@ const USER_PAGES = [
 function dispatchAction(action: DashboardActionType, language: string) {
   window.dispatchEvent(
     new CustomEvent('supremeai-dashboard-action', {
-      detail: { action, language: language === 'bn' ? 'bn' : 'en' },
+      detail: { action, language: toChatLanguage(language) },
     })
   );
 }
@@ -76,8 +77,8 @@ export function buildBaseItems(opts: {
     act('toggle_dark_mode', t.cpDarkMode, ['dark', 'theme', 'ডার্ক', 'থিম']),
     act('toggle_light_mode', t.cpLightMode, ['light', 'theme', 'লাইট', 'থিম']),
     act(
-      lang === 'bn' ? 'switch_lang_en' : 'switch_lang_bn',
-      lang === 'bn' ? 'Switch to English' : 'বাংলায় দেখাও (Switch to Bangla)',
+      isBanglaAppLanguage(lang) ? 'switch_lang_en' : 'switch_lang_bn',
+      isBanglaAppLanguage(lang) ? 'Switch to English' : 'বাংলায় দেখাও (Switch to Bangla)',
       ['language', 'bangla', 'english', 'ভাষা', 'বাংলা']
     ),
     {

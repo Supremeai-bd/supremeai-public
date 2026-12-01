@@ -43,6 +43,7 @@ import {
 } from '../../services/creditPackageService';
 import { toast } from '../../stores/useToastStore';
 import { useI18n } from '../../utils/i18n';
+import { isBanglaAppLanguage } from '../../utils/appLanguage';
 
 interface BoostLimitViewProps {
   isGuest?: boolean;
@@ -87,7 +88,7 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
   const [showAdvanced, setShowAdvanced] = useState(advancedOpen);
   const [boostMode, setBoostMode] = useState<'free' | 'paid'>('free');
   const { lang } = useI18n();
-  const bn = lang === 'bn';
+  const bn = isBanglaAppLanguage(lang);
   const L = (bnText: string, enText: string) => (bn ? bnText : enText);
 
   const [manifests, setManifests] = useState<PoolProviderManifest[]>(POOL_PROVIDER_MANIFESTS);

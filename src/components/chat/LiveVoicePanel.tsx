@@ -12,6 +12,7 @@ import {
   VOICE_AVATAR_SYNC_EVENT,
 } from '../../utils/hologramAvatar';
 import { useI18n } from '../../utils/i18n';
+import { isBanglaAppLanguage } from '../../utils/appLanguage';
 
 interface LiveVoicePanelProps {
   isOpen: boolean;
@@ -212,10 +213,10 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
                 )}
                 <span>
                   {isMuted || status === 'muted'
-                    ? lang === 'bn'
+                    ? isBanglaAppLanguage(lang)
                       ? 'মিউট করা'
                       : 'Muted'
-                    : lang === 'bn'
+                    : isBanglaAppLanguage(lang)
                       ? 'শুনছে'
                       : 'Mic Live'}
                 </span>
@@ -235,7 +236,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
                   }`}
                 >
                   <Monitor className="w-3.5 h-3.5" />
-                  <span>{lang === 'bn' ? 'স্ক্রিন' : 'Screen'}</span>
+                  <span>{isBanglaAppLanguage(lang) ? 'স্ক্রিন' : 'Screen'}</span>
                 </button>
                 <button
                   type="button"
@@ -249,7 +250,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
                   }`}
                 >
                   <Camera className="w-3.5 h-3.5" />
-                  <span>{lang === 'bn' ? 'ক্যামেরা' : 'Cam'}</span>
+                  <span>{isBanglaAppLanguage(lang) ? 'ক্যামেরা' : 'Cam'}</span>
                 </button>
               </>
             )}
@@ -257,11 +258,11 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label={lang === 'bn' ? 'জার্ভিস বন্ধ করুন' : 'Turn off JARVIS'}
+                aria-label={isBanglaAppLanguage(lang) ? 'জার্ভিস বন্ধ করুন' : 'Turn off JARVIS'}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700 bg-white/80 dark:bg-slate-900/75 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-rose-500 hover:border-rose-400 backdrop-blur-md transition-colors cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>{lang === 'bn' ? 'বন্ধ' : 'Off'}</span>
+                <span>{isBanglaAppLanguage(lang) ? 'বন্ধ' : 'Off'}</span>
               </button>
             )}
           </div>

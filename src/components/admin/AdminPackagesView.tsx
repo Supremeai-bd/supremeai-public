@@ -14,6 +14,7 @@ import {
   formatCredits,
   formatPrice,
 } from '../../services/creditPackageService';
+import { isBanglaAppLanguage } from '../../utils/appLanguage';
 
 /**
  * বাংলা মন্তব্য: Admin → Users → Plans & Packages।
@@ -60,7 +61,7 @@ const toForm = (p: CreditPackage): FormState => ({
 
 export const AdminPackagesView: React.FC = () => {
   const { lang } = useI18n();
-  const L = (bnText: string, enText: string) => (lang === 'bn' ? bnText : enText);
+  const L = (bnText: string, enText: string) => (isBanglaAppLanguage(lang) ? bnText : enText);
 
   const [packages, setPackages] = useState<CreditPackage[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

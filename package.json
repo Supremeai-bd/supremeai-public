@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
+    "postinstall": "git config core.hooksPath .githooks || true",
     "lint": "eslint . --max-warnings=0 && npm run lint:structure && tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint:fix": "eslint . --fix",
@@ -29,7 +30,7 @@
     "contract:verify": "node scripts/verify-cross-repo-contracts.mjs",
     "test": "npm run test:security && vitest run",
     "typecheck:edge": "tsc -p tsconfig.edge.json",
-    "lint:structure": "node scripts/check-server-budget.mjs",
+    "lint:structure": "node scripts/check-i18n.mjs && node scripts/check-server-budget.mjs",
     "split:deps": "node scripts/server-scope-deps.mjs",
     "test:coverage": "npm run test:security && vitest run --coverage"
   },
