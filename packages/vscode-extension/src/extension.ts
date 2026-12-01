@@ -3,6 +3,7 @@
  */
 import * as vscode from 'vscode';
 import { ensureCommandAvailable } from './commandAvailability';
+import { reportSettledRejections, warnVsix } from './diagLog';
 import { DEFAULT_LIVE_MCP_TOWER_URL, McpBridge } from './mcp_bridge';
 import { FederationStatusBar } from './status_bar';
 import { SupremeAIChatViewProvider } from './chat_view';
@@ -74,7 +75,8 @@ async function fetchUnifiedManifest(): Promise<UnifiedReleaseManifest | null> {
     });
     if (!res.ok) return null;
     return (await res.json().catch(() => null)) as UnifiedReleaseManifest | null;
-  } catch {
+  } catch (err: unknown) {
+    warnVsix('manifest', 'Release manifest check failed', err);
     return null;
   } finally {
     clearTimeout(timer);
@@ -154,9 +156,13 @@ export function activate(context: vscode.ExtensionContext): void {
         ),
         cfg.update('themeMode', nextState.themeMode, vscode.ConfigurationTarget.Global),
         cfg.update('liveTheme', nextState.liveTheme, vscode.ConfigurationTarget.Global),
-      ]).finally(() => {
-        writingVsCodeConfig = false;
-      });
+      ])
+        .then((results) => {
+          reportSettledRejections('config-sync', 'Applying remote configuration', results);
+        })
+        .finally(() => {
+          writingVsCodeConfig = false;
+        });
     }
   });
   context.subscriptions.push({

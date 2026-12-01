@@ -145,8 +145,11 @@ async function evaluateEdgeScheduleWithAi(params: {
         const parsed = parseJson(gJson?.candidates?.[0]?.content?.parts?.[0]?.text || '');
         if (parsed) return parsed;
       }
-    } catch {
-      // Fall through to upstream
+    } catch (err: unknown) {
+      console.warn(
+        '[edge:schedules] Gemini schedule evaluation failed; falling back to upstream LLM:',
+        err instanceof Error ? err.message : String(err)
+      );
     }
   }
 
@@ -165,7 +168,11 @@ async function evaluateEdgeScheduleWithAi(params: {
       7000
     );
     return parseJson(text);
-  } catch {
+  } catch (err: unknown) {
+    console.warn(
+      '[edge:schedules] Upstream schedule evaluation failed:',
+      err instanceof Error ? err.message : String(err)
+    );
     return null;
   }
 }

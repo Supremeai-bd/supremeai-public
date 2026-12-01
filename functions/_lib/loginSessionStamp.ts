@@ -58,11 +58,18 @@ export async function stampLoginSession(
         body: JSON.stringify({ p_user: userId, p_user_agent: ua, p_ip: clientIp }),
         signal: ctrl.signal,
       });
+      if (!rpcRes.ok) {
+        console.warn(`[edge:session-stamp] stamp_login_session RPC returned HTTP ${rpcRes.status}`);
+      }
       return rpcRes.ok;
     } finally {
       clearTimeout(timer);
     }
-  } catch {
+  } catch (err: unknown) {
+    console.warn(
+      '[edge:session-stamp] Failed to stamp login session:',
+      err instanceof Error ? err.message : String(err)
+    );
     return false;
   }
 }

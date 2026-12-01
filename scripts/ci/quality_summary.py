@@ -28,6 +28,7 @@ from pathlib import Path
 MAX_DETAIL_ROWS = 1500
 MAX_ANNOTATIONS = 50
 TSC_ERROR_RE = re.compile(r"^(?P<file>[^\s(][^(]*)\((?P<line>\d+),(?P<col>\d+)\): error (?P<code>TS\d+): (?P<msg>.*)$")
+TSC_GLOBAL_ERROR_RE = re.compile(r"^error (?P<code>TS\d+): (?P<msg>.*)$")
 
 
 def _rel(path: str, root: str) -> str:
@@ -72,7 +73,8 @@ def parse_eslint(report: list[dict], root: str) -> list[dict]:
 def parse_tsc(text: str) -> list[dict]:
     out = []
     for line in text.splitlines():
-        m = TSC_ERROR_RE.match(line.strip())
+        stripped = line.strip()
+        m = TSC_ERROR_RE.match(stripped)
         if m:
             out.append(
                 {
@@ -81,6 +83,18 @@ def parse_tsc(text: str) -> list[dict]:
                     "rule": m["code"],
                     "severity": "error",
                     "message": m["msg"],
+                }
+            )
+            continue
+        gm = TSC_GLOBAL_ERROR_RE.match(stripped)
+        if gm:
+            out.append(
+                {
+                    "file": "tsconfig.json",
+                    "line": 1,
+                    "rule": gm["code"],
+                    "severity": "error",
+                    "message": gm["msg"],
                 }
             )
     return out
@@ -238,20 +252,60 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         return 0  # Code scanning alerts gate merges; the summary is for visibility.
 
-    report = json.loads(Path(args.report).read_text(encoding="utf-8") or "[]")
-    findings = parse_eslint(report, root)
+    findings: list[dict] = []
+    raw_report = Path(args.report).read_text(encoding="utf-8").strip() if Path(args.report).exists() else ""
+    if not raw_report:
+        findings.append(
+            {
+                "file": args.report,
+                "line": 1,
+                "rule": "eslint-report-missing",
+                "severity": "error",
+                "message": "ESLint JSON report is empty or missing; ESLint execution may have crashed.",
+            }
+        )
+    else:
+        try:
+            report = json.loads(raw_report)
+            findings += parse_eslint(report, root)
+        except json.JSONDecodeError as exc:
+            findings.append(
+                {
+                    "file": args.report,
+                    "line": 1,
+                    "rule": "eslint-report-invalid",
+                    "severity": "error",
+                    "message": f"Invalid ESLint JSON report: {exc}",
+                }
+            )
+
     if args.tsc and Path(args.tsc).exists():
         findings += parse_tsc(Path(args.tsc).read_text(encoding="utf-8", errors="replace"))
     extra = []
     if args.audit and Path(args.audit).exists():
-        try:
-            counts = parse_audit(json.loads(Path(args.audit).read_text(encoding="utf-8") or "{}"))
-            extra.append(
-                "**npm audit (production deps):** "
-                + " · ".join(f"{k}: {v}" for k, v in counts.items())
-            )
-        except json.JSONDecodeError:
-            extra.append("**npm audit:** report unavailable")
+        raw_audit = Path(args.audit).read_text(encoding="utf-8").strip()
+        if raw_audit:
+            try:
+                counts = parse_audit(json.loads(raw_audit))
+                extra.append(
+                    "**npm audit (production deps):** "
+                    + " · ".join(f"{k}: {v}" for k, v in counts.items())
+                )
+                if counts["critical"] > 0 or counts["high"] > 0:
+                    findings.append(
+                        {
+                            "file": "package-lock.json",
+                            "line": 1,
+                            "rule": "npm-audit-high-cve",
+                            "severity": "error",
+                            "message": (
+                                f"Production dependencies have {counts['critical']} critical and "
+                                f"{counts['high']} high severity vulnerabilities."
+                            ),
+                        }
+                    )
+            except json.JSONDecodeError:
+                extra.append("**npm audit:** report unavailable")
     _write_summary(render_findings("Code Quality (ESLint + TypeScript)", findings, extra))
     for line in annotations(findings):
         print(line)

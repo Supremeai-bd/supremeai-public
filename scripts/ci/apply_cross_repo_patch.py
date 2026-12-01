@@ -331,8 +331,8 @@ def create_sync_pr(
             cwd=target_dir,
             capture_output=True,
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"  [warn] Could not ensure auto-sync label on {target_repo}: {exc}")
 
     pr_cmd = [
         "gh", "pr", "create",
@@ -352,8 +352,8 @@ def create_sync_pr(
                 cwd=target_dir,
                 capture_output=True,
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"  [warn] Could not attach auto-sync label on {branch_name}: {exc}")
         return True
     except subprocess.CalledProcessError as exc:
         print(f"  [error] Failed to create PR in {target_repo}: {exc}")

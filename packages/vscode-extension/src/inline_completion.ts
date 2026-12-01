@@ -4,6 +4,7 @@
 import * as vscode from 'vscode';
 import { gatewayFetch } from './gatewayAuth';
 import { warnUserKeyRejected } from './authNotice';
+import { warnVsix } from './diagLog';
 import {
   buildFimCompletionMessages,
   InlineCompletionLruCache,
@@ -101,7 +102,10 @@ export class SupremeAIInlineCompletionProvider implements vscode.InlineCompletio
 
       this.cache.set(cacheKey, cleanInsert);
       return [new vscode.InlineCompletionItem(cleanInsert, new vscode.Range(position, position))];
-    } catch {
+    } catch (err: unknown) {
+      if (!token.isCancellationRequested) {
+        warnVsix('inline-completion', 'Inline completion request failed', err);
+      }
       return null;
     } finally {
       clearTimeout(timeout);

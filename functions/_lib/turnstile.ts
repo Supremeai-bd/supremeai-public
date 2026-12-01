@@ -59,11 +59,18 @@ export async function verifyTurnstileToken(
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
     });
-    if (!res.ok) return false;
+    if (!res.ok) {
+      console.warn(`[edge:turnstile] Siteverify returned HTTP ${res.status}`);
+      return false;
+    }
     const data = (await res.json().catch(() => null)) as { success?: unknown } | null;
     return data?.success === true;
-  } catch {
+  } catch (err: unknown) {
     // Fail closed: an unverifiable token is treated as invalid.
+    console.warn(
+      '[edge:turnstile] Verification request failed:',
+      err instanceof Error ? err.message : String(err)
+    );
     return false;
   }
 }

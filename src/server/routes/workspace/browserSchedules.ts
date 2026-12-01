@@ -174,7 +174,11 @@ export function registerWorkspaceBrowserSchedulesRoutes(
         headline: parsed.headline?.trim(),
         report: parsed.report?.trim(),
       };
-    } catch {
+    } catch (err: unknown) {
+      console.warn(
+        '[workspace:schedules] Gemini schedule summary evaluation failed:',
+        err instanceof Error ? err.message : String(err)
+      );
       return null;
     }
   };

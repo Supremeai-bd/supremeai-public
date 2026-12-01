@@ -10,6 +10,7 @@ import { useControlCenterStore } from '../../stores/useControlCenterStore';
 import { usePlatformStore } from '../../stores/usePlatformStore';
 import { adminIncidentService } from '../../services/adminIncidentService';
 import { controlCenterService } from '../../services/controlCenterService';
+import { logSettledRejections } from '../../utils/settledDiagnostics';
 import type { DataSourceKind } from '../common/DataSourceBadge';
 import {
   computeBlastRadiusHops,
@@ -146,7 +147,7 @@ export const AdminMissionControlView: React.FC<AdminMissionControlViewProps> = (
   }, [pathKey]);
 
   const handleRefreshAll = useCallback(async () => {
-    await Promise.allSettled([
+    const settled = await Promise.allSettled([
       useAdminHealthStore.getState().refreshAll({ force: true }),
       adminIncidentService.list().then((res) => {
         setIncidents((prev) =>
@@ -154,6 +155,7 @@ export const AdminMissionControlView: React.FC<AdminMissionControlViewProps> = (
         );
       }),
     ]);
+    logSettledRejections('AdminMissionControlView.refreshAll', settled);
   }, []);
 
   useEffect(() => {

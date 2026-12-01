@@ -37,7 +37,8 @@ describe('adminStepUp HMAC-SHA256 tokens', () => {
       secret,
     });
     const parts = minted.token.split('.');
-    const tampered = `${parts[0]}.${parts[1]}.${parts[2].slice(0, -2)}AA`;
+    const altSuffix = parts[2].endsWith('AA') ? 'BB' : 'AA';
+    const tampered = `${parts[0]}.${parts[1]}.${parts[2].slice(0, -2)}${altSuffix}`;
 
     const resTampered = await verifyStepUpToken(tampered, { secret });
     expect(resTampered.valid).toBe(false);

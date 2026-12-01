@@ -4,6 +4,7 @@
  * (`/api/v1/user/preferences`)-এর মাধ্যমে Web, Desktop এবং Mobile অ্যাপের সাথে তাৎক্ষণিক দ্বিমুখী সিঙ্ক নিশ্চিত করে।
  */
 import * as crypto from 'node:crypto';
+import { reportSettledRejections, warnVsix } from './diagLog';
 import {
   AppLanguage,
   DEFAULT_MODEL_ID,
@@ -402,7 +403,8 @@ export class VsCodeSyncEngine {
       );
     }
     tasks.push(this.pushPreferencesSnapshot());
-    await Promise.allSettled(tasks);
+    const settled = await Promise.allSettled(tasks);
+    reportSettledRejections('sync-client', 'Publishing synced options', settled);
   }
 
   public async recordChatTurn(
@@ -729,8 +731,8 @@ export class VsCodeSyncEngine {
             ok = true;
           }
         }
-      } catch {
-        // Try sync/state next
+      } catch (err: unknown) {
+        warnVsix('sync-client', `Preferences pull failed against ${base}`, err);
       }
 
       try {
@@ -763,8 +765,8 @@ export class VsCodeSyncEngine {
           ok = true;
           break;
         }
-      } catch {
-        // Try next base candidate
+      } catch (err: unknown) {
+        warnVsix('sync-client', `State snapshot pull failed against ${base}`, err);
       }
     }
 
@@ -814,8 +816,8 @@ export class VsCodeSyncEngine {
           this.state.connectionStatus = 'live';
           return;
         }
-      } catch {
-        // Try next candidate
+      } catch (err: unknown) {
+        warnVsix('sync-client', `Envelope publish (${domain}) failed against ${base}`, err);
       }
     }
   }
@@ -864,8 +866,8 @@ export class VsCodeSyncEngine {
           signal: AbortSignal.timeout(4500),
         });
         if (res.ok) return;
-      } catch {
-        // Try next candidate
+      } catch (err: unknown) {
+        warnVsix('sync-client', `Preferences push failed against ${base}`, err);
       }
     }
   }
@@ -921,14 +923,15 @@ export class VsCodeSyncEngine {
               if (parsed && parsed.domain) {
                 this.applyEnvelope(parsed);
               }
-            } catch {
-              // Ignore keepalive comments
+            } catch (err: unknown) {
+              warnVsix('sync-client', 'Ignoring non-JSON SSE sync frame', err);
             }
           }
         }
         break;
-      } catch {
+      } catch (err: unknown) {
         if (controller.signal.aborted) return;
+        warnVsix('sync-client', `SSE stream disconnected from ${base}`, err);
       }
     }
 

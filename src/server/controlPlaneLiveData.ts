@@ -81,7 +81,11 @@ export async function fetchLiveHarnessPipelines(): Promise<HarnessPipelineRun[]>
         startedAt: r.created_at ? new Date(String(r.created_at)).toLocaleString() : 'Live',
       };
     });
-  } catch {
+  } catch (err: unknown) {
+    console.warn(
+      '[control-plane] fetchLiveHarnessPipelines failed:',
+      err instanceof Error ? err.message : String(err)
+    );
     return [];
   }
 }

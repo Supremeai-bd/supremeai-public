@@ -4,7 +4,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   authorizeAdminRequest,
+  callMcpTowerRpc,
   mintOrExtractAuthHeaders,
+  relayUuidSessionViaEdgeGateway,
   resolveUnifiedApiKey,
   resolveUpstreamOrigin,
   verifyUpstreamSession,
@@ -213,5 +215,33 @@ describe('Unified-key & Core URL surface (P5)', () => {
     );
     expect(headers.Authorization).toBe('Bearer sk-supreme-unified');
     expect(headers['X-SupremeAI-Key']).toBe('sk-supreme-unified');
+  });
+
+  it('answers 503 (never 401) when relayUuidSessionViaEdgeGateway session verifier rejects', async () => {
+    const res = await relayUuidSessionViaEdgeGateway(
+      new Request('https://edge.test/api/v1/conversations', {
+        headers: { Authorization: 'Bearer tok_live' },
+      }),
+      {},
+      {
+        verify: async () => {
+          throw new Error('upstream timeout');
+        },
+      }
+    );
+    expect(res.status).toBe(503);
+  });
+
+  it('handles truncated non-JSON MCP responses without throwing uncaught SyntaxError', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      return new Response('{truncated-json', { status: 200 });
+    });
+    try {
+      await expect(
+        callMcpTowerRpc({ SUPREMEAI_TOWER_URL: 'https://tower.test/mcp' }, 'tools/list')
+      ).rejects.toThrow(/Unparseable MCP payload for tools\/list/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

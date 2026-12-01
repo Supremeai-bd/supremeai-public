@@ -469,7 +469,14 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
                   setSelectedToolName(preset.name);
                   setToolArgsJson(preset.args);
                   setToolParseError(null);
-                  void runMcpTool(preset.name, JSON.parse(preset.args), false, authUser?.email);
+                  try {
+                    const parsedPreset = JSON.parse(preset.args) as Record<string, unknown>;
+                    void runMcpTool(preset.name, parsedPreset, false, authUser?.email);
+                  } catch (err: unknown) {
+                    setToolParseError(
+                      err instanceof Error ? err.message : 'Invalid preset JSON arguments'
+                    );
+                  }
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-blue-500 text-xs font-mono text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
               >

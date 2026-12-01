@@ -137,6 +137,29 @@ if (
 ) {
   errors.push('webhook-ingest.schema.json must be a valid JSON Schema object.');
 }
+function resolvePythonLauncher() {
+  const candidates = [
+    ...(process.env.PYTHON ? [{ cmd: process.env.PYTHON, prefixArgs: [] }] : []),
+    { cmd: 'python3', prefixArgs: [] },
+    { cmd: 'python', prefixArgs: [] },
+    ...(process.platform === 'win32' ? [{ cmd: 'py', prefixArgs: ['-3'] }] : []),
+  ];
+  for (const candidate of candidates) {
+    try {
+      const out = execFileSync(candidate.cmd, [...candidate.prefixArgs, '--version'], {
+        stdio: 'pipe',
+        encoding: 'utf8',
+      });
+      if (/python\s+3\./i.test(String(out))) {
+        return candidate;
+      }
+    } catch {
+      // Try next Python launcher candidate
+    }
+  }
+  return null;
+}
+
 const ciTwinsManifest = readJson(
   join(contractsDir, 'ci-parity-twins.json'),
   'packages/contracts/ci-parity-twins.json'
@@ -144,19 +167,32 @@ const ciTwinsManifest = readJson(
 if (ciTwinsManifest && !Array.isArray(ciTwinsManifest.twins)) {
   errors.push('ci-parity-twins.json must declare a `twins` array.');
 }
-try {
-  execFileSync('python3', [join(root, 'scripts/ci/verify_ci_parity_twins.py')], {
-    stdio: 'pipe',
-  });
-  execFileSync('python3', [join(root, 'examples/webhook-verification/verify.py'), '--self-test'], {
-    stdio: 'pipe',
-  });
-} catch (err) {
-  errors.push(
-    `CI twin parity or webhook verifier failed: ${
-      err instanceof Error ? err.message : String(err)
-    }`
-  );
+const pyLauncher = resolvePythonLauncher();
+if (!pyLauncher) {
+  errors.push('Python 3 interpreter not found (`python3`, `python`, or `py -3`).');
+} else {
+  try {
+    execFileSync(
+      pyLauncher.cmd,
+      [...pyLauncher.prefixArgs, join(root, 'scripts/ci/verify_ci_parity_twins.py')],
+      { stdio: 'pipe', encoding: 'utf8' }
+    );
+    execFileSync(
+      pyLauncher.cmd,
+      [...pyLauncher.prefixArgs, join(root, 'examples/webhook-verification/verify.py'), '--self-test'],
+      { stdio: 'pipe', encoding: 'utf8' }
+    );
+  } catch (err) {
+    const stderr =
+      err && typeof err === 'object' && 'stderr' in err && err.stderr
+        ? ` (${String(err.stderr).trim()})`
+        : '';
+    errors.push(
+      `CI twin parity or webhook verifier failed: ${
+        err instanceof Error ? err.message : String(err)
+      }${stderr}`
+    );
+  }
 }
 
 // 6. Optional Cross-Repo `api-schemas/` parity check when private sibling checkout is present
