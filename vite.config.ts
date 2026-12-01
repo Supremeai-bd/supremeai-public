@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { defineConfig, type PluginOption } from 'vite';
@@ -57,8 +57,14 @@ function createWebCspNoncePlugin(): PluginOption {
     },
     closeBundle() {
       const headersPath = path.join(resolvedOutDir, '_headers');
-      if (!existsSync(headersPath)) return;
-      const rawHeaders = readFileSync(headersPath, 'utf8');
+      // বাংলা মন্তব্য: TOCTOU রেস এড়াতে existsSync ছাড়া সরাসরি readFileSync ও ENOENT হ্যান্ডলিং।
+      let rawHeaders: string;
+      try {
+        rawHeaders = readFileSync(headersPath, 'utf8');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return;
+        throw err;
+      }
       if (!rawHeaders.includes('__CSP_NONCE__')) return;
       writeFileSync(headersPath, rawHeaders.replaceAll('__CSP_NONCE__', buildNonce), 'utf8');
     },
