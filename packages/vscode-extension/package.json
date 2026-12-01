@@ -135,7 +135,7 @@
         },
         "supremeai.gatewayUrl": {
           "type": "string",
-          "default": "https://supremeai-api-ulw0.onrender.com",
+          "default": "https://supremeai-studio.pages.dev",
           "description": "SupremeAI Gateway base URL for chat completions"
         },
         "supremeai.syncUrl": {

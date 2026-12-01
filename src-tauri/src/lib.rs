@@ -272,6 +272,63 @@ async fn send_chat(
     })
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalBrowserFetchResult {
+    status: u16,
+    final_url: String,
+    content_type: String,
+    body: String,
+}
+
+/// বাংলা মন্তব্য: লোকাল ডিভাইসের IP দিয়ে সরাসরি ওয়েব পেজ ফেচ করে (Cloudflare 429 প্রক্সি ব্লক এড়াতে)
+#[tauri::command]
+async fn local_browser_fetch(url: String) -> Result<LocalBrowserFetchResult, String> {
+    let parsed = reqwest::Url::parse(url.trim()).map_err(|_| "Invalid URL.".to_string())?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        _ => return Err("Only http and https URLs are supported.".to_string()),
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::limited(8))
+        .build()
+        .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
+
+    let response = client
+        .get(parsed)
+        .header(
+            reqwest::header::USER_AGENT,
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        )
+        .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        .send()
+        .await
+        .map_err(|e| format!("Local browser fetch failed: {e}"))?;
+
+    let status = response.status().as_u16();
+    let final_url = response.url().to_string();
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("text/html; charset=utf-8")
+        .to_string();
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|e| format!("Failed to read response body: {e}"))?;
+    let capped = if bytes.len() > 2_000_000 { &bytes[..2_000_000] } else { &bytes[..] };
+    let body = String::from_utf8_lossy(capped).to_string();
+
+    Ok(LocalBrowserFetchResult {
+        status,
+        final_url,
+        content_type,
+        body,
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -301,6 +358,7 @@ pub fn run() {
             submit_feedback,
             synthesize_speech,
             get_app_runtime_info,
+            local_browser_fetch,
             get_pending_update,
             clear_pending_update,
             stage_silent_update,

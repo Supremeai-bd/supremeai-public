@@ -128,6 +128,7 @@ export function activate(context: vscode.ExtensionContext): void {
   statusBar.updateSyncedState(syncEngine.getState());
   statusBar.startPolling(refreshSeconds);
   context.subscriptions.push(statusBar);
+  void checkVsixUpdate(context);
 
   let writingVsCodeConfig = false;
   const unsubSync = syncEngine.onDidChangeState((nextState, source) => {
@@ -455,4 +456,32 @@ export function deactivate(): void {
     statusBar = null;
   }
   bridge = null;
+}
+
+/** বাংলা মন্তব্য: GitHub releases/latest থেকে নতুন VSIX ভার্সন থাকলে ইউজারকে নোটিফিকেশন দেয় */
+async function checkVsixUpdate(context: vscode.ExtensionContext): Promise<void> {
+  try {
+    const current = String(context.extension.packageJSON?.version || '0.0.0');
+    const res = await fetch(
+      'https://api.github.com/repos/Supremeai-bd/supremeai-public/releases/latest',
+      { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'supremeai-vscode' } }
+    );
+    if (!res.ok) return;
+    const data = (await res.json()) as { tag_name?: string; html_url?: string };
+    const latest = String(data.tag_name || '').replace(/^v/, '');
+    if (!latest || latest === current) return;
+    const toNums = (v: string) => v.split('.').map((n) => parseInt(n, 10) || 0);
+    const [a, b] = [toNums(latest), toNums(current)];
+    const isNewer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
+    if (!isNewer) return;
+    const choice = await vscode.window.showInformationMessage(
+      `SupremeAI v${latest} is available (current: v${current}).`,
+      'Download Update'
+    );
+    if (choice === 'Download Update' && data.html_url) {
+      void vscode.env.openExternal(vscode.Uri.parse(data.html_url));
+    }
+  } catch {
+    // Non-fatal offline/rate-limit skip
+  }
 }
