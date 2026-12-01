@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { BillingInvoice, ChatSession, PlanTier } from '../../types';
 import { SUPREMEAI_MODELS } from '../../data/models';
+import { isBanglaAppLanguage } from '../../utils/appLanguage';
 import { getPlanSpec } from '../../config/plans';
 import {
   type CreditPackage,
@@ -136,7 +137,7 @@ export const UserPlanUsageView: React.FC<UserPlanUsageViewProps> = ({
       });
     });
 
-    const locale = lang === 'bn' ? 'bn-BD' : 'en-US';
+    const locale = isBanglaAppLanguage(lang) ? 'bn-BD' : 'en-US';
     for (let offset = 6; offset >= 0; offset--) {
       const targetDate = new Date(now);
       targetDate.setDate(now.getDate() - offset);
@@ -723,7 +724,7 @@ export const UserPlanUsageView: React.FC<UserPlanUsageViewProps> = ({
                   )}
                   {topUpPackages?.length === 0 && (
                     <p className="text-xs text-slate-500 text-center py-2">
-                      {lang === 'bn'
+                      {isBanglaAppLanguage(lang)
                         ? 'এই মুহূর্তে কোনো টপ-আপ প্যাকেজ নেই।'
                         : 'No top-up packages are available right now.'}
                     </p>

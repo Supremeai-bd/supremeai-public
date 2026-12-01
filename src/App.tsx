@@ -36,6 +36,7 @@ import { usePlatformStore } from './stores/usePlatformStore';
 import { useTabRouter } from './hooks/useTabRouter';
 import { useMcpTelemetry } from './hooks/useMcpTelemetry';
 import { useAutoUpdater } from './hooks/useAutoUpdater';
+import { dialectVoiceInstructionFor } from './utils/appLanguage';
 import { useOsThemeSync } from './hooks/useOsThemeSync';
 import { LiveScreenBackdrop } from './components/theme/LiveScreenBackdrop';
 import type { ChatAttachment, UserProject } from './types';
@@ -148,10 +149,12 @@ export default function App() {
   const [jarvisEnabled, setJarvisEnabled] = useState(() => isJarvisModeEnabled());
   useEffect(() => subscribeJarvisMode(setJarvisEnabled), []);
 
+  // বাংলা মন্তব্য (root-fix): আগে লাইভ-ভয়েস (3D avatar) সেশনে ডায়ালেক্ট পাঠানোই হতো না —
+  // ভয়েস তাই সবসময় প্রমিত বাংলায় পড়ত। এখন রেজিস্ট্রি থেকে ভয়েস-ডেলিভারি নির্দেশ যুক্ত।
   const liveVoiceSystemInstruction =
-    customInstruction.trim() ||
-    userSettings.customInstructions?.trim() ||
-    activeRole.systemInstruction;
+    (customInstruction.trim() ||
+      userSettings.customInstructions?.trim() ||
+      activeRole.systemInstruction) + dialectVoiceInstructionFor(appLanguage);
 
   const liveTurnCommittedHandlerRef = useRef<
     (

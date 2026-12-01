@@ -3,6 +3,7 @@ import { GoogleGenAI } from '@google/genai';
 import { routeRateLimit } from '../routeRateLimit';
 import type { PlanTier } from '../../types';
 import type { ClassifiedVisionError } from '../../shared/visionRouting';
+import { isBanglaAppLanguage } from '../../utils/appLanguage';
 import type * as GeminiVision from '../geminiVision';
 import type { IncomingChatMessage } from '../geminiVision';
 import {
@@ -373,7 +374,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         : '';
     const userWroteBengali = ctx.detectBengaliOrBanglish(lastUserMessageText);
     const langDirective =
-      body.language === 'bn' || userWroteBengali
+      isBanglaAppLanguage(body.language) || userWroteBengali
         ? '\n\n[DEFAULT RESPONSE LANGUAGE]: Always reply in clear, natural Bengali (বাংলা script, not Romanized Banglish unless requested) by default, keeping code/technical identifiers in English unless the user explicitly asks for another language.'
         : '\n\n[DEFAULT RESPONSE LANGUAGE]: Reply in clear English by default unless the user writes in Bengali (বাংলা) or Romanized Bengali (Banglish), in which case reply in natural Bengali (বাংলা).';
     const liveDateDirective = `\n\n[RUNTIME CONTEXT]: Today's UTC date is ${new Date().toISOString().slice(0, 10)} (Bangladesh Standard Time UTC+6). Trust this live date over any training cutoff.`;
@@ -623,7 +624,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         const lastChatUserText = ctx.extractTextFromMessageContent(
           [...messages].reverse().find((m) => m.role === 'user')?.content
         );
-        if (language === 'bn' || ctx.detectBengaliOrBanglish(lastChatUserText)) {
+        if (isBanglaAppLanguage(language) || ctx.detectBengaliOrBanglish(lastChatUserText)) {
           activeSystemInstruction +=
             '\n\n[DEFAULT RESPONSE LANGUAGE]: Respond naturally and fluently in Bengali (বাংলা script, not Romanized Banglish unless requested) by default, keeping code/technical identifiers in English unless the user explicitly asks for another language.';
         } else {
