@@ -3,6 +3,7 @@ import { routeRateLimit } from '../routeRateLimit';
 import { getLiveMcpTowerServices } from '../mcpHealthCollector';
 import { DEFAULT_MCP_TOWER_ORIGIN } from '../../config/platformEndpoints';
 import { fetchPlatformDeployments } from '../../../functions/_lib/githubPullActions';
+import { resolveBackendOrigin } from '../backendOrigin';
 
 /**
  * MCP Tower proxy routes — the first group extracted from the `server.ts`
@@ -280,9 +281,7 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
       .replace(/\/agents\/[^/]+\/mcp$/i, '')
       .replace(/\/mcp$/i, '')
       .replace(/\/+$/, '');
-    const upstreamOrigin = (
-      process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com'
-    ).replace(/\/+$/, '');
+    const upstreamOrigin = resolveBackendOrigin().replace(/\/+$/, '');
     const payload = await fetchPlatformDeployments(
       process.env as Record<string, string | undefined>,
       mcpOrigin,
