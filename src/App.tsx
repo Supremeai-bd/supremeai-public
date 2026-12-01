@@ -36,7 +36,11 @@ import { usePlatformStore } from './stores/usePlatformStore';
 import { useTabRouter } from './hooks/useTabRouter';
 import { useMcpTelemetry } from './hooks/useMcpTelemetry';
 import { useAutoUpdater } from './hooks/useAutoUpdater';
-import { dialectVoiceInstructionFor } from './utils/appLanguage';
+import {
+  dialectVoiceInstructionFor,
+  isBanglaAppLanguage,
+  toChatLanguage,
+} from './utils/appLanguage';
 import { useOsThemeSync } from './hooks/useOsThemeSync';
 import { LiveScreenBackdrop } from './components/theme/LiveScreenBackdrop';
 import type { ChatAttachment, UserProject } from './types';
@@ -661,7 +665,8 @@ export default function App() {
         classification.language,
         classification.dashboardMatch.payload
       );
-      const bn = classification.language === 'bn';
+      // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট ইউজারদের জন্যও বাংলা ভয়েস কনফার্মেশন নিশ্চিত করা হচ্ছে (Issue #307)।
+      const bn = isBanglaAppLanguage(classification.language);
       const confirmMsg =
         !actionHandled && action === 'run_last_code'
           ? bn
@@ -677,7 +682,7 @@ export default function App() {
 
     if (classification.kind === 'autonomous_task') {
       liveVoice.interruptPlayback();
-      jarvisService.notifyTaskAccepted(classification.language === 'bn' ? 'bn' : 'en');
+      jarvisService.notifyTaskAccepted(toChatLanguage(classification.language));
       void handleSendMessageWrapper(
         classification.cleanedTranscript,
         undefined,

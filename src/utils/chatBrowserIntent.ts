@@ -1,4 +1,5 @@
-import type { BrowserNavigationMetadata } from '../types';
+import type { AppLanguage, BrowserNavigationMetadata } from '../types';
+import { isBanglaAppLanguage } from './appLanguage';
 
 export interface BrowserNavigationIntent {
   url: string;
@@ -192,9 +193,10 @@ export function isBrowserRefusalResponse(text: string): boolean {
 export function buildGroundedBrowserMessage(
   intent: BrowserNavigationIntent,
   snapshot: Partial<VirtualBrowserSnapshot> | null | undefined,
-  language: 'en' | 'bn' = 'en'
+  language: AppLanguage = 'en'
 ): string {
-  const isBn = language === 'bn';
+  // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডগুলোতেও বাংলা গ্রাউন্ডেড ব্রাউজার মেসেজ ব্যবহার (Issue #307)।
+  const isBn = isBanglaAppLanguage(language);
   const title = snapshot?.title?.trim() || intent.hostname;
   const excerpt = (snapshot?.textPreview || '').replace(/\s+/g, ' ').trim().slice(0, 420);
   const statusCode = snapshot?.statusCode ?? null;

@@ -1,0 +1,26 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "security-updater-i18n-tts-edge",
+  "topic": "Fail-closed Ed25519 + SHA-256 desktop updater hardening, Edge TTS rate-limit/origin guard, and repo-wide dialect/international i18n parity",
+  "insight": "Combining zero-dependency minisign-verify Ed25519 signature checks, mandatory 64-hex SHA-256 validation, and pinned GitHub Release asset redirect chains closes desktop auto-updater fail-open execution paths while preserving cross-platform Windows and Android Tauri compilation.",
+  "pitfalls": [
+    "tauri-plugin-updater declares android support level none in Cargo.toml, whereas minisign-verify 0.3 has zero external dependencies and compiles cleanly on both Windows and Android targets.",
+    "Strict === 'bn' comparisons drop regional Bangla dialects (bn-raj, bn-ctg, bn-syl, bn-nkh) into English fallbacks across chat, TTS, Jarvis, and preference sync; enforce isBanglaAppLanguage/isSupportedAppLanguage with a default-strict scripts/check-i18n.mjs scan across all of src/.",
+    "Edge functions such as /api/tts/edge must delegate CORS to shared applyCorsHeaders + isAllowedEdgeOrigin and enforce per-IP sliding-window rate limits rather than echoing arbitrary Origin headers."
+  ],
+  "reusable_pattern": "Validate release URLs with parsed URL path segment pinning plus reqwest::redirect::Policy::custom host allowlisting, require both SHA-256 and offline Minisign Ed25519 signatures before staging or launching installers, and gate all AppLanguage checks via src/utils/appLanguage.ts leaf helpers.",
+  "touched_files": [
+    "src-tauri/Cargo.toml",
+    "src-tauri/tauri.conf.json",
+    "src-tauri/src/updater.rs",
+    "src/services/appAutoUpdater.ts",
+    "functions/api/chat.ts",
+    "functions/api/tts/edge.ts",
+    "src/services/ttsService.ts",
+    "src/utils/speechUtils.ts",
+    "src/server/routes/tts.ts",
+    "scripts/check-i18n.mjs"
+  ],
+  "source": "Issues #303, #304, #305, #306, #307",
+  "confidence": 0.98
+}

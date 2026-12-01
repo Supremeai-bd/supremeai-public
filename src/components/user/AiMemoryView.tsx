@@ -340,8 +340,9 @@ export const AiMemoryView: React.FC<AiMemoryViewProps> = ({ isGuest = false }) =
     </button>
   );
 
+  // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডের ক্ষেত্রেও বাংলা ভাষা ব্যাজ দেখানো হচ্ছে (Issue #307)।
   const languageLabel =
-    local.preferredLanguage === 'bn'
+    isBanglaAppLanguage(local.preferredLanguage)
       ? 'বাংলা'
       : local.preferredLanguage === 'banglish'
         ? 'Banglish'

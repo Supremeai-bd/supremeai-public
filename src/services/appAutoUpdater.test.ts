@@ -18,6 +18,7 @@ import {
   checkAndStageBackgroundUpdate,
   CLIENT_VERSION_INFO,
   getUpdateState,
+  isAllowedReleaseAssetUrl,
   resetUpdateStateForTest,
   resolveReleaseVersionMismatch,
   syncPendingUpdateOnStartup,
@@ -118,6 +119,8 @@ describe('appAutoUpdater & useAutoUpdater hook', () => {
       return null;
     });
 
+    const mockSha = 'b'.repeat(64);
+    const mockSig = 'minisign-ed25519-test-signature';
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -133,6 +136,12 @@ describe('appAutoUpdater & useAutoUpdater hook', () => {
             'https://github.com/Supremeai-bd/supremeai-public/releases/download/latest/SupremeAI-Studio-app-universal-release.apk',
           vscodeVsixUrl:
             'https://github.com/Supremeai-bd/supremeai-public/releases/download/latest/supremeai-vscode-2.6.0.vsix',
+          checksums: {
+            windowsExeSha256: mockSha,
+          },
+          signatures: {
+            windowsExeSignature: mockSig,
+          },
           provenance: 'manifest',
           assets: [],
         }),
@@ -150,7 +159,8 @@ describe('appAutoUpdater & useAutoUpdater hook', () => {
       fileName: 'SupremeAI.Desktop_2.6.0_x64-setup.exe',
       version: '2.6.0',
       tag: 'v2.6.0',
-      expectedSha256: null,
+      expectedSha256: mockSha,
+      expectedSignature: mockSig,
     });
 
     const applied = await applyReadyUpdate();
@@ -159,9 +169,10 @@ describe('appAutoUpdater & useAutoUpdater hook', () => {
     expect(getUpdateState().status).toBe('applying');
   });
 
-  it('forwards manifest SHA-256 checksum to native stage_silent_update when present', async () => {
+  it('forwards manifest SHA-256 checksum and Ed25519 signature to native stage_silent_update when present', async () => {
     isTauriMock.mockReturnValue(true);
     const mockSha = 'a'.repeat(64);
+    const mockSig = 'minisign-ed25519-valid-signature';
     invokeMock.mockImplementation(async (command: string) => {
       if (command === 'get_app_runtime_info') {
         return {
@@ -204,6 +215,9 @@ describe('appAutoUpdater & useAutoUpdater hook', () => {
           checksums: {
             windowsExeSha256: mockSha,
           },
+          signatures: {
+            windowsExeSignature: mockSig,
+          },
           provenance: 'manifest',
           assets: [],
         }),
@@ -219,7 +233,61 @@ describe('appAutoUpdater & useAutoUpdater hook', () => {
       version: '2.6.0',
       tag: 'v2.6.0',
       expectedSha256: mockSha,
+      expectedSignature: mockSig,
     });
+  });
+
+  it('fails closed when SHA-256 checksum, Ed25519 signature, or release asset path is missing/invalid (#303)', async () => {
+    expect(
+      isAllowedReleaseAssetUrl(
+        'https://github.com/Supremeai-bd/supremeai-public/releases/download/latest/SupremeAI.Desktop_2.6.0_x64-setup.exe'
+      )
+    ).toBe(true);
+    expect(
+      isAllowedReleaseAssetUrl(
+        'https://github.com/Supremeai-bd/supremeai-public/issues/1/payload.exe'
+      )
+    ).toBe(false);
+    expect(isAllowedReleaseAssetUrl('https://evil.example.com/payload.exe')).toBe(false);
+
+    isTauriMock.mockReturnValue(true);
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'get_app_runtime_info') {
+        return {
+          version: '2.5.0',
+          os: 'windows',
+          arch: 'x86_64',
+          isWindows: true,
+          isAndroid: false,
+        };
+      }
+      return null;
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          version: '2.6.0',
+          tag: 'v2.6.0',
+          repo: 'Supremeai-bd/supremeai-public',
+          publishedAt: '2026-11-20T00:00:00Z',
+          releasePageUrl: 'https://github.com/Supremeai-bd/supremeai-public/releases/tag/v2.6.0',
+          webUrl: 'https://supremeai-studio.pages.dev',
+          windowsExeUrl:
+            'https://github.com/Supremeai-bd/supremeai-public/releases/download/latest/SupremeAI.Desktop_2.6.0_x64-setup.exe',
+          androidApkUrl:
+            'https://github.com/Supremeai-bd/supremeai-public/releases/download/latest/SupremeAI-Studio-app-universal-release.apk',
+          provenance: 'manifest',
+          assets: [],
+        }),
+        { status: 200 }
+      )
+    );
+
+    const missingShaState = await checkAndStageBackgroundUpdate(true);
+    expect(missingShaState.status).toBe('error');
+    expect(missingShaState.message).toContain('SHA-256');
+    expect(invokeMock).not.toHaveBeenCalledWith('stage_silent_update', expect.anything());
   });
 
   it('restores pending update on next startup when staged on device', async () => {
@@ -243,6 +311,8 @@ describe('appAutoUpdater & useAutoUpdater hook', () => {
           fileName: 'SupremeAI-Studio-app-universal-release.apk',
           url: 'https://github.com/Supremeai-bd/supremeai-public/releases/download/latest/SupremeAI-Studio-app-universal-release.apk',
           stagedAt: '1763549000',
+          sha256: 'c'.repeat(64),
+          signature: 'minisign-ed25519-apk-signature',
         };
       }
       return null;

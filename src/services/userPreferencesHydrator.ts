@@ -17,6 +17,7 @@ import {
 import { loadMicInputGainPreference, saveMicInputGainPreference } from '../utils/speechUtils';
 import { useWorkspaceStore } from '../stores/useWorkspaceStore';
 import { useChatStore } from '../stores/useChatStore';
+import { isSupportedAppLanguage, normalizeSupportedLanguage } from '../utils/appLanguage';
 
 const MAX_SYNC_AVATAR_DATA_URL_LEN = 220_000;
 
@@ -116,8 +117,9 @@ export function applyRemotePreferencesBundle(remotePrefs: Record<string, unknown
     if (hasRemoteStudio) {
       const studio = remotePrefs.studio_settings as Partial<UserAccountSettings>;
       useCustomerStore.getState().applyRemoteSettings(studio);
-      if (studio.language === 'bn' || studio.language === 'en') {
-        useAppPreferencesStore.setState({ language: studio.language });
+      // বাংলা মন্তব্য: সকল বৈধ ডায়ালেক্ট (bn-raj…) এবং আন্তর্জাতিক ভাষা (hi, ar, es…) হাইড্রেট করা হচ্ছে (Issue #304)।
+      if (isSupportedAppLanguage(studio.language)) {
+        useAppPreferencesStore.setState({ language: normalizeSupportedLanguage(studio.language) });
       }
     }
 
@@ -135,7 +137,9 @@ export function applyRemotePreferencesBundle(remotePrefs: Record<string, unknown
       const v = remotePrefs.voice_tts_config as Record<string, unknown>;
       ttsService.updateConfig(
         {
-          ...(v.language === 'bn' || v.language === 'en' ? { language: v.language } : {}),
+          ...(isSupportedAppLanguage(v.language)
+            ? { language: normalizeSupportedLanguage(v.language) }
+            : {}),
           ...(typeof v.voicePersona === 'string'
             ? { voicePersona: v.voicePersona as ReturnType<typeof ttsService.getConfig>['voicePersona'] }
             : {}),

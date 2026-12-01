@@ -30,6 +30,13 @@ export const SUPPORTED_APP_LANGUAGE_CODES = [
 
 const SUPPORTED = new Set<string>(SUPPORTED_APP_LANGUAGE_CODES);
 
+/**
+ * বাংলা মন্তব্য: ইনপুট মানটি বৈধ অ্যাপ ভাষা বা ডায়ালেক্ট কোড কি না তা যাচাই করে।
+ */
+export function isSupportedAppLanguage(raw: unknown): raw is AppLanguage {
+  return typeof raw === 'string' && SUPPORTED.has(raw.trim().toLowerCase());
+}
+
 /** Returns the saved language when it is a supported code, otherwise `fallback`. */
 export function normalizeSupportedLanguage(
   raw: unknown,
