@@ -175,6 +175,7 @@ export async function fetchRemoteReleaseManifest(): Promise<ReleaseManifest> {
   for (const url of endpoints) {
     try {
       const res = await fetch(url, {
+        cache: 'no-store',
         headers: { Accept: 'application/json' },
       });
       if (!res.ok) continue;
