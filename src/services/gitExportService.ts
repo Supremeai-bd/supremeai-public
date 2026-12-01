@@ -54,51 +54,42 @@ const DEFAULT_GIT_TOKENS: GitTokenSettings = {
   defaultGitlabProject: '',
 };
 
-const sessionGitCredentials: { githubToken: string; gitlabToken: string } = {
-  githubToken: '',
-  gitlabToken: '',
+const sessionGitSettings: GitTokenSettings = {
+  ...DEFAULT_GIT_TOKENS,
 };
 
 export function loadGitTokens(): GitTokenSettings {
   if (typeof localStorage === 'undefined') {
-    return {
-      ...DEFAULT_GIT_TOKENS,
-      githubToken: sessionGitCredentials.githubToken,
-      gitlabToken: sessionGitCredentials.gitlabToken,
-    };
+    return { ...sessionGitSettings };
   }
   try {
     const raw = localStorage.getItem(GIT_TOKENS_STORAGE_KEY);
     if (!raw) {
-      return {
-        ...DEFAULT_GIT_TOKENS,
-        githubToken: sessionGitCredentials.githubToken,
-        gitlabToken: sessionGitCredentials.gitlabToken,
-      };
+      return { ...sessionGitSettings };
     }
     const parsed = JSON.parse(raw) as Partial<GitTokenSettings>;
     return {
       githubToken:
-        sessionGitCredentials.githubToken ||
+        sessionGitSettings.githubToken ||
         (typeof parsed.githubToken === 'string' ? parsed.githubToken : ''),
       gitlabToken:
-        sessionGitCredentials.gitlabToken ||
+        sessionGitSettings.gitlabToken ||
         (typeof parsed.gitlabToken === 'string' ? parsed.gitlabToken : ''),
       gitlabHost:
-        typeof parsed.gitlabHost === 'string' && parsed.gitlabHost.trim()
-          ? parsed.gitlabHost.trim().replace(/\/$/, '')
-          : 'https://gitlab.com',
+        sessionGitSettings.gitlabHost !== DEFAULT_GIT_TOKENS.gitlabHost
+          ? sessionGitSettings.gitlabHost
+          : typeof parsed.gitlabHost === 'string' && parsed.gitlabHost.trim()
+            ? parsed.gitlabHost.trim().replace(/\/$/, '')
+            : 'https://gitlab.com',
       defaultGithubRepo:
-        typeof parsed.defaultGithubRepo === 'string' ? parsed.defaultGithubRepo : '',
+        sessionGitSettings.defaultGithubRepo ||
+        (typeof parsed.defaultGithubRepo === 'string' ? parsed.defaultGithubRepo : ''),
       defaultGitlabProject:
-        typeof parsed.defaultGitlabProject === 'string' ? parsed.defaultGitlabProject : '',
+        sessionGitSettings.defaultGitlabProject ||
+        (typeof parsed.defaultGitlabProject === 'string' ? parsed.defaultGitlabProject : ''),
     };
   } catch {
-    return {
-      ...DEFAULT_GIT_TOKENS,
-      githubToken: sessionGitCredentials.githubToken,
-      gitlabToken: sessionGitCredentials.gitlabToken,
-    };
+    return { ...sessionGitSettings };
   }
 }
 
@@ -112,23 +103,21 @@ export function saveGitTokens(partial: Partial<GitTokenSettings>): GitTokenSetti
         .trim()
         .replace(/\/$/, '') || 'https://gitlab.com',
   };
-  sessionGitCredentials.githubToken = next.githubToken;
-  sessionGitCredentials.gitlabToken = next.gitlabToken;
+  sessionGitSettings.githubToken = next.githubToken;
+  sessionGitSettings.gitlabToken = next.gitlabToken;
+  sessionGitSettings.gitlabHost = next.gitlabHost;
+  sessionGitSettings.defaultGithubRepo = next.defaultGithubRepo;
+  sessionGitSettings.defaultGitlabProject = next.defaultGitlabProject;
   if (typeof localStorage !== 'undefined') {
     try {
-      // বাংলা মন্তব্য: OAuth/PAT টোকেন কখনোই localStorage-এ প্লেইনটেক্সটে সংরক্ষণ করা হয় না;
-      // শুধু অ-সংবেদনশীল রিপোজিটরি ডিফল্টগুলো localStorage-এ থাকে।
-      const nonSensitiveDefaults = {
-        gitlabHost: next.gitlabHost,
-        defaultGithubRepo: next.defaultGithubRepo,
-        defaultGitlabProject: next.defaultGitlabProject,
-      };
-      localStorage.setItem(GIT_TOKENS_STORAGE_KEY, JSON.stringify(nonSensitiveDefaults));
+      // বাংলা মন্তব্য: OAuth/PAT টোকেন ও সংযুক্ত সেশন তথ্য কখনোই localStorage-এ সংরক্ষণ করা হয় না;
+      // লিগ্যাসি প্লেইনটেক্সট এন্ট্রি থাকলে তা মুছে ফেলা হয়।
+      localStorage.removeItem(GIT_TOKENS_STORAGE_KEY);
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage access errors
     }
   }
-  return next;
+  return { ...sessionGitSettings };
 }
 
 export interface GitOAuthStatus {
