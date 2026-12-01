@@ -68,6 +68,7 @@ class NotificationBridgeService : NotificationListenerService() {
 
     // বাংলা মন্তব্য: MessagingStyle (conversation) হলে শেষ বার্তা + sender নাম,
     // নইলে EXTRA_TITLE/EXTRA_TEXT — কোনো অনুমান নেই।
+    @Suppress("DEPRECATION")
     private fun extract(notification: Notification): JSONObject? {
         val extras = notification.extras
         val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
@@ -76,8 +77,15 @@ class NotificationBridgeService : NotificationListenerService() {
             if (last != null) {
                 val bundle = last as? android.os.Bundle
                 if (bundle != null) {
-                    val text = bundle.getCharSequence(Notification.MessagingStyle.Message.TEXT_KEY)
-                    val sender = bundle.getCharSequence(Notification.MessagingStyle.Message.SENDER_PERSON_KEY)
+                    val text = bundle.getCharSequence("text")
+                    val personSender =
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                            (bundle.getParcelable("sender_person") as? android.app.Person)?.name
+                        } else {
+                            null
+                        }
+                    val sender = personSender
+                        ?: bundle.getCharSequence("sender")
                         ?: bundle.getCharSequence("sender_name")
                     if (!text.isNullOrBlank()) {
                         val prefix = if (!sender.isNullOrBlank()) "$sender: " else ""

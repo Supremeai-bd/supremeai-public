@@ -365,7 +365,7 @@ fn persist_user_session(app: &AppHandle, session: &UserSession) {
     let _ = write_encrypted_json(app, USER_SESSION_FILE, session);
 }
 
-pub fn seed_user_session(state: &UserSessionState, session: UserSession) {
+fn seed_user_session(state: &UserSessionState, session: UserSession) {
     if let Ok(mut current) = state.session.lock() {
         *current = Some(session);
     }

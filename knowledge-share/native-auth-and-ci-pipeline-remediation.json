@@ -16,6 +16,7 @@
     "src-tauri/gen/android/build.gradle.kts",
     "src-tauri/gen/android/app/build.gradle.kts",
     "src-tauri/gen/android/app/src/main/java/com/supremeai/desktop/bridge/NotificationBridgeService.kt",
+    "src-tauri/gen/android/app/src/main/java/com/supremeai/desktop/bridge/BridgeSyncClient.kt",
     "src-tauri/gen/android/app/src/main/java/com/supremeai/desktop/bridge/Replies.kt",
     "src-tauri/gen/android/app/src/main/java/com/supremeai/desktop/bridge/BridgeStore.kt",
     "functions/_lib/edgeHelpers.ts",
