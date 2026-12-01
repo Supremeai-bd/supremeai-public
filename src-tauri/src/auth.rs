@@ -524,6 +524,23 @@ pub async fn user_session(state: State<'_, UserSessionState>) -> Result<Option<S
         .map(|session| session.email.clone()))
 }
 
+pub fn active_bearer_token(app: &AppHandle, state: &UserSessionState) -> Option<String> {
+    if let Ok(guard) = state.session.lock() {
+        if let Some(sess) = guard.as_ref() {
+            let tok = sess.access_token.trim();
+            if !tok.is_empty() {
+                return Some(tok.to_string());
+            }
+        }
+    }
+    read_keystore(app)
+        .get("supremeai_auth_token")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|tok| !tok.is_empty() && !tok.starts_with("tok_guest_"))
+        .map(str::to_string)
+}
+
 // ---------------------------------------------------------------------------
 // Encrypted AES-256-GCM keystore in the OS app-config directory.
 // ---------------------------------------------------------------------------

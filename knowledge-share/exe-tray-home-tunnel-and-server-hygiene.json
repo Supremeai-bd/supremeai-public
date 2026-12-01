@@ -1,0 +1,25 @@
+{
+  "agent_name": "supremeai-tray-home-tunnel",
+  "domain": "architecture",
+  "topic": "Desktop EXE System Tray Home-IP Tunnel and Cross-Repo Core Edge Relay",
+  "insight": "Enabling Tauri v2 tray-icon under a desktop-only target cfg keeps Android APK builds unaffected while allowing Windows EXE to minimize to the System Tray and serve NAT-free Home-IP browser relay jobs via RLS-protected Supabase tables and private supremeai-core-edge.",
+  "pitfalls": [
+    "Enabling tauri features = ['tray-icon'] unconditionally in top-level [dependencies] risks pulling desktop tray crates into mobile targets; scope it under cfg(not(any(target_os = 'android', target_os = 'ios')))",
+    "Home-IP relay workers executing on a residential PC must block private, loopback, link-local, and CGNAT IP literals on both initial URL and HTTP redirects to prevent LAN SSRF"
+  ],
+  "reusable_pattern": "Minimize Desktop EXE on CloseRequested to TrayIconBuilder, poll RLS-scoped home_ip_relay_jobs from /api/workspace/home-relay, and toggle Home-IP vs Edge Proxy in Virtual Browser toolbar",
+  "touched_files": [
+    "src-tauri/Cargo.toml",
+    "src-tauri/src/tray_tunnel.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/auth.rs",
+    "functions/api/workspace/home-relay.ts",
+    ".patches/private/edge-gateway-home-ip-tunnel-and-memory-sources.patch",
+    "src/bridge/desktopBridge.ts",
+    "src/stores/useWorkspaceStore.ts",
+    "src/components/workspace/WorkspaceBrowserTab.tsx",
+    "src/utils/__tests__/homeTunnelAndServerHygiene.test.ts"
+  ],
+  "source": "EXE System Tray Home-IP Tunnel implementation on Supremeai-bd/supremeai-public",
+  "confidence": 0.97
+}
