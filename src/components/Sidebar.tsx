@@ -153,7 +153,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [primaryLanguage, isBanglaActive, activeBanglaVariant]);
 
   const handleSaveLanguageSelection = () => {
-    if (draftPrimaryLanguage === 'bn') {
+    // বাংলা মন্তব্য: কঠোর === 'bn' তুলনা সরিয়ে isBanglaLanguage হেল্পার ব্যবহার (Issue #307)।
+    if (isBanglaLanguage(draftPrimaryLanguage)) {
       const next = applyBanglaVariant(draftBanglaVariant);
       if (next.accent !== ttsCfg.banglaAccent) {
         setTtsCfg(ttsService.setBanglaAccent(next.accent));
@@ -765,7 +766,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         ))}
                       </select>
 
-                      {draftPrimaryLanguage === 'bn' && (
+                      {isBanglaLanguage(draftPrimaryLanguage) && (
                         <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800/80 space-y-1">
                           <label
                             htmlFor="sidebar-profile-local-language-select"
@@ -808,7 +809,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md theme-btn-primary text-[11px] font-semibold cursor-pointer"
                         >
                           <Check className="w-3 h-3" />
-                          <span>{draftPrimaryLanguage === 'bn' ? 'সেভ' : 'Save'}</span>
+                          <span>{isBanglaLanguage(draftPrimaryLanguage) ? 'সেভ' : 'Save'}</span>
                         </button>
                       </div>
                     </div>

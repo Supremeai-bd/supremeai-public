@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, Clock, ShieldAlert, X } from 'lucide-react';
 import type { PendingTaskApproval } from '../../shared/agentTypes';
+import { isBanglaAppLanguage } from '../../utils/appLanguage';
 import { useI18n } from '../../utils/i18n';
 
 interface TaskApprovalCardProps {
@@ -17,7 +18,8 @@ export const TaskApprovalCard: React.FC<TaskApprovalCardProps> = ({
   onCancel,
 }) => {
   const { t } = useI18n();
-  const isBn = approval.language === 'bn';
+  // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডের ক্ষেত্রেও বাংলা নিশ্চিতকরণ লেবেল ব্যবহৃত হবে (Issue #307)।
+  const isBn = isBanglaAppLanguage(approval.language);
   const pendingActions = approval.actions.filter((a) => a.requiresApproval);
 
   const kickerLabel =

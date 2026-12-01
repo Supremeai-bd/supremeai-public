@@ -1,5 +1,7 @@
+import type { AppLanguage } from '../types';
 import { apiClient } from './apiClient';
 import { env } from '../config/env';
+import { isBanglaAppLanguage } from '../utils/appLanguage';
 
 export interface ResearchSection {
   title: string;
@@ -41,10 +43,11 @@ export const researchService = {
   async execute(
     query: string,
     maxSteps: number = 8,
-    language: 'en' | 'bn' = 'en'
+    language: AppLanguage = 'en'
   ): Promise<DeepResearchResult> {
     if (env.isMockEnabled) {
-      const isBn = language === 'bn';
+      // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডগুলোতেও বাংলা রিসার্চ রিপোর্ট সমর্থন (Issue #307)।
+      const isBn = isBanglaAppLanguage(language);
       return {
         id: `res_${Date.now()}`,
         steps_completed: maxSteps,

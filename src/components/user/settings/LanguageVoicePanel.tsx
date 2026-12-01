@@ -48,9 +48,10 @@ export const LanguageVoicePanel: React.FC<LanguageVoicePanelProps> = ({ onPrevie
   const variant = banglaVariantOf(language, cfg.banglaAccent);
 
   const handleLanguage = (next: AppLanguage) => {
-    if (next === 'bn') {
+    // বাংলা মন্তব্য: কঠোর === 'bn' তুলনা সরিয়ে isBanglaLanguage হেল্পার ব্যবহার (Issue #307)।
+    if (isBanglaLanguage(next)) {
       // Switching into Bangla keeps the last accent (Dhaka/Kolkata) the user had.
-      if (!isBanglaLanguage(language)) setLanguage('bn');
+      if (!isBanglaLanguage(language)) setLanguage(next);
     } else {
       setLanguage(next);
     }

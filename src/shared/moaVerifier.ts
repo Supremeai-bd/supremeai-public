@@ -4,6 +4,8 @@
  * লজিক বাগ, কোড সিনট্যাক্স ও হ্যালুসিনেশন চেক করিয়ে চূড়ান্ত যাচাইকৃত উত্তর নিশ্চিত করে।
  */
 
+import { isBanglaAppLanguage } from '../utils/appLanguage';
+
 export function shouldRunMoaVerification(
   model: string,
   runConfig?: Record<string, unknown>
@@ -24,7 +26,8 @@ export function buildMoaCriticMessages(params: {
   language?: string;
 }): Array<{ role: string; content: string }> {
   const { userQuestion, draftAnswer, language = 'en' } = params;
-  const isBn = language === 'bn';
+  // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডগুলোতেও বাংলা ক্রিটিক ভেরিফিকেশন প্রম্পট ব্যবহার (Issue #307)।
+  const isBn = isBanglaAppLanguage(language);
 
   const systemPrompt = isBn
     ? 'আপনি SupremeAI-এর স্বাধীন Critic & Verifier এজেন্ট। প্রদত্ত খসড়া উত্তরে কোনো কোড বাগ, গাণিতিক ভুল, অসম্পূর্ণ এজ-কেস বা তথ্যগত ত্রুটি আছে কি না যাচাই করুন। যদি খসড়া উত্তরটি সম্পূর্ণ সঠিক হয়, তবে শুধুমাত্র "VERIFIED_OK" লিখুন। যদি কোনো ত্রুটি বা উন্নতির সুযোগ থাকে, তবে কোনো ভূমিকা ছাড়াই সরাসরি সংশোধিত ও সম্পূর্ণ চূড়ান্ত উত্তরটি প্রদান করুন।'

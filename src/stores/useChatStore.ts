@@ -77,7 +77,11 @@ import {
   type PendingTaskApproval,
 } from '../shared/agentTypes';
 import { isAutoModelRoutingActive } from '../utils/modelRouting';
-import { dialectInstructionFor, toChatLanguage } from '../utils/appLanguage';
+import {
+  dialectInstructionFor,
+  isBanglaAppLanguage,
+  toChatLanguage,
+} from '../utils/appLanguage';
 import {
   buildSavedMemoriesPrompt,
   extractExplicitUserMemoryFact,
@@ -1039,9 +1043,8 @@ export const useChatStore = create<ChatState>((set, get) => {
           recordedAgentSteps.push(step);
         }
         set({ streamingAgentSteps: [...recordedAgentSteps] });
-        // বাংলা মন্তব্য: JARVIS মোড চালু থাকলে চলমান ধাপ ভয়েসে ঘোষিত হয়। সার্ভিস নিজেই
-        // মোড-গার্ড ও ডিডুপ করে (running অবস্থায় একবার), তাই এখানে কোনো শর্ত লাগে না।
-        jarvisService.notifyStep(step, { language: preferredLanguage === 'bn' ? 'bn' : 'en' });
+        // বাংলা মন্তব্য: JARVIS মোড চালু থাকলে চলমান ধাপ ভয়েসে ঘোষিত হয় (আঞ্চলিক ডায়ালেক্টসহ, Issue #307)।
+        jarvisService.notifyStep(step, { language: toChatLanguage(preferredLanguage) });
       };
 
       const tr = getTranslation(preferredLanguage);
@@ -1101,10 +1104,9 @@ export const useChatStore = create<ChatState>((set, get) => {
       if (effectiveRunSettings.enableSearchGrounding) {
         pushAgentStep({
           id: 'step_search',
-          label:
-            preferredLanguage === 'bn'
-              ? 'লাইভ ওয়েব সার্চ গ্রাউন্ডিং সক্রিয়'
-              : 'Live Web Search Grounding',
+          label: isBanglaAppLanguage(preferredLanguage)
+            ? 'লাইভ ওয়েব সার্চ গ্রাউন্ডিং সক্রিয়'
+            : 'Live Web Search Grounding',
           tool: 'google_search',
           status: 'done',
           detail: canUseManualRunOverrides && savedRunSettings.searchMode === 'manual' ? 'Manual' : 'Auto',
@@ -1124,16 +1126,14 @@ export const useChatStore = create<ChatState>((set, get) => {
         })
       ) {
         jarvisService.notifyTaskAccepted(
-          (precomputedIntent?.inferredLanguage as 'en' | 'bn' | undefined) ||
-            (preferredLanguage === 'bn' ? 'bn' : 'en')
+          toChatLanguage(precomputedIntent?.inferredLanguage || preferredLanguage)
         );
         const plannerStepId = 'step_agent_planner';
         pushAgentStep({
           id: plannerStepId,
-          label:
-            preferredLanguage === 'bn'
-              ? 'অটোনমাস টাস্ক এক্সিকিউটর চলছে'
-              : 'Autonomous Task Executor',
+          label: isBanglaAppLanguage(preferredLanguage)
+            ? 'অটোনমাস টাস্ক এক্সিকিউটর চলছে'
+            : 'Autonomous Task Executor',
           tool: 'agent_planner',
           status: 'running',
         });
@@ -1160,7 +1160,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         if (agentRes.status === 'fallback_chat') {
           // বাংলা মন্তব্য: JARVIS মোডে ব্যর্থতাও স্পষ্টভাবে ঘোষিত হয় — নীরব ব্যর্থতা নয়।
           jarvisService.notifyOutcome('fallback_chat', {
-            language: preferredLanguage === 'bn' ? 'bn' : 'en',
+            language: toChatLanguage(preferredLanguage),
             reason: agentRes.reason,
           });
         }
@@ -1168,10 +1168,9 @@ export const useChatStore = create<ChatState>((set, get) => {
         if (agentRes.status === 'completed' || agentRes.status === 'needs_approval') {
           pushAgentStep({
             id: plannerStepId,
-            label:
-              preferredLanguage === 'bn'
-                ? 'অটোনমাস টাস্ক প্ল্যান সম্পন্ন'
-                : 'Autonomous Task Plan Ready',
+            label: isBanglaAppLanguage(preferredLanguage)
+              ? 'অটোনমাস টাস্ক প্ল্যান সম্পন্ন'
+              : 'Autonomous Task Plan Ready',
             tool: 'agent_planner',
             status: 'done',
             detail: agentRes.summary,
@@ -1233,7 +1232,7 @@ export const useChatStore = create<ChatState>((set, get) => {
           applyImmediateActions(actions);
 
           jarvisService.notifyOutcome(agentRes.status, {
-            language: preferredLanguage === 'bn' ? 'bn' : 'en',
+            language: toChatLanguage(preferredLanguage),
             actionCount: actions.length,
           });
 
@@ -1250,9 +1249,9 @@ export const useChatStore = create<ChatState>((set, get) => {
                 sessionId: current.id,
                 originalPrompt: text,
                 summary: agentRes.summary || 'Confirm pending actions',
-                language:
-                  precomputedIntent?.inferredLanguage ||
-                  (preferredLanguage === 'bn' ? 'bn' : 'en'),
+                language: toChatLanguage(
+                  precomputedIntent?.inferredLanguage || preferredLanguage
+                ),
                 steps: [...recordedAgentSteps],
                 actions,
                 draftAnswer: agentRes.answer || '',
@@ -1393,10 +1392,10 @@ When the user asks to create, build, design, or fix a project, app, website, das
         pushAgentStep({
           id: 'step_vision',
           label: hasImageInput
-            ? preferredLanguage === 'bn'
+            ? isBanglaAppLanguage(preferredLanguage)
               ? `ভিশন মোড · ${imageCount}টি ছবি বিশ্লেষণ হচ্ছে`
               : `Vision Mode · Inspecting ${imageCount} image${imageCount > 1 ? 's' : ''}`
-            : preferredLanguage === 'bn'
+            : isBanglaAppLanguage(preferredLanguage)
               ? `ফাইল বিশ্লেষণ · ${allAttachments.length}টি ফাইল পড়া হচ্ছে`
               : `File Inspection · Reading ${allAttachments.length} file${allAttachments.length > 1 ? 's' : ''}`,
           tool: hasImageInput ? 'vision_inspect' : 'file_inspect',
@@ -1411,10 +1410,10 @@ When the user asks to create, build, design, or fix a project, app, website, das
         pushAgentStep({
           id: 'step_vision',
           label: hasImageInput
-            ? preferredLanguage === 'bn'
+            ? isBanglaAppLanguage(preferredLanguage)
               ? `ভিশন মোড · ${imageCount}টি ছবি বিশ্লেষিত`
               : `Vision Mode · Inspected ${imageCount} image${imageCount > 1 ? 's' : ''}`
-            : preferredLanguage === 'bn'
+            : isBanglaAppLanguage(preferredLanguage)
               ? `ফাইল বিশ্লেষণ · ${allAttachments.length}টি ফাইল সম্পন্ন`
               : `File Inspection · Read ${allAttachments.length} file${allAttachments.length > 1 ? 's' : ''}`,
           tool: hasImageInput ? 'vision_inspect' : 'file_inspect',
