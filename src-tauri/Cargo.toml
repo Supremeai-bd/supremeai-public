@@ -18,6 +18,9 @@ rand = "0.8"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+
 [lib]
 name = "supremeai_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]

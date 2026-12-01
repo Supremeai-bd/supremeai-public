@@ -3,6 +3,7 @@ import { resolveApiUrl } from '../config/env';
 import {
   isDesktopTauri,
   localBrowserFetch,
+  remoteHomeBrowserFetch,
   type LocalBrowserFetchResult,
 } from '../bridge/desktopBridge';
 import {
@@ -390,12 +391,14 @@ interface WorkspaceState {
   browserAgentLogs: BrowserAgentEvent[];
   browserCapturedCookies: string;
   browserActiveVaultId: string | null;
+  useHomeTunnel: boolean;
 
   // Actions
   setDockOpen: (open: boolean) => void;
   toggleDock: () => void;
   setDockWidthPercent: (pct: number) => void;
   setActiveDockTab: (tab: WorkspaceTab) => void;
+  setUseHomeTunnel: (enabled: boolean) => void;
 
   // Preview, Code & Sandbox Actions
   loadCodeIntoWorkspace: (
@@ -603,6 +606,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   browserTabs: hydratedBrowserState.browserTabs,
   activeBrowserTabId: initialBrowserTab.id,
   ...mirrorTabToTopLevel(initialBrowserTab),
+  useHomeTunnel: true,
   browserAgentLogs: [
     {
       id: 'ba-init',
@@ -632,6 +636,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ activeDockTab: tab });
     persistWorkspaceBrowserState(get());
   },
+  setUseHomeTunnel: (enabled) => set({ useHomeTunnel: enabled }),
 
   loadCodeIntoWorkspace: (code, lang = 'html', openTab = 'preview', autoRun = false) => {
     const cleanLang = (lang || 'html').toLowerCase().trim();
@@ -1272,14 +1277,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         mergedOutboundCookies ? { 'X-Vault-Cookie': mergedOutboundCookies } : undefined
       );
       let data: Record<string, unknown> = {};
-      const nativeRes = isDesktopTauri()
+      const nativeOrHomeRes = isDesktopTauri()
         ? await localBrowserFetch(
             formattedUrl,
             mergedOutboundCookies ? { cookie: mergedOutboundCookies } : undefined
           )
-        : null;
-      if (nativeRes && nativeRes.body) {
-        data = formatNativeBrowserRelayPayload(nativeRes, formattedUrl);
+        : get().useHomeTunnel
+          ? await remoteHomeBrowserFetch(
+              formattedUrl,
+              getWorkspaceAuthHeaders(),
+              mergedOutboundCookies ? { cookie: mergedOutboundCookies } : undefined
+            )
+          : null;
+      if (nativeOrHomeRes && nativeOrHomeRes.body) {
+        data = formatNativeBrowserRelayPayload(nativeOrHomeRes, formattedUrl);
       } else {
         const res = await fetch(
           `/api/workspace/browser-proxy?url=${encodeURIComponent(formattedUrl)}`,
@@ -1458,14 +1469,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       );
 
       let data: Record<string, unknown> = {};
+      const formRelayOpts = {
+        method: method || 'POST',
+        contentType,
+        body,
+        cookie: mergedOutboundCookies || undefined,
+      };
       const nativeFormRes = isDesktopTauri()
-        ? await localBrowserFetch(formattedUrl, {
-            method: method || 'POST',
-            contentType,
-            body,
-            cookie: mergedOutboundCookies || undefined,
-          })
-        : null;
+        ? await localBrowserFetch(formattedUrl, formRelayOpts)
+        : get().useHomeTunnel
+          ? await remoteHomeBrowserFetch(formattedUrl, getWorkspaceAuthHeaders(), formRelayOpts)
+          : null;
       if (nativeFormRes && nativeFormRes.body) {
         data = formatNativeBrowserRelayPayload(nativeFormRes, formattedUrl);
       } else {

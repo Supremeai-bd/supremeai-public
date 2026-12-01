@@ -10,6 +10,7 @@ mod auth;
 mod feedback;
 mod secure_vault;
 mod speech;
+mod tray_tunnel;
 mod updater;
 
 use admin::{admin_dashboard, admin_login, admin_logout, admin_verify_totp, AdminSessionState};
@@ -19,6 +20,7 @@ use auth::{
 };
 use feedback::submit_feedback;
 use speech::synthesize_speech;
+use tray_tunnel::{get_home_tunnel_status, set_home_tunnel_enabled, HomeTunnelState};
 use updater::{
     apply_pending_update_on_startup, apply_staged_update, clear_pending_update,
     get_app_runtime_info, get_pending_update, stage_silent_update,
@@ -272,19 +274,55 @@ async fn send_chat(
     })
 }
 
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct LocalBrowserFetchResult {
-    status: u16,
-    final_url: String,
-    content_type: String,
-    body: String,
-    captured_cookie_header: String,
+pub(crate) struct LocalBrowserFetchResult {
+    pub(crate) status: u16,
+    pub(crate) final_url: String,
+    pub(crate) content_type: String,
+    pub(crate) body: String,
+    pub(crate) captured_cookie_header: String,
 }
 
-/// বাংলা মন্তব্য: লোকাল ডিভাইসের IP দিয়ে সরাসরি ওয়েব পেজ ফেচ করে (Cloudflare 429 প্রক্সি ব্লক এড়াতে এবং ভল্ট কুকি/ফর্ম সাবমিট সমর্থন করতে)
-#[tauri::command]
-async fn local_browser_fetch(
+fn is_private_or_local_url_host(parsed: &reqwest::Url) -> bool {
+    let Some(raw_host) = parsed.host_str() else {
+        return true;
+    };
+    let host = raw_host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    if host.is_empty()
+        || host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+    {
+        return true;
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_private()
+                    || v4.is_loopback()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_broadcast()
+                    || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64)
+            }
+            std::net::IpAddr::V6(v6) => {
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || (v6.segments()[0] & 0xfe00) == 0xfc00
+                    || (v6.segments()[0] & 0xffc0) == 0xfe80
+            }
+        };
+    }
+    false
+}
+
+pub(crate) async fn execute_local_browser_fetch(
     url: String,
     method: Option<String>,
     cookie: Option<String>,
@@ -296,9 +334,20 @@ async fn local_browser_fetch(
         "http" | "https" => {}
         _ => return Err("Only http and https URLs are supported.".to_string()),
     }
+    if is_private_or_local_url_host(&parsed) {
+        return Err("Private, loopback, and LAN addresses are blocked for security.".to_string());
+    }
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
-        .redirect(reqwest::redirect::Policy::limited(8))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 8 {
+                attempt.stop()
+            } else if is_private_or_local_url_host(attempt.url()) {
+                attempt.error("Redirect to private or local network blocked.")
+            } else {
+                attempt.follow()
+            }
+        }))
         .build()
         .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
 
@@ -389,17 +438,32 @@ async fn local_browser_fetch(
     })
 }
 
+/// বাংলা মন্তব্য: লোকাল ডিভাইসের IP দিয়ে সরাসরি ওয়েব পেজ ফেচ করে (Cloudflare 429 প্রক্সি ব্লক এড়াতে এবং ভল্ট কুকি/ফর্ম সাবমিট সমর্থন করতে)
+#[tauri::command]
+async fn local_browser_fetch(
+    url: String,
+    method: Option<String>,
+    cookie: Option<String>,
+    content_type: Option<String>,
+    body: Option<String>,
+) -> Result<LocalBrowserFetchResult, String> {
+    execute_local_browser_fetch(url, method, cookie, content_type, body).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(AdminSessionState::default())
         .manage(UserSessionState::default())
+        .manage(HomeTunnelState::default())
+        .on_window_event(tray_tunnel::handle_window_event)
         .setup(|app| {
             if apply_pending_update_on_startup(app.handle()) {
                 std::process::exit(0);
             }
             admin::load_persisted_session(app.handle(), &app.state::<AdminSessionState>());
             auth::load_persisted_user_session(app.handle(), &app.state::<UserSessionState>());
+            tray_tunnel::init_desktop_tray_and_tunnel(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -419,6 +483,8 @@ pub fn run() {
             synthesize_speech,
             get_app_runtime_info,
             local_browser_fetch,
+            get_home_tunnel_status,
+            set_home_tunnel_enabled,
             get_pending_update,
             clear_pending_update,
             stage_silent_update,
