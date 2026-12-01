@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from 'express';
 import { routeRateLimit } from '../routeRateLimit';
 import { getLiveMcpTowerServices } from '../mcpHealthCollector';
+import { resolveServerBackendOrigin } from '../../config/endpoints';
 import { DEFAULT_MCP_TOWER_ORIGIN } from '../../config/platformEndpoints';
 import { fetchPlatformDeployments } from '../../../functions/_lib/githubPullActions';
 
@@ -280,9 +281,7 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
       .replace(/\/agents\/[^/]+\/mcp$/i, '')
       .replace(/\/mcp$/i, '')
       .replace(/\/+$/, '');
-    const upstreamOrigin = (
-      process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com'
-    ).replace(/\/+$/, '');
+    const upstreamOrigin = resolveServerBackendOrigin();
     const payload = await fetchPlatformDeployments(
       process.env as Record<string, string | undefined>,
       mcpOrigin,
