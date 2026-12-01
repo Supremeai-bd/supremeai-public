@@ -1,7 +1,8 @@
 /**
  * বাংলা মন্তব্য: Cloudflare Pages Edge-এ `/api/v1/sync/stream` SSE এন্ডপয়েন্ট।
- * আপস্ট্রিম SSE স্ট্রিম সচল থাকলে সরাসরি স্ট্রিম প্রক্সি করে; অন্যথায় তাৎক্ষণিক স্ন্যাপশট ইভেন্ট পাঠায়
- * যাতে ক্লায়েন্ট এরর ছাড়াই কানেক্টেড থাকে।
+ * কেবলমাত্র ডেডিকেটেড `SUPREMEAI_SYNC_HUB_URL` কনফিগার করা থাকলে আপস্ট্রিমে ফরওয়ার্ড করে
+ * (Python API-তে অযথা 404 স্প্যাম এড়াতে) এবং `retry: 15000` সহ Edge স্ন্যাপশট স্ট্রিম পাঠায়।
+ * নিরাপত্তা: URL query string থেকে কখনোই টোকেন গ্রহণ করা হয় না (শুধু হেডার)।
  */
 import {
   PagesContext,
@@ -11,24 +12,31 @@ import {
   resolveUpstreamOrigin,
 } from '../../../_lib/edgeHelpers';
 
+function extractHeaderToken(request: Request): string {
+  const authHeader = (request.headers.get('Authorization') || '').trim();
+  if (authHeader.startsWith('Bearer ')) return authHeader.slice(7).trim();
+  return (request.headers.get('X-SupremeAI-Key') || '').trim();
+}
+
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
   if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
 
   const incomingUrl = new URL(request.url);
   const upstreamOrigin = resolveUpstreamOrigin(env);
-  const authHeader = (request.headers.get('Authorization') || '').trim();
-  const queryToken = (incomingUrl.searchParams.get('token') || '').trim();
-  const bearer = authHeader.startsWith('Bearer ')
-    ? authHeader.slice(7).trim()
-    : (request.headers.get('X-SupremeAI-Key') || queryToken).trim();
+  const syncHubOrigin = String(env?.SUPREMEAI_SYNC_HUB_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
+  const bearer = extractHeaderToken(request);
 
-  if (bearer && !bearer.startsWith('tok_guest_') && !bearer.startsWith('sk-supreme-guest')) {
+  if (
+    syncHubOrigin &&
+    bearer &&
+    !bearer.startsWith('tok_guest_') &&
+    !bearer.startsWith('sk-supreme-guest')
+  ) {
     try {
-      const upstreamUrl = new URL(`${upstreamOrigin}/api/v1/sync/stream`);
-      incomingUrl.searchParams.forEach((v, k) => {
-        if (k !== 'token') upstreamUrl.searchParams.set(k, v);
-      });
+      const upstreamUrl = new URL(`${syncHubOrigin}/api/v1/sync/stream`);
       const upstreamRes = await fetchWithTimeout(
         upstreamUrl.toString(),
         {
@@ -36,6 +44,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
           headers: {
             Authorization: `Bearer ${bearer}`,
             'X-SupremeAI-Key': bearer,
+            'X-SupremeAI-Device': request.headers.get('X-SupremeAI-Device') || '',
+            'X-SupremeAI-Platform': request.headers.get('X-SupremeAI-Platform') || '',
             Accept: 'text/event-stream',
           },
         },
@@ -55,7 +65,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
   }
 
-  // বাংলা মন্তব্য: আপস্ট্রিম স্ট্রিম অনুপলব্ধ হলে বৈধ SSE ইভেন্ট স্ট্রিম প্রদান করে যাতে EventSource/fetch ত্রুটি না দেয়
+  // বাংলা মন্তব্য: `retry: 15000` যোগ করা হয়েছে যাতে স্ন্যাপশট স্ট্রিম বন্ধ হলে ক্লায়েন্ট ১.৫s টাইট লুপে না পড়ে
   const headers = new Headers({
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -67,8 +77,9 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     async start(controller) {
       controller.enqueue(
         encoder.encode(
-          `event: connected\ndata: ${JSON.stringify({
+          `retry: 15000\nevent: connected\ndata: ${JSON.stringify({
             status: bearer ? 'edge-bridge' : 'guest',
+            retryMs: 15000,
             serverTimestamp: Date.now(),
           })}\n\n`
         )

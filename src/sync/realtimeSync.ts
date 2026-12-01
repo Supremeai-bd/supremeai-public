@@ -1,4 +1,4 @@
-import { DEFAULT_GATEWAY_URL, isDesktopTauri } from '../bridge/desktopBridge';
+import { isDesktopTauri } from '../bridge/desktopBridge';
 import { env } from '../config/env';
 import type {
   WorkbenchRunSettings,
@@ -53,6 +53,7 @@ export interface SyncRoleSelectionPayload {
 export interface SyncEnvelope<T = unknown> {
   protocolVersion: '1.0.0';
   deviceId: string;
+  tabId?: string;
   platform: SyncPlatform;
   domain: SyncDomain;
   updatedAt: number;
@@ -73,12 +74,16 @@ export interface SyncSnapshot {
 }
 
 const SYNC_CHANNEL_NAME = 'supremeai.realtime.sync.v1';
+const SYNC_STORAGE_EVENT_KEY = 'supremeai.realtime.sync.envelope.v1';
 const SYNC_DEVICE_ID_KEY = 'supremeai.sync.device_id.v1';
 const SYNC_ENABLED_KEY = 'supremeai.sync.enabled.v1';
 const SYNC_LAST_AT_KEY = 'supremeai.sync.last_at.v1';
 const RECONNECT_BACKOFF_MS = [1500, 3000, 6000, 15000, 30000];
+const MIN_SNAPSHOT_RETRY_MS = 15_000;
+const SUSTAINED_STREAM_MS = 10_000;
 
 let revisionCounter = 0;
+let tabInstanceCounter = 0;
 let activeSyncClientInstance: RealtimeSyncClient | null = null;
 
 export function getActiveRealtimeSyncClient(): RealtimeSyncClient | null {
@@ -191,15 +196,15 @@ function getAuthToken(): string | null {
   }
 }
 
-function getSyncBaseCandidates(): string[] {
+export function getSyncBaseCandidates(): string[] {
   const fromMeta =
     typeof import.meta !== 'undefined'
       ? (import.meta as { env?: Record<string, string | undefined> }).env
-          ?.VITE_SUPREMEAI_GATEWAY_URL
+          ?.VITE_SUPREMEAI_SYNC_URL
       : undefined;
-  const primary = (fromMeta || env.apiBaseUrl || '').replace(/\/+$/, '');
-  const fallback = DEFAULT_GATEWAY_URL.replace(/\/+$/, '');
-  return primary === fallback ? [primary] : [primary, fallback];
+  // বাংলা মন্তব্য: Python API (`DEFAULT_GATEWAY_URL`) এ `/api/v1/sync/*` রুট নেই — তাই অযথা 404 এড়াতে শুধু Edge/API base ব্যবহৃত হয়
+  const primary = (fromMeta || env.apiBaseUrl || '').trim().replace(/\/+$/, '');
+  return [primary];
 }
 
 export function mergeSyncedSessions(local: ChatSession[], remote: ChatSession[]): ChatSession[] {
@@ -227,16 +232,18 @@ export function mergeSyncedSessions(local: ChatSession[], remote: ChatSession[])
 }
 
 /**
- * বাংলা মন্তব্য: রিয়েল-টাইম ৪-প্ল্যাটফর্ম সিঙ্ক ক্লায়েন্ট (BroadcastChannel + SSE + REST snapshot fallback)
+ * বাংলা মন্তব্য: রিয়েল-টাইম ৪-প্ল্যাটফর্ম সিঙ্ক ক্লায়েন্ট (BroadcastChannel + storage + SSE + REST snapshot fallback)
  */
 export class RealtimeSyncClient {
   private channel: BroadcastChannel | null = null;
+  private storageListener: ((event: StorageEvent) => void) | null = null;
   private streamAbort: AbortController | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectAttempt = 0;
   private readonly lastAppliedDomainTs = new Map<SyncDomain, number>();
   private readonly deviceId: string;
+  private readonly tabId: string;
   private readonly platform: SyncPlatform;
   private readonly onEnvelope: (envelope: SyncEnvelope) => void;
   private readonly onSyncActivity?: (ts: number) => void;
@@ -247,14 +254,24 @@ export class RealtimeSyncClient {
     onSyncActivity?: (ts: number) => void;
   }) {
     this.deviceId = getSyncDeviceId();
+    tabInstanceCounter += 1;
+    this.tabId = `tab-${tabInstanceCounter}`;
     this.platform = getSyncPlatform();
     this.onEnvelope = options.onEnvelope;
     this.onSyncActivity = options.onSyncActivity;
   }
 
-  private deliverIncomingEnvelope(envelope: SyncEnvelope): void {
+  private deliverIncomingEnvelope(
+    envelope: SyncEnvelope,
+    source: 'broadcast' | 'cloud' = 'cloud'
+  ): void {
     if (!envelope || !envelope.domain) return;
-    if (envelope.deviceId && envelope.deviceId === this.deviceId) return;
+    if (source === 'broadcast') {
+      if (envelope.tabId && envelope.tabId === this.tabId) return;
+      if (!envelope.tabId && envelope.deviceId === this.deviceId) return;
+    } else if (envelope.deviceId && envelope.deviceId === this.deviceId) {
+      if (!envelope.tabId || envelope.tabId === this.tabId) return;
+    }
     const incomingTs = Number(envelope.updatedAt || 0);
     const prevTs = this.lastAppliedDomainTs.get(envelope.domain) || 0;
     if (incomingTs > 0 && incomingTs < prevTs) {
@@ -275,8 +292,21 @@ export class RealtimeSyncClient {
     if (typeof BroadcastChannel !== 'undefined' && !this.channel) {
       this.channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
       this.channel.onmessage = (event: MessageEvent<SyncEnvelope>) => {
-        this.deliverIncomingEnvelope(event.data);
+        this.deliverIncomingEnvelope(event.data, 'broadcast');
       };
+    }
+
+    if (typeof window !== 'undefined' && !this.storageListener) {
+      this.storageListener = (event: StorageEvent) => {
+        if (event.key !== SYNC_STORAGE_EVENT_KEY || !event.newValue) return;
+        try {
+          const parsed = JSON.parse(event.newValue) as SyncEnvelope;
+          this.deliverIncomingEnvelope(parsed, 'broadcast');
+        } catch {
+          // Ignore malformed cross-tab storage payload
+        }
+      };
+      window.addEventListener('storage', this.storageListener);
     }
 
     const token = getAuthToken();
@@ -313,6 +343,10 @@ export class RealtimeSyncClient {
       this.channel.close();
       this.channel = null;
     }
+    if (typeof window !== 'undefined' && this.storageListener) {
+      window.removeEventListener('storage', this.storageListener);
+      this.storageListener = null;
+    }
   }
 
   async syncNow(): Promise<boolean> {
@@ -329,6 +363,7 @@ export class RealtimeSyncClient {
     const envelope: SyncEnvelope<T> = {
       protocolVersion: '1.0.0',
       deviceId: this.deviceId,
+      tabId: this.tabId,
       platform: this.platform,
       domain,
       updatedAt: now,
@@ -340,6 +375,12 @@ export class RealtimeSyncClient {
       this.channel?.postMessage(envelope);
     } catch {
       // Ignore closed channel
+    }
+
+    try {
+      localStorage.setItem(SYNC_STORAGE_EVENT_KEY, JSON.stringify(envelope));
+    } catch {
+      // Ignore storage quota errors
     }
 
     recordLastSyncedAt(now);
@@ -427,10 +468,11 @@ export class RealtimeSyncClient {
     return false;
   }
 
-  private scheduleStreamReconnect(): void {
+  private scheduleStreamReconnect(minDelayMs?: number): void {
     if (this.disposed || this.reconnectTimer) return;
-    const delay =
+    const backoffDelay =
       RECONNECT_BACKOFF_MS[Math.min(this.reconnectAttempt, RECONNECT_BACKOFF_MS.length - 1)];
+    const delay = minDelayMs !== undefined ? Math.max(minDelayMs, backoffDelay) : backoffDelay;
     this.reconnectAttempt += 1;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
@@ -446,25 +488,25 @@ export class RealtimeSyncClient {
     this.streamAbort?.abort();
     const controller = new AbortController();
     this.streamAbort = controller;
+    let nextMinDelayMs: number | undefined;
 
     for (const base of getSyncBaseCandidates()) {
       try {
-        const res = await fetch(
-          `${base}/api/v1/sync/stream?device_id=${encodeURIComponent(this.deviceId)}&platform=${this.platform}`,
-          {
-            method: 'GET',
-            headers: {
-              Accept: 'text/event-stream',
-              Authorization: `Bearer ${token}`,
-              'X-SupremeAI-Device': this.deviceId,
-              'X-SupremeAI-Platform': this.platform,
-            },
-            signal: controller.signal,
-          }
-        );
+        // বাংলা মন্তব্য: অ্যাক্সেস লগে `device_id` লিক এড়াতে URL query-এর বদলে শুধু হেডারে পাঠানো হয়
+        const res = await fetch(`${base}/api/v1/sync/stream`, {
+          method: 'GET',
+          headers: {
+            Accept: 'text/event-stream',
+            Authorization: `Bearer ${token}`,
+            'X-SupremeAI-Device': this.deviceId,
+            'X-SupremeAI-Platform': this.platform,
+          },
+          signal: controller.signal,
+        });
         if (!res.ok || !res.body) continue;
 
-        this.reconnectAttempt = 0;
+        const openedAt = Date.now();
+        let serverRetryMs: number | undefined;
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
@@ -477,8 +519,18 @@ export class RealtimeSyncClient {
           buffer = frames.pop() ?? '';
 
           for (const frame of frames) {
-            const line = frame
-              .split('\n')
+            const lines = frame.split('\n');
+            const retryRaw = lines
+              .find((l) => l.startsWith('retry:'))
+              ?.slice(6)
+              .trim();
+            if (retryRaw) {
+              const parsedRetry = Number(retryRaw);
+              if (Number.isFinite(parsedRetry) && parsedRetry >= 1000) {
+                serverRetryMs = parsedRetry;
+              }
+            }
+            const line = lines
               .find((l) => l.startsWith('data:'))
               ?.slice(5)
               .trim();
@@ -486,12 +538,21 @@ export class RealtimeSyncClient {
             try {
               const parsed = JSON.parse(line) as Partial<SyncEnvelope>;
               if (parsed && parsed.domain && parsed.payload !== undefined) {
-                this.deliverIncomingEnvelope(parsed as SyncEnvelope);
+                this.deliverIncomingEnvelope(parsed as SyncEnvelope, 'cloud');
               }
             } catch {
               // Ignore keepalive frames
             }
           }
+        }
+
+        const livedMs = Date.now() - openedAt;
+        if (livedMs >= SUSTAINED_STREAM_MS) {
+          this.reconnectAttempt = 0;
+          nextMinDelayMs = serverRetryMs;
+        } else {
+          // বাংলা মন্তব্য: Edge স্ন্যাপশট স্ট্রিম সাথে সাথে বন্ধ হলে ১.৫s টাইট লুপ এড়াতে কমপক্ষে ১৫s অপেক্ষা করা হয়
+          nextMinDelayMs = Math.max(serverRetryMs ?? MIN_SNAPSHOT_RETRY_MS, MIN_SNAPSHOT_RETRY_MS);
         }
         break;
       } catch {
@@ -500,7 +561,7 @@ export class RealtimeSyncClient {
     }
 
     if (!this.disposed) {
-      this.scheduleStreamReconnect();
+      this.scheduleStreamReconnect(nextMinDelayMs);
     }
   }
 }

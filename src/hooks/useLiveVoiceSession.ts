@@ -639,9 +639,11 @@ export function useLiveVoiceSession({
           typeof window !== 'undefined'
             ? (localStorage.getItem('supremeai_access_token') || '').trim()
             : '';
-        const wsTokenParam = storedToken ? `?token=${encodeURIComponent(storedToken)}` : '';
-        const wsUrl = `${wsProtocol}//${window.location.host}/api/live${wsTokenParam}`;
-        const ws = new WebSocket(wsUrl);
+        const wsUrl = `${wsProtocol}//${window.location.host}/api/live`;
+        const wsProtocols = storedToken
+          ? ['supremeai-v1', `bearer.${storedToken}`]
+          : ['supremeai-v1'];
+        const ws = new WebSocket(wsUrl, wsProtocols);
         wsRef.current = ws;
 
         if (stream) {

@@ -37,7 +37,7 @@ on:
     tags:
       - 'v*'
   schedule:
-    # Weekly CodeQL baseline scan (moved from codeql.yml) — only the `codeql` job runs.
+    # Weekly CodeQL baseline scan + Windows/Android native smoke builds (Issue #290).
     - cron: '0 3 * * 1'
   workflow_dispatch:
     inputs:
@@ -92,7 +92,12 @@ jobs:
       - name: Cancel remaining jobs in this workflow run
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || true
+        run: |
+          {
+            echo "### Fail-Fast PR Cancellation"
+            echo "- Run \`${{ github.run_id }}\` on PR ref \`${{ github.ref }}\` was cancelled because an upstream preflight gate (\`smart-pr-guard\` or \`code-quality\`) failed."
+          } >> "$GITHUB_STEP_SUMMARY"
+          gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || true
 
   auto-update-open-prs:
     name: 'Auto-Update Open PRs on Main Push'
@@ -264,10 +269,10 @@ jobs:
 
   build-web:
     name: '1/4 Build & Deploy Web Studio'
-    # Newer push on the same ref supersedes this build/deploy (see top-level note).
+    # বাংলা মন্তব্য: শুধুমাত্র PR-এ নতুন কমিট এলে পুরোনো বিল্ড ক্যান্সেল হয়; main/tag-এ ক্রমানুসারে সম্পন্ন হয় (Issue #294)।
     concurrency:
       group: supremeai-build-web-${{ github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     needs: [smart-pr-guard, ci-twin-parity]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -327,14 +332,11 @@ jobs:
 
   build-desktop-windows:
     name: '2/4 Auto-Build Desktop Installers (Windows NSIS & MSI)'
-    # Newer push on the same ref supersedes this build/deploy (see top-level note).
+    # বাংলা মন্তব্য: নেটিভ বিল্ড কখনোই মাঝপথে ক্যান্সেল করা হয় না (Issue #294) এবং সাপ্তাহিক scheduled রানেও স্মোক টেস্ট হিসেবে চলে (Issue #290)।
     concurrency:
       group: supremeai-build-desktop-windows-${{ github.ref }}
-      cancel-in-progress: true
-    # বাংলা মন্তব্য: ভারী Windows নেটিভ বিল্ড (~৫ মিনিট) আর প্রতিটা main পুশে চলে না —
-    # শুধু ম্যানুয়াল রান (Actions → Run workflow, build_native=true) বা `v*` রিলিজ ট্যাগে।
-    # আবার প্রতি পুশে চালাতে চাইলে এই if-এ `github.event_name == 'push' ||` যোগ করুন।
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native)
+      cancel-in-progress: false
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.build_native)
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -383,12 +385,11 @@ jobs:
 
   build-android-tauri-apk:
     name: '3/4 Auto-Build Tauri v2 Android APK (Same React UI + Rust Core)'
-    # Newer push on the same ref supersedes this build/deploy (see top-level note).
+    # বাংলা মন্তব্য: নেটিভ APK বিল্ড মাঝপথে ক্যান্সেল করা হয় না (Issue #294) এবং সাপ্তাহিক scheduled রানে স্মোক টেস্ট হিসেবে চলে (Issue #290)।
     concurrency:
       group: supremeai-build-android-tauri-apk-${{ github.ref }}
-      cancel-in-progress: true
-    # বাংলা মন্তব্য: ভারী Android APK বিল্ড (~৫ মিনিট) — শুধু ম্যানুয়াল রান বা `v*` ট্যাগে।
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native)
+      cancel-in-progress: false
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.build_native)
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -556,10 +557,9 @@ jobs:
 
   build-vscode-vsix:
     name: '4/4 Auto-Build VS Code Extension (.vsix)'
-    # Newer push on the same ref supersedes this build/deploy (see top-level note).
     concurrency:
       group: supremeai-build-vscode-vsix-${{ github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     needs: [smart-pr-guard]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -593,10 +593,10 @@ jobs:
 
   publish-unified-release:
     name: 'Publish Coordinated Release (Web + Desktop + Android + VSIX)'
-    # Newer push on the same ref supersedes this build/deploy (see top-level note).
+    # বাংলা মন্তব্য: রিলিজ পাবলিশিং কখনোই ক্যান্সেল হবে না যাতে অর্ধ-প্রকাশিত রিলিজ তৈরি না হয় (Issue #294)।
     concurrency:
-      group: supremeai-publish-unified-release-${{ github.ref }}
-      cancel-in-progress: true
+      group: supremeai-release-${{ github.ref }}
+      cancel-in-progress: false
     needs: [build-web, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
     # The manifest needs the EXE, so publish only when the native builds ran
     # (tag push, or a manual run with build_native + publish_release).
@@ -680,10 +680,9 @@ jobs:
     # যা মূল স্টুডিওর অ্যাডমিন প্যানেলে (?tab=admin-overview) 301 redirect করে।
     # শুধু redirect ফোল্ডার বদলালে অথবা হাতে workflow_dispatch চালালে চলে।
     name: "Deploy Admin Redirect (supremeai-admin → studio)"
-    # Newer push on the same ref supersedes this build/deploy (see top-level note).
     concurrency:
       group: supremeai-deploy-admin-redirect-${{ github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: false
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
