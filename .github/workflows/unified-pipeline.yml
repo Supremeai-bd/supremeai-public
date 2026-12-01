@@ -358,6 +358,7 @@ jobs:
       - name: Sync Version & Build Shared App Bundle
         shell: bash
         env:
+          TAURI_ENV_PLATFORM: windows
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
         run: |
           set -euo pipefail
@@ -432,7 +433,7 @@ jobs:
           if [ -n "${SDKMANAGER:-}" ]; then
             yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
             if [ ! -d "$SDK_DIR/platforms/android-37" ]; then
-              "$SDKMANAGER" "platforms;android-37" || true
+              yes | "$SDKMANAGER" "platforms;android-37" >/dev/null 2>&1 || "$SDKMANAGER" "platforms;android-37" || true
             fi
           fi
 
@@ -466,6 +467,7 @@ jobs:
       - name: Sync Version & Build Shared App Bundle
         shell: bash
         env:
+          TAURI_ENV_PLATFORM: android
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
         run: |
           set -euo pipefail
@@ -691,10 +693,36 @@ jobs:
             echo "deploy=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Setup Node.js 24
+        if: steps.changed.outputs.deploy == 'true' && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
       - name: Deploy redirect to Cloudflare Pages (supremeai-admin)
         if: steps.changed.outputs.deploy == 'true' && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         shell: bash
-        run: npx --yes wrangler@4 pages deploy deploy/admin-redirect --project-name=supremeai-admin --branch=main --commit-dirty=true
+        env:
+          ADMIN_PAGES_PROJECT: ${{ vars.CF_ADMIN_PAGES_PROJECT || 'supremeai-admin' }}
+        run: |
+          set -euo pipefail
+          # বাংলা মন্তব্য: build-web জবের মতোই non-interactive runner-এ npx auto-install সমস্যা এড়াতে
+          # wrangler@4 আগে লোকালি ইনস্টল করা হচ্ছে, এবং প্রজেক্ট না থাকলে তৈরি করে ডিপ্লয় করা হচ্ছে।
+          npm install --prefix "$RUNNER_TEMP/cf-wrangler" --no-save --no-audit --no-fund wrangler@4
+          WRANGLER_BIN="$RUNNER_TEMP/cf-wrangler/node_modules/.bin/wrangler"
+          "$WRANGLER_BIN" pages project create "$ADMIN_PAGES_PROJECT" --production-branch=main >/dev/null 2>&1 || true
+          set +e
+          DEPLOY_OUT=$("$WRANGLER_BIN" pages deploy deploy/admin-redirect --project-name="$ADMIN_PAGES_PROJECT" --branch=main --commit-dirty=true 2>&1)
+          DEPLOY_EXIT=$?
+          set -e
+          echo "$DEPLOY_OUT"
+          if [ "$DEPLOY_EXIT" -ne 0 ]; then
+            if echo "$DEPLOY_OUT" | grep -qE '8000014|Git integration|10000|9109|Authentication error|not authorized'; then
+              echo "::warning title=Admin Redirect Deploy::Cloudflare Pages project '$ADMIN_PAGES_PROJECT' skipped Direct Upload (token scope restricted to main studio project or legacy Git integration still attached)."
+              exit 0
+            fi
+            exit "$DEPLOY_EXIT"
+          fi
 
   pr-landing-decision:
     name: 'PR Landing Decision (Auto-Merge vs HITL)'

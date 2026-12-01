@@ -7,6 +7,9 @@
  * `Response` itself. Every request gets a hard timeout and a typed error.
  */
 
+import { resolveApiUrl } from '../config/env';
+import { nativeOrBrowserFetch } from '../bridge/platform';
+
 export interface HttpRequestOptions extends Omit<RequestInit, 'signal'> {
   /** Hard timeout; defaults to 15s. */
   timeoutMs?: number;
@@ -39,7 +42,20 @@ export async function fetchWithTimeout(
   options: HttpRequestOptions = {}
 ): Promise<Response> {
   const { timeoutMs = 15_000, signal, ...init } = options;
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const resolvedInput: RequestInfo | URL =
+    typeof input === 'string' &&
+    (input.startsWith('/api/') ||
+      input.startsWith('/v1/') ||
+      input === '/health' ||
+      input.startsWith('/health?'))
+      ? resolveApiUrl(input)
+      : input;
+  const url =
+    typeof resolvedInput === 'string'
+      ? resolvedInput
+      : resolvedInput instanceof URL
+        ? resolvedInput.href
+        : resolvedInput.url;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -47,7 +63,11 @@ export async function fetchWithTimeout(
   signal?.addEventListener('abort', onAbort, { once: true });
 
   try {
-    return await fetch(input, { ...init, signal: controller.signal });
+    return await nativeOrBrowserFetch(
+      resolvedInput,
+      { ...init, signal: controller.signal },
+      timeoutMs
+    );
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
       const timedOut = !signal?.aborted;

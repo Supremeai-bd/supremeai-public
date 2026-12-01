@@ -45,7 +45,7 @@ class NotificationBridgeService : NotificationListenerService() {
         if (BridgePrefs.isPaused(this)) return
 
         val extracted = extract(sbn.notification) ?: return
-        if (extracted.length(1) == 0) return // বাংলা: খালি text — পাঠাই না।
+        if (extracted.optString("text").isBlank()) return // বাংলা: খালি text — পাঠাই না।
 
         val event = JSONObject()
             .put("channel", channel)

@@ -67,9 +67,13 @@ const getRuntimeMockOverride = (): boolean | null => {
 
 // বাংলা মন্তব্য: Desktop (Tauri), Mobile (Android APK/iOS), এবং VS Code Webview-এ লোকাল `/api` না থাকায় স্বয়ংক্রিয়ভাবে ক্যানোনিকাল ক্লাউড এন্ডপয়েন্ট ব্যবহৃত হবে
 export function isEmbeddedAppOrigin(loc?: { protocol?: string; hostname?: string } | null): boolean {
-  if (typeof window !== 'undefined') {
-    const win = window as unknown as { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown };
-    if (win.__TAURI_INTERNALS__ || win.__TAURI__) {
+  if (!loc && typeof window !== 'undefined') {
+    const win = window as unknown as {
+      __TAURI_INTERNALS__?: unknown;
+      __TAURI__?: unknown;
+      isTauri?: unknown;
+    };
+    if (win.__TAURI_INTERNALS__ || win.__TAURI__ || win.isTauri) {
       return true;
     }
   }
@@ -90,6 +94,7 @@ export function isEmbeddedAppOrigin(loc?: { protocol?: string; hostname?: string
   return (
     hostname === 'tauri.localhost' ||
     hostname.endsWith('.tauri.localhost') ||
+    hostname === 'ipc.localhost' ||
     hostname === 'appassets.androidplatform.net'
   );
 }
@@ -130,7 +135,7 @@ export const env: AppEnvConfig = {
  */
 export function resolveApiUrl(endpoint: string, baseUrl?: string): string {
   if (/^https?:\/\//i.test(endpoint)) return endpoint;
-  const rawBase = baseUrl !== undefined ? baseUrl : env.apiBaseUrl;
+  const rawBase = baseUrl !== undefined ? baseUrl : env.apiBaseUrl || resolveDefaultApiBaseUrl();
   let base = (rawBase || '').trim().replace(/\/+$/, '');
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   if (!base) return cleanEndpoint;

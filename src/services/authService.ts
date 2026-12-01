@@ -1,7 +1,11 @@
 import { apiClient, ApiError } from './apiClient';
 import { AuthUser } from '../types';
-import { env } from '../config/env';
-import { DEFAULT_BACKEND_ORIGIN } from '../config/platformEndpoints';
+import { env, resolveApiUrl } from '../config/env';
+import {
+  DEFAULT_BACKEND_ORIGIN,
+  DEFAULT_PUBLIC_API_PROXY_URL,
+} from '../config/platformEndpoints';
+import { nativeOrBrowserFetch } from '../bridge/platform';
 import { logger } from '../utils/logger';
 import { captchaHeaders } from '../utils/turnstile';
 import { isAuthorizedAdminEmail } from '../utils/adminIdentity';
@@ -184,18 +188,19 @@ export const authService = {
       };
     }
 
+    const normalizedEmail = email.trim().toLowerCase();
     const data = await apiClient.post<AuthTokenPayload>(
       '/api/v1/auth/login',
       {
-        username: email,
-        email,
+        username: normalizedEmail,
+        email: normalizedEmail,
         password,
         ...(captchaToken ? { captcha_token: captchaToken } : {}),
       },
-      { headers: captchaHeaders(captchaToken) }
+      { headers: captchaHeaders(captchaToken), timeoutMs: 45_000, retries: 1 }
     );
     const token = data.access_token || data.token || '';
-    const user = normalizeAuthUser(data, email);
+    const user = normalizeAuthUser(data, normalizedEmail);
     if (!user) {
       throw new Error('Invalid authentication response from server.');
     }
@@ -240,22 +245,24 @@ export const authService = {
       };
     }
 
+    const normalizedEmail = email.trim().toLowerCase();
+    const cleanName = name.trim() || normalizedEmail.split('@')[0] || 'User';
     const data = await apiClient.post<AuthTokenPayload>(
       '/api/v1/auth/register',
       {
-        username: email,
-        email,
+        username: normalizedEmail,
+        email: normalizedEmail,
         password,
-        name,
+        name: cleanName,
         plan,
         isDeveloperEligible,
         workspaceFocus: isDeveloperEligible ? 'developer' : 'everyday',
         ...(captchaToken ? { captcha_token: captchaToken } : {}),
       },
-      { headers: captchaHeaders(captchaToken) }
+      { headers: captchaHeaders(captchaToken), timeoutMs: 45_000, retries: 1 }
     );
     const token = data.access_token || data.token || '';
-    const normalized = normalizeAuthUser(data, email, name);
+    const normalized = normalizeAuthUser(data, normalizedEmail, cleanName);
     if (!normalized) {
       throw new Error('Invalid registration response from server.');
     }
@@ -432,26 +439,34 @@ export const authService = {
     let requestPromise: Promise<string | null> | null = null;
     requestPromise = (async (): Promise<string | null> => {
       try {
-        const endpoint = `${env.apiBaseUrl}/api/v1/auth/guest`;
-        let response = await fetch(endpoint, {
-          method: 'POST',
-          headers: { Accept: 'application/json' },
-          credentials: 'same-origin',
-        });
-        // বাংলা মন্তব্য: প্রক্সি রুটে Cloudflare 403/429 বা 502/503 হলে সরাসরি Render গেটওয়ে থেকে গেস্ট টোকেন আনা হবে
+        const endpoint = resolveApiUrl('/api/v1/auth/guest');
+        let response = await nativeOrBrowserFetch(
+          endpoint,
+          {
+            method: 'POST',
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+          },
+          20_000
+        );
+        // বাংলা মন্তব্য: প্রক্সি রুটে Cloudflare 403/429 বা 502/503 হলে ওয়েব ও এমবেডেড অ্যাপে সরাসরি Render গেটওয়ে থেকে গেস্ট টোকেন আনা হবে
         if (
           !response.ok &&
-          !env.apiBaseUrl &&
+          (!env.apiBaseUrl || env.apiBaseUrl === DEFAULT_PUBLIC_API_PROXY_URL) &&
           (response.status === 403 ||
             response.status === 429 ||
             response.status === 502 ||
             response.status === 503)
         ) {
-          response = await fetch(`${DEFAULT_BACKEND_ORIGIN}/api/v1/auth/guest`, {
-            method: 'POST',
-            headers: { Accept: 'application/json' },
-            credentials: 'omit',
-          });
+          response = await nativeOrBrowserFetch(
+            `${DEFAULT_BACKEND_ORIGIN}/api/v1/auth/guest`,
+            {
+              method: 'POST',
+              headers: { Accept: 'application/json' },
+              credentials: 'omit',
+            },
+            20_000
+          );
         }
         if (!response.ok) return null;
 

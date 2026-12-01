@@ -36,7 +36,12 @@ export function isEmbeddedClientOrigin(origin: string | null | undefined): boole
     const { protocol, hostname } = new URL(origin);
     if (EMBEDDED_ORIGIN_PROTOCOLS.has(protocol.toLowerCase())) return true;
     const lowerHost = hostname.toLowerCase();
-    return lowerHost === 'tauri.localhost' || lowerHost.endsWith('.tauri.localhost');
+    return (
+      lowerHost === 'tauri.localhost' ||
+      lowerHost.endsWith('.tauri.localhost') ||
+      lowerHost === 'appassets.androidplatform.net' ||
+      lowerHost === 'ipc.localhost'
+    );
   } catch {
     return false;
   }

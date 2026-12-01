@@ -1,5 +1,9 @@
 import { env, resolveApiUrl } from '../config/env';
-import { DEFAULT_BACKEND_ORIGIN } from '../config/platformEndpoints';
+import {
+  DEFAULT_BACKEND_ORIGIN,
+  DEFAULT_PUBLIC_API_PROXY_URL,
+} from '../config/platformEndpoints';
+import { nativeOrBrowserFetch } from '../bridge/platform';
 import { logger } from '../utils/logger';
 import { storedAuthUserIsAdmin } from '../utils/adminIdentity';
 
@@ -105,12 +109,16 @@ class ApiClient {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 8000);
         try {
-          const res = await fetch(this.buildUrl('/api/v1/auth/me'), {
-            method: 'GET',
-            credentials: 'same-origin',
-            headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-            signal: controller.signal,
-          });
+          const res = await nativeOrBrowserFetch(
+            this.buildUrl('/api/v1/auth/me'),
+            {
+              method: 'GET',
+              credentials: 'same-origin',
+              headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+              signal: controller.signal,
+            },
+            8000
+          );
           return res.status === 401 || res.status === 403;
         } catch {
           return false;
@@ -287,12 +295,16 @@ class ApiClient {
     }
 
     try {
-      let response = await fetch(url, {
-        credentials: options.credentials || 'same-origin',
-        ...rest,
-        headers: mergedHeaders,
-        signal: options.signal || controller.signal,
-      });
+      let response = await nativeOrBrowserFetch(
+        url,
+        {
+          credentials: options.credentials || 'same-origin',
+          ...rest,
+          headers: mergedHeaders,
+          signal: options.signal || controller.signal,
+        },
+        timeoutMs
+      );
 
       clearTimeout(timeoutId);
 
@@ -313,12 +325,16 @@ class ApiClient {
         const retryController = new AbortController();
         const retryTimeoutId = setTimeout(() => retryController.abort(), timeoutMs);
         try {
-          response = await fetch(url, {
-            credentials: options.credentials || 'same-origin',
-            ...rest,
-            headers: mergedHeaders,
-            signal: options.signal || retryController.signal,
-          });
+          response = await nativeOrBrowserFetch(
+            url,
+            {
+              credentials: options.credentials || 'same-origin',
+              ...rest,
+              headers: mergedHeaders,
+              signal: options.signal || retryController.signal,
+            },
+            timeoutMs
+          );
           clearTimeout(retryTimeoutId);
         } catch (retryError) {
           clearTimeout(retryTimeoutId);
@@ -422,10 +438,10 @@ class ApiClient {
             (response.status === 403 || response.status === 429) &&
             rawLower.includes('cloudflare'));
 
-        // বাংলা মন্তব্য: Cloudflare Pages -> Render প্রক্সিতে Bot Fight চ্যালেঞ্জ (403/429/401/400) বা হাইবারনেশন 502/503 হলে ব্রাউজার থেকে সরাসরি Render CORS এন্ডপয়েন্টে স্বয়ংক্রিয় ফেইলওভার করা হচ্ছে
+        // বাংলা মন্তব্য: Cloudflare Pages -> Render প্রক্সিতে Bot Fight চ্যালেঞ্জ (403/429/401/400) বা হাইবারনেশন 502/503 হলে ব্রাউজার ও এমবেডেড অ্যাপ থেকে সরাসরি Render এন্ডপয়েন্টে স্বয়ংক্রিয় ফেইলওভার করা হচ্ছে
         const canFallbackDirect =
           !endpoint.startsWith('http') &&
-          !env.apiBaseUrl &&
+          (!env.apiBaseUrl || env.apiBaseUrl === DEFAULT_PUBLIC_API_PROXY_URL) &&
           typeof window !== 'undefined' &&
           window.location?.origin !== DEFAULT_BACKEND_ORIGIN &&
           (isCloudflareChallenge || response.status === 502 || response.status === 503);
@@ -433,12 +449,16 @@ class ApiClient {
         if (canFallbackDirect) {
           try {
             const directUrl = `${DEFAULT_BACKEND_ORIGIN}${endpoint}`;
-            const directRes = await fetch(directUrl, {
-              credentials: 'omit',
-              ...rest,
-              headers: mergedHeaders,
-              signal: options.signal || controller.signal,
-            });
+            const directRes = await nativeOrBrowserFetch(
+              directUrl,
+              {
+                credentials: 'omit',
+                ...rest,
+                headers: mergedHeaders,
+                signal: options.signal || controller.signal,
+              },
+              timeoutMs
+            );
             const directCt = directRes.headers.get('content-type') || '';
             const directIsJson = directCt.includes('application/json');
             const directData = directIsJson
@@ -513,11 +533,15 @@ class ApiClient {
         const probeCtrl = new AbortController();
         const probeTimer = setTimeout(() => probeCtrl.abort(), 2200);
         try {
-          const probeRes = await fetch(this.buildUrl('/api/health'), {
-            method: 'GET',
-            cache: 'no-store',
-            signal: probeCtrl.signal,
-          });
+          const probeRes = await nativeOrBrowserFetch(
+            this.buildUrl('/api/health'),
+            {
+              method: 'GET',
+              cache: 'no-store',
+              signal: probeCtrl.signal,
+            },
+            2200
+          );
           onlineProbeOk = probeRes.ok;
         } catch {
           onlineProbeOk = false;

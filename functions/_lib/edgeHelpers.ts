@@ -43,6 +43,8 @@ const HOP_BY_HOP_REQUEST_HEADERS = new Set([
   'transfer-encoding',
   'upgrade',
   'content-length',
+  'origin',
+  'referer',
   'cf-connecting-ip',
   'cf-ipcountry',
   'cf-ray',
@@ -292,7 +294,7 @@ export function resolveMcpRpcUrl(env?: Record<string, string | undefined>): stri
   return resolveMcpRpcCandidates(env)[0];
 }
 
-// বাংলা মন্তব্য: Web, Desktop (Windows WebView2 `http://tauri.localhost`), Android Tauri, এবং VS Code Webview অরিজিন অনুমোদিত
+// বাংলা মন্তব্য: Web, Desktop (Windows WebView2 `http://tauri.localhost`), Android Tauri/WebViewAssetLoader, এবং VS Code Webview অরিজিন অনুমোদিত
 const DEFAULT_ALLOWED_EDGE_ORIGINS = [
   'https://supremeai-studio.pages.dev',
   'https://supremeai.studio',
@@ -300,6 +302,12 @@ const DEFAULT_ALLOWED_EDGE_ORIGINS = [
   'https://tauri.localhost',
   'http://tauri.localhost',
   'tauri://localhost',
+  'https://appassets.androidplatform.net',
+  'http://appassets.androidplatform.net',
+  'https://ipc.localhost',
+  'http://ipc.localhost',
+  'capacitor://localhost',
+  'ionic://localhost',
 ];
 
 export function isAllowedEdgeOrigin(
@@ -311,7 +319,14 @@ export function isAllowedEdgeOrigin(
   if (!clean) return true;
   if (clean === incomingOrigin) return true;
   if (DEFAULT_ALLOWED_EDGE_ORIGINS.includes(clean)) return true;
-  if (clean.startsWith('vscode-webview://')) return true;
+  if (
+    clean.startsWith('vscode-webview://') ||
+    clean.startsWith('tauri://') ||
+    clean.startsWith('capacitor://') ||
+    clean.startsWith('ionic://')
+  ) {
+    return true;
+  }
 
   const extra = (env?.ALLOWED_ORIGINS || '')
     .split(',')
@@ -324,7 +339,11 @@ export function isAllowedEdgeOrigin(
     const host = parsed.hostname.toLowerCase();
     if (
       (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
-      (host === 'localhost' || host === '127.0.0.1')
+      (host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === 'tauri.localhost' ||
+        host.endsWith('.tauri.localhost') ||
+        host === 'appassets.androidplatform.net')
     ) {
       return true;
     }
@@ -354,7 +373,7 @@ export function applyCorsHeaders(
   headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   headers.set(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, X-SupremeAI-Key, X-Admin-Token, X-Admin-StepUp-Token, Accept, Cache-Control, X-Vault-Cookie, X-Turnstile-Token'
+    'Content-Type, Authorization, X-SupremeAI-Key, X-Admin-Token, X-Admin-StepUp-Token, Accept, Cache-Control, X-Vault-Cookie, X-Turnstile-Token, X-Device-Fingerprint, X-CSRF-Token, X-Request-ID, X-Correlation-ID, Idempotency-Key'
   );
   headers.set(
     'Access-Control-Expose-Headers',

@@ -39,7 +39,7 @@ object BridgeStore {
     @Synchronized
     fun requeue(context: Context, events: JSONArray) {
         // বাংলা: sync ব্যর্থ হলে ফিরিয়ে রাখা — কোনো ইভেন্ট নিখোঁজ হয় না (সৎ)।
-        val current = read(context)
+        var current = read(context)
         for (i in events.length() - 1 downTo 0) {
             val item = events.optJSONObject(i) ?: continue
             val shifted = JSONArray().put(item)
