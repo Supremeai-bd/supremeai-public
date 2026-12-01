@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- বাংলা মন্তব্য (T5b/OA-007): POST_NOTIFICATIONS — নিজের reply-option notification-এর জন্য (API 33+)।
-         Notification access (listener) কোনো install-time permission নয় — ইউজার Settings-এ
-         মঞ্জুর করবেন; এটাই user-permission দরজা, unofficial scraping নয়। -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
+    <!-- বাংলা মন্তব্য: সরাসরি GitHub Release / ব্রাউজার থেকে সাইডলোড করা APK-তে Google Play Protect
+         Enhanced Fraud Protection যেন সংবেদনশীল পারমিশনের কারণে ইনস্টল ব্লক না করে,
+         তাই কেবলমাত্র `INTERNET` পারমিশন রাখা হয়েছে। -->
     <application
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:theme="@style/Theme.supremeai_desktop"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
@@ -27,22 +27,6 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- বাংলা মন্তব্য (T5b/OA-007): user-permission notification bridge —
-             কেবল official NotificationListenerService API; capture হওয়া ইভেন্ট
-             SupremeAI-র T5a sync contract (POST /api/v1/devices/sync) দিয়ে যায়। -->
-        <service
-            android:name=".bridge.NotificationBridgeService"
-            android:exported="true"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-
-        <!-- বাংলা: নিজের reply-option notification-এর RemoteInput receiver (exported=false)। -->
-        <receiver
-            android:name=".bridge.ReplyReceiver"
-            android:exported="false" />
 
         <provider
           android:name="androidx.core.content.FileProvider"
