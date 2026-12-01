@@ -12,7 +12,7 @@
  *
  * চালানো: `node scripts/check-i18n.mjs` (lint:structure-এর অংশ হিসেবে স্বয়ংক্রিয়)
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -57,15 +57,19 @@ const CANONICAL_LEAF_REGISTRY_FILES = new Set([
 ]);
 
 const offenders = [];
+// বাংলা মন্তব্য: TOCTOU (js/file-system-race) এড়াতে statSync ছাড়াই Dirent (`withFileTypes: true`) ব্যবহার করা হয়েছে।
 function walk(dir) {
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name);
-    const st = statSync(p);
-    if (st.isDirectory()) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, entry.name);
+    if (entry.isDirectory()) {
       walk(p);
       continue;
     }
-    if (!/\.(tsx|ts)$/.test(name) || /\.(test|spec)\.tsx?$/.test(name)) {
+    if (
+      !entry.isFile() ||
+      !/\.(tsx|ts)$/.test(entry.name) ||
+      /\.(test|spec)\.tsx?$/.test(entry.name)
+    ) {
       continue;
     }
     const relPath = relative(root, p).replace(/\\/g, '/');
