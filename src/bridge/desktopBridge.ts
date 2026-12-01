@@ -94,6 +94,24 @@ export interface SpeechAudioResult {
   mimeType: string;
 }
 
+export interface LocalBrowserFetchResult {
+  status: number;
+  finalUrl: string;
+  contentType: string;
+  body: string;
+}
+
+/** বাংলা মন্তব্য: ডেস্কটপ/অ্যান্ড্রয়েড Tauri রিলে দিয়ে লোকাল ডিভাইস IP-তে URL ফেচ করে */
+export async function localBrowserFetch(url: string): Promise<LocalBrowserFetchResult | null> {
+  if (!isDesktopTauri()) return null;
+  try {
+    return await invoke<LocalBrowserFetchResult>('local_browser_fetch', { url });
+  } catch (err) {
+    console.warn('[desktopBridge] localBrowserFetch failed:', err);
+    return null;
+  }
+}
+
 export function isDesktopTauri(): boolean {
   try {
     return typeof window !== 'undefined' && isTauri();
