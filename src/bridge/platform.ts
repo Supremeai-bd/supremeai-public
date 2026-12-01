@@ -1,3 +1,4 @@
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import {
   DEFAULT_BACKEND_ORIGIN,
   DEFAULT_PUBLIC_API_PROXY_URL,
@@ -5,19 +6,6 @@ import {
 
 export type Platform = 'tauri' | 'extension' | 'web';
 export type RuntimeTarget = 'web' | 'desktop' | 'android' | 'extension';
-
-interface TauriWindowShape {
-  isTauri?: unknown;
-  __TAURI_INTERNALS__?: {
-    invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-  };
-}
-
-function getTauriInvoke(): (<T>(cmd: string, args?: Record<string, unknown>) => Promise<T>) | null {
-  if (typeof window === 'undefined') return null;
-  const fn = (window as unknown as TauriWindowShape).__TAURI_INTERNALS__?.invoke;
-  return typeof fn === 'function' ? fn : null;
-}
 
 export interface NativeApiProxyRequest {
   endpoint: string;
@@ -36,12 +24,15 @@ export interface NativeApiProxyResponse {
 
 // Tauri v2 only exposes the legacy `window.__TAURI__` global when
 // `app.withGlobalTauri` is enabled (it is not, and should not be: it widens the
-// attack surface). Probing `window.isTauri` + `window.__TAURI_INTERNALS__.invoke`
-// directly also keeps this module 100% dependency-free when shared with Edge/Node.
+// attack surface). `isTauri()` probes `window.isTauri`, with a fallback check on
+// `window.__TAURI_INTERNALS__.invoke`.
 export function hasNativeTauriIpc(): boolean {
   if (typeof window === 'undefined') return false;
-  const win = window as unknown as TauriWindowShape;
-  return Boolean(win.isTauri) || getTauriInvoke() !== null;
+  if (isTauri()) return true;
+  const internals = (
+    window as unknown as { __TAURI_INTERNALS__?: { invoke?: unknown } }
+  ).__TAURI_INTERNALS__;
+  return typeof internals?.invoke === 'function';
 }
 
 export function detectPlatform(): Platform {
@@ -111,13 +102,12 @@ export async function nativeOrBrowserFetch(
   const body = init.body;
   const canSerializeBody = body === undefined || body === null || typeof body === 'string';
 
-  const invokeFn = getTauriInvoke();
-  if (invokeFn && canSerializeBody && isEligibleForNativeApiProxy(url, init.headers)) {
+  if (hasNativeTauriIpc() && canSerializeBody && isEligibleForNativeApiProxy(url, init.headers)) {
     if (init.signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
     const headersRecord = normalizeHeadersRecord(init.headers);
-    const proxyPromise = invokeFn<NativeApiProxyResponse>('proxy_api_request', {
+    const proxyPromise = invoke<NativeApiProxyResponse>('proxy_api_request', {
       request: {
         endpoint: url,
         method: (init.method || 'GET').toUpperCase(),
@@ -200,19 +190,18 @@ export interface SecureStore {
 }
 
 export function createSecureStore(): SecureStore {
-  const invokeFn = getTauriInvoke();
-  if (detectPlatform() === 'tauri' && invokeFn) {
+  if (detectPlatform() === 'tauri') {
     // Values are read and written by the Rust keystore commands
     // (see src-tauri/src/auth.rs); they never touch WebView storage.
     return {
       async get(key) {
-        return (await invokeFn<string | null>('secure_get', { key })) ?? null;
+        return (await invoke<string | null>('secure_get', { key })) ?? null;
       },
       async set(key, value) {
-        await invokeFn('secure_set', { key, value });
+        await invoke('secure_set', { key, value });
       },
       async remove(key) {
-        await invokeFn('secure_remove', { key });
+        await invoke('secure_remove', { key });
       },
     };
   }
