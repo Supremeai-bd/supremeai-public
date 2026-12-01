@@ -4,9 +4,11 @@ import { basename, dirname, join } from 'node:path';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const { GITHUB_REPOSITORY, RELEASE_TAG, WEB_STUDIO_URL } = process.env;
-if (!GITHUB_REPOSITORY || !['latest', `v${version}`].includes(RELEASE_TAG)) {
+const isValidReleaseTag =
+  RELEASE_TAG === 'latest' || /^v\d+\.\d+\.\d+(?:[-+].+)?$/.test(RELEASE_TAG || '');
+if (!GITHUB_REPOSITORY || !isValidReleaseTag) {
   throw new Error(
-    'Expected GITHUB_REPOSITORY and a RELEASE_TAG matching package.json (or latest).'
+    'Expected GITHUB_REPOSITORY and a valid semver RELEASE_TAG (e.g. v2.5.1 or latest).'
   );
 }
 
