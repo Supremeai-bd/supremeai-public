@@ -1,4 +1,5 @@
 import type { VirtualProjectFile } from './artifactStreamParser';
+import { replaceExternalScriptTags } from './projectBundler';
 
 export interface PhpExecutionOptions {
   files: VirtualProjectFile[];
@@ -1372,15 +1373,14 @@ function inlineLocalAssets(html: string, files: VirtualProjectFile[]): string {
     }
   );
 
-  processed = processed.replace(
-    /<script\b[^>]*src\s*=\s*["']([^"']+)["'][^>]*>\s*<\/script>/gi,
-    (full, src: string) => {
-      if (/^https?:|^\/\//i.test(src)) return full;
-      const key = normalizePath(src.split('?')[0]).toLowerCase();
-      const matched = byPath.get(key) || byPath.get(`public/${key}`);
-      return matched ? `<script>\n${matched.content}\n</script>` : full;
-    }
-  );
+  processed = replaceExternalScriptTags(processed, (full, src: string) => {
+    if (/^https?:|^\/\//i.test(src)) return full;
+    const key = normalizePath(src.split('?')[0]).toLowerCase();
+    const matched = byPath.get(key) || byPath.get(`public/${key}`);
+    return matched
+      ? `<script>\n${matched.content.replace(/<\/script\b/gi, '<\\/script')}\n</script>`
+      : full;
+  });
 
   return processed;
 }

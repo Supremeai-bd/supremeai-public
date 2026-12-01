@@ -166,7 +166,7 @@ export function registerBillingRoutes(app: Express, ctx: BillingContext): void {
   app.post('/api/billing/add-funds', billingRateLimit, async (req: Request, res: Response) => {
     const authHeader = String(req.headers.authorization || '').trim();
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    const identity = bearerToken ? await ctx.verifyBearerIdentity(bearerToken) : null;
+    const identity = await ctx.verifyBearerIdentity(bearerToken);
     const adminAuth = await ctx.verifyAdminAuthorization(req);
 
     if (!identity && !adminAuth.ok) {

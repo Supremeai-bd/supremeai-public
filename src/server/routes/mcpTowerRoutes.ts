@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from 'express';
+import { routeRateLimit } from '../routeRateLimit';
 import { getLiveMcpTowerServices } from '../mcpHealthCollector';
 import { DEFAULT_MCP_TOWER_ORIGIN } from '../../config/platformEndpoints';
 import { fetchPlatformDeployments } from '../../../functions/_lib/githubPullActions';
@@ -51,9 +52,10 @@ export interface McpTowerRoutesContext {
 }
 
 export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext): void {
+  const mcpRateLimit = routeRateLimit(120);
   const { mcpClusterServices, resolveAuditActor, recordAudit, verifyAdminAuthorization } = ctx;
 
-  app.get('/api/mcp-tower/health', async (_req: Request, res: Response) => {
+  app.get('/api/mcp-tower/health', mcpRateLimit, async (_req: Request, res: Response) => {
     const mcpOrigin = (process.env.MCP_TOWER_URL || DEFAULT_MCP_TOWER_ORIGIN)
       .trim()
       .replace(/\/agents\/[^/]+\/mcp$/i, '')
@@ -92,7 +94,7 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
   });
 
   // GET /api/mcp-tower/services - Live services from MCP Tower & HTTP health probes
-  app.get('/api/mcp-tower/services', async (req: Request, res: Response) => {
+  app.get('/api/mcp-tower/services', mcpRateLimit, async (req: Request, res: Response) => {
     try {
       const force = req.query.refresh === '1';
       const liveServices = await getLiveMcpTowerServices(force);
@@ -127,6 +129,7 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
   // POST /api/mcp-tower/reboot - Guarded live container restart & probe via Render API & MCP Tower
   app.post(
     '/api/mcp-tower/reboot',
+    mcpRateLimit,
     async (
       req: Request<Record<string, never>, Record<string, never>, { serviceId: string }>,
       res: Response
@@ -201,7 +204,7 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
   );
 
   // POST /api/mcp-tower/reboot-all - Active cluster recovery sweep
-  app.post('/api/mcp-tower/reboot-all', async (req: Request, res: Response) => {
+  app.post('/api/mcp-tower/reboot-all', mcpRateLimit, async (req: Request, res: Response) => {
     const adminAuth = await verifyAdminAuthorization(req);
     if (!adminAuth.ok) {
       res.status(adminAuth.status).json({ error: adminAuth.error });
@@ -261,7 +264,7 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
   });
 
   // POST /api/mcp-tower/probe - Force an immediate live health check probe
-  app.post('/api/mcp-tower/probe', async (_req: Request, res: Response) => {
+  app.post('/api/mcp-tower/probe', mcpRateLimit, async (_req: Request, res: Response) => {
     const liveServices = await getLiveMcpTowerServices(true);
     res.json({
       success: true,
@@ -271,7 +274,7 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
   });
 
   // GET /api/mcp-tower/deployments - Live CI/CD & Pages/Render deployment metadata (Edge parity)
-  app.get('/api/mcp-tower/deployments', async (_req: Request, res: Response) => {
+  app.get('/api/mcp-tower/deployments', mcpRateLimit, async (_req: Request, res: Response) => {
     const mcpOrigin = (process.env.MCP_TOWER_URL || DEFAULT_MCP_TOWER_ORIGIN)
       .trim()
       .replace(/\/agents\/[^/]+\/mcp$/i, '')
@@ -289,7 +292,7 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
   });
 
   // GET /api/mcp-tower/stream - Live Server-Sent Events (SSE) using real MCP Tower & HTTP probes
-  app.get('/api/mcp-tower/stream', async (req: Request, res: Response) => {
+  app.get('/api/mcp-tower/stream', mcpRateLimit, async (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('X-Accel-Buffering', 'no');

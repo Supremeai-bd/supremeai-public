@@ -123,7 +123,13 @@ describe('GET /api/releases/latest', () => {
     ]);
 
     // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: env-à¦à¦° à¦Ÿà§‹à¦•à§‡à¦¨ (trim à¦•à¦°à¦¾) à¦¶à§à¦§à§ GitHub REST à¦•à¦²à§‡ à¦¯à¦¾à¦¯à¦¼
-    const restCall = fetchMock.mock.calls.find(([u]) => String(u).includes('api.github.com'));
+    const restCall = fetchMock.mock.calls.find(([u]) => {
+      try {
+        return new URL(String(u)).hostname === 'api.github.com';
+      } catch {
+        return false;
+      }
+    });
     const headers = (restCall?.[1]?.headers ?? {}) as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer tok');
   });

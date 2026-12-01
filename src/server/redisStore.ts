@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import net from 'node:net';
 import tls from 'node:tls';
 
@@ -190,14 +191,11 @@ export class PersistentSessionMap<V> extends Map<string, V> {
   }
 
   private storageKey(key: string): string {
-    if (!this.hashKey) return `${this.prefix}${key}`;
-    // Stable short FNV-1a/base64url key avoids storing raw bearer tokens as Redis keys
-    let h = 2166136261;
-    for (let i = 0; i < key.length; i++) {
-      h ^= key.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return `${this.prefix}${(h >>> 0).toString(16)}_${key.length}`;
+    const safeKey = typeof key === 'string' ? key.slice(0, 512) : '';
+    if (!this.hashKey) return `${this.prefix}${safeKey}`;
+    // Stable SHA-256 digest avoids storing raw bearer tokens as Redis keys and runs in bounded native C++ time
+    const digest = crypto.createHash('sha256').update(safeKey).digest('hex').slice(0, 24);
+    return `${this.prefix}${digest}_${safeKey.length}`;
   }
 
   override set(key: string, value: V): this {

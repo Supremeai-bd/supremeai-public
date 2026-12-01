@@ -54,26 +54,42 @@ const DEFAULT_GIT_TOKENS: GitTokenSettings = {
   defaultGitlabProject: '',
 };
 
+const sessionGitSettings: GitTokenSettings = {
+  ...DEFAULT_GIT_TOKENS,
+};
+
 export function loadGitTokens(): GitTokenSettings {
-  if (typeof localStorage === 'undefined') return { ...DEFAULT_GIT_TOKENS };
+  if (typeof localStorage === 'undefined') {
+    return { ...sessionGitSettings };
+  }
   try {
     const raw = localStorage.getItem(GIT_TOKENS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_GIT_TOKENS };
+    if (!raw) {
+      return { ...sessionGitSettings };
+    }
     const parsed = JSON.parse(raw) as Partial<GitTokenSettings>;
     return {
-      githubToken: typeof parsed.githubToken === 'string' ? parsed.githubToken : '',
-      gitlabToken: typeof parsed.gitlabToken === 'string' ? parsed.gitlabToken : '',
+      githubToken:
+        sessionGitSettings.githubToken ||
+        (typeof parsed.githubToken === 'string' ? parsed.githubToken : ''),
+      gitlabToken:
+        sessionGitSettings.gitlabToken ||
+        (typeof parsed.gitlabToken === 'string' ? parsed.gitlabToken : ''),
       gitlabHost:
-        typeof parsed.gitlabHost === 'string' && parsed.gitlabHost.trim()
-          ? parsed.gitlabHost.trim().replace(/\/$/, '')
-          : 'https://gitlab.com',
+        sessionGitSettings.gitlabHost !== DEFAULT_GIT_TOKENS.gitlabHost
+          ? sessionGitSettings.gitlabHost
+          : typeof parsed.gitlabHost === 'string' && parsed.gitlabHost.trim()
+            ? parsed.gitlabHost.trim().replace(/\/$/, '')
+            : 'https://gitlab.com',
       defaultGithubRepo:
-        typeof parsed.defaultGithubRepo === 'string' ? parsed.defaultGithubRepo : '',
+        sessionGitSettings.defaultGithubRepo ||
+        (typeof parsed.defaultGithubRepo === 'string' ? parsed.defaultGithubRepo : ''),
       defaultGitlabProject:
-        typeof parsed.defaultGitlabProject === 'string' ? parsed.defaultGitlabProject : '',
+        sessionGitSettings.defaultGitlabProject ||
+        (typeof parsed.defaultGitlabProject === 'string' ? parsed.defaultGitlabProject : ''),
     };
   } catch {
-    return { ...DEFAULT_GIT_TOKENS };
+    return { ...sessionGitSettings };
   }
 }
 
@@ -87,14 +103,21 @@ export function saveGitTokens(partial: Partial<GitTokenSettings>): GitTokenSetti
         .trim()
         .replace(/\/$/, '') || 'https://gitlab.com',
   };
+  sessionGitSettings.githubToken = next.githubToken;
+  sessionGitSettings.gitlabToken = next.gitlabToken;
+  sessionGitSettings.gitlabHost = next.gitlabHost;
+  sessionGitSettings.defaultGithubRepo = next.defaultGithubRepo;
+  sessionGitSettings.defaultGitlabProject = next.defaultGitlabProject;
   if (typeof localStorage !== 'undefined') {
     try {
-      localStorage.setItem(GIT_TOKENS_STORAGE_KEY, JSON.stringify(next));
+      // বাংলা মন্তব্য: OAuth/PAT টোকেন ও সংযুক্ত সেশন তথ্য কখনোই localStorage-এ সংরক্ষণ করা হয় না;
+      // লিগ্যাসি প্লেইনটেক্সট এন্ট্রি থাকলে তা মুছে ফেলা হয়।
+      localStorage.removeItem(GIT_TOKENS_STORAGE_KEY);
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage access errors
     }
   }
-  return next;
+  return { ...sessionGitSettings };
 }
 
 export interface GitOAuthStatus {
@@ -109,13 +132,22 @@ export function isTrustedOAuthMessageOrigin(origin: string): boolean {
   if (typeof window !== 'undefined' && window.location?.origin === origin) {
     return true;
   }
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1') {
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  }
+  if (parsed.protocol !== 'https:') return false;
   return (
-    origin.endsWith('.run.app') ||
-    origin.endsWith('.pages.dev') ||
-    origin.endsWith('.supremeai.bd') ||
-    origin === 'https://supremeai.bd' ||
-    origin.includes('localhost') ||
-    origin.includes('127.0.0.1')
+    host.endsWith('.run.app') ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.supremeai.bd') ||
+    host === 'supremeai.bd'
   );
 }
 

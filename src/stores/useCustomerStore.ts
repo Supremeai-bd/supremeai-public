@@ -126,10 +126,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
     return fallback;
   };
 
-  const initialApiKeys = getInitialStorage<ApiKeyItem[]>(
-    API_KEYS_KEY,
-    env.isMockEnabled ? INITIAL_API_KEYS : []
-  );
+  const initialApiKeys: ApiKeyItem[] = env.isMockEnabled ? INITIAL_API_KEYS : [];
   const initialWebhooks = getInitialStorage<WebhookItem[]>(
     WEBHOOKS_KEY,
     env.isMockEnabled ? INITIAL_WEBHOOKS : []
@@ -187,7 +184,6 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       try {
         const keys = await apiKeyService.fetchApiKeys();
         set({ apiKeys: keys });
-        localStorage.setItem(API_KEYS_KEY, JSON.stringify(keys));
       } catch (err) {
         logger.warn('Failed to fetch API keys from server:', err);
       }
@@ -198,7 +194,6 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
         const keyItem = await apiKeyService.createApiKey(newKey);
         set((state) => {
           const updated = [keyItem, ...state.apiKeys.filter((k) => k.id !== keyItem.id)];
-          localStorage.setItem(API_KEYS_KEY, JSON.stringify(updated));
           return { apiKeys: updated };
         });
         toast.success('API Key Added', `Configured key ${keyItem.name} (${keyItem.keyPrefix})`);
@@ -231,7 +226,6 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
           delete (next as { rawSecret?: string }).rawSecret;
           return next;
         });
-        localStorage.setItem(API_KEYS_KEY, JSON.stringify(updated));
         return { apiKeys: updated };
       });
       toast.success('API Key Updated', 'Credential configuration saved.');
@@ -242,7 +236,6 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
         const updated = state.apiKeys.map((k) =>
           k.id === id ? { ...k, status: 'revoked' as const } : k
         );
-        localStorage.setItem(API_KEYS_KEY, JSON.stringify(updated));
         return { apiKeys: updated };
       });
       toast.warning('API Key Revoked', 'The key is permanently decommissioned.');
@@ -256,7 +249,6 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
     deleteApiKey: async (id: string) => {
       set((state) => {
         const updated = state.apiKeys.filter((k) => k.id !== id);
-        localStorage.setItem(API_KEYS_KEY, JSON.stringify(updated));
         return { apiKeys: updated };
       });
       toast.info('API Key Removed', 'Credential permanently deleted.');
@@ -281,7 +273,6 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
               lastUsed: 'Just now',
             };
           });
-          localStorage.setItem(API_KEYS_KEY, JSON.stringify(updated));
           return { apiKeys: updated };
         });
         if (res.success) {

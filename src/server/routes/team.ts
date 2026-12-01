@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from 'express';
+import { routeRateLimit } from '../routeRateLimit';
 import { getPlanSpec } from '../../config/plans';
 import type { PlanTier } from '../../types';
 
@@ -50,7 +51,9 @@ export function registerTeamRoutes(app: Express, ctx: TeamContext): void {
     status: 'active' | 'invited';
   }> = [];
 
-  app.get('/api/user/team', async (req: Request, res: Response) => {
+  const teamRateLimit = routeRateLimit(120);
+
+  app.get('/api/user/team', teamRateLimit, async (req: Request, res: Response) => {
     const email = await ctx.resolveAuthenticatedEmail(req);
     if (!email) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -81,7 +84,7 @@ export function registerTeamRoutes(app: Express, ctx: TeamContext): void {
     res.json({ members, maxSeats, tier });
   });
 
-  app.post('/api/user/team', async (req: Request, res: Response) => {
+  app.post('/api/user/team', teamRateLimit, async (req: Request, res: Response) => {
     const reqEmail = await ctx.resolveAuthenticatedEmail(req);
     if (!reqEmail) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -132,7 +135,7 @@ export function registerTeamRoutes(app: Express, ctx: TeamContext): void {
     });
   });
 
-  app.patch('/api/user/team/:id', async (req: Request, res: Response) => {
+  app.patch('/api/user/team/:id', teamRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -154,7 +157,7 @@ export function registerTeamRoutes(app: Express, ctx: TeamContext): void {
     });
   });
 
-  app.delete('/api/user/team/:id', async (req: Request, res: Response) => {
+  app.delete('/api/user/team/:id', teamRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });

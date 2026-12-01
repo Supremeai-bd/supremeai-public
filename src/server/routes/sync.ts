@@ -6,6 +6,7 @@
 import type { Express, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
+import { routeRateLimit } from '../routeRateLimit';
 import { SYNC_DOMAINS, SYNC_PLATFORMS } from '../../shared/platformCatalog';
 import { parseBody, syncEnvelopeBodySchema } from '../validation';
 
@@ -207,8 +208,10 @@ export function registerSyncRoutes(app: Express, ctx: SyncRoutesContext): SyncHu
     return ctx.resolveUserKey(req, token);
   };
 
+  const syncRateLimit = routeRateLimit(240);
+
   // GET /api/v1/sync/state — সব ডোমেইনের সর্বশেষ স্ন্যাপশট ও প্রেফারেন্স প্রদান করে
-  app.get(['/api/v1/sync/state', '/api/sync/state'], async (req: Request, res: Response) => {
+  app.get(['/api/v1/sync/state', '/api/sync/state'], syncRateLimit, async (req: Request, res: Response) => {
     const userKey = await resolveRequestIdentity(req);
     if (!userKey) {
       res.status(200).json({
@@ -323,11 +326,11 @@ export function registerSyncRoutes(app: Express, ctx: SyncRoutesContext): SyncHu
     });
   };
 
-  app.post(['/api/v1/sync/state', '/api/sync/state'], handleUpsertSyncState);
-  app.put(['/api/v1/sync/state', '/api/sync/state'], handleUpsertSyncState);
+  app.post(['/api/v1/sync/state', '/api/sync/state'], syncRateLimit, handleUpsertSyncState);
+  app.put(['/api/v1/sync/state', '/api/sync/state'], syncRateLimit, handleUpsertSyncState);
 
   // GET /api/v1/sync/stream — রিয়েল-টাইম Server-Sent Events (SSE) চ্যানেল
-  app.get(['/api/v1/sync/stream', '/api/sync/stream'], async (req: Request, res: Response) => {
+  app.get(['/api/v1/sync/stream', '/api/sync/stream'], syncRateLimit, async (req: Request, res: Response) => {
     const userKey = await resolveRequestIdentity(req);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');

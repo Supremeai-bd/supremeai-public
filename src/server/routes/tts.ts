@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import crypto from 'crypto';
+import { routeRateLimit } from '../routeRateLimit';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { WebSocket } from 'ws';
 import {
@@ -44,8 +45,9 @@ export interface TtsContext {
 }
 
 export function registerTtsRoutes(app: Express, ctx: TtsContext): void {
+  const ttsRateLimit = routeRateLimit(60);
   // Multilingual Neural Text-to-Speech endpoint (supports seamless Bengali/বাংলা + English speech)
-  app.post('/api/tts', async (req: Request, res: Response) => {
+  app.post('/api/tts', ttsRateLimit, async (req: Request, res: Response) => {
     try {
       if (ctx.isIpBlocked(req)) {
         res.status(403).json({ error: 'Request rejected by platform WAF IP blacklist.' });
@@ -145,7 +147,7 @@ export function registerTtsRoutes(app: Express, ctx: TtsContext): void {
   });
 
   // Tier 2: Free Edge Neural TTS endpoint (no Gemini key or paid quota required; fails gracefully so client fails open to Tier 1)
-  app.post('/api/tts/edge', async (req: Request, res: Response) => {
+  app.post('/api/tts/edge', ttsRateLimit, async (req: Request, res: Response) => {
     try {
       if (ctx.isIpBlocked(req)) {
         res.status(403).json({ error: 'Request rejected by platform WAF IP blacklist.' });

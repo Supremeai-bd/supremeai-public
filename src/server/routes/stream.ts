@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
+import { routeRateLimit } from '../routeRateLimit';
 import type { PlanTier } from '../../types';
 import type { ClassifiedVisionError } from '../../shared/visionRouting';
 import type * as GeminiVision from '../geminiVision';
@@ -105,8 +106,9 @@ export interface StreamContext {
 }
 
 export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
+  const streamRateLimit = routeRateLimit(120);
   // Same-origin /api/v1/stream/chat proxy & preview SSE handler (supports live upstream token, webhook, or local Gemini streaming)
-  app.post('/api/v1/stream/chat', async (req: Request, res: Response) => {
+  app.post('/api/v1/stream/chat', streamRateLimit, async (req: Request, res: Response) => {
     const remoteGatewayUrl =
       process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com';
     const authHeader = String(req.headers.authorization || '').trim();
@@ -504,6 +506,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
   // Multi-turn chat endpoint (Enforces central Admin governance policies)
   app.post(
     '/api/chat',
+    streamRateLimit,
     async (
       req: Request<Record<string, never>, Record<string, never>, ChatRequestBody>,
       res: Response
@@ -530,7 +533,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
 
         const authHeader = String(req.headers.authorization || '').trim();
         const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-        const verifiedIdentity = bearerToken ? await ctx.verifyBearerIdentity(bearerToken) : null;
+        const verifiedIdentity = await ctx.verifyBearerIdentity(bearerToken);
         const adminAuth = verifiedIdentity?.isAdmin ? null : await ctx.verifyAdminAuthorization(req);
         const isVerifiedAdmin = Boolean(verifiedIdentity?.isAdmin || adminAuth?.ok);
 

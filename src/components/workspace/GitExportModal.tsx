@@ -577,26 +577,54 @@ export const GitExportModal: React.FC<GitExportModalProps> = ({
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={pushResult.commitUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-[11px] font-semibold"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                    <span>{t.gitOpenCommitLink}</span>
-                  </a>
-                  {pushResult.prUrl && (
-                    <a
-                      href={pushResult.prUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-700 dark:text-cyan-300 text-[11px] font-semibold"
-                    >
-                      <GitBranch className="w-3 h-3" />
-                      <span>{t.gitOpenPrLink}</span>
-                    </a>
-                  )}
+                  {(() => {
+                    let safeCommitUrl: string | null = null;
+                    try {
+                      const parsed = new URL(pushResult.commitUrl);
+                      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+                        safeCommitUrl = parsed.toString();
+                      }
+                    } catch {
+                      safeCommitUrl = null;
+                    }
+                    let safePrUrl: string | null = null;
+                    if (pushResult.prUrl) {
+                      try {
+                        const parsedPr = new URL(pushResult.prUrl);
+                        if (parsedPr.protocol === 'https:' || parsedPr.protocol === 'http:') {
+                          safePrUrl = parsedPr.toString();
+                        }
+                      } catch {
+                        safePrUrl = null;
+                      }
+                    }
+                    return (
+                      <>
+                        {safeCommitUrl && (
+                          <a
+                            href={safeCommitUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-[11px] font-semibold"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>{t.gitOpenCommitLink}</span>
+                          </a>
+                        )}
+                        {safePrUrl && (
+                          <a
+                            href={safePrUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-700 dark:text-cyan-300 text-[11px] font-semibold"
+                          >
+                            <GitBranch className="w-3 h-3" />
+                            <span>{t.gitOpenPrLink}</span>
+                          </a>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
             )}

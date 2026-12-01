@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from 'express';
+import { routeRateLimit } from '../routeRateLimit';
 import {
   buildGitHubForkUrl,
   createForkedProjectPayload,
@@ -34,6 +35,8 @@ export interface ProjectsContext {
 }
 
 export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void {
+  const projectsRateLimit = routeRateLimit(120);
+  const SAFE_GH_PART = /^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,99})$/;
   let userProjectsStore: Array<{
     id: string;
     name: string;
@@ -51,7 +54,7 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     ownerEmail?: string;
   }> = [];
 
-  app.get('/api/v1/projects', async (req: Request, res: Response) => {
+  app.get('/api/v1/projects', projectsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -60,13 +63,20 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     res.json({ projects: userProjectsStore.filter((p) => (p.ownerEmail || '') === owner) });
   });
 
-  app.get('/api/v1/projects/github-status', async (req: Request, res: Response) => {
+  app.get('/api/v1/projects/github-status', projectsRateLimit, async (req: Request, res: Response) => {
+    const callerOwner = await ctx.resolveAuthenticatedEmail(req).catch(() => null);
     const repoUrl = String(req.query.repoUrl || '').trim();
     const branch = String(req.query.branch || 'main').trim() || 'main';
     const projectId = String(req.query.projectId || '').trim();
     const parsed = parseGitHubRepoSlug(repoUrl);
     const checkedAt = Date.now();
-    if (!parsed) {
+    if (
+      !parsed ||
+      !SAFE_GH_PART.test(parsed.owner) ||
+      !SAFE_GH_PART.test(parsed.repo) ||
+      parsed.owner.includes('..') ||
+      parsed.repo.includes('..')
+    ) {
       res.json({ buildStatus: 'unknown', checkedAt });
       return;
     }
@@ -83,13 +93,16 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
     try {
-      const ghRes = await fetch(
-        `https://api.github.com/repos/${parsed.owner}/${parsed.repo}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=1`,
-        {
-          headers,
-          signal: AbortSignal.timeout(4500),
-        }
+      const ghRunsUrl = new URL(
+        `/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/actions/runs`,
+        'https://api.github.com'
       );
+      ghRunsUrl.searchParams.set('branch', branch);
+      ghRunsUrl.searchParams.set('per_page', '1');
+      const ghRes = await fetch(ghRunsUrl.toString(), {
+        headers,
+        signal: AbortSignal.timeout(4500),
+      });
       if (!ghRes.ok) {
         res.json({
           buildStatus: 'unknown',
@@ -105,17 +118,14 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
       const buildStatus = mapWorkflowRunToBuildStatus(latestRun);
       const buildUrl = latestRun?.html_url || `${parsed.normalizedUrl}/actions`;
 
-      if (projectId) {
-        const owner = await ctx.resolveAuthenticatedEmail(req).catch(() => null);
-        if (owner) {
-          const target = userProjectsStore.find(
-            (p) => p.id === projectId && (p.ownerEmail || '') === owner
-          );
-          if (target) {
-            target.buildStatus = buildStatus;
-            target.buildUrl = buildUrl;
-            target.lastBuildCheckedAt = checkedAt;
-          }
+      if (projectId && callerOwner) {
+        const target = userProjectsStore.find(
+          (p) => p.id === projectId && (p.ownerEmail || '') === callerOwner
+        );
+        if (target) {
+          target.buildStatus = buildStatus;
+          target.buildUrl = buildUrl;
+          target.lastBuildCheckedAt = checkedAt;
         }
       }
 
@@ -129,7 +139,7 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     }
   });
 
-  app.post('/api/v1/projects', async (req: Request, res: Response) => {
+  app.post('/api/v1/projects', projectsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -171,7 +181,7 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     res.status(201).json({ ...project, project });
   });
 
-  app.post('/api/v1/projects/fork', async (req: Request, res: Response) => {
+  app.post('/api/v1/projects/fork', projectsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -228,22 +238,30 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     let remoteForkName = '';
     let remoteForkBranch = sourceProject.branch;
 
-    if (parsed && token) {
+    if (
+      parsed &&
+      token &&
+      SAFE_GH_PART.test(parsed.owner) &&
+      SAFE_GH_PART.test(parsed.repo) &&
+      !parsed.owner.includes('..') &&
+      !parsed.repo.includes('..')
+    ) {
       try {
-        const ghRes = await fetch(
-          `https://api.github.com/repos/${parsed.owner}/${parsed.repo}/forks`,
-          {
-            method: 'POST',
-            headers: {
-              Accept: 'application/vnd.github+json',
-              Authorization: `Bearer ${token}`,
-              'User-Agent': 'SupremeAI-Studio-Projects',
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ default_branch_only: false }),
-            signal: AbortSignal.timeout(6000),
-          }
+        const ghForkApiUrl = new URL(
+          `/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/forks`,
+          'https://api.github.com'
         );
+        const ghRes = await fetch(ghForkApiUrl.toString(), {
+          method: 'POST',
+          headers: {
+            Accept: 'application/vnd.github+json',
+            Authorization: `Bearer ${token}`,
+            'User-Agent': 'SupremeAI-Studio-Projects',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ default_branch_only: false }),
+          signal: AbortSignal.timeout(6000),
+        });
         if (ghRes.ok) {
           const forkData = (await ghRes.json()) as {
             html_url?: string;
@@ -291,7 +309,7 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     });
   });
 
-  app.delete('/api/v1/projects/:id', async (req: Request, res: Response) => {
+  app.delete('/api/v1/projects/:id', projectsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });

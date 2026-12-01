@@ -299,31 +299,38 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
   app.post(
     ['/api/admin/feature-flags', '/api/v1/admin/feature-flags'],
     (req: Request, res: Response) => {
-      const body = req.body as Record<string, unknown>;
-      const updates: Record<string, boolean> = {};
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const updatesMap = new Map<string, boolean>();
+      const isSafeFlagKey = (k: string): boolean =>
+        k !== '__proto__' &&
+        k !== 'constructor' &&
+        k !== 'prototype' &&
+        /^[a-zA-Z0-9_.-]{1,64}$/.test(k);
 
       if (typeof body.key === 'string' && typeof body.enabled === 'boolean') {
-        updates[body.key as string] = body.enabled as boolean;
+        if (isSafeFlagKey(body.key)) updatesMap.set(body.key, body.enabled);
       } else if (typeof body.name === 'string' && typeof body.enabled === 'boolean') {
-        updates[body.name as string] = body.enabled as boolean;
+        if (isSafeFlagKey(body.name)) updatesMap.set(body.name, body.enabled);
       } else {
         for (const [k, v] of Object.entries(body)) {
-          if (typeof v === 'boolean') {
-            updates[k] = v;
+          if (typeof v === 'boolean' && isSafeFlagKey(k)) {
+            updatesMap.set(k, v);
           }
         }
       }
 
+      const updates = Object.fromEntries(updatesMap);
       // Reassignment via ctx setter — keeps the original `let runtimeFeatureFlags`
       // binding in server.ts coherent. Object.assign would keep the same
       // reference but the original code intentionally replaces the object.
       ctx.runtimeFeatureFlags = { ...ctx.runtimeFeatureFlags, ...updates };
-      if (typeof updates.maintenance_mode === 'boolean') {
-        ctx.platformConfig.maintenanceMode = updates.maintenance_mode;
+      const maintToggle = updatesMap.get('maintenance_mode');
+      if (typeof maintToggle === 'boolean') {
+        ctx.platformConfig.maintenanceMode = maintToggle;
       }
       ctx.persistPlatformState();
 
-      const summary = Object.entries(updates)
+      const summary = Array.from(updatesMap.entries())
         .map(([k, v]) => `${k}=${v}`)
         .join(', ');
       if (summary) {
@@ -342,7 +349,7 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
       }));
       res.json({
         success: true,
-        flag: flagList.find((f) => f.name in updates) || flagList[0],
+        flag: flagList.find((f) => updatesMap.has(f.name)) || flagList[0],
         flags: flagList,
         flagsRecord: ctx.runtimeFeatureFlags,
         platformConfig: ctx.platformConfig,
@@ -352,23 +359,35 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
 
   // POST /api/admin/models/policy - Enable/disable models and restrict min tier
   app.post('/api/admin/models/policy', (req: Request, res: Response) => {
-    const { modelId, enabled, minTier } = req.body as Record<string, unknown>;
-    if (!modelId || !ctx.SUPPORTED_MODELS[modelId as string]) {
+    const { modelId, enabled, minTier } = (
+      req.body && typeof req.body === 'object' ? req.body : {}
+    ) as Record<string, unknown>;
+    const canonicalModelId =
+      typeof modelId === 'string'
+        ? Object.keys(ctx.SUPPORTED_MODELS).find((id) => id === modelId)
+        : undefined;
+    if (!canonicalModelId) {
       res.status(400).json({ error: 'Valid modelId is required.' });
       return;
     }
 
-    const prev = (ctx.platformConfig.modelPolicies as Record<string, { enabled: boolean; minTier: PlanTier }>)[modelId as string] || {
+    const policiesMap = new Map<string, { enabled: boolean; minTier: PlanTier }>(
+      Object.entries(
+        ctx.platformConfig.modelPolicies as Record<string, { enabled: boolean; minTier: PlanTier }>,
+      ),
+    );
+    const prev = policiesMap.get(canonicalModelId) || {
       enabled: true,
       minTier: 'Free' as PlanTier,
     };
-    (ctx.platformConfig.modelPolicies as Record<string, { enabled: boolean; minTier: PlanTier }>)[modelId as string] = {
-      enabled: typeof enabled === 'boolean' ? (enabled as boolean) : prev.enabled,
+    policiesMap.set(canonicalModelId, {
+      enabled: typeof enabled === 'boolean' ? enabled : prev.enabled,
       minTier:
         minTier === 'Free' || minTier === 'Pro' || minTier === 'Enterprise'
-          ? (minTier as PlanTier)
+          ? minTier
           : prev.minTier,
-    };
+    });
+    ctx.platformConfig.modelPolicies = Object.fromEntries(policiesMap);
     // বাংলা মন্তব্য: সার্ভার রিস্টার্টের পরও মডেল পলিসি অক্ষত রাখতে প্ল্যাটফর্ম স্টেট পারসিস্ট করা হচ্ছে
     ctx.persistPlatformState();
 

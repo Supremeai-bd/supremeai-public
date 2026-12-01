@@ -2,6 +2,7 @@ import type { Express, Request, Response } from 'express';
 import crypto from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
+import { routeRateLimit } from '../routeRateLimit';
 import { registerSyncRoutes, type ServerSyncPlatform } from './sync';
 
 /**
@@ -155,8 +156,11 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
     supabaseRestRequest: ctx.supabaseRestRequest,
   });
 
+  const preferencesRateLimit = routeRateLimit(180);
+
   app.get(
     ['/api/v1/user/preferences', '/api/user/preferences'],
+    preferencesRateLimit,
     async (req: Request, res: Response) => {
       const token = extractBearerOrKeyToken(req);
       if (!token || token.startsWith('tok_guest_') || token.startsWith('sk-supreme-guest')) {
@@ -251,12 +255,17 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
 
     const patchBody =
       req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-    const sanitizedPatch: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(patchBody)) {
-      if (k !== 'action' && k !== 'tool_id' && k !== 'user_id') {
-        sanitizedPatch[k] = v;
-      }
-    }
+    const forbiddenKeys = new Set([
+      'action',
+      'tool_id',
+      'user_id',
+      '__proto__',
+      'constructor',
+      'prototype',
+    ]);
+    const sanitizedPatch: Record<string, unknown> = Object.fromEntries(
+      Object.entries(patchBody).filter(([k]) => !forbiddenKeys.has(k))
+    );
 
     if (!token.startsWith('tok_') && !token.startsWith('mock_tok_')) {
       const remoteGatewayUrl =
@@ -355,6 +364,6 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
     });
   };
 
-  app.post(['/api/v1/user/preferences', '/api/user/preferences'], handleSaveUserPreferences);
-  app.put(['/api/v1/user/preferences', '/api/user/preferences'], handleSaveUserPreferences);
+  app.post(['/api/v1/user/preferences', '/api/user/preferences'], preferencesRateLimit, handleSaveUserPreferences);
+  app.put(['/api/v1/user/preferences', '/api/user/preferences'], preferencesRateLimit, handleSaveUserPreferences);
 }

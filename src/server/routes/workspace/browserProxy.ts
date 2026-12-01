@@ -150,29 +150,35 @@ export function registerWorkspaceBrowserProxyRoutes(
         upstreamHeaders.Referer = `${parsed.origin}/`;
       }
 
+      const headerMap = new Map<string, string>(Object.entries(upstreamHeaders));
       for (const [k, v] of Object.entries(customHeaders)) {
         const lower = k.toLowerCase();
         if (
+          /^[A-Za-z0-9-]+$/.test(k) &&
+          lower !== '__proto__' &&
+          lower !== 'constructor' &&
+          lower !== 'prototype' &&
           lower !== 'host' &&
           lower !== 'cookie' &&
           lower !== 'content-length' &&
           lower !== 'origin' &&
           lower !== 'referer'
         ) {
-          upstreamHeaders[k] = String(v);
+          headerMap.set(k, String(v));
         }
       }
+      const mergedUpstreamHeaders: Record<string, string> = Object.fromEntries(headerMap);
 
       if (
         forwardContentType &&
-        !upstreamHeaders['Content-Type'] &&
-        !upstreamHeaders['content-type']
+        !mergedUpstreamHeaders['Content-Type'] &&
+        !mergedUpstreamHeaders['content-type']
       ) {
-        upstreamHeaders['Content-Type'] = forwardContentType;
+        mergedUpstreamHeaders['Content-Type'] = forwardContentType;
       }
 
       if (vaultCookieHeader && !proxyRestriction.restricted) {
-        upstreamHeaders.Cookie = vaultCookieHeader;
+        mergedUpstreamHeaders.Cookie = vaultCookieHeader;
       }
 
       const canHaveBody = upstreamMethod !== 'GET' && upstreamMethod !== 'HEAD';
@@ -181,7 +187,7 @@ export function registerWorkspaceBrowserProxyRoutes(
         {
           method: upstreamMethod,
           signal: controller.signal,
-          headers: upstreamHeaders,
+          headers: mergedUpstreamHeaders,
           body: canHaveBody && forwardBody !== undefined ? forwardBody : undefined,
         },
         isLocalRelative

@@ -146,7 +146,7 @@ export function isProtectedWorkspaceFile(targetRel: string): boolean {
     return true;
   }
   if (baseName.startsWith('.supremeai-') || baseName.includes('totp-vault')) return true;
-  if (/firebase-adminsdk.*\.json$/i.test(baseName)) return true;
+  if (baseName.includes('firebase-adminsdk') && baseName.endsWith('.json')) return true;
   if (/\.(pem|key|p12|pfx|jks|kdbx|keystore|crt|der)$/i.test(baseName)) return true;
   if (/^id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/i.test(baseName)) return true;
   return false;
@@ -303,13 +303,23 @@ export function isAllowedCorsOrigin(
   return false;
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end--;
+  }
+  return value.slice(0, end);
+}
+
 export function validateGitLabHost(
   rawHost: string | undefined,
   configuredHost?: string
 ): { ok: true; host: string } | { ok: false; error: string } {
   const defaultHost = 'https://gitlab.com';
-  const normalizedConfigured = (configuredHost || '').trim().replace(/\/+$/, '');
-  const candidate = (rawHost || normalizedConfigured || defaultHost).trim().replace(/\/+$/, '');
+  const normalizedConfigured = stripTrailingSlashes((configuredHost || '').trim());
+  const candidate = stripTrailingSlashes(
+    (rawHost || normalizedConfigured || defaultHost).trim()
+  );
 
   let parsed: URL;
   try {

@@ -117,8 +117,13 @@ export function registerWorkspaceBrowserVaultRoutes(
       ownerEmail: owner,
     };
     expressVaultStore.set(id, record);
+    const safeVaultIdLog = record.id.replace(/[\r\n]/g, '').slice(0, 80);
+    const safeVaultDomainLog = record.domain.replace(/[\r\n]/g, '').slice(0, 120);
     console.info(
-      `[BROWSER_VAULT_SAVE] id=${record.id} domain=${record.domain} mode=${record.mode}`
+      '[BROWSER_VAULT_SAVE] id=%s domain=%s mode=%s',
+      safeVaultIdLog,
+      safeVaultDomainLog,
+      record.mode
     );
 
     res.json({

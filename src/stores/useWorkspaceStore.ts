@@ -1082,7 +1082,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     // Google/Gmail strict-auth URLs are served by our native OAuth bridge (<UniversalInboxPanel />)
     // rather than scraping accounts.google.com through the HTML proxy.
     if (isGoogleStrictAuthUrl(formattedUrl)) {
-      const isAccountUrl = /accounts\.google\.com/i.test(formattedUrl);
+      let parsedHost: string;
+      try {
+        parsedHost = new URL(formattedUrl).hostname.toLowerCase();
+      } catch {
+        parsedHost = '';
+      }
+      const isAccountUrl =
+        parsedHost === 'accounts.google.com' || parsedHost.endsWith('.accounts.google.com');
       const strictTitle = isAccountUrl ? 'Google Account' : 'Gmail';
       set((s) => {
         let updatedTargetTab: BrowserTabSession | null = null;

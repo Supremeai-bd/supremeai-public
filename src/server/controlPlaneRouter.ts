@@ -1862,10 +1862,57 @@ export function registerControlPlaneRoutes(app: Express, deps: ControlPlaneRoute
   });
 
   app.post('/api/admin/control-plane/devtools-audit', async (req: Request, res: Response) => {
-    const url =
+    // বাংলা মন্তব্য: SSRF প্রতিরোধে কেবলমাত্র সার্ভারের অনুমোদিত প্ল্যাটফর্ম অরিজিন এবং নিরাপদ পাথ গ্রহণযোগ্য।
+    const allowedAuditOrigins = Array.from(
+      new Set(
+        [
+          BACKEND_GATEWAY_URL,
+          DEFAULT_BACKEND_ORIGIN,
+          DEFAULT_MCP_TOWER_ORIGIN,
+          'https://supremeai-studio.pages.dev',
+          'https://supremeai.bd',
+          ...MCP_TOWER_CANDIDATES,
+        ]
+          .map((entry) => {
+            try {
+              return new URL(entry).origin;
+            } catch {
+              return '';
+            }
+          })
+          .filter(Boolean)
+      )
+    );
+    const rawRequestedUrl =
       typeof req.body?.url === 'string' && req.body.url.trim()
         ? req.body.url.trim()
         : `${BACKEND_GATEWAY_URL}/healthz`;
+    let parsedAuditTarget: URL;
+    try {
+      parsedAuditTarget = rawRequestedUrl.startsWith('/')
+        ? new URL(rawRequestedUrl, BACKEND_GATEWAY_URL)
+        : new URL(rawRequestedUrl);
+    } catch {
+      res.status(400).json({ error: 'Invalid audit URL.' });
+      return;
+    }
+    const matchedAllowedOrigin = allowedAuditOrigins.find(
+      (origin) => origin === parsedAuditTarget.origin
+    );
+    if (
+      !matchedAllowedOrigin ||
+      parsedAuditTarget.username ||
+      parsedAuditTarget.password ||
+      parsedAuditTarget.pathname.includes('..') ||
+      !/^\/[A-Za-z0-9/_.-]*$/.test(parsedAuditTarget.pathname)
+    ) {
+      res.status(400).json({
+        error: 'Audit target must belong to an approved SupremeAI platform origin.',
+      });
+      return;
+    }
+    const safeAuditPath = parsedAuditTarget.pathname || '/healthz';
+    const url = `${matchedAllowedOrigin}${safeAuditPath}`;
     let provenance: DataProvenance = 'local-snapshot';
     const startMs = Date.now();
     let httpFailures = 0;

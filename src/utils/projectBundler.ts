@@ -54,11 +54,61 @@ function escapeHtml(text: string): string {
 }
 
 function escapeStyleClose(css: string): string {
-  return css.replace(/<\/style>/gi, '<\\/style>');
+  return css.replace(/<\/style\b/gi, '<\\/style');
 }
 
 function escapeScriptClose(js: string): string {
-  return js.replace(/<\/script>/gi, '<\\/script>');
+  return js.replace(/<\/script\b/gi, '<\\/script');
+}
+
+export function replaceExternalScriptTags(
+  inputHtml: string,
+  replacer: (fullMatch: string, src: string) => string
+): string {
+  const lower = inputHtml.toLowerCase();
+  let cursor = 0;
+  let output = '';
+  while (cursor < inputHtml.length) {
+    const openIdx = lower.indexOf('<script', cursor);
+    if (openIdx === -1) {
+      output += inputHtml.slice(cursor);
+      break;
+    }
+    const afterName = lower.charAt(openIdx + 7);
+    if (afterName && !/[\s>/]/.test(afterName)) {
+      output += inputHtml.slice(cursor, openIdx + 7);
+      cursor = openIdx + 7;
+      continue;
+    }
+    const openEnd = inputHtml.indexOf('>', openIdx + 7);
+    if (openEnd === -1) {
+      output += inputHtml.slice(cursor);
+      break;
+    }
+    const closeIdx = lower.indexOf('</script', openEnd + 1);
+    if (closeIdx === -1) {
+      output += inputHtml.slice(cursor);
+      break;
+    }
+    const closeEnd = inputHtml.indexOf('>', closeIdx + 8);
+    if (closeEnd === -1) {
+      output += inputHtml.slice(cursor);
+      break;
+    }
+    output += inputHtml.slice(cursor, openIdx);
+    const fullTag = inputHtml.slice(openIdx, closeEnd + 1);
+    const openTagAttrs = inputHtml.slice(openIdx + 7, openEnd);
+    const betweenTags = inputHtml.slice(openEnd + 1, closeIdx);
+    const srcMatch = /\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')/i.exec(openTagAttrs);
+    const srcVal = srcMatch ? srcMatch[1] || srcMatch[2] || '' : '';
+    if (srcVal && betweenTags.trim() === '') {
+      output += replacer(fullTag, srcVal);
+    } else {
+      output += fullTag;
+    }
+    cursor = closeEnd + 1;
+  }
+  return output;
 }
 
 /**
@@ -98,17 +148,14 @@ export function bundleMultiFileWebProject(
   );
 
   // Replace local <script src="..."></script> with inline <script>
-  html = html.replace(
-    /<script\b[^>]*src\s*=\s*["']([^"']+)["'][^>]*>\s*<\/script>/gi,
-    (full, src: string) => {
-      if (/^https?:|^\/\//i.test(src)) return full;
-      const targetKey = resolveRelPath(entry.path, src).toLowerCase();
-      const matched = byLower.get(targetKey) || byLower.get(normalizePosixPath(src).toLowerCase());
-      if (!matched) return full;
-      consumedPaths.add(normalizePosixPath(matched.path).toLowerCase());
-      return `<script data-file="${escapeHtml(matched.path)}">\n${escapeScriptClose(matched.content)}\n</script>`;
-    }
-  );
+  html = replaceExternalScriptTags(html, (full, src: string) => {
+    if (/^https?:|^\/\//i.test(src)) return full;
+    const targetKey = resolveRelPath(entry.path, src).toLowerCase();
+    const matched = byLower.get(targetKey) || byLower.get(normalizePosixPath(src).toLowerCase());
+    if (!matched) return full;
+    consumedPaths.add(normalizePosixPath(matched.path).toLowerCase());
+    return `<script data-file="${escapeHtml(matched.path)}">\n${escapeScriptClose(matched.content)}\n</script>`;
+  });
 
   // Any remaining CSS / JS files in the project get appended automatically so split projects always work
   const unlinkedCss = files

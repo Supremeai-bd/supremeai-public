@@ -148,7 +148,7 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
 
         // বাংলা মন্তব্য: প্রোডাকশনে ভুয়া tok_guest_* টোকেন বাইপাস বন্ধ করা হয়েছে; কেবল অনুমোদিত সেশন গ্রহণযোগ্য
         if (ctx.isProduction && process.env.ALLOW_PUBLIC_LIVE_VOICE !== 'true') {
-          const identity = wsToken ? await ctx.verifyBearerIdentity(wsToken) : null;
+          const identity = await ctx.verifyBearerIdentity(wsToken);
           if (!identity) {
             socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
             socket.destroy();
@@ -164,7 +164,7 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
         reqUrl.pathname === '/ws/live' ||
         reqUrl.pathname === '/api/ws'
       ) {
-        const identity = wsToken ? await ctx.verifyBearerIdentity(wsToken) : null;
+        const identity = await ctx.verifyBearerIdentity(wsToken);
         if (!identity) {
           socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
           socket.destroy();

@@ -1,0 +1,33 @@
+{
+  "agent_name": "supremeai-security",
+  "domain": "security",
+  "topic": "CodeQL JavaScript/TypeScript Zero-Warning Remediation Patterns",
+  "insight": "Eliminating all CodeQL security warnings across client, shared, VS Code extension, and Express server surfaces requires matching CodeQL's exact dataflow sanitizers rather than informal string checks: (1) parse URLs with new URL(...) and match against server-owned origin constants via Array.prototype.find for SSRF and DOM XSS; (2) keep OAuth/PAT secrets and generated API keys in memory or encrypted vaults rather than Web Storage; (3) transfer MessageChannel ports instead of posting credentials to wildcard '*' origins; (4) run authentication token verifiers unconditionally rather than gating them behind user-controlled branches; and (5) attach express-rate-limit middleware via routeRateLimit across every Express route group.",
+  "pitfalls": [
+    "Closing script regexes like /<\\/script>/gi miss whitespace or attributes before '>' such as </script foo>, triggering js/bad-tag-filter",
+    "Guarding verifyLocalSessionToken(token) or verifyBearerIdentity(token) behind if (token) triggers js/user-controlled-bypass because user input controls whether the auth verifier executes",
+    "Checking fs.existsSync(path) immediately before fs.readFileSync/writeFileSync triggers js/file-system-race; read directly in try/catch and create with flag 'wx' instead",
+    "Dynamic bracket writes obj[k] = v from Object.entries(req.body) trigger js/remote-property-injection; accumulate into a Map with prototype-key filtering and convert via Object.fromEntries"
+  ],
+  "reusable_pattern": "Sanitize URLs via new URL() + allowlist .find(), store secrets in session memory or AES-GCM vault, transfer MessageChannel ports for sandboxed iframe autofill, execute auth verifiers unconditionally, and wrap every Express route with routeRateLimit",
+  "touched_files": [
+    "server.ts",
+    "src/components/workspace/GitExportModal.tsx",
+    "src/components/workspace/WorkspaceBrowserTab.tsx",
+    "src/services/gitExportService.ts",
+    "src/services/browserVaultService.ts",
+    "src/stores/useAuthStore.ts",
+    "src/stores/useCustomerStore.ts",
+    "src/utils/projectBundler.ts",
+    "src/utils/phpPreviewRuntime.ts",
+    "src/utils/projectRepoUtils.ts",
+    "src/server/controlPlaneRouter.ts",
+    "src/server/redisStore.ts",
+    "src/server/routes/auth.ts",
+    "src/server/routes/projects.ts",
+    "src/server/routes/workspace/terminal.ts",
+    "packages/vscode-extension/src/bridge/platform.ts"
+  ],
+  "source": "CodeQL Analyze (javascript-typescript) SARIF remediation on Supremeai-bd/supremeai-public",
+  "confidence": 0.97
+}

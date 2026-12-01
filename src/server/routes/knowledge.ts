@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from 'express';
+import { routeRateLimit } from '../routeRateLimit';
 
 export interface KnowledgeDocRecord {
   id: string;
@@ -74,6 +75,7 @@ const DEV_INITIAL_KNOWLEDGE_DOCS: KnowledgeDocRecord[] = [
 ];
 
 export function registerKnowledgeRoutes(app: Express, ctx: KnowledgeRoutesContext): void {
+  const knowledgeRateLimit = routeRateLimit(120);
   let devKnowledgeDocs: KnowledgeDocRecord[] = ctx.isProduction
     ? []
     : DEV_INITIAL_KNOWLEDGE_DOCS.map((doc) => ({ ...doc }));
@@ -81,6 +83,7 @@ export function registerKnowledgeRoutes(app: Express, ctx: KnowledgeRoutesContex
 
   app.get(
     ['/api/user/knowledge', '/api/v1/user/knowledge'],
+    knowledgeRateLimit,
     async (req: Request, res: Response) => {
       const owner = await ctx.resolveAuthenticatedEmail(req);
       if (!owner) {
@@ -95,6 +98,7 @@ export function registerKnowledgeRoutes(app: Express, ctx: KnowledgeRoutesContex
 
   app.post(
     ['/api/user/knowledge', '/api/v1/user/knowledge'],
+    knowledgeRateLimit,
     async (req: Request, res: Response) => {
       const owner = await ctx.resolveAuthenticatedEmail(req);
       if (!owner) {
@@ -128,6 +132,7 @@ export function registerKnowledgeRoutes(app: Express, ctx: KnowledgeRoutesContex
 
   app.patch(
     ['/api/user/knowledge/:id', '/api/v1/user/knowledge/:id'],
+    knowledgeRateLimit,
     async (req: Request, res: Response) => {
       const owner = await ctx.resolveAuthenticatedEmail(req);
       if (!owner) {
@@ -154,6 +159,7 @@ export function registerKnowledgeRoutes(app: Express, ctx: KnowledgeRoutesContex
 
   app.delete(
     ['/api/user/knowledge/:id', '/api/v1/user/knowledge/:id'],
+    knowledgeRateLimit,
     async (req: Request, res: Response) => {
       const owner = await ctx.resolveAuthenticatedEmail(req);
       if (!owner) {

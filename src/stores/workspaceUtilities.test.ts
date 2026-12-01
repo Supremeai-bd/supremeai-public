@@ -1257,7 +1257,15 @@ describe('Multi-Tab Virtual Browser & Git OAuth Helpers', () => {
     const firstTabId = useWorkspaceStore.getState().activeBrowserTabId;
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const target = String(input);
-      const isSecond = target.includes('second.example.org');
+      const parsedReqUrl = new URL(target, 'http://localhost');
+      const proxiedParam = parsedReqUrl.searchParams.get('url') || target;
+      let resolvedHost = parsedReqUrl.hostname;
+      try {
+        resolvedHost = new URL(proxiedParam).hostname;
+      } catch {
+        // Keep parsedReqUrl.hostname
+      }
+      const isSecond = resolvedHost === 'second.example.org';
       return new Response(
         JSON.stringify({
           url: isSecond ? 'https://second.example.org' : 'https://first.example.com',
@@ -1433,7 +1441,13 @@ describe('Multi-Tab Virtual Browser & Git OAuth Helpers', () => {
       const targetUrl = String(input);
       const headers = (init?.headers || {}) as Record<string, string>;
       capturedCalls.push({ url: targetUrl, headers });
-      if (targetUrl.includes('fb.com')) {
+      let parsedTargetHost: string;
+      try {
+        parsedTargetHost = new URL(targetUrl).hostname.toLowerCase();
+      } catch {
+        parsedTargetHost = '';
+      }
+      if (parsedTargetHost === 'fb.com' || parsedTargetHost === 'www.fb.com') {
         return new Response(
           '<html><title>Error</title><body>Sorry, something went wrong.</body></html>',
           {

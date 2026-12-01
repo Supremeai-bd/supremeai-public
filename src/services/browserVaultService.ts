@@ -297,6 +297,12 @@ async function syncEncryptedEntryToBackend(entry: BrowserVaultEntry): Promise<bo
   }
 }
 
+function secureRandomSuffix(): string {
+  const buf = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(buf);
+  return buf[0].toString(36).padStart(4, '0').slice(0, 6);
+}
+
 export async function saveSessionSnapshot(params: {
   url: string;
   rawSessionInput: string;
@@ -323,7 +329,7 @@ export async function saveSessionSnapshot(params: {
   const existing = loadVaultEntries();
   const prevMatch = existing.find((e) => e.domain === domain && e.mode === 'session');
   const entry: BrowserVaultEntry = {
-    id: prevMatch?.id || `vault_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: prevMatch?.id || `vault_${Date.now()}_${secureRandomSuffix()}`,
     domain,
     mode: 'session',
     label: (params.label || '').trim() || `${domain} Session`,
@@ -364,7 +370,7 @@ export async function saveDomainCredentials(params: {
   const existing = loadVaultEntries();
   const prevMatch = existing.find((e) => e.domain === domain && e.mode === 'credentials');
   const entry: BrowserVaultEntry = {
-    id: prevMatch?.id || `vault_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: prevMatch?.id || `vault_${Date.now()}_${secureRandomSuffix()}`,
     domain,
     mode: 'credentials',
     label: (params.label || '').trim() || `${domain} Login`,
@@ -829,7 +835,7 @@ export async function saveScheduledTask(params: {
 
   const now = new Date().toISOString();
   const created: BrowserScheduledTask = {
-    id: `sched_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `sched_${Date.now()}_${secureRandomSuffix()}`,
     title: (params.title || '').trim().slice(0, 80) || `${cleanDomain} (${params.cadence})`,
     domain: cleanDomain,
     targetUrl: cleanUrl || `https://${cleanDomain}`,
