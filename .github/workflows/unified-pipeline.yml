@@ -706,13 +706,18 @@ jobs:
           ADMIN_PAGES_PROJECT: ${{ vars.CF_ADMIN_PAGES_PROJECT || 'supremeai-admin' }}
         run: |
           set -euo pipefail
-          # বাংলা মন্তব্য: build-web জবের মতোই non-interactive runner-এ npx auto-install সমস্যা এড়াতে
-          # wrangler@4 আগে লোকালি ইনস্টল করা হচ্ছে, এবং প্রজেক্ট না থাকলে তৈরি করে ডিপ্লয় করা হচ্ছে।
+          # বাংলা মন্তব্য: রিপো রুটে `./functions/` ফোল্ডার থাকায় সেখান থেকে wrangler চালালে ভুলবশত পুরো
+          # Studio Edge Worker বান্ডল করার চেষ্টা করে; তাই স্ট্যাটিক রিডাইরেক্ট ফাইল আলাদা ডিরেক্টরিতে নিয়ে ডিপ্লয় করা হচ্ছে।
           npm install --prefix "$RUNNER_TEMP/cf-wrangler" --no-save --no-audit --no-fund wrangler@4
           WRANGLER_BIN="$RUNNER_TEMP/cf-wrangler/node_modules/.bin/wrangler"
+          REDIRECT_STAGE="$RUNNER_TEMP/admin-redirect-site"
+          rm -rf "$REDIRECT_STAGE"
+          mkdir -p "$REDIRECT_STAGE"
+          cp -R deploy/admin-redirect/. "$REDIRECT_STAGE/"
+          cd "$REDIRECT_STAGE"
           "$WRANGLER_BIN" pages project create "$ADMIN_PAGES_PROJECT" --production-branch=main >/dev/null 2>&1 || true
           set +e
-          DEPLOY_OUT=$("$WRANGLER_BIN" pages deploy deploy/admin-redirect --project-name="$ADMIN_PAGES_PROJECT" --branch=main --commit-dirty=true 2>&1)
+          DEPLOY_OUT=$("$WRANGLER_BIN" pages deploy . --project-name="$ADMIN_PAGES_PROJECT" --branch=main --commit-dirty=true 2>&1)
           DEPLOY_EXIT=$?
           set -e
           echo "$DEPLOY_OUT"
