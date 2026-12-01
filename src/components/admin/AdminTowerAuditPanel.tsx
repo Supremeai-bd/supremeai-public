@@ -23,6 +23,7 @@ import {
 } from '../../data/towerAuditV1Data';
 import { AuditRadarChart } from './ArchitectureMap';
 import { toast } from '../../stores/useToastStore';
+import { safeStorage } from '../../utils/safeStorage';
 
 interface LiveProbe {
   id: string;
@@ -47,7 +48,7 @@ export const AdminTowerAuditPanel: React.FC = () => {
 
   const [reviewedIds, setReviewedIds] = useState<string[]>(() => {
     try {
-      const raw = localStorage.getItem(REVIEW_STORAGE_KEY);
+      const raw = safeStorage.getItem(REVIEW_STORAGE_KEY);
       const parsed = raw ? JSON.parse(raw) : [];
       return Array.isArray(parsed) ? parsed : [];
     } catch {
@@ -59,7 +60,7 @@ export const AdminTowerAuditPanel: React.FC = () => {
     setReviewedIds((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
       try {
-        localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(next));
+        safeStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify(next));
       } catch {
         // ignore storage quota errors
       }

@@ -34,6 +34,7 @@ import {
   transpileForPreview,
 } from '../../utils/cspPreviewCompiler';
 import { transformCodeForBrowserPreview } from '../../utils/previewCodeTransform';
+import { safeStorage } from '../../utils/safeStorage';
 
 type OutputViewMode = 'console' | 'dom' | 'split';
 
@@ -56,9 +57,9 @@ export const SANDBOX_SNIPPETS_STORAGE_KEY = 'supremeai_sandbox_snippets_v1';
 const SANDBOX_TIMEOUT_MS = 4500;
 
 export function loadSavedSandboxSnippets(): SavedSandboxSnippet[] {
-  if (typeof localStorage === 'undefined') return [];
+  
   try {
-    const raw = localStorage.getItem(SANDBOX_SNIPPETS_STORAGE_KEY);
+    const raw = safeStorage.getItem(SANDBOX_SNIPPETS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -96,13 +97,13 @@ export function saveSandboxSnippet(
     existingIdx >= 0
       ? list.map((item, i) => (i === existingIdx ? nextItem : item))
       : [nextItem, ...list.slice(0, 24)];
-  if (typeof localStorage !== 'undefined') {
+  
     try {
-      localStorage.setItem(SANDBOX_SNIPPETS_STORAGE_KEY, JSON.stringify(next));
+      safeStorage.setItem(SANDBOX_SNIPPETS_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Ignore storage quota errors
     }
-  }
+  
   return next;
 }
 
@@ -111,9 +112,9 @@ export function deleteSandboxSnippet(
   id: string
 ): SavedSandboxSnippet[] {
   const next = list.filter((s) => s.id !== id);
-  if (typeof localStorage === 'undefined') return next;
+  
   try {
-    localStorage.setItem(SANDBOX_SNIPPETS_STORAGE_KEY, JSON.stringify(next));
+    safeStorage.setItem(SANDBOX_SNIPPETS_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Ignore storage errors
   }

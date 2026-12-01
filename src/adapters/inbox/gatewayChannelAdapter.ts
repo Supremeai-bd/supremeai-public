@@ -19,6 +19,7 @@ import type {
   InboxListOptions,
 } from '../../../packages/contracts/inbox-adapter';
 import { DEFAULT_GATEWAY_URL } from '../../bridge/desktopBridge';
+import { safeStorage } from '../../utils/safeStorage';
 
 export type GatewaySocialChannel = Exclude<ChannelType, 'gmail'>;
 
@@ -67,8 +68,8 @@ export function resolveInboxGatewayBase(): string {
 export function resolveAuthBearerToken(): string | null {
   try {
     return (
-      localStorage.getItem('supremeai_access_token') ||
-      localStorage.getItem('supremeai_token') ||
+      safeStorage.getItem('supremeai_access_token') ||
+      safeStorage.getItem('supremeai_token') ||
       null
     );
   } catch {

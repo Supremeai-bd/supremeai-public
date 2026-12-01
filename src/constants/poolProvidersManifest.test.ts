@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { POOL_PROVIDER_MANIFESTS } from '../../src/constants/poolProvidersManifest';
+import { POOL_PROVIDER_MANIFESTS } from './poolProvidersManifest';
 
 describe('poolProvidersManifest — "লিমিট বাড়ান" প্রোভাইডার ক্যাটালগ', () => {
   it('ক্যানোনিকাল প্রোভাইডার তালিকা ও বোনাস টোকেন কাঠামো অক্ষুণ্ণ রাখে', () => {

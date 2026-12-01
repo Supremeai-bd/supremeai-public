@@ -88,21 +88,16 @@ import {
   getCachedSavedMemories,
   userMemoryService,
 } from '../services/userMemoryService';
+import { safeStorage } from '../utils/safeStorage';
 
 const STORAGE_KEY = 'supremeai_studio_sessions_v1';
 const RUN_SETTINGS_STORAGE_KEY = 'supremeai_workbench_run_settings_v1';
 
 function persistSessionsSafely(sessions: ChatSession[]): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
-  } catch {
-    try {
-      const pruned = pruneSessionsForStorage(sessions);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(pruned));
-    } catch {
-      // Ignore storage errors in private/restricted browser modes
-    }
+  // বাংলা মন্তব্য: কোটা সীমা অতিক্রম বা স্টোরেজ ব্লক হলে সংযুক্তি ছেঁটে safeStorage-এ সংরক্ষণ (Issue #309)।
+  if (!safeStorage.setItem(STORAGE_KEY, JSON.stringify(sessions))) {
+    const pruned = pruneSessionsForStorage(sessions);
+    safeStorage.setItem(STORAGE_KEY, JSON.stringify(pruned));
   }
 }
 
@@ -116,9 +111,9 @@ The user has attached one or more images for analysis:
 4. Answer the user's question directly with clean, structured formatting in their preferred language (without generating unrelated boilerplate code projects unless explicitly requested).`;
 
 function loadSavedRunSettings(): WorkbenchRunSettings {
-  if (typeof localStorage === 'undefined') return DEFAULT_WORKBENCH_RUN_SETTINGS;
+  
   try {
-    const raw = localStorage.getItem(RUN_SETTINGS_STORAGE_KEY);
+    const raw = safeStorage.getItem(RUN_SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_WORKBENCH_RUN_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<WorkbenchRunSettings>;
     return {
@@ -203,7 +198,7 @@ export const useChatStore = create<ChatState>((set, get) => {
 
   const getInitialSessions = (): ChatSession[] => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = safeStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
@@ -321,7 +316,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         sessions: updated,
         generatingTitleIds: generatingTitleIds.filter((gid) => gid !== id),
       });
-      if (localStorage.getItem('supremeai_access_token')) {
+      if (safeStorage.getItem('supremeai_access_token')) {
         conversationService.renameConversation(id, trimmed).catch(() => {});
       }
     },
@@ -558,7 +553,7 @@ export const useChatStore = create<ChatState>((set, get) => {
           next.enableSearchGrounding = false;
         }
         try {
-          localStorage.setItem(RUN_SETTINGS_STORAGE_KEY, JSON.stringify(next));
+          safeStorage.setItem(RUN_SETTINGS_STORAGE_KEY, JSON.stringify(next));
         } catch {
           // Ignore quota errors
         }
@@ -655,7 +650,7 @@ export const useChatStore = create<ChatState>((set, get) => {
               string,
               unknown
             >;
-            const token = localStorage.getItem('supremeai_access_token') || '';
+            const token = safeStorage.getItem('supremeai_access_token') || '';
             const mcpRes = await fetch(action.payload.serverUrl, {
               method: 'POST',
               headers: {
@@ -912,7 +907,7 @@ export const useChatStore = create<ChatState>((set, get) => {
             persistSessionsSafely(nextSessions);
             set({ sessions: nextSessions });
 
-            if (localStorage.getItem('supremeai_access_token')) {
+            if (safeStorage.getItem('supremeai_access_token')) {
               conversationService.renameConversation(targetId, aiTitle).catch(() => {});
             }
           })
@@ -943,7 +938,7 @@ export const useChatStore = create<ChatState>((set, get) => {
 
       // বাংলা মন্তব্য: ইউজার স্পষ্টভাবে "মনে রেখো / remember that..." বললে ব্যাকগ্রাউন্ডে ক্রস-সেশন মেমরিতে সেভ হয়
       const explicitMemory = extractExplicitUserMemoryFact(text);
-      if (explicitMemory && localStorage.getItem('supremeai_access_token')) {
+      if (explicitMemory && safeStorage.getItem('supremeai_access_token')) {
         void userMemoryService.saveAutoLearnedMemory(explicitMemory.content, explicitMemory.kind);
       }
 
@@ -2046,7 +2041,7 @@ When the user asks to create, build, design, or fix a project, app, website, das
     },
 
     syncRemoteSessions: async () => {
-      const token = localStorage.getItem('supremeai_access_token');
+      const token = safeStorage.getItem('supremeai_access_token');
       if (!token) return;
       try {
         const remoteList = await conversationService.listConversations();
@@ -2121,7 +2116,7 @@ When the user asks to create, build, design, or fix a project, app, website, das
             : state.runSettings;
         if (prefs.runSettings && typeof prefs.runSettings === 'object') {
           try {
-            localStorage.setItem(RUN_SETTINGS_STORAGE_KEY, JSON.stringify(nextRunSettings));
+            safeStorage.setItem(RUN_SETTINGS_STORAGE_KEY, JSON.stringify(nextRunSettings));
           } catch {
             // ignore storage errors
           }
@@ -2135,7 +2130,7 @@ When the user asks to create, build, design, or fix a project, app, website, das
           isPinned: pinnedSet.has(s.id) ? true : s.isPinned,
         }));
         try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(nextSessions));
+          safeStorage.setItem(STORAGE_KEY, JSON.stringify(nextSessions));
         } catch {
           // ignore storage errors
         }
@@ -2161,7 +2156,7 @@ When the user asks to create, build, design, or fix a project, app, website, das
         messages: [],
       };
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify([freshSession]));
+        safeStorage.setItem(STORAGE_KEY, JSON.stringify([freshSession]));
       } catch {
         // ignore storage errors
       }

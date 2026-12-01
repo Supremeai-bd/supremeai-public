@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FINOPS_LIMIT_MAX, adminFinOpsService } from '../../src/services/adminFinOpsService';
-import { apiClient } from '../../src/services/apiClient';
+import { FINOPS_LIMIT_MAX, adminFinOpsService } from './adminFinOpsService';
+import { apiClient } from './apiClient';
 
 describe('adminFinOpsService W7 Edge Gateway client', () => {
   afterEach(() => {

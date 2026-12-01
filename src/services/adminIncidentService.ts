@@ -6,6 +6,7 @@ import type {
   CreateIncidentInput,
   UpdateIncidentInput,
 } from '../types/incidents';
+import { safeStorage } from '../utils/safeStorage';
 
 const LOCAL_INCIDENTS_KEY = 'supremeai_admin_incidents_v1';
 
@@ -21,24 +22,12 @@ export interface IncidentMutationResult {
 }
 
 function readLocalIncidents(): AdminIncident[] {
-  if (typeof window === 'undefined' || !window.localStorage) return [];
-  try {
-    const raw = window.localStorage.getItem(LOCAL_INCIDENTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as AdminIncident[]) : [];
-  } catch {
-    return [];
-  }
+  const parsed = safeStorage.getJson<unknown>(LOCAL_INCIDENTS_KEY, []);
+  return Array.isArray(parsed) ? (parsed as AdminIncident[]) : [];
 }
 
 function writeLocalIncidents(list: AdminIncident[]): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    window.localStorage.setItem(LOCAL_INCIDENTS_KEY, JSON.stringify(list));
-  } catch {
-    // Ignore storage quota errors
-  }
+  safeStorage.setJson(LOCAL_INCIDENTS_KEY, list);
 }
 
 function isFallbackEligibleError(err: unknown): boolean {

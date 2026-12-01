@@ -3,6 +3,7 @@ import { resolveApiUrl } from '../config/env';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { parseSmartIntent, type SmartIntentResult } from '../utils/chatAutoIntent';
 import { getWorkspaceAuthHeaders } from '../utils/workspaceAuth';
+import { safeStorage } from '../utils/safeStorage';
 
 export type IntentPrimaryGoal =
   | 'chat'
@@ -111,11 +112,9 @@ export function loadUserMemory(): UserMemoryProfile {
     developerAffinityScore: 0,
     updatedAt: Date.now(),
   };
-  if (typeof localStorage === 'undefined') {
-    return empty;
-  }
+  
   try {
-    const raw = localStorage.getItem(USER_MEMORY_STORAGE_KEY);
+    const raw = safeStorage.getItem(USER_MEMORY_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<UserMemoryProfile>;
       // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডগুলোও বাংলা প্রিফারেন্স হিসেবে স্বীকৃত হবে (Issue #307)।
@@ -184,13 +183,13 @@ export function recordUserMemory(update: {
     updatedAt: Date.now(),
   };
 
-  if (typeof localStorage !== 'undefined') {
+  
     try {
-      localStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
+      safeStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Ignore quota issues
     }
-  }
+  
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(USER_MEMORY_UPDATED_EVENT, { detail: next }));
   }
@@ -206,13 +205,13 @@ export function forgetUserMemoryTopic(topic: string): UserMemoryProfile {
     recentTopics: current.recentTopics.filter((t) => t.toLowerCase() !== needle),
     updatedAt: Date.now(),
   };
-  if (typeof localStorage !== 'undefined') {
+  
     try {
-      localStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
+      safeStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Ignore quota issues
     }
-  }
+  
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(USER_MEMORY_UPDATED_EVENT, { detail: next }));
   }
@@ -220,13 +219,13 @@ export function forgetUserMemoryTopic(topic: string): UserMemoryProfile {
 }
 
 export function clearUserMemory(): void {
-  if (typeof localStorage !== 'undefined') {
+  
     try {
-      localStorage.removeItem(USER_MEMORY_STORAGE_KEY);
+      safeStorage.removeItem(USER_MEMORY_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
-  }
+  
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(USER_MEMORY_UPDATED_EVENT));
   }

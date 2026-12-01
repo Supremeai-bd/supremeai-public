@@ -64,6 +64,7 @@ import type {
   InboxItem,
   InboxItemDetail,
 } from '../../../packages/contracts/inbox-adapter';
+import { safeStorage } from '../../utils/safeStorage';
 
 export type ChannelType = 'gmail' | 'telegram' | 'whatsapp' | 'messenger' | 'instagram';
 export type InboxFilterType = 'all' | 'supremeai' | ChannelType;
@@ -437,8 +438,8 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
     setErrorMsg(null);
     try {
       const token =
-        localStorage.getItem('supremeai_access_token') ||
-        localStorage.getItem('supremeai_token') ||
+        safeStorage.getItem('supremeai_access_token') ||
+        safeStorage.getItem('supremeai_token') ||
         '';
       const bodyText = selectedDetail?.body || selectedExternalItem.snippet;
       const confirmedMemoriesBlock = buildSavedMemoriesPrompt(savedMemories);

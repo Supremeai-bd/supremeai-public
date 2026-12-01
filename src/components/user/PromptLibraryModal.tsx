@@ -14,6 +14,7 @@ import {
 import { PromptTemplateItem } from '../../types';
 import { INITIAL_PROMPT_TEMPLATES } from '../../data/customerWorkspaceData';
 import { useI18n } from '../../utils/i18n';
+import { safeStorage } from '../../utils/safeStorage';
 
 interface PromptLibraryModalProps {
   isOpen: boolean;
@@ -27,7 +28,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
   onSelectTemplate,
 }) => {
   const [templates, setTemplates] = useState<PromptTemplateItem[]>(() => {
-    const saved = localStorage.getItem('supremeai_custom_prompts');
+    const saved = safeStorage.getItem('supremeai_custom_prompts');
     if (saved) {
       try {
         return JSON.parse(saved);
@@ -102,7 +103,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
 
     const updated = [created, ...templates];
     setTemplates(updated);
-    localStorage.setItem('supremeai_custom_prompts', JSON.stringify(updated));
+    safeStorage.setItem('supremeai_custom_prompts', JSON.stringify(updated));
 
     // Reset form
     setNewTitle('');
@@ -115,7 +116,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
   const handleDeleteCustom = (id: string) => {
     const updated = templates.filter((t) => t.id !== id);
     setTemplates(updated);
-    localStorage.setItem('supremeai_custom_prompts', JSON.stringify(updated));
+    safeStorage.setItem('supremeai_custom_prompts', JSON.stringify(updated));
   };
 
   return (

@@ -27,6 +27,7 @@ import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { AdminTowerAuditPanel } from './AdminTowerAuditPanel';
 import { ADMIN_SUBVIEW_EVENT, consumeAdminSubView } from '../../config/adminSections';
 import { logger } from '../../utils/logger';
+import { safeStorage } from '../../utils/safeStorage';
 
 interface AdminSystemAuditViewProps {
   auditRecords: SystemAuditRecord[];
@@ -80,7 +81,7 @@ export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ audi
   const [expandedFindingId, setExpandedFindingId] = useState<string | null>('MCP-01');
   const [reviewedFindings, setReviewedFindings] = useState<string[]>(() => {
     try {
-      return JSON.parse(localStorage.getItem('supremeai-audit-reviewed-v1') || '[]');
+      return JSON.parse(safeStorage.getItem('supremeai-audit-reviewed-v1') || '[]');
     } catch {
       return [];
     }
@@ -165,7 +166,7 @@ export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ audi
     setReviewedFindings((prev) => {
       const updated = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
       try {
-        localStorage.setItem('supremeai-audit-reviewed-v1', JSON.stringify(updated));
+        safeStorage.setItem('supremeai-audit-reviewed-v1', JSON.stringify(updated));
       } catch {
         // Ignore localStorage quota errors
       }

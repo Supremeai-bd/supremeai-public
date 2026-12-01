@@ -1,0 +1,95 @@
+name: 'Cross-Repo Issue & Label Sync (Real-Time + Nightly Reconcile)'
+
+# বাংলা মন্তব্য: ইস্যু #310 (পিয়ার: Supremeai-bd/supremeai#1071) — দুই রেপোর ইস্যু,
+# প্রায়োরিটি/স্ট্যাটাস লেবেল এবং ক্লেইম স্ট্যাটাস রিয়েল-টাইমে সিঙ্ক করে ডুপ্লিকেট এজেন্ট-কাজ প্রতিরোধ করে।
+
+on:
+  issues:
+    types:
+      - opened
+      - edited
+      - labeled
+      - unlabeled
+      - closed
+      - reopened
+      - assigned
+      - unassigned
+  repository_dispatch:
+    types:
+      - peer-issue-event
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      reconcile:
+        description: 'Run full open-issue reconciliation across both repos'
+        required: false
+        type: boolean
+        default: true
+      issue_number:
+        description: 'Optional single issue number to sync'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: >-
+    cross-repo-issue-sync-${{
+      github.event_name == 'issues' && format('{0}-{1}', github.repository, github.event.issue.number) ||
+      github.event_name == 'repository_dispatch' && format('{0}-{1}', github.event.client_payload.source_repo || 'peer', github.event.client_payload.issue_number || github.run_id) ||
+      'reconcile'
+    }}
+  cancel-in-progress: false
+
+jobs:
+  sync-issues:
+    name: 'Sync Issue & Priority/Status Labels Across Repos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Execute Fail-Honest Cross-Repo Issue Sync
+        env:
+          ORG_SYNC_TOKEN: ${{ secrets.ORG_SYNC_TOKEN || secrets.ORGANIZATION_SYNC_TOKEN || secrets.SELF_HEAL_PAT || secrets.OPEN_SYNC_PAT || secrets.SYNC_PAT }}
+          EVENT_NAME: ${{ github.event_name }}
+          CURRENT_REPO: ${{ github.repository }}
+          EVENT_ISSUE_NUMBER: ${{ github.event.issue.number || '' }}
+          DISPATCH_SOURCE_REPO: ${{ github.event.client_payload.source_repo || '' }}
+          DISPATCH_ISSUE_NUMBER: ${{ github.event.client_payload.issue_number || '' }}
+          INPUT_ISSUE_NUMBER: ${{ inputs.issue_number || '' }}
+          INPUT_RECONCILE: ${{ inputs.reconcile || '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ORG_SYNC_TOKEN:-}" ]; then
+            echo "::error::Cross-repo sync token (ORG_SYNC_TOKEN / ORGANIZATION_SYNC_TOKEN / SELF_HEAL_PAT) is missing."
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" = "issues" ] && [ -n "$EVENT_ISSUE_NUMBER" ]; then
+            python3 scripts/ci/sync_issue_cross_repo.py \
+              --source-repo "$CURRENT_REPO" \
+              --issue-number "$EVENT_ISSUE_NUMBER" \
+              --verify
+          elif [ "$EVENT_NAME" = "repository_dispatch" ] && [ -n "$DISPATCH_SOURCE_REPO" ] && [ -n "$DISPATCH_ISSUE_NUMBER" ]; then
+            python3 scripts/ci/sync_issue_cross_repo.py \
+              --source-repo "$DISPATCH_SOURCE_REPO" \
+              --issue-number "$DISPATCH_ISSUE_NUMBER" \
+              --verify
+          elif [ -n "$INPUT_ISSUE_NUMBER" ]; then
+            python3 scripts/ci/sync_issue_cross_repo.py \
+              --source-repo "$CURRENT_REPO" \
+              --issue-number "$INPUT_ISSUE_NUMBER" \
+              --verify
+          else
+            python3 scripts/ci/sync_issue_cross_repo.py --reconcile --limit 60
+          fi
