@@ -134,18 +134,80 @@ export async function gatewayFetch(
     });
 
   const firstToken = userKey || (await getGuestToken(base, { fetchImpl: doFetch }));
-  const res = await send(firstToken);
-  if (res.status !== 401) return res;
+  let res = await send(firstToken);
 
-  if (userKey) {
-    if (!userKeyWarned) {
-      userKeyWarned = true;
-      opts.onUserKeyRejected?.(res.status);
+  if (res.status === 401) {
+    if (userKey) {
+      if (!userKeyWarned) {
+        userKeyWarned = true;
+        opts.onUserKeyRejected?.(res.status);
+      }
+      const guest = await getGuestToken(base, { fetchImpl: doFetch });
+      res = guest ? await send(guest) : res;
+    } else {
+      const fresh = await getGuestToken(base, { forceRefresh: true, fetchImpl: doFetch });
+      res = fresh && fresh !== firstToken ? await send(fresh) : res;
     }
-    const guest = await getGuestToken(base, { fetchImpl: doFetch });
-    return guest ? send(guest) : res;
   }
 
-  const fresh = await getGuestToken(base, { forceRefresh: true, fetchImpl: doFetch });
-  return fresh && fresh !== firstToken ? send(fresh) : res;
+  // বাংলা মন্তব্য: স্ট্যাটিক ফ্রন্টএন্ড প্রক্সিতে `/v1/chat/completions` থেকে 405 বা 404 এলে স্বয়ংক্রিয়ভাবে `/api/chat` ফলব্যাক ব্যবহৃত হয়
+  if (
+    (res.status === 405 || res.status === 404) &&
+    (path === '/v1/chat/completions' || path === 'v1/chat/completions') &&
+    typeof init.body === 'string'
+  ) {
+    try {
+      const parsedBody = JSON.parse(init.body) as Record<string, unknown>;
+      const fallbackToken = userKey || firstToken;
+      const apiChatRes = await doFetch(`${base}/api/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-SupremeAI-Platform': 'vsix',
+          ...authHeaders(fallbackToken),
+        },
+        body: JSON.stringify({
+          model: parsedBody.model || 'supreme-spark',
+          messages: parsedBody.messages || [],
+          ...(typeof parsedBody.temperature === 'number'
+            ? { temperature: parsedBody.temperature }
+            : {}),
+          ...(typeof parsedBody.max_tokens === 'number'
+            ? { max_tokens: parsedBody.max_tokens }
+            : {}),
+        }),
+      });
+      if (apiChatRes.ok) {
+        const chatJson = (await apiChatRes.json().catch(() => null)) as {
+          text?: unknown;
+          reply?: unknown;
+          choices?: unknown;
+        } | null;
+        if (Array.isArray(chatJson?.choices)) {
+          return new Response(JSON.stringify(chatJson), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        const replyText =
+          typeof chatJson?.text === 'string'
+            ? chatJson.text
+            : typeof chatJson?.reply === 'string'
+              ? chatJson.reply
+              : null;
+        if (replyText !== null) {
+          return new Response(
+            JSON.stringify({
+              choices: [{ index: 0, message: { role: 'assistant', content: replyText } }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+      }
+    } catch (err: unknown) {
+      warnVsix('gateway-auth', 'Fallback to /api/chat failed', err);
+    }
+  }
+
+  return res;
 }

@@ -450,6 +450,32 @@ async fn local_browser_fetch(
     execute_local_browser_fetch(url, method, cookie, content_type, body).await
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn fit_main_window_to_monitor(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
+    let Ok(Some(monitor)) = win.current_monitor() else {
+        let _ = win.center();
+        return;
+    };
+    let scale = monitor.scale_factor().max(1.0);
+    let screen_w = (monitor.size().width as f64) / scale;
+    let screen_h = (monitor.size().height as f64) / scale;
+    // বাংলা মন্তব্য: উইন্ডোজ টাস্কবার ও ডিসপ্লে স্কেলিং (125%/150%) বাদ দিয়ে নিরাপদ বাউন্ডের ভেতরে উইন্ডো ফিট করা হয়
+    let usable_w = (screen_w - 40.0).max(760.0);
+    let usable_h = (screen_h - 68.0).max(500.0);
+    let target_w = 1180.0_f64.min(usable_w * 0.94);
+    let target_h = 720.0_f64.min(usable_h * 0.92);
+    let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
+        target_w, target_h,
+    )));
+    let _ = win.center();
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn fit_main_window_to_monitor(_app: &AppHandle) {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -461,6 +487,7 @@ pub fn run() {
             if apply_pending_update_on_startup(app.handle()) {
                 std::process::exit(0);
             }
+            fit_main_window_to_monitor(app.handle());
             admin::load_persisted_session(app.handle(), &app.state::<AdminSessionState>());
             auth::load_persisted_user_session(app.handle(), &app.state::<UserSessionState>());
             tray_tunnel::init_desktop_tray_and_tunnel(app.handle());

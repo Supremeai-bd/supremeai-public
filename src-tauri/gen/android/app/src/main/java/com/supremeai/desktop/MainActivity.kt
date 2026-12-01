@@ -1,17 +1,22 @@
 package com.supremeai.desktop
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    applySafeSystemBarInsetsAndTransparentWebView()
     forwardShareIntentIfPresent(intent)
   }
 
@@ -19,6 +24,41 @@ class MainActivity : TauriActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     forwardShareIntentIfPresent(intent)
+  }
+
+  private fun applySafeSystemBarInsetsAndTransparentWebView() {
+    val win = window ?: return
+    win.decorView.setBackgroundColor(Color.parseColor("#0B162C"))
+    WindowCompat.getInsetsController(win, win.decorView).apply {
+      isAppearanceLightStatusBars = false
+      isAppearanceLightNavigationBars = false
+    }
+
+    val contentView: View = win.decorView.findViewById(android.R.id.content) ?: win.decorView
+    ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, windowInsets ->
+      val insets = windowInsets.getInsets(
+        WindowInsetsCompat.Type.systemBars() or
+          WindowInsetsCompat.Type.displayCutout() or
+          WindowInsetsCompat.Type.ime()
+      )
+      view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+      WindowInsetsCompat.CONSUMED
+    }
+    ViewCompat.requestApplyInsets(contentView)
+    configureWebViewSurface(attempt = 0)
+  }
+
+  private fun configureWebViewSurface(attempt: Int) {
+    val root = window?.decorView ?: return
+    val webView = findWebView(root)
+    if (webView != null) {
+      // বাংলা মন্তব্য: অ্যান্ড্রয়েড APK-তে 3D Avatar WebGL ক্যানভাস স্বচ্ছ রাখতে WebView ব্যাকগ্রাউন্ড স্বচ্ছ করা হয়
+      webView.setBackgroundColor(Color.TRANSPARENT)
+      return
+    }
+    if (attempt < 20) {
+      root.postDelayed({ configureWebViewSurface(attempt + 1) }, 250L)
+    }
   }
 
   private fun forwardShareIntentIfPresent(incoming: Intent?) {
@@ -50,6 +90,7 @@ class MainActivity : TauriActivity() {
     val root = window?.decorView ?: return
     val webView = findWebView(root)
     if (webView != null) {
+      webView.setBackgroundColor(Color.TRANSPARENT)
       val script =
         "(function(){var p=$payloadJson;window.__SUPREMEAI_PENDING_SHARE__=p;" +
           "window.dispatchEvent(new CustomEvent('supremeai-external-share',{detail:p}));})();"

@@ -146,7 +146,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
       aria-label="3D Real-time Voice Companion"
       data-expression={expression}
       data-theme={isDark ? 'dark' : 'light'}
-      className={`${expressionClass} fixed inset-y-0 right-0 z-40 w-[min(86vw,300px)] bg-white/90 dark:bg-slate-950/85 backdrop-blur-xl sm:static sm:z-auto sm:w-[230px] md:w-[300px] lg:w-[350px] xl:w-[390px] sm:bg-transparent dark:sm:bg-transparent sm:backdrop-blur-none shrink-0 h-full border-0 relative flex flex-col overflow-hidden select-none`}
+      className={`${expressionClass} fixed inset-y-0 right-0 z-40 w-[min(86vw,300px)] bg-transparent dark:bg-transparent backdrop-blur-none sm:static sm:z-auto sm:w-[230px] md:w-[300px] lg:w-[350px] xl:w-[390px] sm:bg-transparent dark:sm:bg-transparent sm:backdrop-blur-none shrink-0 h-full border-0 relative flex flex-col overflow-hidden select-none`}
     >
       {/* বাংলা মন্তব্য: প্যানেলের নিজস্ব রঙ নেই — চ্যাটের একই থিম-ব্যাকগ্রাউন্ড দেখা যায়, তাই চ্যাট ও
           অবতার এক জায়গায় মনে হয়। শুধু খুব হালকা, থিম-রঙা একটা রেখা (কোনো নিয়ন গ্লো নয়)। */}

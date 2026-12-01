@@ -279,7 +279,7 @@ const RING_FRAGMENT_SHADER = /* glsl */ `
     core = pow(clamp(core, 0.0, 1.0), 1.4);
 
     float alpha = clamp(intensity * core * (0.62 + uEnergy * 0.35), 0.0, 1.0);
-    gl_FragColor = vec4(col * (1.0 + intensity * 0.42), alpha);
+    gl_FragColor = vec4(clamp(col * (1.0 + intensity * 0.42), 0.0, 1.0), alpha);
   }
 `;
 
@@ -355,10 +355,11 @@ export const LiveVoiceAvatarCanvas: React.FC<LiveVoiceAvatarCanvasProps> = ({
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 30);
     camera.position.set(0, 0.14, 2.75);
 
+    // বাংলা মন্তব্য: Android System WebView ও SurfaceFlinger-এ ক্যানভাস স্বচ্ছ রাখতে premultipliedAlpha: true ব্যবহৃত হয়
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
       alpha: true,
-      premultipliedAlpha: false,
+      premultipliedAlpha: true,
       powerPreference: 'high-performance',
     });
     renderer.setClearColor(0x000000, 0);
