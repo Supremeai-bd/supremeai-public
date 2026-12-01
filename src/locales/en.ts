@@ -513,7 +513,7 @@ export const EN_DICT = {
   wsBrowserStartSubtitle:
     'Enter any website URL or search topic above, or open one of your saved bookmarks.',
   wsBrowserBlockedNotice:
-    'This site blocked automated proxy requests. Open it directly in a new browser tab.',
+    'This site blocked automated web proxy requests. Open it in a new tab, or install the SupremeAI Desktop EXE / Android APK to browse using your own device IP without proxy blocks.',
   wsGraphSearchPlaceholder: 'Search architecture or service nodes...',
   wsGraphAllCategories: 'All Categories',
   wsGraphZoomIn: 'Zoom In',

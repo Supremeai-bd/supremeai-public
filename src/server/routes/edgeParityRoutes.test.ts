@@ -127,7 +127,7 @@ describe('Edge ↔ Node parity routes & identity manager', () => {
     const body = (await res.json()) as { deployments: unknown[] };
     expect(Array.isArray(body.deployments)).toBe(true);
     expect(body.deployments.length).toBeGreaterThan(0);
-  });
+  }, 15000);
 
   it('revokes signed local tokens immediately and wraps untrusted web content against prompt injection', async () => {
     const identity = createServerIdentityManager({

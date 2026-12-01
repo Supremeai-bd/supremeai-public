@@ -1,6 +1,6 @@
 <!-- GENERATED FILE — DO NOT EDIT BY HAND -->
 <!-- Source of truth: .github/constitution/rules.yml · Generator: scripts/ci/generate_agents_md.py -->
-<!-- CI drift check: system-gates.yml → agents-md-sync. To change rules, edit rules.yml. -->
+<!-- CI drift check: unified-pipeline.yml → “AGENTS.md must match the constitution SSOT”. To change rules, edit rules.yml. -->
 
 
 # SupremeAI — AGENTS.md (Universal Operating Constitution & Agent Bootstrap — Unified v3.1)
