@@ -10,7 +10,6 @@ import { registerMcpTowerRoutes } from './src/server/routes/mcpTowerRoutes';
 import { registerEdgeParityRoutes } from './src/server/routes/edgeParityRoutes';
 import { registerAdminCustomerRoutes } from './src/server/routes/admin/customers';
 import { registerAdminSecurityRoutes } from './src/server/routes/admin/security';
-import { registerAdminSwarmQueueRoutes } from './src/server/routes/admin/swarmQueue';
 import { registerAdminPlatformRoutes } from './src/server/routes/admin/platform';
 import { registerAdminProvidersRoutes } from './src/server/routes/admin/providers';
 import { registerAdminSystemRoutes } from './src/server/routes/admin/system';
@@ -21,9 +20,7 @@ import { registerWorkspaceGmailSessionRoutes } from './src/server/routes/workspa
 import { registerWorkspaceBrowserSchedulesRoutes } from './src/server/routes/workspace/browserSchedules';
 import { registerConversationsRoutes } from './src/server/routes/conversations';
 import { registerProjectsRoutes } from './src/server/routes/projects';
-import { registerApiKeysRoutes } from './src/server/routes/apiKeys';
 import { registerTeamRoutes } from './src/server/routes/team';
-import { registerWebhooksRoutes } from './src/server/routes/webhooks';
 import { registerAuthTotpRoutes } from './src/server/routes/authTotp';
 import { registerBillingRoutes } from './src/server/routes/billing';
 import { registerGitOauthRoutes } from './src/server/routes/gitOauth';
@@ -378,12 +375,6 @@ async function startServer() {
     recordAudit,
   });
 
-  registerAdminSwarmQueueRoutes(app, {
-    getRealGatewayTrafficSummary,
-    resolveAuditActor,
-    recordAudit,
-  });
-
   registerKnowledgeRoutes(app, {
     isProduction,
     resolveAuthenticatedEmail,
@@ -395,14 +386,6 @@ async function startServer() {
     },
     PROVIDER_DISPLAY_NAMES,
     getRealGatewayTrafficSummary,
-  });
-
-  registerApiKeysRoutes(app, {
-    get providerMesh() {
-      return providerMesh;
-    },
-    PROVIDER_DISPLAY_NAMES,
-    resolveAuthenticatedEmail,
   });
 
   registerAdminProvidersRoutes(app, {
@@ -441,11 +424,6 @@ async function startServer() {
     verifyBearerIdentity,
     recordAudit,
     resolveAuditActor,
-  });
-
-  registerWebhooksRoutes(app, {
-    resolveAuthenticatedEmail,
-    safeFetchWithRedirectCheck,
   });
 
   registerProjectsRoutes(app, {
