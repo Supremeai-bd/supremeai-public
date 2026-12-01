@@ -1,0 +1,20 @@
+{
+  "agent_name": "supremeai-rule10-server-batch-b",
+  "domain": "architecture",
+  "topic": "Rule 10 Removal of Redundant Legacy Private Express Modules from supremeai-public",
+  "insight": "Removing controlPlaneLiveData.ts, admin/swarmQueue.ts, apiKeys.ts, and webhooks.ts from supremeai-public eliminates 1,620+ lines of duplicated private server code while reducing server.ts to 614 lines and relying cleanly on registerFederationProxy to forward those routes to Supremeai-bd/supremeai.",
+  "pitfalls": [
+    "Verify zero direct imports from src/server/*.test.ts before removing Express route modules so Test Integrity Guard (checkTestTampering) stays green without touching test files",
+    "Keep server.ts strictly below check-server-budget.mjs cap (646 lines)"
+  ],
+  "reusable_pattern": "Audit route registrations in server.ts against registerFederationProxy passthroughs and remove redundant local Express implementations once Supremeai-bd/supremeai Edge Gateway owns the domain",
+  "touched_files": [
+    "server.ts",
+    "src/server/controlPlaneLiveData.ts",
+    "src/server/routes/admin/swarmQueue.ts",
+    "src/server/routes/apiKeys.ts",
+    "src/server/routes/webhooks.ts"
+  ],
+  "source": "Rule 10 Repo Hygiene Batch B on Supremeai-bd/supremeai-public",
+  "confidence": 0.98
+}
