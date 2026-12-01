@@ -3,6 +3,7 @@ import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
 import { WebSocketServer, WebSocket } from 'ws';
 import { parseCookieHeader } from '../shared/serverSecurity';
 import { clampVoicePitch, normalizeBanglaAccent } from '../utils/speechUtils';
+import { dialectVoiceInstructionFor, isBanglaAppLanguage } from '../utils/appLanguage';
 
 export interface WsBridgeContext {
   isProduction: boolean;
@@ -292,7 +293,9 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
       if (sessionPromise) return;
 
       const voiceName = voiceRaw && VALID_LIVE_VOICES.has(voiceRaw) ? voiceRaw : 'Zephyr';
-      const preferredLang = languageRaw === 'bn' ? 'bn' : 'en';
+      // বাংলা মন্তব্য (root-fix): 'bn-raj' জাতীয় ডায়ালেক্ট কোড আগে 'en' পড়ে যেত —
+      // অবতারের লাইভ সেশন তাই ইংরেজি নির্দেশ পেত। এখন শেয়ার্ড হেল্পার।
+      const preferredLang = isBanglaAppLanguage(languageRaw) ? 'bn' : 'en';
       const pitch = clampVoicePitch(
         typeof pitchRaw === 'number' ? pitchRaw : Number.parseFloat(String(pitchRaw ?? '1'))
       );
@@ -311,7 +314,9 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
         preferredLang === 'bn'
           ? `Default spoken language: Bengali (বাংলা). Speak warmly and clearly in natural Bengali unless the user speaks or asks in another language. ${accentStyleDirective} ${pitchDirective} When reading or mixing Bengali (বাংলা) and English terms, pronounce EVERY Bengali word and EVERY English word audibly—never skip, silence, or drop the Bengali portion.`
           : `You are fluent in both English and Bengali (বাংলা). Default to English unless the user speaks or writes in Bengali or Romanized Bengali (Banglish), in which case respond in warm, natural Bengali (বাংলা). ${accentStyleDirective} ${pitchDirective} When speaking or reading mixed English and Bengali (বাংলা), pronounce BOTH English and Bengali portions clearly and audibly—never skip or drop Bengali words.`;
-      const baseInstruction = `You are SupremeAI Live, a real-time conversational voice engineering partner in SupremeAI Studio. Respond naturally, concisely, and clearly in spoken dialogue without markdown formatting symbols.\n\n${langDirective}`;
+      // বাংলা মন্তব্য (root-fix): ডায়ালেক্ট সিলেক্ট থাকলে ভয়েস-ডেলিভারি নির্দেশও যুক্ত —
+      // ছন্দ/গতি/উচ্চারণ রেজিস্ট্রি-চালিত (dialectProfiles.ts), কোনো হার্ডকোড নয়।
+      const baseInstruction = `You are SupremeAI Live, a real-time conversational voice engineering partner in SupremeAI Studio. Respond naturally, concisely, and clearly in spoken dialogue without markdown formatting symbols.\n\n${langDirective}${dialectVoiceInstructionFor(languageRaw)}`;
       const effectiveSystemInstruction = systemInstructionRaw?.trim()
         ? `${baseInstruction}\n\nActive Persona Context:\n${systemInstructionRaw.trim()}`
         : baseInstruction;

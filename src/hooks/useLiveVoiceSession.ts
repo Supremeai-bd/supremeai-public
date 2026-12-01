@@ -28,6 +28,7 @@ import {
 import { logger } from '../utils/logger';
 import { TTS_INTL_VOICES, isIntlTtsLanguage, normalizeTtsLanguage } from '../shared/ttsLanguages';
 import type { AppLanguage } from '../types';
+import { isBanglaAppLanguage } from '../utils/appLanguage';
 
 export type LiveVoiceName = 'Zephyr' | 'Puck' | 'Kore' | 'Charon' | 'Fenrir';
 
@@ -565,7 +566,8 @@ export function useLiveVoiceSession({
         }
         nextStartTimeRef.current = outputCtx.currentTime;
 
-        const isBnLang = languageRef.current === 'bn';
+        // বাংলা মন্তব্য (root-fix): bn-raj/bn-ctg ইত্যাদিও বাংলা — নোটিশ বাংলায় থাকবে।
+        const isBnLang = isBanglaAppLanguage(languageRef.current);
         // Probe microphone non-fatally: if no hardware mic exists ("Requested device not found"),
         // keep the Live Voice Avatar session connected in audio-playback + text-input mode!
         let stream: MediaStream | null = null;
