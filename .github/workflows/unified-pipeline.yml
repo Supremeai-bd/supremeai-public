@@ -188,6 +188,8 @@ jobs:
       - name: Verify Declared CI Parity Twins & Stealth Webhook Contracts
         run: |
           python3 scripts/ci/verify_ci_parity_twins.py --run-tests
+          python3 -m unittest discover -s examples/mcp-client-py -p 'test_*.py'
+          python3 examples/sdk-client-py/client.py --self-test
           python3 examples/webhook-verification/verify.py --self-test
           python3 examples/webhook-verification/ingest_demo.py --dry-run
 
