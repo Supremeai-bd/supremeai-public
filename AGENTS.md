@@ -1,6 +1,6 @@
-<!-- MIRRORED CONSTITUTION — DO NOT EDIT BY HAND -->
-<!-- Source of truth: Supremeai-bd/supremeai (private) · .github/constitution/rules.yml · Generator: scripts/ci/generate_agents_md.py -->
-<!-- Sync: cross-repo patch lane — এই পাবলিক রিপোতে rules.yml/generator/drift-gate সচেতনভাবে নেই; রুল পরিবর্তন শুধু প্রাইভেট রিপোতে (root-fix: মিথ্যা প্রোভেনেন্স-হেডার সংশোধিত) -->
+<!-- GENERATED FILE — DO NOT EDIT BY HAND -->
+<!-- Source of truth: .github/constitution/rules.yml · Generator: scripts/ci/generate_agents_md.py -->
+<!-- CI drift check: unified-pipeline.yml → “AGENTS.md must match the constitution SSOT”. To change rules, edit rules.yml. -->
 
 
 # SupremeAI — AGENTS.md (Universal Operating Constitution & Agent Bootstrap — Unified v3.1)
