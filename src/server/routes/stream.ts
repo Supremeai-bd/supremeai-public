@@ -11,6 +11,7 @@ import {
   resolveMoaFinalOutput,
   shouldRunMoaVerification,
 } from '../../shared/moaVerifier';
+import { resolveBackendOrigin } from '../backendOrigin';
 
 interface ChatRunConfigPayload {
   thinking_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
@@ -110,8 +111,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
   const streamRateLimit = routeRateLimit(120);
   // Same-origin /api/v1/stream/chat proxy & preview SSE handler (supports live upstream token, webhook, or local Gemini streaming)
   app.post('/api/v1/stream/chat', streamRateLimit, async (req: Request, res: Response) => {
-    const remoteGatewayUrl =
-      process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com';
+    const remoteGatewayUrl = resolveBackendOrigin();
     const authHeader = String(req.headers.authorization || '').trim();
     const apiKeyHeader = String(req.headers['x-supremeai-key'] || '').trim();
     const effectiveToken =
