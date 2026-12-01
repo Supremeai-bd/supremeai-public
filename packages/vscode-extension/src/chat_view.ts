@@ -107,6 +107,8 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
       } else if (msg.type === 'clear') {
         this.syncEngine.clearActiveSession();
         this.post({ type: 'cleared' });
+      } else if (msg.type === 'sign_in') {
+        void vscode.commands.executeCommand('supremeai.signIn');
       } else if (
         msg.type === 'secure_get' ||
         msg.type === 'secure_set' ||
@@ -244,6 +246,7 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
       <span id="syncLabel">Synced</span>
     </button>
     <div style="display:flex;gap:4px;">
+      <button id="signInBtn" class="secondary" style="display:none;" title="Sign in to SupremeAI">Sign In</button>
       <button id="langBtn" class="secondary" title="Switch EN / বাংলা">EN</button>
       <button id="optBtn" class="secondary" title="All Unified Options">Options</button>
     </div>
@@ -365,7 +368,12 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
           ? (st.language === 'bn' ? 'লাইভ সিঙ্কড' : 'Live Synced')
           : st.connectionStatus === 'offline'
             ? 'Offline'
-            : (st.language === 'bn' ? 'লোকাল মোড' : 'Guest Mode');
+            : (st.language === 'bn' ? 'গেস্ট মোড' : 'Guest Mode');
+      const elSignInBtn = document.getElementById('signInBtn');
+      if (elSignInBtn) {
+        elSignInBtn.style.display = st.connectionStatus === 'live' ? 'none' : 'inline-block';
+        elSignInBtn.textContent = st.language === 'bn' ? 'সাইন ইন' : 'Sign In';
+      }
 
       elSession.innerHTML = '';
       for (const s of (st.sessions || [])) {
@@ -390,6 +398,9 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
     elOptBtn.addEventListener('click', () => elDrawer.classList.toggle('open'));
     document.getElementById('syncBtn').addEventListener('click', () => {
       vscode.postMessage({ type: 'sync_now' });
+    });
+    document.getElementById('signInBtn')?.addEventListener('click', () => {
+      vscode.postMessage({ type: 'sign_in' });
     });
     elLangBtn.addEventListener('click', () => {
       const next = currentState.language === 'bn' ? 'en' : 'bn';
