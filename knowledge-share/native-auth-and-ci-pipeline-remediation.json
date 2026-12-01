@@ -6,7 +6,7 @@
   "pitfalls": [
     "Forwarding browser/WebView Origin headers inside buildUpstreamForwardHeaders causes server-to-server Cloudflare Worker -> Render FastAPI relays to fail Render CORSMiddleware checks for embedded origins",
     "Allowing Dependabot to bump AGP/Gradle in src-tauri/gen/android ahead of @tauri-apps/cli template expectations breaks tauri android build in CI alongside unaccepted sdkmanager platform licenses",
-    "Running npx wrangler pages deploy without actions/setup-node and an idempotent wrangler pages project create fails when the target Cloudflare Pages redirect project has not been provisioned yet"
+    "Running wrangler pages deploy deploy/admin-redirect from the repository root causes Wrangler 4 to auto-discover ./functions/ in cwd and fail trying to bundle Studio Edge Worker dependencies into a static redirect site; stage deploy/admin-redirect into an isolated temp directory first"
   ],
   "reusable_pattern": "Strip Origin and Referer on server-to-server edge relays, route Tauri v2 Desktop/Android JSON API calls through an allowlisted Rust reqwest IPC proxy returning standard Response objects via nativeOrBrowserFetch, and resolve relative /api paths dynamically in resolveApiUrl and fetchWithTimeout",
   "touched_files": [

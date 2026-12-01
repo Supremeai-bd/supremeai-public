@@ -24,8 +24,8 @@ export interface NativeApiProxyResponse {
 
 // Tauri v2 only exposes the legacy `window.__TAURI__` global when
 // `app.withGlobalTauri` is enabled (it is not, and should not be: it widens the
-// attack surface). `isTauri()` probes the `window.isTauri` flag that the Tauri
-// runtime always injects, so the native branch is actually reachable.
+// attack surface). `isTauri()` probes `window.isTauri`, with a fallback check on
+// `window.__TAURI_INTERNALS__.invoke`.
 export function hasNativeTauriIpc(): boolean {
   if (typeof window === 'undefined') return false;
   if (isTauri()) return true;
