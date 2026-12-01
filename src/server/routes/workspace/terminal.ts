@@ -2,7 +2,7 @@ import type { Express, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import { isProtectedWorkspaceFile } from '../../../shared/serverSecurity';
 import type { PlanTier } from '../../../types';
@@ -394,11 +394,9 @@ export function registerWorkspaceTerminalRoutes(app: Express, ctx: WorkspaceTerm
       return;
     }
 
-    let tmpDir = '';
     const startedAt = Date.now();
     try {
-      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'supremeai-run-'));
-      const writtenPaths: string[] = [];
+      const normalizedFiles: Array<{ path: string; content: string }> = [];
       let totalBytes = 0;
 
       for (const item of inputFiles) {
@@ -413,70 +411,87 @@ export function registerWorkspaceTerminalRoutes(app: Express, ctx: WorkspaceTerm
           res.status(413).json({ error: 'Project payload exceeds 512KB sandbox execution limit.' });
           return;
         }
-        const dest = path.resolve(tmpDir, rawRel);
-        if (dest !== tmpDir && !dest.startsWith(tmpDir + path.sep)) continue;
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, content, 'utf-8');
-        writtenPaths.push(rawRel);
+        normalizedFiles.push({ path: rawRel, content });
       }
 
       const preferredEntry = String(body.entryFile || '')
         .trim()
         .replace(/\\/g, '/')
         .replace(/^\/+/, '');
-      const entryFile =
-        writtenPaths.find((p) => p === preferredEntry) ||
-        writtenPaths.find((p) =>
-          runtime === 'python' ? /\.py$/i.test(p) : /\.(?:m?js|cjs)$/i.test(p),
+      const selected =
+        normalizedFiles.find((f) => f.path === preferredEntry) ||
+        normalizedFiles.find((f) =>
+          runtime === 'python' ? /\.py$/i.test(f.path) : /\.(?:m?js|cjs)$/i.test(f.path),
         ) ||
-        writtenPaths[0];
+        normalizedFiles[0];
 
-      if (!entryFile) {
+      if (!selected) {
         res.status(400).json({ error: 'No valid runnable entry file found in project.' });
         return;
       }
 
+      const entryFile = selected.path;
       const bin = runtime === 'python' ? 'python3' : process.execPath;
+      // বাংলা মন্তব্য: আনট্রাস্টেড HTTP পেলোড কখনোই হোস্ট ফাইলসিস্টেমে লেখা হয় না;
+      // মেমোরি থেকে সরাসরি stdin পাইপের মাধ্যমে সীমিত বাফারে রান করা হয়।
       const execResult = await new Promise<{
         exitCode: number | null;
         stdout: string;
         stderr: string;
       }>((resolve) => {
-        execFile(
-          bin,
-          [entryFile],
-          {
-            cwd: tmpDir,
-            timeout: 5000,
-            maxBuffer: 262144,
-            env: {
-              PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
-              LANG: 'en_US.UTF-8',
-              PYTHONDONTWRITEBYTECODE: '1',
-            },
+        const child = spawn(bin, ['-'], {
+          cwd: os.tmpdir(),
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: {
+            PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
+            LANG: 'en_US.UTF-8',
+            PYTHONDONTWRITEBYTECODE: '1',
           },
-          (error, stdout, stderr) => {
-            if (error) {
-              const code =
-                typeof (error as { code?: unknown }).code === 'number'
-                  ? (error as { code: number }).code
-                  : (error as { killed?: boolean }).killed
-                    ? 124
-                    : 1;
-              resolve({
-                exitCode: code,
-                stdout: String(stdout || ''),
-                stderr: String(stderr || error.message || 'Execution error'),
-              });
-              return;
-            }
-            resolve({
-              exitCode: 0,
-              stdout: String(stdout || ''),
-              stderr: String(stderr || ''),
-            });
-          },
-        );
+        });
+        let stdoutBuf = '';
+        let stderrBuf = '';
+        let timedOut = false;
+        let settled = false;
+        const finish = (result: { exitCode: number | null; stdout: string; stderr: string }) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(result);
+        };
+        const timer = setTimeout(() => {
+          timedOut = true;
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // ignore kill errors
+          }
+        }, 5000);
+        child.stdout.on('data', (chunk: Buffer) => {
+          if (stdoutBuf.length < 262144) {
+            stdoutBuf += chunk.toString('utf8').slice(0, 262144 - stdoutBuf.length);
+          }
+        });
+        child.stderr.on('data', (chunk: Buffer) => {
+          if (stderrBuf.length < 262144) {
+            stderrBuf += chunk.toString('utf8').slice(0, 262144 - stderrBuf.length);
+          }
+        });
+        child.on('error', (error) => {
+          finish({
+            exitCode: 1,
+            stdout: stdoutBuf,
+            stderr: stderrBuf || error.message || 'Execution error',
+          });
+        });
+        child.on('close', (code) => {
+          finish({
+            exitCode: timedOut ? 124 : (code ?? 0),
+            stdout: stdoutBuf,
+            stderr: timedOut && !stderrBuf ? 'Execution timed out after 5000ms.' : stderrBuf,
+          });
+        });
+        child.stdin.on('error', () => {});
+        child.stdin.end(selected.content, 'utf8');
       });
 
       res.json({
@@ -500,14 +515,6 @@ export function registerWorkspaceTerminalRoutes(app: Express, ctx: WorkspaceTerm
         durationMs: Date.now() - startedAt,
         error: msg,
       });
-    } finally {
-      if (tmpDir) {
-        try {
-          fs.rmSync(tmpDir, { recursive: true, force: true });
-        } catch {
-          // ignore cleanup failures
-        }
-      }
     }
   });
 }

@@ -23,11 +23,13 @@ export function createSecureStore(): SecureStore {
         return;
       }
       const m = event.data;
-      if (m && m.type === 'secure_get_result' && typeof m.reqId === 'number') {
-        const resolve = pending.get(m.reqId);
-        if (resolve) {
-          pending.delete(m.reqId);
-          resolve(typeof m.value === 'string' ? m.value : null);
+      if (m && m.type === 'secure_get_result' && typeof m.reqId === 'number' && Number.isSafeInteger(m.reqId)) {
+        for (const [registeredId, callback] of pending.entries()) {
+          if (registeredId === m.reqId) {
+            pending.delete(registeredId);
+            callback(typeof m.value === 'string' ? m.value : null);
+            break;
+          }
         }
       }
     });

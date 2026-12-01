@@ -242,26 +242,41 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
         return;
       }
 
+      const stripEdgeChars = (value: string, chars: string, leading: boolean, trailing: boolean): string => {
+        let start = 0;
+        let end = value.length;
+        if (leading) {
+          while (start < end && chars.includes(value[start])) start++;
+        }
+        if (trailing) {
+          while (end > start && chars.includes(value[end - 1])) end--;
+        }
+        return value.slice(start, end);
+      };
+
       const sanitizeTitle = (raw: string): string => {
         const line =
           raw
+            .slice(0, 400)
             .split(/\r?\n/)
             .map((l) => l.trim())
             .find((l) => l.length > 0) || '';
         let cleaned = line
           .replace(/^(?:title|topic|subject|summary|chat\s*title)\s*[:\-–—]\s*/i, '')
           .replace(/^[#>*\-\d.)\s]+/, '')
-          .replace(/[`*_~"]/g, '')
-          .replace(/^['‘’“”]+|['‘’“”]+$/g, '')
-          .replace(/\s+/g, ' ')
-          .replace(/[.?!:;,\-–—]+$/g, '')
-          .trim();
+          .replace(/[`*_~"]/g, '');
+        cleaned = stripEdgeChars(cleaned, "'‘’“”", true, true)
+          .replace(/\s+/g, ' ');
+        cleaned = stripEdgeChars(cleaned, '.?!:;,-–—', false, true).trim();
         if (cleaned.length > 46) {
           const sliced = cleaned.slice(0, 46);
           const lastSpace = sliced.lastIndexOf(' ');
-          cleaned = (lastSpace >= 24 ? sliced.slice(0, lastSpace) : sliced)
-            .replace(/[.?!:;,\-–—]+$/g, '')
-            .trim();
+          cleaned = stripEdgeChars(
+            lastSpace >= 24 ? sliced.slice(0, lastSpace) : sliced,
+            '.?!:;,-–—',
+            false,
+            true
+          ).trim();
         }
         return cleaned;
       };

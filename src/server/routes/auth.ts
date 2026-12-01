@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import crypto from 'crypto';
+import { routeRateLimit } from '../routeRateLimit';
 import { DEFAULT_BACKEND_ORIGIN } from '../../config/platformEndpoints';
 import { getPlanSpec } from '../../config/plans';
 import type { PlanTier } from '../../types';
@@ -723,18 +724,21 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
     });
   };
 
-  app.post('/api/auth/refresh', handleRefreshRequest);
-  app.post('/api/v1/auth/refresh', handleRefreshRequest);
-  app.post('/api/auth/login', handleLoginRequest);
-  app.post('/api/v1/auth/login', handleLoginRequest);
-  app.post('/api/auth/signup', handleSignupRequest);
-  app.post('/api/v1/auth/register', handleSignupRequest);
-  app.post('/api/v1/auth/guest', handleGuestTokenRequest);
-  app.post('/api/v1/guest/token', handleGuestTokenRequest);
-  app.get('/api/auth/me', handleGetMeRequest);
-  app.get('/api/v1/auth/me', handleGetMeRequest);
+  const authMutationLimiter = routeRateLimit(20);
+  const authSessionLimiter = routeRateLimit(120);
+
+  app.post('/api/auth/refresh', authSessionLimiter, handleRefreshRequest);
+  app.post('/api/v1/auth/refresh', authSessionLimiter, handleRefreshRequest);
+  app.post('/api/auth/login', authMutationLimiter, handleLoginRequest);
+  app.post('/api/v1/auth/login', authMutationLimiter, handleLoginRequest);
+  app.post('/api/auth/signup', authMutationLimiter, handleSignupRequest);
+  app.post('/api/v1/auth/register', authMutationLimiter, handleSignupRequest);
+  app.post('/api/v1/auth/guest', authSessionLimiter, handleGuestTokenRequest);
+  app.post('/api/v1/guest/token', authSessionLimiter, handleGuestTokenRequest);
+  app.get('/api/auth/me', authSessionLimiter, handleGetMeRequest);
+  app.get('/api/v1/auth/me', authSessionLimiter, handleGetMeRequest);
   // বাংলা মন্তব্য: /api/auth/logout ও /api/v1/auth/logout উভয় পাথেই লোকাল ও আপস্ট্রিম সেশন ক্যাশ তাৎক্ষণিক বাতিল করা হচ্ছে
-  app.post(['/api/auth/logout', '/api/v1/auth/logout'], (req: Request, res: Response) => {
+  app.post(['/api/auth/logout', '/api/v1/auth/logout'], authSessionLimiter, (req: Request, res: Response) => {
     const authHeader = String(req.headers.authorization || '').trim();
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const adminHeader = String(req.headers['x-admin-token'] || '').trim();

@@ -45,15 +45,23 @@ export function registerWorkspaceGmailSessionRoutes(
     if (fromEnv) return fromEnv;
     const keyFilePath = path.join(os.tmpdir(), 'supremeai_gmail_session_seal.key');
     try {
-      if (fs.existsSync(keyFilePath)) {
-        const existing = fs.readFileSync(keyFilePath, 'utf8').trim();
-        if (existing.length >= 32) return existing;
-      }
-      const generated = crypto.randomBytes(32).toString('hex');
-      fs.writeFileSync(keyFilePath, generated, { mode: 0o600 });
+      const existing = fs.readFileSync(keyFilePath, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    } catch {
+      // File does not exist yet or is unreadable — create atomically below
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    try {
+      fs.writeFileSync(keyFilePath, generated, { mode: 0o600, flag: 'wx' });
       return generated;
     } catch {
-      return crypto.randomBytes(32).toString('hex');
+      try {
+        const winner = fs.readFileSync(keyFilePath, 'utf8').trim();
+        if (winner.length >= 32) return winner;
+      } catch {
+        // Fallback to ephemeral in-memory secret
+      }
+      return generated;
     }
   };
   const gmailSealingSecret = getGmailSealingSecret();

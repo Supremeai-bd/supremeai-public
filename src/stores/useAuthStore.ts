@@ -401,9 +401,10 @@ export const useAuthStore = create<AuthState>((set, get) => {
       try {
         const res = await authService.verify2FA(payload);
         if (res.verified) {
-          if (res.trustedUntil) {
-            localStorage.setItem(TRUSTED_BROWSER_KEY, String(res.trustedUntil));
-            set({ trustedBrowserUntil: res.trustedUntil });
+          if (res.trustedBrowser || (typeof res.trustedUntil === 'number' && res.trustedUntil > Date.now())) {
+            const localExpiryEpochMs = Date.now() + 7 * 24 * 60 * 60 * 1000;
+            localStorage.setItem(TRUSTED_BROWSER_KEY, String(localExpiryEpochMs));
+            set({ trustedBrowserUntil: res.trustedUntil ?? localExpiryEpochMs });
           }
           localStorage.setItem(ROLE_KEY, 'admin');
           set({

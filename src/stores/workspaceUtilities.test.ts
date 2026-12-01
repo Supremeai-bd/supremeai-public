@@ -1433,7 +1433,13 @@ describe('Multi-Tab Virtual Browser & Git OAuth Helpers', () => {
       const targetUrl = String(input);
       const headers = (init?.headers || {}) as Record<string, string>;
       capturedCalls.push({ url: targetUrl, headers });
-      if (targetUrl.includes('fb.com')) {
+      let parsedTargetHost: string;
+      try {
+        parsedTargetHost = new URL(targetUrl).hostname.toLowerCase();
+      } catch {
+        parsedTargetHost = '';
+      }
+      if (parsedTargetHost === 'fb.com' || parsedTargetHost === 'www.fb.com') {
         return new Response(
           '<html><title>Error</title><body>Sorry, something went wrong.</body></html>',
           {

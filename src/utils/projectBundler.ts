@@ -54,11 +54,11 @@ function escapeHtml(text: string): string {
 }
 
 function escapeStyleClose(css: string): string {
-  return css.replace(/<\/style>/gi, '<\\/style>');
+  return css.replace(/<\/style\b/gi, '<\\/style');
 }
 
 function escapeScriptClose(js: string): string {
-  return js.replace(/<\/script>/gi, '<\\/script>');
+  return js.replace(/<\/script\b/gi, '<\\/script');
 }
 
 /**
@@ -99,7 +99,7 @@ export function bundleMultiFileWebProject(
 
   // Replace local <script src="..."></script> with inline <script>
   html = html.replace(
-    /<script\b[^>]*src\s*=\s*["']([^"']+)["'][^>]*>\s*<\/script>/gi,
+    /<script\b[^>]*src\s*=\s*["']([^"']+)["'][^>]*>\s*<\/script\b[^>]*>/gi,
     (full, src: string) => {
       if (/^https?:|^\/\//i.test(src)) return full;
       const targetKey = resolveRelPath(entry.path, src).toLowerCase();

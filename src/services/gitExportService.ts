@@ -54,15 +54,36 @@ const DEFAULT_GIT_TOKENS: GitTokenSettings = {
   defaultGitlabProject: '',
 };
 
+const sessionGitCredentials: { githubToken: string; gitlabToken: string } = {
+  githubToken: '',
+  gitlabToken: '',
+};
+
 export function loadGitTokens(): GitTokenSettings {
-  if (typeof localStorage === 'undefined') return { ...DEFAULT_GIT_TOKENS };
+  if (typeof localStorage === 'undefined') {
+    return {
+      ...DEFAULT_GIT_TOKENS,
+      githubToken: sessionGitCredentials.githubToken,
+      gitlabToken: sessionGitCredentials.gitlabToken,
+    };
+  }
   try {
     const raw = localStorage.getItem(GIT_TOKENS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_GIT_TOKENS };
+    if (!raw) {
+      return {
+        ...DEFAULT_GIT_TOKENS,
+        githubToken: sessionGitCredentials.githubToken,
+        gitlabToken: sessionGitCredentials.gitlabToken,
+      };
+    }
     const parsed = JSON.parse(raw) as Partial<GitTokenSettings>;
     return {
-      githubToken: typeof parsed.githubToken === 'string' ? parsed.githubToken : '',
-      gitlabToken: typeof parsed.gitlabToken === 'string' ? parsed.gitlabToken : '',
+      githubToken:
+        sessionGitCredentials.githubToken ||
+        (typeof parsed.githubToken === 'string' ? parsed.githubToken : ''),
+      gitlabToken:
+        sessionGitCredentials.gitlabToken ||
+        (typeof parsed.gitlabToken === 'string' ? parsed.gitlabToken : ''),
       gitlabHost:
         typeof parsed.gitlabHost === 'string' && parsed.gitlabHost.trim()
           ? parsed.gitlabHost.trim().replace(/\/$/, '')
@@ -73,7 +94,11 @@ export function loadGitTokens(): GitTokenSettings {
         typeof parsed.defaultGitlabProject === 'string' ? parsed.defaultGitlabProject : '',
     };
   } catch {
-    return { ...DEFAULT_GIT_TOKENS };
+    return {
+      ...DEFAULT_GIT_TOKENS,
+      githubToken: sessionGitCredentials.githubToken,
+      gitlabToken: sessionGitCredentials.gitlabToken,
+    };
   }
 }
 
@@ -87,9 +112,18 @@ export function saveGitTokens(partial: Partial<GitTokenSettings>): GitTokenSetti
         .trim()
         .replace(/\/$/, '') || 'https://gitlab.com',
   };
+  sessionGitCredentials.githubToken = next.githubToken;
+  sessionGitCredentials.gitlabToken = next.gitlabToken;
   if (typeof localStorage !== 'undefined') {
     try {
-      localStorage.setItem(GIT_TOKENS_STORAGE_KEY, JSON.stringify(next));
+      // বাংলা মন্তব্য: OAuth/PAT টোকেন কখনোই localStorage-এ প্লেইনটেক্সটে সংরক্ষণ করা হয় না;
+      // শুধু অ-সংবেদনশীল রিপোজিটরি ডিফল্টগুলো localStorage-এ থাকে।
+      const nonSensitiveDefaults = {
+        gitlabHost: next.gitlabHost,
+        defaultGithubRepo: next.defaultGithubRepo,
+        defaultGitlabProject: next.defaultGitlabProject,
+      };
+      localStorage.setItem(GIT_TOKENS_STORAGE_KEY, JSON.stringify(nonSensitiveDefaults));
     } catch {
       // Ignore storage quota errors
     }
@@ -109,13 +143,22 @@ export function isTrustedOAuthMessageOrigin(origin: string): boolean {
   if (typeof window !== 'undefined' && window.location?.origin === origin) {
     return true;
   }
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1') {
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  }
+  if (parsed.protocol !== 'https:') return false;
   return (
-    origin.endsWith('.run.app') ||
-    origin.endsWith('.pages.dev') ||
-    origin.endsWith('.supremeai.bd') ||
-    origin === 'https://supremeai.bd' ||
-    origin.includes('localhost') ||
-    origin.includes('127.0.0.1')
+    host.endsWith('.run.app') ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.supremeai.bd') ||
+    host === 'supremeai.bd'
   );
 }
 

@@ -2,6 +2,7 @@ import type { Express, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { routeRateLimit } from '../routeRateLimit';
 
 /**
  * Persistent Local Conversations API — `GET/POST /api/v1/conversations*`
@@ -116,24 +117,34 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(6500),
     });
-    if (!res.ok)
-      throw new Error(`Supabase ${method} ${pathAndQuery.split('?')[0]} -> HTTP ${res.status}`);
+    if (!res.ok) {
+      const tableLabel = pathAndQuery.startsWith('conversation_messages')
+        ? 'conversation_messages'
+        : 'conversations';
+      throw new Error(`Supabase ${method} ${tableLabel} -> HTTP ${res.status}`);
+    }
     if (res.status === 204) return null;
     const text = (await res.text()).trim();
     if (!text) return null;
     try {
       return JSON.parse(text);
     } catch (err: unknown) {
+      const safeParseErr = (err instanceof Error ? err.message : String(err)).replace(
+        /[\r\n]/g,
+        ' '
+      );
       console.warn(
         '[conversations:rest] Non-JSON PostgREST response (%s): %s',
-        method,
-        err instanceof Error ? err.message : String(err)
+        method.replace(/[\r\n]/g, ''),
+        safeParseErr
       );
       return null;
     }
   };
 
-  app.get('/api/v1/conversations', async (req: Request, res: Response) => {
+  const conversationsRateLimit = routeRateLimit(180);
+
+  app.get('/api/v1/conversations', conversationsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -177,7 +188,8 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
         return;
       } catch (err) {
         // বাংলা মন্তব্য: Supabase ব্যর্থ হলে লোকাল ফলব্যাকে যাওয়ার আগে ওয়ার্নিং ও হেডার যুক্ত করা হচ্ছে
-        console.warn('[conversations] Supabase GET /conversations failed, falling back to local store:', err);
+        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]/g, ' ');
+        console.warn('[conversations] Supabase GET /conversations failed, falling back to local store:', safeErrMsg);
         res.setHeader('X-SupremeAI-Storage', 'local-fallback');
       }
     }
@@ -195,7 +207,7 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
     res.json({ conversations: list });
   });
 
-  app.post('/api/v1/conversations', async (req: Request, res: Response) => {
+  app.post('/api/v1/conversations', conversationsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -251,7 +263,8 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
         });
         return;
       } catch (err) {
-        console.warn('[conversations] Supabase POST /conversations failed, falling back to local store:', err);
+        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]/g, ' ');
+        console.warn('[conversations] Supabase POST /conversations failed, falling back to local store:', safeErrMsg);
         res.setHeader('X-SupremeAI-Storage', 'local-fallback');
       }
     }
@@ -269,7 +282,7 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
     res.status(201).json(conv);
   });
 
-  app.get('/api/v1/conversations/:id/messages', async (req: Request, res: Response) => {
+  app.get('/api/v1/conversations/:id/messages', conversationsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -298,7 +311,8 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
         res.json({ messages: Array.isArray(msgs) ? msgs : [] });
         return;
       } catch (err) {
-        console.warn('[conversations] Supabase GET /messages failed, falling back to local store:', err);
+        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]/g, ' ');
+        console.warn('[conversations] Supabase GET /messages failed, falling back to local store:', safeErrMsg);
         res.setHeader('X-SupremeAI-Storage', 'local-fallback');
       }
     }
@@ -310,7 +324,7 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
     res.json({ messages: conv.messages || [] });
   });
 
-  app.post('/api/v1/conversations/:id/messages', async (req: Request, res: Response) => {
+  app.post('/api/v1/conversations/:id/messages', conversationsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -361,7 +375,8 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
         });
         return;
       } catch (err) {
-        console.warn('[conversations] Supabase POST /messages failed, falling back to local store:', err);
+        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]/g, ' ');
+        console.warn('[conversations] Supabase POST /messages failed, falling back to local store:', safeErrMsg);
         res.setHeader('X-SupremeAI-Storage', 'local-fallback');
       }
     }
@@ -383,7 +398,7 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
     res.status(201).json(newMsg);
   });
 
-  app.patch('/api/v1/conversations/:id', async (req: Request, res: Response) => {
+  app.patch('/api/v1/conversations/:id', conversationsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -413,7 +428,8 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
         res.json(updated);
         return;
       } catch (err) {
-        console.warn('[conversations] Supabase PATCH /conversations/:id failed, falling back to local store:', err);
+        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]/g, ' ');
+        console.warn('[conversations] Supabase PATCH /conversations/:id failed, falling back to local store:', safeErrMsg);
         res.setHeader('X-SupremeAI-Storage', 'local-fallback');
       }
     }
@@ -430,7 +446,7 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
     res.json(conv);
   });
 
-  app.delete('/api/v1/conversations/:id', async (req: Request, res: Response) => {
+  app.delete('/api/v1/conversations/:id', conversationsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -468,7 +484,8 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
         res.json({ success: true, deleted: true });
         return;
       } catch (err) {
-        console.warn('[conversations] Supabase DELETE /conversations/:id failed, falling back to local store:', err);
+        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]/g, ' ');
+        console.warn('[conversations] Supabase DELETE /conversations/:id failed, falling back to local store:', safeErrMsg);
         res.setHeader('X-SupremeAI-Storage', 'local-fallback');
       }
     }

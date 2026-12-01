@@ -510,15 +510,26 @@ export const WorkspaceBrowserTab: React.FC = () => {
         toast.error(t.wsAutofillTitle, t.wsVaultEmptyDomain);
         return;
       }
-      iframeRef.current?.contentWindow?.postMessage(
-        {
+      // বাংলা মন্তব্য: স্যান্ডবক্সড srcDoc iframe-এ window.postMessage(..., '*')-এ কখনোই ক্রেডেনশিয়াল
+      // পাঠানো হয় না; ডেডিকেটেড MessageChannel পোর্ট হস্তান্তর করে একান্ত চ্যানেলে পাঠানো হয়।
+      if (iframeRef.current?.contentWindow && typeof MessageChannel !== 'undefined') {
+        const autofillChannel = new MessageChannel();
+        iframeRef.current.contentWindow.postMessage(
+          {
+            channel: 'supremeai-browser-host',
+            type: 'autofill-channel-init',
+          },
+          '*',
+          [autofillChannel.port2]
+        );
+        autofillChannel.port1.postMessage({
           channel: 'supremeai-browser-host',
           type: 'autofill-credentials',
           username: creds.username,
           password: creds.password,
-        },
-        '*'
-      );
+        });
+        autofillChannel.port1.close();
+      }
       setAutofillAppliedMsg(`${t.wsAutofillApplied} (${creds.entry.domain})`);
       toast.success(t.wsAutofillTitle, `${creds.entry.label} · ${creds.entry.domain}`);
     } catch (err: unknown) {

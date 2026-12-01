@@ -215,20 +215,14 @@ async function startServer() {
   } = identity;
 
   const resolveAuditActor = (req?: Request, explicitActor?: unknown): string => {
-    if (typeof explicitActor === 'string' && explicitActor.trim()) {
-      return explicitActor.trim();
-    }
-    if (req) {
-      const authHeader = String(req.headers.authorization || '').trim();
-      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-      if (token) {
-        const sessionUserId = activeAuthSessions.get(token);
-        const matchedUser = sessionUserId ? usersDb.find((u) => u.id === sessionUserId) : undefined;
-        if (matchedUser?.email) return matchedUser.email;
-        const verifiedPayload = verifyLocalSessionToken(token);
-        if (verifiedPayload?.email) return verifiedPayload.email;
-      }
-    }
+    const authHeader = String(req?.headers?.authorization || '').trim();
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const verifiedPayload = verifyLocalSessionToken(token);
+    const sessionUserId = token ? activeAuthSessions.get(token) : undefined;
+    const matchedUser = sessionUserId ? usersDb.find((u) => u.id === sessionUserId) : undefined;
+    if (typeof explicitActor === 'string' && explicitActor.trim()) return explicitActor.trim();
+    if (matchedUser?.email) return matchedUser.email;
+    if (verifiedPayload?.email) return verifiedPayload.email;
     return 'system-operator';
   };
 

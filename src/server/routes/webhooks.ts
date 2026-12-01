@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import crypto from 'crypto';
+import { routeRateLimit } from '../routeRateLimit';
 import { isRestrictedProxyTarget, resolveAndCheckProxyTarget } from '../../shared/serverSecurity';
 
 /**
@@ -43,7 +44,9 @@ export function registerWebhooksRoutes(app: Express, ctx: WebhooksContext): void
     failureCount: number;
   }> = [];
 
-  app.get('/api/user/webhooks', async (req: Request, res: Response) => {
+  const webhooksRateLimit = routeRateLimit(120);
+
+  app.get('/api/user/webhooks', webhooksRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -54,7 +57,7 @@ export function registerWebhooksRoutes(app: Express, ctx: WebhooksContext): void
     });
   });
 
-  app.post('/api/user/webhooks', async (req: Request, res: Response) => {
+  app.post('/api/user/webhooks', webhooksRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -97,7 +100,7 @@ export function registerWebhooksRoutes(app: Express, ctx: WebhooksContext): void
     });
   });
 
-  app.delete('/api/user/webhooks/:id', async (req: Request, res: Response) => {
+  app.delete('/api/user/webhooks/:id', webhooksRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
@@ -115,7 +118,7 @@ export function registerWebhooksRoutes(app: Express, ctx: WebhooksContext): void
     });
   });
 
-  app.post('/api/user/webhooks/:id/test', async (req: Request, res: Response) => {
+  app.post('/api/user/webhooks/:id/test', webhooksRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });

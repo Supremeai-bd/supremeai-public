@@ -13,6 +13,12 @@ export interface WorkflowRunSnapshot {
   html_url?: string | null;
 }
 
+const SAFE_GITHUB_SLUG_SEGMENT = /^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,99})$/;
+
+function isSafeGitHubSegment(seg: string): boolean {
+  return Boolean(seg) && SAFE_GITHUB_SLUG_SEGMENT.test(seg) && !seg.includes('..');
+}
+
 /**
  * Extracts GitHub owner/repo slug from HTTPS or SSH GitHub URLs.
  */
@@ -27,11 +33,12 @@ export function parseGitHubRepoSlug(repoUrl: string): ParsedGitHubRepo | null {
   if (sshMatch) {
     const owner = sshMatch[1];
     const repo = sshMatch[2];
+    if (!isSafeGitHubSegment(owner) || !isSafeGitHubSegment(repo)) return null;
     return {
       owner,
       repo,
       slug: `${owner}/${repo}`,
-      normalizedUrl: `https://github.com/${owner}/${repo}`,
+      normalizedUrl: `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
     };
   }
 
@@ -48,12 +55,12 @@ export function parseGitHubRepoSlug(repoUrl: string): ParsedGitHubRepo | null {
     if (segments.length < 2) return null;
     const owner = segments[0];
     const repo = segments[1].replace(/\.git$/i, '');
-    if (!owner || !repo) return null;
+    if (!isSafeGitHubSegment(owner) || !isSafeGitHubSegment(repo)) return null;
     return {
       owner,
       repo,
       slug: `${owner}/${repo}`,
-      normalizedUrl: `https://github.com/${owner}/${repo}`,
+      normalizedUrl: `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
     };
   } catch {
     return null;
