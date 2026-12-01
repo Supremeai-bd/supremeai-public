@@ -1,0 +1,16 @@
+{
+  "agent_name": "supremeai-rule10-control-plane",
+  "domain": "architecture",
+  "topic": "Rule 10 Thin Control Plane Router Delegation to Private Edge Gateway",
+  "insight": "Slimming src/server/controlPlaneRouter.ts to only local Step-Up 2FA/Passkey verification, GDPR wipe safety gating, and SSRF-safe health probing removes 2,100+ lines of private database orchestration from supremeai-public while preserving registerFederationProxy passthrough to Supremeai-bd/supremeai.",
+  "pitfalls": [
+    "Always retain routeRateLimit(120, { scope: 'area' }) on Express routers so CodeQL js/missing-rate-limiting stays at zero warnings",
+    "Call next() on non-probe topology actions so registerFederationProxy forwards execution to the private backend gateway"
+  ],
+  "reusable_pattern": "Keep public Express routers limited to HMAC/TOTP Step-Up gating and SSRF-guarded canonical health probes while delegating domain queries to supremeai-core-edge",
+  "touched_files": [
+    "src/server/controlPlaneRouter.ts"
+  ],
+  "source": "Rule 10 Repo Hygiene Batch A on Supremeai-bd/supremeai-public",
+  "confidence": 0.98
+}
