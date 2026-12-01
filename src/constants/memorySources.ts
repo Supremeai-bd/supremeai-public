@@ -187,6 +187,27 @@ export const MEMORY_SOURCES: MemorySource[] = [
     tone: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300',
     importable: false,
   },
+  {
+    id: 'inbox',
+    label: 'Universal Inbox',
+    icon: '📬',
+    tone: 'bg-sky-500/10 text-sky-700 dark:text-sky-300',
+    importable: false,
+  },
+  {
+    id: 'browser',
+    label: 'Virtual Browser',
+    icon: '🌐',
+    tone: 'bg-teal-500/10 text-teal-700 dark:text-teal-300',
+    importable: false,
+  },
+  {
+    id: 'mobile-share',
+    label: 'Device Share Bridge',
+    icon: '📲',
+    tone: 'bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300',
+    importable: false,
+  },
 ];
 
 const BY_ID = new Map(MEMORY_SOURCES.map((s) => [s.id, s]));
