@@ -34,7 +34,7 @@ class MainActivity : TauriActivity() {
       isAppearanceLightNavigationBars = false
     }
 
-    val contentView: View = win.decorView.findViewById(android.R.id.content) ?: win.decorView
+    val contentView: View = win.decorView.findViewById<View>(android.R.id.content) ?: win.decorView
     ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, windowInsets ->
       val insets = windowInsets.getInsets(
         WindowInsetsCompat.Type.systemBars() or
