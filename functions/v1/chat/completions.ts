@@ -28,25 +28,28 @@ export async function onRequest(
   context: PagesContext,
   fetchImpl: typeof fetch = fetch
 ): Promise<Response> {
-  const { request, env = {} } = context;
-  const methodResponse = guardEdgePostMethod(request, env);
-  if (methodResponse) return methodResponse;
+  const methodErr = guardEdgePostMethod(context.request, context.env);
+  if (methodErr) return methodErr;
 
-  const body: unknown = await request.json().catch(() => null);
-  if (!isRecord(body) || !Array.isArray(body.messages) || body.messages.length === 0) {
+  const env = context.env || {};
+  const payload = await context.request.json().catch(() => null);
+  const rawList = isRecord(payload) && Array.isArray(payload.messages) ? payload.messages : null;
+  if (!rawList || rawList.length === 0) {
     return jsonEdgeResponse(
       { error: { message: 'messages array is required.', type: 'invalid_request_error' } },
       400,
-      request,
+      context.request,
       undefined,
       env
     );
   }
 
+  const request = context.request;
+  const body = payload as Record<string, unknown>;
   const upstreamOrigin = resolveEdgeGatewayOrigin(env) || resolveUpstreamOrigin(env);
   const authHeaders = await mintOrExtractAuthHeaders(request, upstreamOrigin, env);
   const model = (typeof body.model === 'string' && body.model.trim()) || 'supreme-spark';
-  const messages = (body.messages as CompletionMessage[]).map((m) => ({
+  const messages = (rawList as CompletionMessage[]).map((m) => ({
     role: typeof m?.role === 'string' && m.role ? m.role : 'user',
     content:
       typeof m?.content === 'string' || Array.isArray(m?.content)
