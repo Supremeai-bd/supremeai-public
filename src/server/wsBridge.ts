@@ -83,8 +83,13 @@ export function isAllowedWsOrigin(
 }
 
 export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext): void {
-  const liveWss = new WebSocketServer({ noServer: true });
-  const broadcasterWss = new WebSocketServer({ noServer: true });
+  const wsServerOptions = {
+    noServer: true,
+    handleProtocols: (protocols: Set<string>): string | false =>
+      protocols.has('supremeai-v1') ? 'supremeai-v1' : false,
+  };
+  const liveWss = new WebSocketServer(wsServerOptions);
+  const broadcasterWss = new WebSocketServer(wsServerOptions);
   const VALID_LIVE_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
 
   const MAX_CONCURRENT_LIVE_WS = 50;
@@ -93,11 +98,18 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
   const liveWsRateBuckets = new Map<string, number[]>();
   const broadcasterClientMeta = new WeakMap<WebSocket, { email: string; isAdmin: boolean }>();
 
-  const extractWsToken = (request: http.IncomingMessage, reqUrl: URL): string => {
-    const queryToken = String(reqUrl.searchParams.get('token') || '').trim();
-    if (queryToken) return queryToken;
+  const extractWsToken = (request: http.IncomingMessage): string => {
     const authHeader = String(request.headers.authorization || '').trim();
     if (authHeader.startsWith('Bearer ')) return authHeader.slice(7).trim();
+    const rawProto = request.headers['sec-websocket-protocol'];
+    const protoList = (Array.isArray(rawProto) ? rawProto.join(',') : String(rawProto || ''))
+      .split(',')
+      .map((item) => item.trim());
+    for (const proto of protoList) {
+      if (proto.startsWith('bearer.') && proto.length > 7) {
+        return proto.slice(7).trim();
+      }
+    }
     const cookies = parseCookieHeader(request.headers.cookie);
     return (cookies['supremeai_admin_session'] || '').trim();
   };
@@ -105,7 +117,7 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
   server.on('upgrade', async (request, socket, head) => {
     try {
       const reqUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
-      const wsToken = extractWsToken(request, reqUrl);
+      const wsToken = extractWsToken(request);
       const clientIp = resolveWsClientIp(request, ctx);
       const forwardedHost = Array.isArray(request.headers['x-forwarded-host'])
         ? request.headers['x-forwarded-host'][0]

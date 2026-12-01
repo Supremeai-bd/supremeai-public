@@ -49,6 +49,10 @@ describe('createApiApp â€” route registry', () => {
       '/api/share/generate',
       '/api/telemetry/client-error',
       '/api/user/mcp-sync',
+      '/api/user/mcp-sync/clients',
+      '/api/user/mcp-sync/clients/:id',
+      '/api/user/mcp-sync/policy',
+      '/api/user/mcp-sync/slug',
       ]);
   });
 

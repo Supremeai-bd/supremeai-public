@@ -1,10 +1,63 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { defineConfig, type PluginOption } from 'vite';
 
 const require = createRequire(import.meta.url);
+
+function resolveBuildCommitSha(): string {
+  const fromEnv = (
+    process.env.CF_PAGES_COMMIT_SHA ||
+    process.env.GITHUB_SHA ||
+    process.env.VITE_GIT_COMMIT_SHA ||
+    ''
+  ).trim();
+  if (fromEnv) return fromEnv.slice(0, 12);
+  try {
+    return execSync('git rev-parse --short=12 HEAD', {
+      cwd: import.meta.dirname,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString('utf8')
+      .trim();
+  } catch {
+    return 'unknown';
+  }
+}
+
+function createVersionProvenancePlugin(): PluginOption {
+  return {
+    name: 'supremeai-version-provenance',
+    generateBundle() {
+      let baseManifest: Record<string, unknown> = {
+        version: '2.5.0',
+        tag: 'latest',
+        releaseTag: 'v2.5.0',
+        repo: 'Supremeai-bd/supremeai-public',
+      };
+      try {
+        baseManifest = JSON.parse(
+          readFileSync(path.resolve(import.meta.dirname, 'version.json'), 'utf8')
+        ) as Record<string, unknown>;
+      } catch {
+        // Keep defaults
+      }
+      const enriched = {
+        ...baseManifest,
+        commit: resolveBuildCommitSha(),
+        builtAt: new Date().toISOString(),
+      };
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: `${JSON.stringify(enriched, null, 2)}\n`,
+      });
+    },
+  };
+}
 
 // বাংলা মন্তব্য: vite-plugin-pwa প্যাকেজটি node_modules-এ থাকলে লোড হবে, না থাকলে নিরাপদ noop প্লাগইন ব্যবহৃত হবে।
 function loadVitePwaPlugin(): ((options: Record<string, unknown>) => PluginOption) | null {
@@ -27,6 +80,7 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      createVersionProvenancePlugin(),
       ...(VitePWA
         ? [
             VitePWA({
@@ -46,6 +100,7 @@ export default defineConfig(() => {
                 share_target: {
                   action: '/',
                   method: 'GET',
+                  enctype: 'application/x-www-form-urlencoded',
                   params: {
                     title: 'shared_title',
                     text: 'shared_text',
@@ -76,7 +131,7 @@ export default defineConfig(() => {
               workbox: {
                 globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
                 maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-                navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
+                navigateFallbackDenylist: [/^\/api\//, /^\/v1\//, /^\/ws/, /^\/version\.json$/],
                 runtimeCaching: [
                   {
                     urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

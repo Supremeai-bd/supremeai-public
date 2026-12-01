@@ -1,0 +1,30 @@
+{
+  "agent_name": "supremeai-audit-remediation",
+  "domain": "platform-security-and-sync",
+  "topic": "Realtime Sync 404/Loop Fix, version.json Provenance, URL Token Scrubbing, Gmail/MCP-Sync Routes, Cargo TOML Section Parser & CI Concurrency",
+  "insight": "Cross-tab BroadcastChannel envelopes sharing localStorage deviceId are dropped unless deduplicated by per-tab tabId, Edge SSE snapshot streams must emit retry: 15000 and enforce >=15s reconnect backoff when closing immediately, and Cloudflare Pages _routes.json must exclude /version.json while including /v1/*.",
+  "pitfalls": [
+    "Appending DEFAULT_GATEWAY_URL (Python API) to getSyncBaseCandidates() or calling upstreamOrigin/api/v1/sync/* without SUPREMEAI_SYNC_HUB_URL triggers repeated 404 logs on Render",
+    "Checking GMAIL_SESSION_SECRET before checking cookie presence on GET /api/workspace/gmail-session turns normal unauthenticated probes into 503 alerts",
+    "Setting unconditional job-level cancel-in-progress: true cancels main push and release jobs when workflow_dispatch runs concurrently"
+  ],
+  "reusable_pattern": "Authenticate SSE and WebSocket upgrades exclusively via headers or Sec-WebSocket-Protocol (never ?token=), parse Cargo.toml strictly by [package] section, and scope job-level cancel-in-progress to pull_request events only",
+  "touched_files": [
+    "scripts/sync-versions.mjs",
+    "public/version.json",
+    "public/_routes.json",
+    "public/manifest.json",
+    "vite.config.ts",
+    "functions/api/v1/sync/stream.ts",
+    "functions/api/v1/sync/state.ts",
+    "src/sync/realtimeSync.ts",
+    "src/server/wsBridge.ts",
+    "src/hooks/useLiveVoiceSession.ts",
+    "functions/api/workspace/gmail-session.ts",
+    "src/api/routes/mcpMemory.ts",
+    ".github/workflows/unified-pipeline.yml",
+    "src/utils/__tests__/auditIssuesBatch1.test.ts"
+  ],
+  "source": "Issues #287, #288, #289, #290, #292, #293, #294, #298",
+  "confidence": 0.99
+}
