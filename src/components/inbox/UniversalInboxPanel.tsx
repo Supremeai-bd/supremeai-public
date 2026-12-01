@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Bot,
+  Brain,
   Check,
   Copy,
   ExternalLink,
@@ -31,6 +32,15 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { DEFAULT_GATEWAY_URL } from '../../bridge/desktopBridge';
+import {
+  SAVED_MEMORIES_UPDATED_EVENT,
+  buildSavedMemoriesPrompt,
+  getCachedSavedMemories,
+  userMemoryService,
+  type SavedMemory,
+} from '../../services/userMemoryService';
+import { extractMemoriesFromInboxMessage } from '../../utils/inboxMemoryExtractor';
+import { toast } from '../../stores/useToastStore';
 import {
   clearExpiredGmailSession,
   connectGmailWithGooglePopup,
@@ -184,6 +194,15 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
   const [isSendingBridgeReply, setIsSendingBridgeReply] = useState(false);
   const [bridgeReplySent, setBridgeReplySent] = useState(false);
   const [copiedReply, setCopiedReply] = useState(false);
+  const [savedMemories, setSavedMemories] = useState<SavedMemory[]>(() => getCachedSavedMemories());
+  const [isSavingMemory, setIsSavingMemory] = useState(false);
+  const [memorySavedCount, setMemorySavedCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    const syncSaved = () => setSavedMemories(getCachedSavedMemories());
+    window.addEventListener(SAVED_MEMORIES_UPDATED_EVENT, syncSaved);
+    return () => window.removeEventListener(SAVED_MEMORIES_UPDATED_EVENT, syncSaved);
+  }, []);
 
   const loadAllChannelMessages = useCallback(async (query = '') => {
     const channels = listRegisteredChannels();
@@ -360,6 +379,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
   useEffect(() => {
     setReplyDraft('');
     setBridgeReplySent(false);
+    setMemorySavedCount(null);
     if (!selectedExternalItem) {
       setSelectedDetail(null);
       return;
@@ -421,7 +441,8 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
         localStorage.getItem('supremeai_token') ||
         '';
       const bodyText = selectedDetail?.body || selectedExternalItem.snippet;
-      let memoryContext = '';
+      const confirmedMemoriesBlock = buildSavedMemoriesPrompt(savedMemories);
+      let memoryContext = confirmedMemoriesBlock ? `\n${confirmedMemoriesBlock}` : '';
       try {
         const memRes = await fetch(`${getGatewayBase()}/api/v1/knowledge/search`, {
           method: 'POST',
@@ -441,7 +462,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
             .filter(Boolean)
             .slice(0, 3);
           if (snippets.length > 0) {
-            memoryContext = `\n\nRelevant Memories:\n${snippets.map((s, i) => `[${i + 1}] ${s}`).join('\n')}`;
+            memoryContext += `\n\nRelevant Knowledge:\n${snippets.map((s, i) => `[${i + 1}] ${s}`).join('\n')}`;
           }
         }
       } catch {
@@ -486,6 +507,45 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
       setErrorMsg(err instanceof Error ? err.message : 'Could not generate AI reply draft.');
     } finally {
       setIsDraftingAi(false);
+    }
+  };
+
+  const extractedInboxMemories = useMemo(() => {
+    if (!selectedExternalItem) return [];
+    const bodyText = selectedDetail?.body || selectedExternalItem.snippet || '';
+    return extractMemoriesFromInboxMessage({
+      channel: CHANNEL_META[selectedExternalItem.channel].label,
+      sender: selectedExternalItem.sender,
+      subject: selectedExternalItem.subject,
+      body: bodyText,
+      messageId: selectedExternalItem.id,
+      existingMemories: savedMemories,
+    });
+  }, [selectedExternalItem, selectedDetail, savedMemories]);
+
+  const handleSaveInboxMemories = async (status: 'confirmed' | 'candidate' = 'confirmed') => {
+    if (!extractedInboxMemories.length) return;
+    setIsSavingMemory(true);
+    try {
+      const res = await userMemoryService.saveStructuredItems(
+        'inbox',
+        extractedInboxMemories.map((m) => ({
+          content: m.content,
+          kind: m.kind,
+          sourceRef: m.sourceRef,
+          status,
+        }))
+      );
+      setMemorySavedCount(res.added);
+      toast.success(
+        status === 'confirmed' ? 'Saved to AI Memory' : 'Queued for AI Memory Review',
+        `${res.added} insight(s) captured from Universal Inbox`
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not save to AI Memory.';
+      setErrorMsg(msg);
+    } finally {
+      setIsSavingMemory(false);
     }
   };
 
@@ -909,23 +969,66 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
             </div>
           ) : selectedExternalItem ? (
             <div className="flex-1 flex flex-col h-full min-h-0" data-testid="inbox-external-detail">
-              <div className="p-4 border-b border-slate-200/80 dark:border-slate-800/80">
-                <div className="flex items-center gap-2 mb-1">
-                  <span
-                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
-                      CHANNEL_META[selectedExternalItem.channel].badgeClass
-                    }`}
-                  >
-                    {CHANNEL_META[selectedExternalItem.channel].label}
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    {selectedExternalItem.timestamp}
-                  </span>
+              <div className="p-4 border-b border-slate-200/80 dark:border-slate-800/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                        CHANNEL_META[selectedExternalItem.channel].badgeClass
+                      }`}
+                    >
+                      {CHANNEL_META[selectedExternalItem.channel].label}
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      {selectedExternalItem.timestamp}
+                    </span>
+                  </div>
+                  {extractedInboxMemories.length > 0 && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="inbox-save-memory-btn"
+                        disabled={isSavingMemory}
+                        onClick={() => void handleSaveInboxMemories('confirmed')}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-violet-500/10 text-violet-600 dark:text-violet-300 border border-violet-500/25 hover:bg-violet-500/20 cursor-pointer disabled:opacity-50"
+                      >
+                        <Brain className="w-3.5 h-3.5" />
+                        <span>
+                          {isSavingMemory
+                            ? 'Saving…'
+                            : memorySavedCount !== null
+                              ? `Saved (${memorySavedCount})`
+                              : `Save to AI Memory (${extractedInboxMemories.length})`}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {selectedExternalItem.subject}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">From: {selectedExternalItem.sender}</p>
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {selectedExternalItem.subject}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">From: {selectedExternalItem.sender}</p>
+                </div>
+                {extractedInboxMemories.length > 0 && (
+                  <div
+                    data-testid="inbox-memory-candidates"
+                    className="flex flex-wrap items-center gap-1.5 pt-0.5"
+                  >
+                    {extractedInboxMemories.map((cand, idx) => (
+                      <span
+                        key={`${cand.kind}-${idx}`}
+                        title={cand.content}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70 max-w-[260px] truncate"
+                      >
+                        <span className="font-mono uppercase text-[9px] text-violet-500 font-bold">
+                          {cand.kind}
+                        </span>
+                        <span className="truncate">{cand.content}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="flex-1 p-5 overflow-y-auto text-xs leading-relaxed text-slate-800 dark:text-slate-200">

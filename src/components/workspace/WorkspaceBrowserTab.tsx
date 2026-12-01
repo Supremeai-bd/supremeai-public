@@ -19,6 +19,7 @@ import {
   Download,
   Upload,
   Cookie,
+  Brain,
   Eye,
   EyeOff,
   Monitor,
@@ -26,6 +27,8 @@ import {
 } from 'lucide-react';
 import { normalizeProxyInputUrl, useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import { toast } from '../../stores/useToastStore';
+import { getCachedSavedMemories, userMemoryService } from '../../services/userMemoryService';
+import { extractMemoriesFromBrowserPage } from '../../utils/inboxMemoryExtractor';
 import {
   BrowserVaultEntry,
   deleteVaultEntry,
@@ -196,6 +199,38 @@ export const WorkspaceBrowserTab: React.FC = () => {
   const [credPassword, setCredPassword] = useState('');
   const [vaultBusy, setVaultBusy] = useState(false);
   const [vaultStatusMsg, setVaultStatusMsg] = useState<string | null>(null);
+  const [savingBrowserMemory, setSavingBrowserMemory] = useState(false);
+
+  const handleSavePageToMemory = async () => {
+    if (!browserUrl || savingBrowserMemory) return;
+    setSavingBrowserMemory(true);
+    try {
+      const chunks = extractMemoriesFromBrowserPage({
+        url: browserUrl,
+        title: browserTitle,
+        textPreview: browserTextPreview,
+        existingMemories: getCachedSavedMemories(),
+      });
+      if (!chunks.length) {
+        toast.info('AI Memory', 'This page is already saved in AI Memory.');
+        return;
+      }
+      const res = await userMemoryService.saveStructuredItems(
+        'browser',
+        chunks.map((c) => ({
+          content: c.content,
+          kind: c.kind,
+          sourceRef: c.sourceRef,
+          status: 'confirmed',
+        }))
+      );
+      toast.success('Saved to AI Memory', `${res.added} research note(s) captured from page`);
+    } catch (err: unknown) {
+      toast.error('AI Memory', err instanceof Error ? err.message : 'Could not save page memory.');
+    } finally {
+      setSavingBrowserMemory(false);
+    }
+  };
 
   // Chrome-style automatic Save Password prompt + In-Page Autofill state
   const [loginFormDetected, setLoginFormDetected] = useState(false);
@@ -741,6 +776,23 @@ export const WorkspaceBrowserTab: React.FC = () => {
               </button>
             </div>
           </form>
+
+          {/* 1-Click Save Research Note to AI Memory */}
+          {browserUrl && browserStatus === 'loaded' && (
+            <button
+              type="button"
+              data-testid="browser-save-memory-btn"
+              onClick={() => void handleSavePageToMemory()}
+              disabled={savingBrowserMemory}
+              title="Save page takeaways to AI Memory"
+              className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 bg-violet-500/10 border-violet-500/35 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20"
+            >
+              <Brain className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">
+                {savingBrowserMemory ? 'Saving…' : 'Memory'}
+              </span>
+            </button>
+          )}
 
           {/* 1-Click Chrome-style Save Cookies (for proxy-rendered sites) */}
           {!isGoogleStrictAuth && (

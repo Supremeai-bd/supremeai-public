@@ -26,6 +26,18 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- বাংলা মন্তব্য: কোনো ঝুঁকিপূর্ণ পারমিশন ছাড়াই (Play-Protect-safe) যেকোনো AI অ্যাপ বা মেসেঞ্জার থেকে
+                 Share Sheet ও Text Selection মেনুর মাধ্যমে সরাসরি SupremeAI Chat ও AI Memory-তে টেক্সট আনার ব্রিজ -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <provider

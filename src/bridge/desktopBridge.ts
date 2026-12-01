@@ -99,13 +99,30 @@ export interface LocalBrowserFetchResult {
   finalUrl: string;
   contentType: string;
   body: string;
+  capturedCookieHeader?: string;
 }
 
-/** বাংলা মন্তব্য: ডেস্কটপ/অ্যান্ড্রয়েড Tauri রিলে দিয়ে লোকাল ডিভাইস IP-তে URL ফেচ করে */
-export async function localBrowserFetch(url: string): Promise<LocalBrowserFetchResult | null> {
+export interface LocalBrowserFetchOptions {
+  method?: string;
+  cookie?: string;
+  contentType?: string;
+  body?: string;
+}
+
+/** বাংলা মন্তব্য: ডেস্কটপ/অ্যান্ড্রয়েড Tauri রিলে দিয়ে লোকাল ডিভাইস IP-তে URL ফেচ করে (ভল্ট কুকি ও ফর্ম সাবমিটসহ) */
+export async function localBrowserFetch(
+  url: string,
+  options?: LocalBrowserFetchOptions
+): Promise<LocalBrowserFetchResult | null> {
   if (!isDesktopTauri()) return null;
   try {
-    return await invoke<LocalBrowserFetchResult>('local_browser_fetch', { url });
+    return await invoke<LocalBrowserFetchResult>('local_browser_fetch', {
+      url,
+      ...(options?.method ? { method: options.method } : {}),
+      ...(options?.cookie ? { cookie: options.cookie } : {}),
+      ...(options?.contentType ? { contentType: options.contentType } : {}),
+      ...(options?.body !== undefined ? { body: options.body } : {}),
+    });
   } catch (err) {
     console.warn('[desktopBridge] localBrowserFetch failed:', err);
     return null;

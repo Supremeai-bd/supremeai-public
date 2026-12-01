@@ -1,0 +1,30 @@
+{
+  "agent_name": "supremeai-relay-memory",
+  "domain": "architecture",
+  "topic": "Home-IP Native Browser Relay, Universal Inbox to AI Memory Pipeline, and Play-Protect-Safe Mobile Share Bridge",
+  "insight": "Combining Tauri's native Rust HTTP relay (with cookie/POST forwarding and HTML DOM shim processing), bilingual Inbox/Browser memory extraction into userMemoryService, and zero-permission Android ACTION_SEND / ACTION_PROCESS_TEXT + PWA share_target intents unlocks cross-app AI & social context ingestion without triggering Google Play Protect Enhanced Fraud Protection.",
+  "pitfalls": [
+    "Returning raw HTML from Tauri local_browser_fetch without running processProxiedHtml loses <base href>, page title, extracted links, textPreview, and iframe link/form shims",
+    "Adding BIND_NOTIFICATION_LISTENER_SERVICE or AccessibilityService to the main sideloaded APK causes Google Play Protect to hard-block installation; standard ACTION_SEND and ACTION_PROCESS_TEXT intent-filters require zero permissions",
+    "Detecting external AI sources from URLs must inspect new URL(raw).hostname rather than substring .includes() to avoid incomplete URL sanitization vulnerabilities"
+  ],
+  "reusable_pattern": "Route Tauri GET/POST browser traffic with vault cookies through local_browser_fetch + processProxiedHtml, extract structured contact/task/decision/doc_chunk memories into userMemoryService, and ingest mobile app context via ACTION_SEND / ACTION_PROCESS_TEXT CustomEvents",
+  "touched_files": [
+    "src-tauri/src/lib.rs",
+    "src-tauri/gen/android/app/src/main/AndroidManifest.xml",
+    "src-tauri/gen/android/app/src/main/java/com/supremeai/desktop/MainActivity.kt",
+    "src/bridge/desktopBridge.ts",
+    "src/stores/useWorkspaceStore.ts",
+    "src/utils/inboxMemoryExtractor.ts",
+    "src/services/userMemoryService.ts",
+    "src/constants/memorySources.ts",
+    "src/components/inbox/UniversalInboxPanel.tsx",
+    "src/components/workspace/WorkspaceBrowserTab.tsx",
+    "src/components/user/AiMemoryView.tsx",
+    "src/components/common/ExternalShareBridgeModal.tsx",
+    "src/components/app/AppGlobalModals.tsx",
+    "vite.config.ts"
+  ],
+  "source": "Relay Phase 2 & Phase 3 implementation on Supremeai-bd/supremeai-public",
+  "confidence": 0.96
+}

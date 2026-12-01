@@ -36,6 +36,10 @@ import {
   getCachedSavedMemories,
   userMemoryService,
 } from '../../services/userMemoryService';
+import { isDesktopTauri, localBrowserFetch } from '../../bridge/desktopBridge';
+import { resolveDomainSessionCookieHeader } from '../../services/browserVaultService';
+import { stripHtmlTags } from '../../shared/browserProxyHtml';
+import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import {
   clearUserMemory,
   forgetUserMemoryTopic,
@@ -624,7 +628,59 @@ export const AiMemoryView: React.FC<AiMemoryViewProps> = ({ isGuest = false }) =
                 <Lightbulb className="w-4 h-4 text-amber-500" />
                 {L(`${sourceInfo.label} থেকে কীভাবে`, `How to get it from ${sourceInfo.label}`)}
               </span>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
+                {sourceInfo.memoryPageUrl && (
+                  <button
+                    type="button"
+                    data-testid="memory-fetch-device-session"
+                    onClick={async () => {
+                      const targetUrl = sourceInfo.memoryPageUrl;
+                      if (!targetUrl) return;
+                      if (isDesktopTauri()) {
+                        try {
+                          const cookie = await resolveDomainSessionCookieHeader(targetUrl, null);
+                          const res = await localBrowserFetch(
+                            targetUrl,
+                            cookie ? { cookie } : undefined
+                          );
+                          if (res && res.body) {
+                            const extractedText = stripHtmlTags(res.body, '\n')
+                              .split(/\r?\n/)
+                              .map((l) => l.trim())
+                              .filter((l) => l.length >= 12 && l.length <= 360)
+                              .slice(0, 40)
+                              .join('\n');
+                            if (extractedText) {
+                              setPasted(extractedText);
+                              setExcluded(new Set());
+                              toast.success(
+                                L('ডিভাইস সেশন থেকে লোড হয়েছে', 'Loaded via device session'),
+                                sourceInfo.label
+                              );
+                              return;
+                            }
+                          }
+                        } catch {
+                          // Fall back to Virtual Browser navigation below
+                        }
+                      }
+                      const ws = useWorkspaceStore.getState();
+                      ws.setActiveDockTab('browser');
+                      ws.setDockOpen(true);
+                      void ws.navigateBrowser(targetUrl);
+                      toast.info(
+                        L('ভার্চুয়াল ব্রাউজারে খোলা হয়েছে', 'Opened in Virtual Browser'),
+                        sourceInfo.label
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-700 dark:text-cyan-300 hover:underline cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    {isDesktopTauri()
+                      ? L('ডিভাইস সেশন থেকে আনুন', 'Pull via device session')
+                      : L('ভার্চুয়াল ব্রাউজারে খুলুন', 'Open in Virtual Browser')}
+                  </button>
+                )}
                 {sourceInfo.memoryPageUrl && (
                   <a
                     href={sourceInfo.memoryPageUrl}

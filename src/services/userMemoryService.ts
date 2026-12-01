@@ -97,6 +97,36 @@ export const userMemoryService = {
     }
     return null;
   },
+  async saveStructuredItems(
+    source: string,
+    items: Array<{
+      content: string;
+      kind?: MemoryKind;
+      sourceRef?: string | null;
+      status?: 'candidate' | 'confirmed';
+    }>
+  ): Promise<{ added: number; skipped: number; memories: SavedMemory[] }> {
+    const cleaned = items
+      .map((item) => ({
+        content: String(item.content || '').trim().slice(0, 500),
+        kind: item.kind || 'fact',
+        ...(item.sourceRef ? { sourceRef: item.sourceRef } : {}),
+        ...(item.status ? { status: item.status } : {}),
+      }))
+      .filter((item) => item.content.length >= 3);
+    if (!cleaned.length) return { added: 0, skipped: 0, memories: [] };
+    const res = await apiClient.post<{ added?: number; skipped?: number; memories?: unknown }>(
+      '/api/user/memories',
+      { source, items: cleaned }
+    );
+    const added = listOf(res);
+    if (added.length) setCache([...added, ...cache]);
+    return {
+      added: Number(res?.added) || added.length,
+      skipped: Number(res?.skipped) || 0,
+      memories: added,
+    };
+  },
 };
 
 /**

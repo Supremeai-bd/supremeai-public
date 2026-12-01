@@ -1,6 +1,15 @@
 import { create } from 'zustand';
 import { resolveApiUrl } from '../config/env';
-import { isDesktopTauri, localBrowserFetch } from '../bridge/desktopBridge';
+import {
+  isDesktopTauri,
+  localBrowserFetch,
+  type LocalBrowserFetchResult,
+} from '../bridge/desktopBridge';
+import {
+  buildJsonViewerHtml,
+  buildTextViewerHtml,
+  processProxiedHtml,
+} from '../shared/browserProxyHtml';
 import { toast } from './useToastStore';
 import { resolveDomainSessionCookieHeader } from '../services/browserVaultService';
 import {
@@ -485,6 +494,72 @@ const hydratedBrowserState = loadPersistedWorkspaceBrowserState();
 const initialBrowserTab =
   hydratedBrowserState.browserTabs.find((t) => t.id === hydratedBrowserState.activeBrowserTabId) ||
   hydratedBrowserState.browserTabs[0];
+
+function formatNativeBrowserRelayPayload(
+  nativeRes: LocalBrowserFetchResult,
+  fallbackUrl: string
+): Record<string, unknown> {
+  const finalUrl = nativeRes.finalUrl || fallbackUrl;
+  let fallbackHost = finalUrl;
+  try {
+    fallbackHost = new URL(finalUrl).hostname || finalUrl;
+  } catch {
+    // Keep finalUrl fallback
+  }
+  const ct = (nativeRes.contentType || 'text/html').toLowerCase();
+  const parentOrigin =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : null;
+
+  if (ct.includes('application/json') || ct.includes('+json')) {
+    let pretty = nativeRes.body;
+    try {
+      pretty = JSON.stringify(JSON.parse(nativeRes.body), null, 2);
+    } catch {
+      // Keep raw JSON string
+    }
+    return {
+      url: finalUrl,
+      title: `${fallbackHost} (JSON)`,
+      statusCode: nativeRes.status,
+      contentType: nativeRes.contentType,
+      html: buildJsonViewerHtml(pretty),
+      rawSource: nativeRes.body,
+      extractedLinks: [],
+      textPreview: pretty.slice(0, 1600),
+      capturedCookieHeader: nativeRes.capturedCookieHeader || '',
+      source: 'local-device-relay',
+    };
+  }
+
+  if (ct.includes('html') || /^\s*<!doctype\b|^\s*<html\b/i.test(nativeRes.body)) {
+    const processed = processProxiedHtml(nativeRes.body, finalUrl, fallbackHost, parentOrigin);
+    return {
+      url: finalUrl,
+      title: processed.title,
+      statusCode: nativeRes.status,
+      contentType: nativeRes.contentType,
+      html: processed.html,
+      rawSource: nativeRes.body,
+      extractedLinks: processed.extractedLinks,
+      textPreview: processed.textPreview,
+      capturedCookieHeader: nativeRes.capturedCookieHeader || '',
+      source: 'local-device-relay',
+    };
+  }
+
+  return {
+    url: finalUrl,
+    title: fallbackHost,
+    statusCode: nativeRes.status,
+    contentType: nativeRes.contentType,
+    html: buildTextViewerHtml(nativeRes.body),
+    rawSource: nativeRes.body,
+    extractedLinks: [],
+    textPreview: nativeRes.body.slice(0, 1600),
+    capturedCookieHeader: nativeRes.capturedCookieHeader || '',
+    source: 'local-device-relay',
+  };
+}
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   isDockOpen: hydratedBrowserState.isDockOpen,
@@ -1197,15 +1272,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         mergedOutboundCookies ? { 'X-Vault-Cookie': mergedOutboundCookies } : undefined
       );
       let data: Record<string, unknown> = {};
-      const nativeRes = isDesktopTauri() ? await localBrowserFetch(formattedUrl) : null;
+      const nativeRes = isDesktopTauri()
+        ? await localBrowserFetch(
+            formattedUrl,
+            mergedOutboundCookies ? { cookie: mergedOutboundCookies } : undefined
+          )
+        : null;
       if (nativeRes && nativeRes.body) {
-        data = {
-          html: nativeRes.body,
-          url: nativeRes.finalUrl || formattedUrl,
-          status: nativeRes.status,
-          contentType: nativeRes.contentType,
-          source: 'local-device-relay',
-        };
+        data = formatNativeBrowserRelayPayload(nativeRes, formattedUrl);
       } else {
         const res = await fetch(
           `/api/workspace/browser-proxy?url=${encodeURIComponent(formattedUrl)}`,
@@ -1383,21 +1457,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         getDomainLiveCookies(formattedUrl)
       );
 
-      const res = await fetch(resolveApiUrl('/api/workspace/browser-proxy'), {
-        method: 'POST',
-        headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          url: formattedUrl,
-          method: method || 'POST',
-          contentType,
-          body,
-          cookie: mergedOutboundCookies,
-          mode: 'navigate',
-        }),
-      });
-      const data = (await res.json()) as Record<string, unknown>;
-      if (!res.ok) {
-        throw new Error((typeof data.error === 'string' && data.error) || `HTTP ${res.status}`);
+      let data: Record<string, unknown> = {};
+      const nativeFormRes = isDesktopTauri()
+        ? await localBrowserFetch(formattedUrl, {
+            method: method || 'POST',
+            contentType,
+            body,
+            cookie: mergedOutboundCookies || undefined,
+          })
+        : null;
+      if (nativeFormRes && nativeFormRes.body) {
+        data = formatNativeBrowserRelayPayload(nativeFormRes, formattedUrl);
+      } else {
+        const res = await fetch(resolveApiUrl('/api/workspace/browser-proxy'), {
+          method: 'POST',
+          headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            url: formattedUrl,
+            method: method || 'POST',
+            contentType,
+            body,
+            cookie: mergedOutboundCookies,
+            mode: 'navigate',
+          }),
+        });
+        data = (await res.json()) as Record<string, unknown>;
+        if (!res.ok) {
+          throw new Error((typeof data.error === 'string' && data.error) || `HTTP ${res.status}`);
+        }
       }
 
       const resolvedUrl = typeof data.url === 'string' && data.url.trim() ? data.url : formattedUrl;

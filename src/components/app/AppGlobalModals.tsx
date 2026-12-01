@@ -2,6 +2,7 @@ import React, { Suspense } from 'react';
 import { WorkspaceMicroSurvey } from '../chat/WorkspaceTipsAndSurvey';
 import { OfflineIndicator } from '../common/OfflineIndicator';
 import { ToastContainer } from '../common/ToastContainer';
+import { ExternalShareBridgeModal } from '../common/ExternalShareBridgeModal';
 import { useAuthStore } from '../../stores/useAuthStore';
 import type { useHitlApproval } from '../../hooks/useHitlApproval';
 
@@ -166,6 +167,11 @@ export const AppGlobalModals: React.FC<AppGlobalModalsProps> = ({
       <Suspense fallback={null}>
         <AppCommandPalette isAdmin={effectiveRole === 'admin'} onSelectTab={onSelectTab} />
       </Suspense>
+      <ExternalShareBridgeModal
+        isGuest={isGuest}
+        onSendToChat={onSelectPromptTemplate}
+        onSelectTab={onSelectTab}
+      />
       <OfflineIndicator />
       <ToastContainer />
     </>
