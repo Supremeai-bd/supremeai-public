@@ -1,111 +1,123 @@
 import {
-  PagesContext,
+  buildUpstreamForwardHeaders,
   guardEdgePostMethod,
   jsonEdgeResponse,
+  mintOrExtractAuthHeaders,
+  type PagesContext,
   resolveUpstreamOrigin,
-  fetchWithTimeout,
 } from '../_lib/edgeHelpers';
+import {
+  collectSttProviderKeys,
+  executeSttProviderCascade,
+  normalizeAudioInput,
+} from '../../src/shared/audioTranscription';
 
+/**
+ * Cloudflare Pages Edge Function: POST /api/transcribe
+ *
+ * বাংলা মন্তব্য: Android APK, Windows Desktop EXE, Web এবং VS Code থেকে আসা ভয়েস মেসেজ
+ * প্রথমে upstream গেটওয়েতে স্যানিটাইজড হেডারসহ ফরোয়ার্ড করে; অনুপলব্ধ থাকলে সরাসরি
+ * Groq Whisper (`whisper-large-v3-turbo`) -> OpenAI Whisper (`whisper-1`) -> Gemini Flash
+ * (`gemini-2.5-flash` / `gemini-2.0-flash`) ক্যাসকেডে ট্রান্সক্রিপশন সম্পন্ন করে।
+ */
 export async function onRequest(context: PagesContext): Promise<Response> {
-  const { request, env } = context;
-  const methodResponse = guardEdgePostMethod(request, env);
-  if (methodResponse) return methodResponse;
+  const { request, env = {} } = context;
 
-  const body = (await request.json().catch(() => ({}))) as {
-    audioData?: string;
-    mimeType?: string;
-  };
-  const audioData = typeof body.audioData === 'string' ? body.audioData.trim() : '';
-  const mimeType =
-    typeof body.mimeType === 'string' && body.mimeType.trim() ? body.mimeType.trim() : 'audio/webm';
+  const methodGuard = guardEdgePostMethod(request, env);
+  if (methodGuard) return methodGuard;
 
-  if (!audioData) {
-    return jsonEdgeResponse({ error: 'audioData base64 string is required.' }, 400, request, undefined, env);
+  let body: { audioData?: unknown; mimeType?: unknown; language?: unknown };
+  try {
+    body = (await request.json()) as {
+      audioData?: unknown;
+      mimeType?: unknown;
+      language?: unknown;
+    };
+  } catch {
+    return jsonEdgeResponse({ error: 'Invalid JSON request body.' }, 400, request, undefined, env);
   }
 
-  // 1. Try upstream gateway /api/transcribe if a real Whisper/Gemini STT backend is active
-  const upstreamOrigin = resolveUpstreamOrigin(env);
-  try {
-    const authHeader = request.headers.get('Authorization');
-    const upstreamRes = await fetchWithTimeout(
-      `${upstreamOrigin}/api/transcribe`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authHeader ? { Authorization: authHeader } : {}),
-        },
-        body: JSON.stringify({ audioData, mimeType }),
-      },
-      7500
+  const normalized = normalizeAudioInput(body?.audioData, body?.mimeType);
+  if (!normalized.ok) {
+    return jsonEdgeResponse(
+      { error: normalized.error },
+      normalized.status,
+      request,
+      undefined,
+      env
     );
+  }
+
+  const language = typeof body?.language === 'string' ? body.language.trim() : undefined;
+  const incomingUrl = new URL(request.url);
+  const upstreamOrigin = resolveUpstreamOrigin(env);
+
+  // Tier 1: Forward to Core Gateway /api/transcribe with WAF-safe server-to-server headers
+  try {
+    const forwardedHeaders = buildUpstreamForwardHeaders(request, incomingUrl);
+    forwardedHeaders.set('Content-Type', 'application/json');
+    const authHeaders = await mintOrExtractAuthHeaders(request, upstreamOrigin, env);
+    for (const [k, v] of Object.entries(authHeaders)) {
+      if (v) forwardedHeaders.set(k, v);
+    }
+
+    const upstreamRes = await fetch(`${upstreamOrigin}/api/transcribe`, {
+      method: 'POST',
+      headers: forwardedHeaders,
+      body: JSON.stringify({
+        audioData: normalized.value.base64Data,
+        mimeType: normalized.value.mimeType,
+        ...(language ? { language } : {}),
+      }),
+    });
+
     if (upstreamRes.ok) {
       const data = (await upstreamRes.json().catch(() => null)) as {
         transcript?: string;
         text?: string;
+        model?: string;
+        source?: string;
       } | null;
-      const resolved = String(data?.transcript || data?.text || '').trim();
-      if (resolved) {
-        return jsonEdgeResponse({ transcript: resolved, source: 'upstream-stt' }, 200, request, undefined, env);
+      const transcript = String(data?.transcript || data?.text || '').trim();
+      if (transcript) {
+        return jsonEdgeResponse(
+          {
+            transcript,
+            model: data?.model || 'upstream-stt',
+            source: data?.source || 'upstream',
+          },
+          200,
+          request,
+          undefined,
+          env
+        );
       }
     }
   } catch {
-    // Continue to Gemini Audio fallback if GEMINI_API_KEY is bound on Pages
+    // Fall through to Edge STT provider cascade
   }
 
-  // 2. If Cloudflare Pages env.GEMINI_API_KEY is configured, transcribe using Gemini 3.5 Transcribe
-  const geminiKey = env?.GEMINI_API_KEY?.trim();
-  if (geminiKey) {
-    try {
-      const geminiRes = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-transcribe:generateContent?key=${encodeURIComponent(
-          geminiKey
-        )}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  {
-                    text: 'Transcribe the spoken audio accurately in its original language (Bengali or English). Return ONLY the transcript text with no explanation.',
-                  },
-                  {
-                    inlineData: {
-                      mimeType,
-                      data: audioData,
-                    },
-                  },
-                ],
-              },
-            ],
-          }),
-        },
-        14000
-      );
-      if (geminiRes.ok) {
-        const gJson = (await geminiRes.json().catch(() => null)) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        } | null;
-        const transcript = String(gJson?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-        if (transcript) {
-          return jsonEdgeResponse({ transcript, source: 'edge-gemini-stt' }, 200, request, undefined, env);
-        }
-      }
-    } catch {
-      // Fall through cleanly
-    }
+  // Tier 2: Edge STT Provider Cascade (Groq Whisper -> OpenAI Whisper -> Gemini 2.5/2.0 Flash)
+  const keys = collectSttProviderKeys(env);
+  const outcome = await executeSttProviderCascade({
+    audio: normalized.value,
+    keys,
+    language,
+  });
+
+  if (outcome.ok) {
+    return jsonEdgeResponse(
+      {
+        transcript: outcome.transcript,
+        model: outcome.model,
+        source: outcome.source,
+      },
+      200,
+      request,
+      undefined,
+      env
+    );
   }
 
-  return jsonEdgeResponse(
-    {
-      error:
-        'Server-side speech transcription requires GEMINI_API_KEY or live Whisper backend; please use your browser voice dictation.',
-    },
-    503,
-    request,
-    undefined,
-    env
-  );
+  return jsonEdgeResponse({ error: outcome.error }, outcome.status, request, undefined, env);
 }

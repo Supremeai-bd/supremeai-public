@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' https://tauri.localhost http://tauri.localhost; connect-src 'self' ipc: http://ipc.localhost https://tauri.localhost http://tauri.localhost https: wss:; img-src 'self' data: blob: https:; font-src 'self' https://fonts.gstatic.com data:; style-src 'self' 'nonce-${NONCE}' https://fonts.googleapis.com; script-src 'self' 'nonce-${NONCE}'; frame-src 'self' blob: data:"
+      "csp": "default-src 'self' https://tauri.localhost http://tauri.localhost; connect-src 'self' ipc: http://ipc.localhost https://tauri.localhost http://tauri.localhost https: wss:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; worker-src 'self' blob:; font-src 'self' https://fonts.gstatic.com data:; style-src 'self' 'nonce-${NONCE}' https://fonts.googleapis.com; script-src 'self' 'nonce-${NONCE}'; frame-src 'self' blob: data:"
     }
   },
   "bundle": {

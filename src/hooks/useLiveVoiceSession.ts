@@ -1,5 +1,8 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { env } from '../config/env';
+import { env, isEmbeddedAppOrigin, resolveApiUrl } from '../config/env';
+import { DEFAULT_BACKEND_ORIGIN } from '../config/platformEndpoints';
+import { nativeOrBrowserFetch } from '../bridge/platform';
+import { ensureAndroidMicrophonePermission } from '../utils/voiceMessageRecorder';
 import { ttsService } from '../services/ttsService';
 import {
   loadVoicePreference,
@@ -32,6 +35,28 @@ import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { safeStorage } from '../utils/safeStorage';
 
 export type LiveVoiceName = 'Zephyr' | 'Puck' | 'Kore' | 'Charon' | 'Fenrir';
+
+/**
+ * বাংলা মন্তব্য: Web-এ same-origin `/api/live` এবং Android APK / Windows Desktop EXE
+ * (`tauri.localhost`)-তে ক্যানোনিকাল গেটওয়ে WebSocket এন্ডপয়েন্ট নির্ধারণ করে।
+ */
+export function resolveLiveVoiceWebSocketUrl(
+  loc?: { protocol?: string; host?: string; hostname?: string } | null
+): string {
+  const configuredWs = String(env.wsBaseUrl || '').trim().replace(/\/+$/, '');
+  if (isEmbeddedAppOrigin(loc)) {
+    const base = configuredWs || DEFAULT_BACKEND_ORIGIN.replace(/^http/i, 'ws').replace(/\/+$/, '');
+    return `${base}/api/live`;
+  }
+  const target =
+    loc ?? (typeof window !== 'undefined' && window.location ? window.location : null);
+  if (configuredWs && (!target?.host || target.hostname === 'localhost')) {
+    return `${configuredWs}/api/live`;
+  }
+  const wsProtocol = target?.protocol === 'https:' ? 'wss:' : 'ws:';
+  const host = target?.host || 'localhost:3000';
+  return `${wsProtocol}//${host}/api/live`;
+}
 
 export const LIVE_VOICE_OPTIONS: Array<{
   id: LiveVoiceName;
@@ -572,7 +597,14 @@ export function useLiveVoiceSession({
         // Probe microphone non-fatally: if no hardware mic exists ("Requested device not found"),
         // keep the Live Voice Avatar session connected in audio-playback + text-input mode!
         let stream: MediaStream | null = null;
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        const micPermissionGranted = await ensureAndroidMicrophonePermission();
+        if (!micPermissionGranted) {
+          setMicNotice(
+            isBnLang
+              ? 'মাইক্রোফোন অনুমতি বন্ধ আছে — নিচে লিখুন, অবতার বাংলায় উত্তর শোনাবে।'
+              : 'Microphone access blocked — type below for avatar voice replies.'
+          );
+        } else if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
           try {
             stream = await navigator.mediaDevices.getUserMedia({
               audio: {
@@ -635,12 +667,11 @@ export function useLiveVoiceSession({
           setIsMuted(false);
         }
 
-        const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const storedToken =
           typeof window !== 'undefined'
             ? (safeStorage.getItem('supremeai_access_token') || '').trim()
             : '';
-        const wsUrl = `${wsProtocol}//${window.location.host}/api/live`;
+        const wsUrl = resolveLiveVoiceWebSocketUrl();
         const wsProtocols = storedToken
           ? ['supremeai-v1', `bearer.${storedToken}`]
           : ['supremeai-v1'];
@@ -1216,14 +1247,18 @@ export function useLiveVoiceSession({
       signal: AbortSignal
     ): Promise<boolean> => {
       try {
-        const targetUrl = `${env.apiBaseUrl}${endpoint}`;
+        const targetUrl = resolveApiUrl(endpoint);
         const payload = ttsService.buildSynthesizePayload(clean.slice(0, 1800));
-        const res = await fetch(targetUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal,
-          body: JSON.stringify(payload),
-        });
+        const res = await nativeOrBrowserFetch(
+          targetUrl,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal,
+            body: JSON.stringify(payload),
+          },
+          18_000
+        );
         if (genId !== ttsGenerationRef.current || !res.ok) return false;
         const data = await res.json().catch(() => null);
         if (!data || genId !== ttsGenerationRef.current) return false;

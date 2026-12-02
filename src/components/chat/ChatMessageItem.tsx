@@ -34,7 +34,11 @@ import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import { ResearchReportViewer } from './ResearchReportViewer';
 import { useI18n } from '../../utils/i18n';
 import { formatChatTimestampWithMs, formatResponseDeltaMs } from '../../utils/chatTimestamp';
-import { getMessageAttachments, isImageAttachment } from '../../utils/imageAttachmentUtils';
+import {
+  getMessageAttachments,
+  isAudioAttachment,
+  isImageAttachment,
+} from '../../utils/imageAttachmentUtils';
 import { extractVirtualProject } from '../../utils/artifactStreamParser';
 import { downloadProjectZip } from '../../utils/projectZipExport';
 import {
@@ -379,6 +383,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
             <div className="mb-2 flex flex-wrap gap-2">
               {msgAttachments.map((att, attIdx) => {
                 const isImg = isImageAttachment(att);
+                const isAud = isAudioAttachment(att);
                 return (
                   <div
                     key={`${att.name}-${attIdx}`}
@@ -389,6 +394,15 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
                         src={att.data}
                         alt={att.name}
                         className="max-h-52 rounded-lg border border-slate-200 dark:border-slate-700 object-contain"
+                      />
+                    )}
+                    {isAud && att.data && (
+                      <audio
+                        controls
+                        preload="metadata"
+                        src={att.data}
+                        data-testid="voice-message-audio"
+                        className="h-9 w-64 max-w-full rounded-lg"
                       />
                     )}
                     <div className="flex items-center gap-2">

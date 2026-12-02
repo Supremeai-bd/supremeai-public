@@ -103,6 +103,19 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
       } else if (msg.type === 'clear') {
         this.syncEngine.clearActiveSession();
         this.post({ type: 'cleared' });
+      } else if (msg.type === 'transcribe') {
+        // বাংলা মন্তব্য: VS Code Webview থেকে রেকর্ড করা অডিও Node এক্সটেনশন হোস্টের মাধ্যমে `/api/transcribe`-এ পাঠানো হয়
+        const audioData = String(msg.audioData || '').trim();
+        const mimeType = String(msg.mimeType || 'audio/webm').trim();
+        const language = String(msg.language || 'en').trim();
+        if (!audioData) return;
+        try {
+          const transcript = await this.transcribeVoice(audioData, mimeType, language);
+          this.post({ type: 'transcript', text: transcript });
+        } catch (err) {
+          const e = err instanceof Error ? err.message : String(err);
+          this.post({ type: 'error', text: e });
+        }
       } else if (msg.type === 'sign_in') {
         await vscode.commands.executeCommand('supremeai.signIn');
       } else if (msg.type === 'open_web') {
@@ -135,11 +148,7 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
     });
   }
 
-  private async callGateway(
-    userText: string,
-    model: string,
-    state: UnifiedVsixState
-  ): Promise<string> {
+  private async resolveGatewayCredentials(): Promise<{ gatewayUrl: string; apiKey: string }> {
     const config = vscode.workspace.getConfiguration('supremeai');
     const gatewayUrl = config.get<string>('gatewayUrl', DEFAULT_GATEWAY_URL);
     let secretToken: string;
@@ -153,6 +162,15 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
       secretToken.trim() ||
       process.env.SUPREMEAI_API_KEY ||
       '';
+    return { gatewayUrl, apiKey };
+  }
+
+  private async callGateway(
+    userText: string,
+    model: string,
+    state: UnifiedVsixState
+  ): Promise<string> {
+    const { gatewayUrl, apiKey } = await this.resolveGatewayCredentials();
 
     const activeSession = state.sessions.find((s) => s.id === state.activeSessionId);
     const history = (activeSession?.messages || []).slice(-12).map((m) => ({
@@ -214,6 +232,30 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
     return content;
   }
 
+  private async transcribeVoice(
+    audioData: string,
+    mimeType: string,
+    language: string
+  ): Promise<string> {
+    const { gatewayUrl, apiKey } = await this.resolveGatewayCredentials();
+
+    const res = await gatewayFetch(
+      '/api/transcribe',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audioData, mimeType, language }),
+      },
+      { gatewayUrl, apiKey, onUserKeyRejected: warnUserKeyRejected }
+    );
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new Error(`Voice transcription HTTP ${res.status}: ${body.slice(0, 160)}`);
+    }
+    const data = (await res.json()) as { transcript?: string; text?: string };
+    return String(data?.transcript || data?.text || '').trim();
+  }
+
   private post(data: unknown): void {
     this.view?.webview.postMessage(data);
   }
@@ -226,7 +268,7 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
 <html lang="${initialState.language}">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; media-src blob: data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SupremeAI Chat</title>
   <style>
@@ -271,6 +313,7 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
 
   <div id="inputbar">
     <textarea id="input" rows="2" placeholder="Ask SupremeAI..."></textarea>
+    <button id="micBtn" class="secondary" title="Voice Input (BN / EN)">🎙️</button>
     <button id="send">Send</button>
   </div>
 
@@ -284,6 +327,7 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
     const elOpenWebBtn = document.getElementById('openWebBtn');
     const messagesEl = document.getElementById('messages');
     const inputEl = document.getElementById('input');
+    const micBtn = document.getElementById('micBtn');
     const sendBtn = document.getElementById('send');
 
     let currentState = BOOT.state;
@@ -360,6 +404,65 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
       vscode.postMessage({ type: 'clear' });
     });
 
+    let activeRecorder = null;
+    let activeStream = null;
+    let recordedChunks = [];
+
+    function stopMicHardware() {
+      if (activeStream) {
+        activeStream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+        activeStream = null;
+      }
+      activeRecorder = null;
+      micBtn.textContent = '🎙️';
+    }
+
+    micBtn.addEventListener('click', async () => {
+      if (activeRecorder && activeRecorder.state !== 'inactive') {
+        activeRecorder.stop();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        append('error', currentState.language === 'bn'
+          ? 'এই পরিবেশে মাইক্রোফোন উপলব্ধ নয়। Studio ↗ খুলে ভয়েস ব্যবহার করুন।'
+          : 'Microphone unavailable in this Webview. Open Studio ↗ for voice input.');
+        return;
+      }
+      try {
+        activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        recordedChunks = [];
+        activeRecorder = new MediaRecorder(activeStream);
+        activeRecorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+        };
+        activeRecorder.onstop = async () => {
+          const mimeType = (activeRecorder && activeRecorder.mimeType) || 'audio/webm';
+          stopMicHardware();
+          if (!recordedChunks.length) return;
+          const blob = new Blob(recordedChunks, { type: mimeType });
+          const buf = await blob.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let bin = '';
+          for (let i = 0; i < bytes.length; i += 0x8000) {
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+          }
+          vscode.postMessage({
+            type: 'transcribe',
+            audioData: btoa(bin),
+            mimeType: mimeType.split(';')[0] || 'audio/webm',
+            language: currentState.language || 'en',
+          });
+        };
+        activeRecorder.start(250);
+        micBtn.textContent = '⏹️';
+      } catch (_) {
+        stopMicHardware();
+        append('error', currentState.language === 'bn'
+          ? 'VS Code-এ মাইক্রোফোন পারমিশন ব্লক করা আছে। OS সেটিংসে VS Code-এর মাইক চালু করুন অথবা Studio ↗ খুলুন।'
+          : 'Microphone permission blocked in VS Code. Allow microphone access for VS Code in OS settings or open Studio ↗.');
+      }
+    });
+
     function send() {
       const text = inputEl.value.trim();
       if (!text) return;
@@ -379,6 +482,12 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
       if (!m) return;
       if (m.type === 'sync_state' && m.state) {
         renderState(m.state);
+      } else if (m.type === 'transcript') {
+        const spoken = String(m.text || '').trim();
+        if (spoken) {
+          inputEl.value = inputEl.value.trim() ? inputEl.value.trim() + ' ' + spoken : spoken;
+          inputEl.focus();
+        }
       } else if (m.type === 'user') {
         append('user', m.text);
       } else if (m.type === 'thinking') {

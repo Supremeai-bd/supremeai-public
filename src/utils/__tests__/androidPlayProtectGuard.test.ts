@@ -39,6 +39,9 @@ describe('Android APK Google Play Protect sideload safety guard', () => {
       expect(manifest).not.toContain(forbidden);
     }
     expect(manifest).toContain('android.permission.INTERNET');
+    expect(manifest).toContain('android.permission.RECORD_AUDIO');
+    expect(manifest).toContain('android.permission.MODIFY_AUDIO_SETTINGS');
+    expect(manifest).toContain('android.hardware.microphone');
     expect(manifest).toContain('android:roundIcon="@mipmap/ic_launcher_round"');
   });
 

@@ -2,6 +2,11 @@ import type { Express, Request, Response } from 'express';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { routeRateLimit } from '../routeRateLimit';
 import { registerAgentExecuteRoutes } from './agentExecute';
+import {
+  collectSttProviderKeys,
+  executeSttProviderCascade,
+  normalizeAudioInput,
+} from '../../shared/audioTranscription';
 
 /**
  * AI Media & Intent — `POST /api/transcribe` + `POST /api/avatar/analyze-face` +
@@ -36,7 +41,7 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
   // বাংলা মন্তব্য: সকল মিডিয়া ও ইন্টেন্ট LLM এন্ডপয়েন্টে প্রতি মিনিটে IP ভিত্তিক রেট-লিমিট যুক্ত করা হয়েছে
   const mediaRateLimit = routeRateLimit(60);
 
-  // Server-side Audio Transcription endpoint powered by gemini-3.5-transcribe
+  // বাংলা মন্তব্য: ভয়েস মেসেজ ট্রান্সক্রিপশন ক্যাসকেড (Groq Whisper -> OpenAI Whisper -> Gemini Flash)
   app.post('/api/transcribe', mediaRateLimit, async (req: Request, res: Response) => {
     try {
       if (ctx.isIpBlocked(req)) {
@@ -51,60 +56,54 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
         return;
       }
 
-      const activeApiKey = process.env.GEMINI_API_KEY?.trim() || '';
-      if (!activeApiKey || activeApiKey === 'MY_GEMINI_API_KEY') {
-        res.status(400).json({
-          error:
-            'API key is not configured. Please check your key in the Settings > Secrets panel.',
-        });
-        return;
-      }
-
       const rawData = typeof req.body?.audioData === 'string' ? req.body.audioData : '';
-      const rawMimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType : 'audio/webm';
-      const promptHint =
-        typeof req.body?.prompt === 'string' && req.body.prompt.trim()
-          ? req.body.prompt.trim()
-          : 'Transcribe this audio accurately into clean, punctuated text. Return only the transcribed text.';
-
-      if (!rawData) {
+      if (!rawData.trim()) {
         res.status(400).json({ error: 'Audio payload is required for transcription.' });
         return;
       }
 
-      const base64Audio = rawData.includes(',') ? rawData.split(',')[1] : rawData;
-      const cleanMimeType = rawMimeType.split(';')[0].trim() || 'audio/webm';
+      const rawEnv = process.env as Record<string, string | undefined>;
+      const filteredEnv: Record<string, string | undefined> = { ...rawEnv };
+      if (filteredEnv.GEMINI_API_KEY === 'MY_GEMINI_API_KEY') {
+        delete filteredEnv.GEMINI_API_KEY;
+      }
 
-      const ai = new GoogleGenAI({
-        apiKey: activeApiKey,
-        httpOptions: {
-          apiVersion: 'v1beta',
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      });
+      const keys = collectSttProviderKeys(filteredEnv);
+      if (
+        keys.groqKeys.length === 0 &&
+        keys.openaiKeys.length === 0 &&
+        keys.geminiKeys.length === 0
+      ) {
+        res.status(503).json({
+          error:
+            'Speech-to-text provider key is not configured. Configure GROQ_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY.',
+        });
+        return;
+      }
 
+      const normalized = normalizeAudioInput(rawData, req.body?.mimeType);
+      if (!normalized.ok) {
+        res.status(normalized.status).json({ error: normalized.error });
+        return;
+      }
+
+      const language = typeof req.body?.language === 'string' ? req.body.language.trim() : undefined;
       const startMs = Date.now();
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.5-transcribe',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: cleanMimeType,
-                data: base64Audio,
-              },
-            },
-            { text: promptHint },
-          ],
-        },
+      const outcome = await executeSttProviderCascade({
+        audio: normalized.value,
+        keys,
+        language,
       });
 
-      const transcript = (response.text || '').trim();
+      if (!outcome.ok) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+
       res.json({
-        transcript,
-        model: 'gemini-3.5-transcribe',
+        transcript: outcome.transcript,
+        model: outcome.model,
+        source: outcome.source,
         latencyMs: Date.now() - startMs,
       });
     } catch (err: unknown) {

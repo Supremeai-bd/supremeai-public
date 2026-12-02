@@ -17,6 +17,14 @@ export function isImageAttachment(att?: Pick<ChatAttachment, 'mimeType' | 'data'
   return mime.startsWith('image/') || data.startsWith('data:image/');
 }
 
+// বাংলা মন্তব্য: অ্যাটাচমেন্টটি ভয়েস মেসেজ বা অডিও ফাইল কি না তা শনাক্ত করার হেল্পার
+export function isAudioAttachment(att?: Pick<ChatAttachment, 'mimeType' | 'data'> | null): boolean {
+  if (!att) return false;
+  const mime = String(att.mimeType || '').toLowerCase();
+  const data = String(att.data || '');
+  return mime.startsWith('audio/') || data.startsWith('data:audio/');
+}
+
 export function getMessageAttachments(
   msg?: Pick<ChatMessage, 'attachment' | 'attachments'> | null
 ): ChatAttachment[] {

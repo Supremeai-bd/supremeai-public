@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+    <!-- AndroidTV ও মাইকবিহীন ডিভাইসেও ইনস্টল সচল রাখতে মাইক্রোফোন ঐচ্ছিক -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <!-- বাংলা মন্তব্য: সরাসরি GitHub Release / ব্রাউজার থেকে সাইডলোড করা APK-তে Google Play Protect
-         Enhanced Fraud Protection যেন সংবেদনশীল পারমিশনের কারণে ইনস্টল ব্লক না করে,
-         তাই কেবলমাত্র `INTERNET` পারমিশন রাখা হয়েছে। -->
+         Enhanced Fraud Protection যেন সংবেদনশীল ফ্রড-পারমিশনের (SMS, Accessibility, NotificationListener)
+         কারণে ইনস্টল ব্লক না করে, তাই শুধুমাত্র নিরাপদ নেটওয়ার্ক ও ভয়েস মেসেজ/মাইক্রোফোন পারমিশন রাখা হয়েছে। -->
     <application
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
