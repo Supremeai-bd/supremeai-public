@@ -13,11 +13,11 @@ import type {
 import type { McpTowerService } from '../types';
 
 import {
-  DEFAULT_BACKEND_ORIGIN,
   DEFAULT_MCP_AGENT_KEY,
   DEFAULT_MCP_TOWER_ORIGIN,
   resolveMcpRpcCandidates,
 } from '../config/platformEndpoints';
+import { resolveBackendOrigin } from './backendOrigin';
 
 const MCP_AGENT_KEY = process.env.MCP_TOWER_AGENT_KEY?.trim() || DEFAULT_MCP_AGENT_KEY;
 
@@ -33,7 +33,7 @@ const MCP_TOWER_URL = MCP_TOWER_CANDIDATES[0];
 const MCP_TOWER_HEALTH_URL =
   process.env.SUPREMEAI_MCP_HEALTH_URL?.trim() || `${MCP_TOWER_ORIGIN}/health`;
 
-const BACKEND_GATEWAY_URL = process.env.SUPREMEAI_BACKEND_URL?.trim() || DEFAULT_BACKEND_ORIGIN;
+const BACKEND_GATEWAY_URL = resolveBackendOrigin();
 
 const GITHUB_COMMITS_URL =
   process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim()
