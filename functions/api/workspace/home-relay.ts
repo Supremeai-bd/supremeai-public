@@ -6,6 +6,7 @@
 import {
   type PagesContext,
   applyCorsHeaders,
+  buildSupabaseEdgeHeaders,
   checkEdgeSlidingRateLimit,
   extractNonGuestBearer,
   handleCorsPreflight,
@@ -66,7 +67,9 @@ export async function onRequest(
     .trim()
     .replace(/\/+$/, '');
   const serviceKey = String(env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || '').trim();
-  const anonKey = String(env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const anonKey = String(
+    env.SUPABASE_ANON_KEY || env.SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_ANON_KEY || ''
+  ).trim();
   const userJwt = extractNonGuestBearer(request);
   const apiKey = serviceKey || anonKey;
   const authBearer = serviceKey || userJwt || '';
@@ -94,13 +97,8 @@ export async function onRequest(
   }
   const userId = session.user_id;
 
-  const sbHeaders = (extra?: Record<string, string>): Record<string, string> => ({
-    apikey: apiKey,
-    Authorization: `Bearer ${authBearer}`,
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
-    ...(extra || {}),
-  });
+  const sbHeaders = (extra?: Record<string, string>): Record<string, string> =>
+    buildSupabaseEdgeHeaders(apiKey, { Accept: 'application/json', ...(extra || {}) }, authBearer);
 
   const reqUrl = new URL(request.url);
   let body: Record<string, unknown> = {};

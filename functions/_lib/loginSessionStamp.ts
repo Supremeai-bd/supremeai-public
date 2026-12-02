@@ -2,6 +2,8 @@
  * বাংলা মন্তব্য: লগইন সেশনে আসল ডিভাইস ও IP বসানো (`stamp_login_session` RPC)।
  */
 
+import { buildSupabaseEdgeHeaders } from './edgeHelpers';
+
 type Env = Record<string, string | undefined> | undefined;
 
 const LOGIN_PATHS = new Set([
@@ -36,7 +38,7 @@ export async function stampLoginSession(
     const dbUrl = String(env?.SUPABASE_URL || env?.VITE_SUPABASE_URL || '')
       .trim()
       .replace(/\/+$/, '');
-    const serviceKey = String(env?.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    const serviceKey = String(env?.SUPABASE_SERVICE_ROLE_KEY || env?.SUPABASE_SECRET_KEY || '').trim();
     if (!dbUrl || !serviceKey || !upstreamResponse.ok) return false;
 
     const userId = extractLoginUserId(await upstreamResponse.json().catch(() => null));
@@ -50,11 +52,7 @@ export async function stampLoginSession(
     try {
       const rpcRes = await fetchImpl(`${dbUrl}/rest/v1/rpc/stamp_login_session`, {
         method: 'POST',
-        headers: {
-          apikey: serviceKey,
-          Authorization: `Bearer ${serviceKey}`,
-          'Content-Type': 'application/json',
-        },
+        headers: buildSupabaseEdgeHeaders(serviceKey),
         body: JSON.stringify({ p_user: userId, p_user_agent: ua, p_ip: clientIp }),
         signal: ctrl.signal,
       });

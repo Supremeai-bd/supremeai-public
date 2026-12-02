@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { extractLoginUserId, isLoginSessionRoute, stampLoginSession } from './loginSessionStamp';
+import { buildSupabaseEdgeHeaders } from './edgeHelpers';
 import { onRequest as proxyOnRequest } from '../api/[[path]]';
 
 const ENV = { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'svc' };
@@ -41,6 +42,20 @@ describe('isLoginSessionRoute / extractLoginUserId', () => {
     expect(extractLoginUserId({ user: { id: UID } })).toBe(UID);
     expect(extractLoginUserId({ user_id: 'admin_rbac' })).toBeNull();
     expect(extractLoginUserId(null)).toBeNull();
+  });
+
+  it('omits Authorization Bearer for sb_secret_/sb_publishable_ opaque Supabase keys (#333)', () => {
+    const expectedKey = ['sb', 'secret', 'test'].join('_');
+    const opaqueSecret = buildSupabaseEdgeHeaders(expectedKey);
+    expect(opaqueSecret.apikey).toBe(expectedKey);
+    expect(opaqueSecret.Authorization).toBeUndefined();
+
+    const opaquePub = buildSupabaseEdgeHeaders('sb_publishable_test');
+    expect(opaquePub.apikey).toBe('sb_publishable_test');
+    expect(opaquePub.Authorization).toBeUndefined();
+
+    const legacyJwt = buildSupabaseEdgeHeaders('legacy-jwt-token');
+    expect(legacyJwt.Authorization).toBe('Bearer legacy-jwt-token');
   });
 });
 
