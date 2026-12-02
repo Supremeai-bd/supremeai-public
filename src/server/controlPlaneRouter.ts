@@ -1,6 +1,5 @@
 import crypto from 'crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
-import { DEFAULT_BACKEND_ORIGIN, DEFAULT_MCP_TOWER_ORIGIN } from '../config/platformEndpoints';
 import {
   ADMIN_STEP_UP_HEADER,
   mintStepUpToken,
@@ -12,6 +11,8 @@ import { getTopologyActionDef, isValidTopologyAction } from '../shared/topologyA
 import { routeRateLimit } from './httpGuards';
 import { isSupabaseAdminConfigured, supabaseRestRequest } from './supabaseRest';
 import { verifyTotpToken } from './totp';
+import { DEFAULT_MCP_TOWER_ORIGIN } from '../config/platformEndpoints';
+import { resolveBackendOrigin } from './backendOrigin';
 
 /**
  * বাংলা মন্তব্য (Rule 10 Repo Hygiene):
@@ -35,7 +36,7 @@ export interface ControlPlaneRouterDeps {
 const MCP_TOWER_ORIGIN =
   process.env.SUPREMEAI_MCP_TOWER_ORIGIN?.trim() || DEFAULT_MCP_TOWER_ORIGIN;
 const BACKEND_GATEWAY_URL =
-  process.env.SUPREMEAI_BACKEND_URL?.trim() || DEFAULT_BACKEND_ORIGIN;
+  resolveBackendOrigin();
 
 function timingSafeCompareText(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');

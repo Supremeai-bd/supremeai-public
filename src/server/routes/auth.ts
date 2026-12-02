@@ -1,7 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import crypto from 'crypto';
 import { routeRateLimit } from '../routeRateLimit';
-import { DEFAULT_BACKEND_ORIGIN } from '../../config/platformEndpoints';
 import { getPlanSpec } from '../../config/plans';
 import type { PlanTier } from '../../types';
 import { hashPassword, parseCookieHeader, verifyPassword } from '../../shared/serverSecurity';
@@ -13,6 +12,7 @@ import {
   upstreamStringList,
   type UpstreamJson,
 } from '../upstreamJson';
+import { resolveBackendOrigin } from '../backendOrigin';
 
 /**
  * Core Auth — `POST /api/auth/*` + `POST /api/v1/auth/*` + `GET /api/auth/me` + `POST /api/v1/auth/logout`
@@ -151,7 +151,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
     }
 
     if (!user) {
-      const remoteGatewayUrl = process.env.SUPREMEAI_BACKEND_URL?.trim() || DEFAULT_BACKEND_ORIGIN;
+      const remoteGatewayUrl = resolveBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/login`, {
           method: 'POST',
@@ -323,7 +323,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
       return;
     }
 
-    const remoteGatewayUrl = process.env.SUPREMEAI_BACKEND_URL?.trim() || DEFAULT_BACKEND_ORIGIN;
+    const remoteGatewayUrl = resolveBackendOrigin();
     if (remoteGatewayUrl) {
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/register`, {
@@ -528,7 +528,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
     }
 
     if (!token.startsWith('tok_') && !token.startsWith('mock_tok_')) {
-      const remoteGatewayUrl = process.env.SUPREMEAI_BACKEND_URL?.trim() || DEFAULT_BACKEND_ORIGIN;
+      const remoteGatewayUrl = resolveBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/me`, {
           method: 'GET',
@@ -611,7 +611,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
   };
 
   const handleGuestTokenRequest = async (_req: Request, res: Response) => {
-    const remoteGatewayUrl = process.env.SUPREMEAI_BACKEND_URL?.trim() || DEFAULT_BACKEND_ORIGIN;
+    const remoteGatewayUrl = resolveBackendOrigin();
     try {
       const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/guest`, {
         method: 'POST',
@@ -652,7 +652,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
     const entry = presented ? ctx.activeRefreshTokens.get(presented) : undefined;
 
     if (!entry && presented && !presented.startsWith('rt_')) {
-      const remoteGatewayUrl = process.env.SUPREMEAI_BACKEND_URL?.trim() || DEFAULT_BACKEND_ORIGIN;
+      const remoteGatewayUrl = resolveBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/refresh`, {
           method: 'POST',
