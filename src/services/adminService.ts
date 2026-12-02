@@ -654,4 +654,20 @@ export const adminService = {
     }
     await apiClient.delete('/api/admin/queue/completed');
   },
+
+  async reRankPrQueue(params: {
+    action: 'promote' | 'demote' | 'set_rank';
+    pr: number;
+    repo: 'supremeai' | 'supremeai-public';
+    rank?: number;
+    reason: string;
+  }): Promise<{ previousRank?: number; newRank?: number; labelsSynced?: boolean }> {
+    return apiClient.post('/api/admin/tower/invoke', {
+      tool: 'pr_queue.re_rank',
+      args: {
+        ...params,
+        agentId: 'admin-dashboard',
+      },
+    });
+  },
 };

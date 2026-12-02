@@ -486,6 +486,38 @@ export const AdminGitHubPipelineView: React.FC = () => {
     }
   }, []);
 
+  const [rankPr, setRankPr] = useState('');
+  const [rankRepo, setRankRepo] = useState<'supremeai' | 'supremeai-public'>('supremeai');
+  const [rankAction, setRankAction] = useState<'promote' | 'demote' | 'set_rank'>('promote');
+  const [targetRank, setTargetRank] = useState('1');
+  const [rankReason, setRankReason] = useState('Admin dashboard rank update');
+  const [rankSubmitting, setRankSubmitting] = useState(false);
+
+  const handleReRank = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const prNum = Number(rankPr);
+    if (!Number.isInteger(prNum) || prNum <= 0) {
+      toast.error('Enter a valid PR number');
+      return;
+    }
+    setRankSubmitting(true);
+    try {
+      const res = await adminService.reRankPrQueue({
+        action: rankAction,
+        pr: prNum,
+        repo: rankRepo,
+        rank: rankAction === 'set_rank' ? Math.max(1, Number(targetRank) || 1) : undefined,
+        reason: rankReason.trim() || 'Admin dashboard rank update',
+      });
+      toast.success(`PR #${prNum} rank updated (${res.previousRank ?? '?'} → ${res.newRank ?? '?'})`);
+      setRankPr('');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update PR rank');
+    } finally {
+      setRankSubmitting(false);
+    }
+  };
+
   return (
     <div className="flex-1 overflow-y-auto px-6 py-6 max-w-7xl mx-auto space-y-6 text-slate-800 dark:text-slate-200">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
@@ -533,6 +565,64 @@ export const AdminGitHubPipelineView: React.FC = () => {
             .
           </p>
         </div>
+
+        <form
+          onSubmit={handleReRank}
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 p-2.5"
+        >
+          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 px-1">
+            PR Queue Rank:
+          </span>
+          <input
+            type="number"
+            min={1}
+            placeholder="PR #"
+            value={rankPr}
+            onChange={(e) => setRankPr(e.target.value)}
+            className="w-20 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-2 py-1 text-xs"
+          />
+          <select
+            value={rankRepo}
+            onChange={(e) => setRankRepo(e.target.value as 'supremeai' | 'supremeai-public')}
+            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+          >
+            <option value="supremeai">supremeai</option>
+            <option value="supremeai-public">supremeai-public</option>
+          </select>
+          <select
+            value={rankAction}
+            onChange={(e) => setRankAction(e.target.value as 'promote' | 'demote' | 'set_rank')}
+            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+          >
+            <option value="promote">Promote</option>
+            <option value="demote">Demote</option>
+            <option value="set_rank">Set Rank</option>
+          </select>
+          {rankAction === 'set_rank' && (
+            <input
+              type="number"
+              min={1}
+              value={targetRank}
+              onChange={(e) => setTargetRank(e.target.value)}
+              className="w-16 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-2 py-1 text-xs"
+              placeholder="Rank"
+            />
+          )}
+          <input
+            type="text"
+            value={rankReason}
+            onChange={(e) => setRankReason(e.target.value)}
+            placeholder="Reason"
+            className="w-44 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-2 py-1 text-xs"
+          />
+          <button
+            type="submit"
+            disabled={rankSubmitting}
+            className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1 text-xs font-medium text-white"
+          >
+            {rankSubmitting ? 'Updating...' : 'Update Rank'}
+          </button>
+        </form>
 
         <div className="flex flex-wrap items-center gap-2">
           <div
