@@ -19,7 +19,11 @@ import {
   isTextReadableMimeOrFilename,
   validateJsonSchemaInput,
 } from '../utils/workbenchUtils';
-import { getMessageAttachments, isImageAttachment } from '../utils/imageAttachmentUtils';
+import {
+  getMessageAttachments,
+  isAudioAttachment,
+  isImageAttachment,
+} from '../utils/imageAttachmentUtils';
 import { classifyVisionHttpError, type ClassifiedVisionError } from '../shared/visionRouting';
 
 export class VisionRequestError extends Error {
@@ -321,6 +325,9 @@ export const chatService = {
         const imageNames: string[] = [];
 
         for (const att of msgAttachments) {
+          if (att.extractedText?.trim() && !messageContent.includes(att.extractedText.trim())) {
+            messageContent = `${messageContent ? `${messageContent}\n\n` : ''}[Attached Content: ${att.name} (${att.mimeType})]:\n${att.extractedText.trim()}`;
+          }
           if (!att.data) continue;
           if (isImageAttachment(att)) {
             const rawBase64 = att.data.includes(',') ? att.data.split(',')[1] : att.data;
@@ -333,6 +340,18 @@ export const chatService = {
                 data: rawBase64,
               },
             });
+          } else if (isAudioAttachment(att) && !att.extractedText?.trim()) {
+            // বাংলা মন্তব্য: ট্রান্সক্রিপশন অনুপলব্ধ থাকলে মাল্টিমোডাল অডিও অংশ হিসেবে সরাসরি ইনলাইন ডেটা পাঠানো হয়
+            const rawBase64 = att.data.includes(',') ? att.data.split(',')[1] : att.data;
+            if (rawBase64) {
+              imageNames.push(att.name || 'voice-message');
+              imageParts.push({
+                inlineData: {
+                  mimeType: (att.mimeType || 'audio/webm').split(';')[0].trim(),
+                  data: rawBase64,
+                },
+              });
+            }
           } else if (isTextReadableMimeOrFilename(att.mimeType, att.name)) {
             const decodedText = decodeBase64AttachmentText(att.data, 18000);
             if (decodedText) {

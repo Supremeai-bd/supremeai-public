@@ -26,22 +26,22 @@ import { useChatStore } from '../stores/useChatStore';
 import type { LiveSessionStatus } from '../hooks/useLiveVoiceSession';
 import { useI18n } from '../utils/i18n';
 import {
+  isAudioAttachment,
   isImageAttachment,
   MAX_CHAT_ATTACHMENTS,
   processSelectedFiles,
 } from '../utils/imageAttachmentUtils';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
-
-interface BrowserSpeechRecognitionInstance {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
+import {
+  type ActiveVoiceCaptureSession,
+  buildVoiceMessageAttachment,
+  formatVoiceDuration,
+  getAndroidNativeVoiceBridge,
+  resolveSpeechLocaleTag,
+  runAndroidOsVoiceRecognition,
+  startCrossPlatformVoiceCapture,
+  transcribeVoiceClip,
+} from '../utils/voiceMessageRecorder';
 
 interface ChatInputProps {
   onSendMessage: (
@@ -83,12 +83,17 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [deepResearchMode, setDeepResearchMode] = useState(false);
   const [isDictating, setIsDictating] = useState(false);
+  const [isTranscribingVoice, setIsTranscribingVoice] = useState(false);
+  const [voiceElapsedMs, setVoiceElapsedMs] = useState(0);
+  const [voiceLevel, setVoiceLevel] = useState(0);
+  const [voiceInterimText, setVoiceInterimText] = useState('');
   const { t, lang } = useI18n();
   const isBn = isBanglaAppLanguage(lang);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const recognitionRef = useRef<BrowserSpeechRecognitionInstance | null>(null);
+  const voiceSessionRef = useRef<ActiveVoiceCaptureSession | null>(null);
+  const voiceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const config = usePlatformStore((s) => s.config);
   const currentRole = useAuthStore((s) => s.currentRole);
@@ -98,52 +103,170 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const isJarvisOrVoiceActive = Boolean(jarvisEnabled || isLiveVoiceOpen);
   const isMoaActive = Boolean(runSettings.moaVerify);
 
+  const clearVoiceTimer = () => {
+    if (voiceTimerRef.current) {
+      clearInterval(voiceTimerRef.current);
+      voiceTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     return () => {
-      recognitionRef.current?.stop();
+      clearVoiceTimer();
+      voiceSessionRef.current?.cancel();
+      voiceSessionRef.current = null;
     };
   }, []);
 
-  const toggleDictation = () => {
-    if (isDictating) {
-      recognitionRef.current?.stop();
+  // বাংলা মন্তব্য: রেকর্ডিং বাতিল করে মাইক্রোফোন রিলিজ করা
+  const cancelVoiceCapture = () => {
+    clearVoiceTimer();
+    const active = voiceSessionRef.current;
+    voiceSessionRef.current = null;
+    active?.cancel();
+    setIsDictating(false);
+    setVoiceElapsedMs(0);
+    setVoiceLevel(0);
+    setVoiceInterimText('');
+  };
+
+  // বাংলা মন্তব্য: রেকর্ড করা অডিও থামিয়ে ট্রান্সক্রিপশন সম্পন্ন করা (ডিক্টেশন অথবা সরাসরি ভয়েস মেসেজ সেন্ড)
+  const finishVoiceCapture = async (sendImmediately: boolean) => {
+    const active = voiceSessionRef.current;
+    if (!active) {
       setIsDictating(false);
       return;
     }
-    const win = window as unknown as {
-      SpeechRecognition?: new () => BrowserSpeechRecognitionInstance;
-      webkitSpeechRecognition?: new () => BrowserSpeechRecognitionInstance;
-    };
-    const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!SpeechCtor) {
-      setAttachmentError(
-        isBn
-          ? 'এই ব্রাউজারে স্পিচ ডিক্টেশন সমর্থিত নয়। JARVIS লাইভ ভয়েস ব্যবহার করুন।'
-          : 'Browser speech dictation is not supported here. Use JARVIS Live Voice instead.'
-      );
-      return;
-    }
+    voiceSessionRef.current = null;
+    clearVoiceTimer();
+    setIsDictating(false);
+    setVoiceLevel(0);
+    setIsTranscribingVoice(true);
+
     try {
-      const rec = new SpeechCtor();
-      rec.lang = isBn ? 'bn-BD' : 'en-US';
-      rec.continuous = false;
-      rec.interimResults = false;
-      rec.onresult = (ev) => {
-        const transcript = Array.from(ev.results)
-          .map((r) => r[0]?.transcript || '')
+      const clip = await active.stop();
+      let resolvedText = '';
+      const stt = await transcribeVoiceClip(clip, lang);
+      if (stt.transcript.trim()) {
+        resolvedText = stt.transcript.trim();
+      } else if (getAndroidNativeVoiceBridge()?.startOsVoiceRecognition) {
+        const osFallback = await runAndroidOsVoiceRecognition(resolveSpeechLocaleTag(lang));
+        if (osFallback.ok && osFallback.transcript.trim()) {
+          resolvedText = osFallback.transcript.trim();
+        }
+      }
+
+      const voiceAttachment = buildVoiceMessageAttachment(clip, resolvedText);
+
+      if (sendImmediately) {
+        const combinedText = [inputText.trim(), resolvedText]
+          .filter(Boolean)
           .join(' ')
           .trim();
-        if (transcript) {
-          setInputText((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+        const nextAttachments = voiceAttachment
+          ? [...attachments.slice(0, MAX_CHAT_ATTACHMENTS - 1), voiceAttachment]
+          : attachments;
+
+        if (!combinedText && nextAttachments.length === 0) {
+          setAttachmentError(
+            isBn
+              ? 'ভয়েস মেসেজে কোনো কথা শনাক্ত হয়নি। অনুগ্রহ করে মাইকের কাছে স্পষ্টভাবে বলুন।'
+              : 'No speech detected in voice message. Please speak clearly and try again.'
+          );
+          return;
         }
-      };
-      rec.onerror = () => setIsDictating(false);
-      rec.onend = () => setIsDictating(false);
-      recognitionRef.current = rec;
+
+        const outgoingText =
+          combinedText || (isBn ? '🎤 [ভয়েস মেসেজ]' : '🎤 [Voice Message]');
+        onSendMessage(
+          outgoingText,
+          nextAttachments[0],
+          nextAttachments.length > 0 ? nextAttachments : undefined,
+          deepResearchMode ? true : undefined
+        );
+        setInputText('');
+        setAttachments([]);
+        setAttachmentError(null);
+        if (textareaRef.current) {
+          textareaRef.current.style.height = 'auto';
+        }
+        return;
+      }
+
+      if (resolvedText) {
+        setInputText((prev) => (prev.trim() ? `${prev.trim()} ${resolvedText}` : resolvedText));
+        setAttachmentError(null);
+      } else if (voiceAttachment) {
+        setAttachments((prev) => [...prev.slice(0, MAX_CHAT_ATTACHMENTS - 1), voiceAttachment]);
+        setAttachmentError(null);
+      } else {
+        setAttachmentError(
+          isBn
+            ? stt.error || 'ভয়েস ট্রান্সক্রিপশন সম্পন্ন হয়নি। আবার চেষ্টা করুন।'
+            : stt.error || 'Could not transcribe voice input. Please try again.'
+        );
+      }
+    } catch (err: unknown) {
+      setAttachmentError(
+        err instanceof Error
+          ? err.message
+          : isBn
+            ? 'ভয়েস প্রসেস করতে ত্রুটি হয়েছে।'
+            : 'Failed to process voice message.'
+      );
+    } finally {
+      setIsTranscribingVoice(false);
+      setVoiceElapsedMs(0);
+      setVoiceInterimText('');
+    }
+  };
+
+  // বাংলা মন্তব্য: ক্রস-প্ল্যাটফর্ম ভয়েস মেসেজ/ডিক্টেশন চালু ও বন্ধ করা (Android APK, Desktop EXE, Web)
+  const toggleDictation = async () => {
+    if (isTranscribingVoice) return;
+    if (isDictating) {
+      await finishVoiceCapture(false);
+      return;
+    }
+
+    setAttachmentError(null);
+    setVoiceInterimText('');
+    setVoiceElapsedMs(0);
+
+    try {
+      const session = await startCrossPlatformVoiceCapture({
+        language: lang,
+        onLevel: (lvl) => setVoiceLevel(lvl),
+        onInterimTranscript: (interim) => setVoiceInterimText(interim),
+      });
+      voiceSessionRef.current = session;
       setIsDictating(true);
-      rec.start();
-    } catch {
+      const started = Date.now();
+      clearVoiceTimer();
+      voiceTimerRef.current = setInterval(() => {
+        setVoiceElapsedMs(Date.now() - started);
+      }, 250);
+
+      // Android OS native dialog resolves immediately when closed
+      if (session.mode === 'android-os') {
+        await finishVoiceCapture(false);
+      }
+    } catch (err: unknown) {
       setIsDictating(false);
+      const errName = err instanceof DOMException ? err.name : '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        setAttachmentError(
+          isBn
+            ? 'মাইক্রোফোন পারমিশন দেওয়া হয়নি। অনুগ্রহ করে অ্যাপ সেটিংস থেকে মাইক্রোফোন চালু করুন।'
+            : 'Microphone permission was denied. Please allow microphone access in settings.'
+        );
+      } else {
+        setAttachmentError(
+          isBn
+            ? 'এই ডিভাইসে মাইক্রোফোন অ্যাক্সেস করা যায়নি। অনুগ্রহ করে মাইক সংযোগ পরীক্ষা করুন।'
+            : 'Unable to access microphone on this device. Please check your microphone permissions.'
+        );
+      }
     }
   };
 
@@ -180,7 +303,16 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if ((!inputText.trim() && attachments.length === 0) || isStreaming || isProcessingAttachment) {
+    if (isDictating) {
+      void finishVoiceCapture(true);
+      return;
+    }
+    if (
+      (!inputText.trim() && attachments.length === 0) ||
+      isStreaming ||
+      isProcessingAttachment ||
+      isTranscribingVoice
+    ) {
       return;
     }
     onSendMessage(
@@ -318,7 +450,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           ref={fileInputRef}
           type="file"
           multiple
-          accept="image/*,.pdf,.csv,.tsv,.docx,.xlsx,.pptx,.zip,.txt,.md,.json,.jsonl,.yaml,.yml,.sql,.ts,.tsx,.js,.jsx,.py,.html,.css,.rs,.go,.sh"
+          accept="image/*,audio/*,.mp3,.m4a,.wav,.ogg,.webm,.pdf,.csv,.tsv,.docx,.xlsx,.pptx,.zip,.txt,.md,.json,.jsonl,.yaml,.yml,.sql,.ts,.tsx,.js,.jsx,.py,.html,.css,.rs,.go,.sh"
           onChange={handleFileChange}
           className="hidden"
         />
@@ -401,6 +533,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                       alt={att.name}
                       className="w-9 h-9 rounded-md object-cover border border-slate-300 dark:border-slate-600"
                     />
+                  ) : isAudioAttachment(att) ? (
+                    <AudioLines className="w-4 h-4 text-emerald-500" />
                   ) : (
                     <Paperclip className="w-4 h-4 text-cyan-500" />
                   )}
@@ -444,6 +578,61 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             >
               <X className="w-3.5 h-3.5" />
             </button>
+          </div>
+        )}
+
+        {/* বাংলা মন্তব্য: ভয়েস মেসেজ রেকর্ডিং ও ট্রান্সক্রিপশন স্ট্যাটাস বার */}
+        {(isDictating || isTranscribingVoice) && (
+          <div
+            data-testid="voice-recording-banner"
+            className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-200 animate-in fade-in duration-150"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {isTranscribingVoice ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-500 shrink-0" />
+                  <span className="font-medium truncate">
+                    {isBn ? 'ভয়েস মেসেজ প্রসেস হচ্ছে…' : 'Transcribing voice message…'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                  <span className="font-mono font-semibold tabular-nums shrink-0">
+                    {formatVoiceDuration(voiceElapsedMs)}
+                  </span>
+                  <div className="flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
+                    {[0.35, 0.7, 1, 0.6].map((scale, idx) => (
+                      <span
+                        key={idx}
+                        style={{
+                          height: `${Math.max(25, Math.min(100, Math.round((0.22 + voiceLevel * scale) * 100)))}%`,
+                        }}
+                        className="w-1 rounded-full bg-rose-500 transition-all duration-75"
+                      />
+                    ))}
+                  </div>
+                  <span className="truncate text-slate-600 dark:text-slate-300">
+                    {voiceInterimText ||
+                      (isBn
+                        ? 'রেকর্ড হচ্ছে… সরাসরি পাঠাতে Send চাপুন'
+                        : 'Recording… Tap Send for voice message or Mic to transcribe')}
+                  </span>
+                </>
+              )}
+            </div>
+            {isDictating && (
+              <button
+                type="button"
+                data-testid="voice-cancel-btn"
+                onClick={cancelVoiceCapture}
+                aria-label="Cancel voice recording"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 font-medium cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>{isBn ? 'বাতিল' : 'Cancel'}</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -594,18 +783,33 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           <div className="order-3 ml-auto @[640px]/input:ml-0 flex items-center gap-1 @[520px]/input:gap-1.5 shrink-0 pr-0.5">
             <button
               type="button"
-              onClick={toggleDictation}
-              aria-label={isDictating ? 'Stop voice dictation' : 'Start voice dictation'}
+              onClick={() => void toggleDictation()}
+              disabled={isTranscribingVoice}
+              aria-label={isDictating ? 'Stop and transcribe voice' : 'Record voice message or dictate'}
               aria-pressed={isDictating}
-              title={isBn ? 'ভয়েস টাইপিং (বাংলা / ইংরেজি)' : 'Voice Dictation (BN / EN)'}
+              title={
+                isDictating
+                  ? isBn
+                    ? 'রেকর্ড থামিয়ে টেক্সটে রূপান্তর করুন'
+                    : 'Stop & transcribe to text'
+                  : isBn
+                    ? 'ভয়েস মেসেজ / ভয়েস টাইপিং (বাংলা ও ইংরেজি)'
+                    : 'Voice Message / Dictation (BN & EN)'
+              }
               data-testid="mic-dictation-toggle"
-              className={`w-7 h-7 @[520px]/input:w-8 @[520px]/input:h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+              className={`w-7 h-7 @[520px]/input:w-8 @[520px]/input:h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-40 ${
                 isDictating
                   ? 'bg-rose-500/20 text-rose-500 border border-rose-500/40 animate-pulse'
                   : 'hover:bg-slate-200/80 dark:hover:bg-slate-700/80 text-slate-500 dark:text-slate-300'
               }`}
             >
-              {isDictating ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+              {isTranscribingVoice ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-500" />
+              ) : isDictating ? (
+                <MicOff className="w-3.5 h-3.5" />
+              ) : (
+                <Mic className="w-3.5 h-3.5" />
+              )}
             </button>
 
             {/* বাংলা মন্তব্য: একক JARVIS বাটন — অন করলে ভয়েস ও টাস্ক অটোমেশন দুটোই চালু হয়, অফ করলে দুটোই বন্ধ হয়। */}
@@ -655,10 +859,18 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             ) : (
               <button
                 type="button"
+                data-testid="chat-send-btn"
                 onClick={() => handleSubmit()}
-                disabled={(!inputText.trim() && attachments.length === 0) || isProcessingAttachment}
-                aria-label="Send prompt"
-                className="w-7 h-7 @[520px]/input:w-8 @[520px]/input:h-8 rounded-full theme-btn-primary disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer"
+                disabled={
+                  (!isDictating && !inputText.trim() && attachments.length === 0) ||
+                  isProcessingAttachment ||
+                  isTranscribingVoice
+                }
+                aria-label={isDictating ? 'Send voice message' : 'Send prompt'}
+                title={isDictating ? (isBn ? 'ভয়েস মেসেজ পাঠান' : 'Send voice message') : undefined}
+                className={`w-7 h-7 @[520px]/input:w-8 @[520px]/input:h-8 rounded-full disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer transition-colors ${
+                  isDictating ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-xs' : 'theme-btn-primary'
+                }`}
               >
                 <Send className="w-3.5 h-3.5" />
               </button>
