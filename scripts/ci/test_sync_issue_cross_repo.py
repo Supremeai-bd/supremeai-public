@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 import unittest
 import urllib.parse
@@ -24,7 +23,28 @@ class InMemoryGitHubApi:
             sync_mod.PUBLIC_REPO: {},
         }
         self.comments: dict[tuple[str, int], list[dict[str, Any]]] = {}
+        self.labels: dict[str, dict[str, dict[str, Any]]] = {}
         self.patch_calls = 0
+        self.next_comment_id = 1000
+
+    def add_comment(self, repo: str, number: int, body: str, user: str = "human") -> dict[str, Any]:
+        self.next_comment_id += 1
+        entry = {"id": self.next_comment_id, "body": body, "user": {"login": user}}
+        self.comments.setdefault((repo, number), []).append(entry)
+        return entry
+
+    def _find_comment(self, repo: str, cid: int) -> tuple[tuple[str, int], dict[str, Any]] | None:
+        for key, items in self.comments.items():
+            for item in items:
+                if key[0] == repo and int(item.get("id", -1)) == cid:
+                    return key, item
+        return None
+
+    @staticmethod
+    def _page(items: list[Any], url: str) -> list[Any]:
+        query = dict(p.split("=", 1) for p in url.split("?", 1)[1].split("&")) if "?" in url else {}
+        per_page, page = int(query.get("per_page", 100)), int(query.get("page", 1))
+        return items[(page - 1) * per_page : page * per_page]
 
     def add_issue(
         self,
@@ -57,6 +77,30 @@ class InMemoryGitHubApi:
         qs = urllib.parse.parse_qs(query_str)
         parts = raw_path.split("/")
         repo = f"{parts[0]}/{parts[1]}"
+
+        if len(parts) == 3 and parts[2] == "labels":
+            store = self.labels.setdefault(repo, {})
+            if method == "GET":
+                return 200, self._page(list(store.values()), url)
+            if method == "POST" and data:
+                if data["name"] in store:
+                    return 422, {"error": "already_exists"}
+                store[data["name"]] = dict(data)
+                return 201, dict(data)
+
+        if len(parts) == 5 and parts[2] == "issues" and parts[3] == "comments":
+            found = self._find_comment(repo, int(parts[4]))
+            if not found:
+                return 404, {"error": "not found"}
+            key, item = found
+            if method == "GET":
+                return 200, item
+            if method == "PATCH" and data:
+                item["body"] = data["body"]
+                return 200, item
+            if method == "DELETE":
+                self.comments[key].remove(item)
+                return 204, {}
 
         if len(parts) == 3 and parts[2] == "issues":
             if method == "GET":
@@ -103,15 +147,19 @@ class InMemoryGitHubApi:
                     issue["state"] = data["state"]
                 return 200, issue
 
+        if len(parts) == 5 and parts[2] == "issues" and parts[4] == "labels" and method == "POST":
+            issue = self.issues[repo][int(parts[3])]
+            names = {x["name"] for x in issue["labels"]} | set((data or {}).get("labels") or [])
+            issue["labels"] = [{"name": n} for n in sorted(names)]
+            return 200, issue["labels"]
+
         if len(parts) == 5 and parts[2] == "issues" and parts[4] == "comments":
             num = int(parts[3])
             key = (repo, num)
             if method == "GET":
-                return 200, list(self.comments.get(key, []))
+                return 200, self._page(list(self.comments.get(key, [])), url)
             if method == "POST" and data:
-                entry = {"body": str(data.get("body") or "")}
-                self.comments.setdefault(key, []).append(entry)
-                return 201, entry
+                return 201, self.add_comment(repo, num, str(data.get("body") or ""), user="sync-bot")
 
         return 500, {"error": f"Unhandled mock route: {method} {url}"}
 
@@ -156,16 +204,31 @@ class SyncIssueCrossRepoTests(unittest.TestCase):
         self.assertNotIn("sb_secret_", cleaned)
         self.assertEqual(cleaned.count("[REDACTED_SECRET]"), 3)
 
-    def test_desired_labels_syncs_priority_and_status_only(self) -> None:
+    def test_desired_labels_mirrors_all_but_local_only_labels(self) -> None:
         desired = sync_mod.compute_desired_labels(
-            source_labels=["P1-high", "status:unclaimed", "area:ci"],
+            source_labels=["P1-high", "status:unclaimed", "area:ci", "possible-duplicate", "queue:rank-1"],
             target_existing_labels=["enhancement"],
             title="[P1] CI গার্ড",
             add_mirror_label=True,
         )
         self.assertEqual(
             desired,
-            ["P1-high", "cross-repo-mirror", "enhancement", "status:unclaimed"],
+            ["P1-high", "area:ci", "cross-repo-mirror", "enhancement", "status:unclaimed"],
+        )
+
+    def test_label_delta_add_remove_and_local_labels_never_travel(self) -> None:
+        cur = ["area:ci", "bug", "cross-repo-mirror"]
+        self.assertEqual(
+            sync_mod.compute_desired_labels([], cur, label_delta=("remove", "bug")),
+            ["area:ci", "cross-repo-mirror"],
+        )
+        self.assertEqual(
+            sync_mod.compute_desired_labels([], cur, label_delta=("add", "P0-critical")),
+            ["P0-critical", "area:ci", "bug", "cross-repo-mirror"],
+        )
+        self.assertEqual(
+            sync_mod.compute_desired_labels([], cur, label_delta=("add", "hold:needs-fix")),
+            sorted(cur),
         )
 
     def test_creates_mirror_idempotently_and_propagates_close(self) -> None:
@@ -302,6 +365,91 @@ class SyncIssueCrossRepoTests(unittest.TestCase):
         self.assertEqual(repaired_marker["src_repo"], sync_mod.SSOT_REPO)
         self.assertEqual(repaired_marker["src_num"], 1030)
         self.assertEqual(repaired_marker["peer_num"], 333)
+
+
+class FullMirrorSyncTests(unittest.TestCase):
+    """বাংলা: পূর্ণ লেবেল মিরর, লেবেল তৈরি, কমেন্ট সিঙ্ক, লুপ প্রতিরোধ ও ১০০% ব্যাকফিল।"""
+
+    def _paired(self) -> InMemoryGitHubApi:
+        api = InMemoryGitHubApi()
+        api.add_issue(sync_mod.SSOT_REPO, 7, "Bug A", "body", labels=["area:ci"])
+        api.issues[sync_mod.SSOT_REPO][7]["labels"] = [
+            {"name": "area:ci", "color": "0e8a16", "description": "CI area"}
+        ]
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 7, api_fn=api)
+        return api
+
+    def test_missing_label_is_created_with_source_color_before_mirroring(self) -> None:
+        api = self._paired()
+        created = api.labels[sync_mod.PUBLIC_REPO]["area:ci"]
+        self.assertEqual(created["color"], "0e8a16")
+        self.assertEqual(created["description"], "CI area")
+        names = [x["name"] for x in api.issues[sync_mod.PUBLIC_REPO][1]["labels"]]
+        self.assertIn("area:ci", names)
+
+    def test_unlabeled_delta_propagates_and_echo_is_noop(self) -> None:
+        api = self._paired()
+        api.issues[sync_mod.SSOT_REPO][7]["labels"] = [{"name": "cross-repo-mirror"}]
+        res = sync_mod.sync_single_issue(
+            sync_mod.SSOT_REPO, 7, api_fn=api, label_delta=("remove", "area:ci")
+        )
+        self.assertEqual(res["action"], "updated")
+        self.assertEqual(
+            [x["name"] for x in api.issues[sync_mod.PUBLIC_REPO][1]["labels"]], ["cross-repo-mirror"]
+        )
+        before = api.patch_calls
+        echo = sync_mod.sync_single_issue(
+            sync_mod.PUBLIC_REPO, 1, api_fn=api, label_delta=("remove", "area:ci")
+        )
+        self.assertEqual(echo["action"], "noop")
+        self.assertEqual(api.patch_calls, before)
+
+    def test_comment_created_edited_deleted_and_mirror_comment_never_echoes(self) -> None:
+        api = self._paired()
+        c = api.add_comment(sync_mod.SSOT_REPO, 7, "প্রথম মন্তব্য", user="alice")
+        self.assertEqual(
+            sync_mod.sync_comment(sync_mod.SSOT_REPO, 7, c["id"], "created", api_fn=api)["action"], "created"
+        )
+        mirror = api.comments[(sync_mod.PUBLIC_REPO, 1)][0]
+        self.assertIn("প্রথম মন্তব্য", mirror["body"])
+        self.assertIn("@alice", mirror["body"])
+        echo = sync_mod.sync_comment(sync_mod.PUBLIC_REPO, 1, mirror["id"], "created", api_fn=api)
+        self.assertEqual(echo["reason"], "mirror_or_local_comment")
+        self.assertEqual(len(api.comments[(sync_mod.SSOT_REPO, 7)]), 1)
+        c["body"] = "সম্পাদিত"
+        self.assertEqual(
+            sync_mod.sync_comment(sync_mod.SSOT_REPO, 7, c["id"], "edited", api_fn=api)["action"], "updated"
+        )
+        self.assertIn("সম্পাদিত", api.comments[(sync_mod.PUBLIC_REPO, 1)][0]["body"])
+        api.comments[(sync_mod.SSOT_REPO, 7)].remove(c)
+        self.assertEqual(
+            sync_mod.sync_comment(sync_mod.SSOT_REPO, 7, c["id"], "deleted", api_fn=api)["action"], "deleted"
+        )
+        self.assertEqual(api.comments[(sync_mod.PUBLIC_REPO, 1)], [])
+
+    def test_peer_beyond_first_page_is_found_by_marker_not_duplicated(self) -> None:
+        api = self._paired()
+        for n in range(2, 260):
+            api.add_issue(sync_mod.PUBLIC_REPO, n, f"filler {n}", "x")
+        res = sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 7, api_fn=api, detect_duplicates=False)
+        self.assertEqual(res["peer"], f"{sync_mod.PUBLIC_REPO}#1")
+        self.assertEqual(len(api.issues[sync_mod.PUBLIC_REPO]), 259)
+
+    def test_reconcile_is_full_union_with_comment_backfill(self) -> None:
+        api = InMemoryGitHubApi()
+        for n in range(1, 131):
+            api.add_issue(sync_mod.SSOT_REPO, n, f"ssot issue {n}", f"details {n}")
+        api.add_issue(sync_mod.PUBLIC_REPO, 1, "public only", "pub")
+        api.add_comment(sync_mod.PUBLIC_REPO, 1, "public comment")
+        results = sync_mod.reconcile_repos(api_fn=api)
+        self.assertFalse([r for r in results if r.get("action") == "error"])
+        self.assertEqual(len(api.issues[sync_mod.PUBLIC_REPO]), 131)
+        self.assertEqual(len(api.issues[sync_mod.SSOT_REPO]), 131)
+        ssot_mirror = max(api.issues[sync_mod.SSOT_REPO])
+        self.assertIn("public comment", api.comments[(sync_mod.SSOT_REPO, ssot_mirror)][0]["body"])
+        again = sync_mod.reconcile_repos(api_fn=api)
+        self.assertTrue(all(r.get("action") == "noop" for r in again))
+        self.assertEqual(len(api.comments[(sync_mod.SSOT_REPO, ssot_mirror)]), 1)
 
 
 if __name__ == "__main__":
