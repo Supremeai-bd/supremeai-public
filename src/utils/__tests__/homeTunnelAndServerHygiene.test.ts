@@ -28,6 +28,11 @@ describe('EXE System Tray Home-IP Tunnel & Rule 10 Repo Hygiene', () => {
     expect(libRust).toContain('get_home_tunnel_status');
     expect(libRust).toContain('set_home_tunnel_enabled');
 
+    const trayTunnelRust = readFileSync(resolve(REPO_ROOT, 'src-tauri/src/tray_tunnel.rs'), 'utf8');
+    expect(trayTunnelRust).toContain('enabled: AtomicBool::new(false)');
+    expect(trayTunnelRust).toContain('enabled: false,');
+    expect(trayTunnelRust).not.toContain('enabled: AtomicBool::new(true)');
+
     const routesJson = JSON.parse(
       readFileSync(resolve(REPO_ROOT, 'public/_routes.json'), 'utf8')
     ) as { exclude: string[] };
