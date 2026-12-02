@@ -60,12 +60,16 @@ SECRET_PATTERNS = [
     r"cfk_[A-Za-z0-9_-]{16,}",
     r"cfut_[A-Za-z0-9_-]{16,}",
     r"sbp_[A-Za-z0-9]{16,}",
+    r"sb_secret_[A-Za-z0-9_-]{12,}",
     r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
     r"Bearer\s+[A-Za-z0-9_\-\.]{16,}",
 ]
 
 SYNC_MARKER_RE = re.compile(
     r"<!--\s*cross-repo-sync:pair=(?P<pair>[0-9a-f]{12}),src=(?P<src>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\d+)(?:,peer=(?P<peer>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\d+))?\s*-->"
+)
+PEER_HEADER_RE = re.compile(
+    r"Peer:\s*`?(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<num>\d+)`?"
 )
 CLAIM_COMMENT_RE = re.compile(
     r"(?:<!--\s*claim-marker:agent=(?P<marker_agent>[^\s,>]+)|claimed[_ -]?by[:=]\s*`?(?P<plain_agent>[A-Za-z0-9_.-]+)`?)",
@@ -304,13 +308,70 @@ def _extract_label_names(issue: dict[str, Any]) -> list[str]:
 
 
 def list_repo_issues(
-    repo: str, state: str = "all", per_page: int = 100, api_fn: ApiFn = gh_api_request
+    repo: str,
+    state: str = "all",
+    per_page: int = 100,
+    max_pages: int = 25,
+    api_fn: ApiFn = gh_api_request,
 ) -> list[dict[str, Any]]:
-    url = f"https://api.github.com/repos/{repo}/issues?state={state}&per_page={per_page}"
-    status, payload = api_fn(url, "GET", None)
-    if status != 200 or not isinstance(payload, list):
-        raise RuntimeError(f"Failed listing issues for {repo} (HTTP {status}): {payload}")
-    return [item for item in payload if isinstance(item, dict) and "pull_request" not in item]
+    """
+    বাংলা মন্তব্য: GitHub `/issues` এন্ডপয়েন্ট ইস্যু ও PR একসাথে ফেরত দেয়; তাই ১০০+ আইটেমের রিপোতে
+    কেবল প্রথম পেজ নিলে পুরোনো SSOT ইস্যু হারিয়ে গিয়ে পিং-পং ডুপ্লিকেট তৈরি হতো। এখন সব পেজ সংগ্রহ করা হয়।
+    """
+    collected: list[dict[str, Any]] = []
+    seen_numbers: set[int] = set()
+    page_size = max(1, min(int(per_page), 100))
+    for page in range(1, max(1, int(max_pages)) + 1):
+        page_suffix = f"&page={page}" if page > 1 else ""
+        url = f"https://api.github.com/repos/{repo}/issues?state={state}&per_page={page_size}{page_suffix}"
+        status, payload = api_fn(url, "GET", None)
+        if status != 200 or not isinstance(payload, list):
+            raise RuntimeError(f"Failed listing issues for {repo} page {page} (HTTP {status}): {payload}")
+        for item in payload:
+            if not isinstance(item, dict) or "pull_request" in item:
+                continue
+            num = int(item.get("number") or 0)
+            if num and num not in seen_numbers:
+                seen_numbers.add(num)
+                collected.append(item)
+        if len(payload) < page_size:
+            break
+    return collected
+
+
+def extract_body_peer_numbers(body: str | None, peer_repo: str) -> list[int]:
+    """বাংলা মন্তব্য: বডির `Peer: repo#num` হেডার থেকে আসল SSOT পিয়ার নম্বর নিষ্কাশন করে।"""
+    if not body:
+        return []
+    out: list[int] = []
+    target = peer_repo.strip().lower()
+    for match in PEER_HEADER_RE.finditer(body):
+        if match.group("repo").strip().lower() == target:
+            num = int(match.group("num"))
+            if num not in out:
+                out.append(num)
+    return out
+
+
+def _fetch_or_lookup_peer(
+    peer_repo: str,
+    peer_num: int,
+    by_number: dict[int, dict[str, Any]],
+    api_fn: ApiFn | None,
+) -> dict[str, Any] | None:
+    if peer_num in by_number:
+        return by_number[peer_num]
+    if api_fn is None:
+        return None
+    status, fetched = api_fn(
+        f"https://api.github.com/repos/{peer_repo}/issues/{int(peer_num)}",
+        "GET",
+        None,
+    )
+    if status == 200 and isinstance(fetched, dict) and "pull_request" not in fetched:
+        by_number[int(peer_num)] = fetched
+        return fetched
+    return None
 
 
 def find_peer_issue(
@@ -318,26 +379,52 @@ def find_peer_issue(
     source_issue: dict[str, Any],
     peer_repo: str,
     peer_issues: list[dict[str, Any]],
+    api_fn: ApiFn | None = None,
 ) -> dict[str, Any] | None:
     src_num = int(source_issue["number"])
-    src_marker = parse_sync_marker(source_issue.get("body"))
+    body_text = str(source_issue.get("body") or "")
+    by_number: dict[int, dict[str, Any]] = {
+        int(item["number"]): item for item in peer_issues if item.get("number")
+    }
+
+    declared_nums: list[int] = []
+    # পাবলিক মিরর থেকে SSOT-এ সিঙ্কের সময় `Peer: Supremeai-bd/supremeai#N` হেডারকে সর্বোচ্চ অগ্রাধিকার দেওয়া হয়,
+    # যাতে পুরোনো পিং-পং মিররের পরিবর্তে আসল ক্যানোনিকাল SSOT ইস্যুর সাথে সংযোগ পুনরুদ্ধার হয়।
+    for header_num in extract_body_peer_numbers(body_text, peer_repo):
+        if header_num not in declared_nums:
+            declared_nums.append(header_num)
+
+    src_marker = parse_sync_marker(body_text)
     if src_marker:
-        if (
-            src_marker.get("peer_repo")
-            and src_marker["peer_repo"].lower() == peer_repo.lower()
-            and src_marker.get("peer_num")
-        ):
-            for candidate in peer_issues:
-                if int(candidate["number"]) == int(src_marker["peer_num"]):
-                    return candidate
         if (
             src_marker.get("src_repo")
             and src_marker["src_repo"].lower() == peer_repo.lower()
             and src_marker.get("src_num")
         ):
-            for candidate in peer_issues:
-                if int(candidate["number"]) == int(src_marker["src_num"]):
-                    return candidate
+            n = int(src_marker["src_num"])
+            if n not in declared_nums:
+                declared_nums.append(n)
+        if (
+            src_marker.get("peer_repo")
+            and src_marker["peer_repo"].lower() == peer_repo.lower()
+            and src_marker.get("peer_num")
+        ):
+            n = int(src_marker["peer_num"])
+            if n not in declared_nums:
+                declared_nums.append(n)
+
+    resolved_candidates: list[dict[str, Any]] = []
+    for num in declared_nums:
+        cand = _fetch_or_lookup_peer(peer_repo, num, by_number, api_fn)
+        if cand is not None:
+            resolved_candidates.append(cand)
+
+    if resolved_candidates:
+        if peer_repo.lower() == SSOT_REPO.lower():
+            for cand in resolved_candidates:
+                if MIRROR_LABEL not in _extract_label_names(cand):
+                    return cand
+        return resolved_candidates[0]
 
     for candidate in peer_issues:
         cand_marker = parse_sync_marker(candidate.get("body"))
@@ -422,7 +509,7 @@ def check_or_claim_atomic(
         }
 
     peer_issues = list_repo_issues(peer_repo, state="open", api_fn=api_fn)
-    peer_issue = find_peer_issue(repo, issue, peer_repo, peer_issues)
+    peer_issue = find_peer_issue(repo, issue, peer_repo, peer_issues, api_fn=api_fn)
     peer_claimant: str | None = None
     if peer_issue:
         peer_num = int(peer_issue["number"])
@@ -596,7 +683,9 @@ def sync_single_issue(
         return {"skipped": True, "reason": "pull_request"}
 
     peer_issues = list_repo_issues(resolved_peer, state="all", api_fn=api_fn)
-    existing_peer = find_peer_issue(source_repo, source_issue, resolved_peer, peer_issues)
+    existing_peer = find_peer_issue(
+        source_repo, source_issue, resolved_peer, peer_issues, api_fn=api_fn
+    )
 
     src_title = sanitize_cross_repo_text(str(source_issue.get("title") or "").strip())
     raw_core_body = strip_sync_marker(str(source_issue.get("body") or ""))
@@ -610,6 +699,17 @@ def sync_single_issue(
         if src_state != "open":
             return {
                 "action": "skipped_closed_unmirrored",
+                "source": f"{source_repo}#{issue_number}",
+            }
+        # বাংলা মন্তব্য: ইতিমধ্যে `cross-repo-mirror` লেবেলযুক্ত মিরর ইস্যু থেকে বিপরীত SSOT রিপোতে কখনোই
+        # নতুন পিং-পং ডুপ্লিকেট ইস্যু তৈরি করা যাবে না।
+        if (
+            MIRROR_LABEL in src_labels
+            and resolved_peer.lower() == SSOT_REPO.lower()
+            and extract_body_peer_numbers(str(source_issue.get("body") or ""), resolved_peer)
+        ):
+            return {
+                "action": "skipped_unresolvable_mirror_origin",
                 "source": f"{source_repo}#{issue_number}",
             }
         provisional_labels = compute_desired_labels(
@@ -674,12 +774,16 @@ def sync_single_issue(
             src_labels, peer_existing_labels, title=src_title, add_mirror_label=True
         )
         existing_peer_marker = parse_sync_marker(existing_peer.get("body"))
-        origin_repo = (
-            existing_peer_marker["src_repo"] if existing_peer_marker else source_repo
-        )
-        origin_num = (
-            int(existing_peer_marker["src_num"]) if existing_peer_marker else issue_number
-        )
+        if resolved_peer.lower() == SSOT_REPO.lower() and MIRROR_LABEL not in peer_existing_labels:
+            origin_repo = resolved_peer
+            origin_num = peer_num
+        else:
+            origin_repo = (
+                existing_peer_marker["src_repo"] if existing_peer_marker else source_repo
+            )
+            origin_num = (
+                int(existing_peer_marker["src_num"]) if existing_peer_marker else issue_number
+            )
         peer_partner_repo = (
             resolved_peer
             if origin_repo.lower() == source_repo.lower()
@@ -693,6 +797,17 @@ def sync_single_issue(
         desired_marker = format_sync_marker(
             pair_id, origin_repo, origin_num, peer_partner_repo, peer_partner_num
         )
+
+        # বাংলা মন্তব্য: সোর্স ইস্যুর নিজস্ব sync marker যদি পুরোনো পিং-পং নম্বরে আটকে থাকে, তাও মেরামত করো।
+        repaired_src_body = upsert_sync_marker(str(source_issue.get("body") or ""), desired_marker)
+        if repaired_src_body.strip() != str(source_issue.get("body") or "").strip() and not dry_run:
+            api_fn(
+                f"https://api.github.com/repos/{source_repo}/issues/{issue_number}",
+                "PATCH",
+                {"body": repaired_src_body},
+            )
+            if action_taken == "noop":
+                action_taken = "repaired_source_marker"
 
         # Preserve peer's body layout when only labels/state changed, or update body if content changed
         peer_current_body = str(existing_peer.get("body") or "")

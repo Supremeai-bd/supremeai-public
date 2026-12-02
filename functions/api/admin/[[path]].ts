@@ -1,4 +1,5 @@
 import {
+  buildSupabaseEdgeHeaders,
   createAdminPagesRelay,
   handleCorsPreflight,
   jsonEdgeResponse,
@@ -26,7 +27,7 @@ function resolveEdgeSupabase(
   )
     .trim()
     .replace(/\/+$/, '');
-  const serviceKey = String(env?.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const serviceKey = String(env?.SUPABASE_SERVICE_ROLE_KEY || env?.SUPABASE_SECRET_KEY || '').trim();
   if (!url || !serviceKey) return null;
   return { url, serviceKey };
 }
@@ -39,13 +40,10 @@ async function edgeSupabaseRest(
 ): Promise<Response> {
   return fetchImpl(`${cfg.url}/rest/v1/${subPath}`, {
     ...init,
-    headers: {
-      apikey: cfg.serviceKey,
-      Authorization: `Bearer ${cfg.serviceKey}`,
-      'Content-Type': 'application/json',
+    headers: buildSupabaseEdgeHeaders(cfg.serviceKey, {
       Accept: 'application/json',
-      ...(init.headers || {}),
-    },
+      ...((init.headers as Record<string, string> | undefined) || {}),
+    }),
   });
 }
 
