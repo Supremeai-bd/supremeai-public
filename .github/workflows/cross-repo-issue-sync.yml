@@ -1,7 +1,12 @@
-name: 'Cross-Repo Issue & Label Sync (Real-Time + Nightly Reconcile)'
+name: 'Cross-Repo Issue, Label, Comment & Mirror Sync (Real-Time + Nightly Reconcile)'
 
 # বাংলা মন্তব্য: ইস্যু #310 (পিয়ার: Supremeai-bd/supremeai#1071) — দুই রেপোর ইস্যু,
 # প্রায়োরিটি/স্ট্যাটাস লেবেল এবং ক্লেইম স্ট্যাটাস রিয়েল-টাইমে সিঙ্ক করে ডুপ্লিকেট এজেন্ট-কাজ প্রতিরোধ করে।
+# বাংলা মন্তব্য (Bi-Directional Issue & Label Sync Spec): সব লেবেল (টার্গেটে না থাকলে তৈরি করে),
+# issue_comment (created/edited/deleted) এবং ১০০% ইউনিয়ন ব্যাকফিল। লুপ প্রতিরোধ: issue body-তে
+# `cross-repo-sync:pair` মার্কার, কমেন্টে `cross-repo-comment:src` মার্কার ও idempotent diff (ইকো = no-op)।
+# main push → supremeai-কে `public-main-push` dispatch (PR কিউ রিফ্রেশ + public-mirror/ সিঙ্ক)।
+# পুরোনো unified-pipeline-এর notify-private-pr-queue (paths-filtered) এখানে একীভূত — ডুপ্লিকেট dispatch নেই।
 
 on:
   issues:
@@ -14,6 +19,14 @@ on:
       - reopened
       - assigned
       - unassigned
+  issue_comment:
+    types:
+      - created
+      - edited
+      - deleted
+  push:
+    branches:
+      - main
   repository_dispatch:
     types:
       - peer-issue-event
@@ -38,7 +51,8 @@ permissions:
 concurrency:
   group: >-
     cross-repo-issue-sync-${{
-      github.event_name == 'issues' && format('{0}-{1}', github.repository, github.event.issue.number) ||
+      (github.event_name == 'issues' || github.event_name == 'issue_comment') && format('{0}-{1}', github.repository, github.event.issue.number) ||
+      github.event_name == 'push' && format('mirror-{0}', github.sha) ||
       github.event_name == 'repository_dispatch' && format('{0}-{1}', github.event.client_payload.source_repo || 'peer', github.event.client_payload.issue_number || github.run_id) ||
       'reconcile'
     }}
@@ -46,9 +60,13 @@ concurrency:
 
 jobs:
   sync-issues:
-    name: 'Sync Issue & Priority/Status Labels Across Repos'
+    name: 'Sync Issue, Labels & Comments Across Repos'
+    # বাংলা: PR-এর কমেন্ট (issue_comment PR-এও ফায়ার হয়) এবং push ইভেন্ট এই জবে নয়।
+    if: >-
+      github.event_name != 'push' &&
+      (github.event_name != 'issue_comment' || !github.event.issue.pull_request)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v5
@@ -64,6 +82,12 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           CURRENT_REPO: ${{ github.repository }}
           EVENT_ISSUE_NUMBER: ${{ github.event.issue.number || '' }}
+          EVENT_ACTION: ${{ github.event.action || '' }}
+          EVENT_LABEL: ${{ github.event.label.name || '' }}
+          EVENT_COMMENT_ID: ${{ github.event.comment.id || '' }}
+          DISPATCH_ACTION: ${{ github.event.client_payload.action || '' }}
+          DISPATCH_LABEL: ${{ github.event.client_payload.label || '' }}
+          DISPATCH_COMMENT_ID: ${{ github.event.client_payload.comment_id || '' }}
           DISPATCH_SOURCE_REPO: ${{ github.event.client_payload.source_repo || '' }}
           DISPATCH_ISSUE_NUMBER: ${{ github.event.client_payload.issue_number || '' }}
           INPUT_ISSUE_NUMBER: ${{ inputs.issue_number || '' }}
@@ -75,21 +99,55 @@ jobs:
             exit 1
           fi
 
-          if [ "$EVENT_NAME" = "issues" ] && [ -n "$EVENT_ISSUE_NUMBER" ]; then
-            python3 scripts/ci/sync_issue_cross_repo.py \
-              --source-repo "$CURRENT_REPO" \
-              --issue-number "$EVENT_ISSUE_NUMBER" \
-              --verify
+          # বাংলা: labeled/unlabeled → শুধু ঐ লেবেলের ডেল্টা; comment → কমেন্ট সিঙ্ক; বাকি → পূর্ণ ইস্যু সিঙ্ক।
+          run_event() {
+            local src="$1" num="$2" action="$3" label="$4" comment_id="$5"
+            local args=(--source-repo "$src" --issue-number "$num")
+            if [ -n "$comment_id" ]; then
+              args+=(--comment-id "$comment_id" --comment-action "$action")
+            else
+              args+=(--verify)
+              if [ -n "$label" ] && { [ "$action" = "labeled" ] || [ "$action" = "unlabeled" ]; }; then
+                args+=(--label "$label" --label-action "$action")
+              fi
+            fi
+            python3 scripts/ci/sync_issue_cross_repo.py "${args[@]}"
+          }
+
+          if { [ "$EVENT_NAME" = "issues" ] || [ "$EVENT_NAME" = "issue_comment" ]; } && [ -n "$EVENT_ISSUE_NUMBER" ]; then
+            run_event "$CURRENT_REPO" "$EVENT_ISSUE_NUMBER" "$EVENT_ACTION" "$EVENT_LABEL" "$EVENT_COMMENT_ID"
           elif [ "$EVENT_NAME" = "repository_dispatch" ] && [ -n "$DISPATCH_SOURCE_REPO" ] && [ -n "$DISPATCH_ISSUE_NUMBER" ]; then
-            python3 scripts/ci/sync_issue_cross_repo.py \
-              --source-repo "$DISPATCH_SOURCE_REPO" \
-              --issue-number "$DISPATCH_ISSUE_NUMBER" \
-              --verify
+            run_event "$DISPATCH_SOURCE_REPO" "$DISPATCH_ISSUE_NUMBER" "$DISPATCH_ACTION" "$DISPATCH_LABEL" "$DISPATCH_COMMENT_ID"
           elif [ -n "$INPUT_ISSUE_NUMBER" ]; then
             python3 scripts/ci/sync_issue_cross_repo.py \
               --source-repo "$CURRENT_REPO" \
               --issue-number "$INPUT_ISSUE_NUMBER" \
               --verify
           else
-            python3 scripts/ci/sync_issue_cross_repo.py --reconcile --limit 60
+            # বাংলা: ১০০% ইউনিয়ন ব্যাকফিল (সব ওপেন ইস্যু, লেবেল ও কমেন্টসহ)।
+            python3 scripts/ci/sync_issue_cross_repo.py --reconcile --limit 0
           fi
+
+  notify-private-main-push:
+    name: 'Notify supremeai (PR queue + public-mirror sync) on Main Push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Dispatch public-main-push to Supremeai-bd/supremeai
+        env:
+          GH_TOKEN: ${{ secrets.ORG_SYNC_TOKEN || secrets.ORGANIZATION_SYNC_TOKEN || secrets.SELF_HEAL_PAT || secrets.OPEN_SYNC_PAT || secrets.SYNC_PAT }}
+          HEAD_SHA: ${{ github.sha }}
+          HEAD_MSG: ${{ github.event.head_commit.message || '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::Missing cross-repo token — supremeai public-mirror/ সিঙ্ক হবে না।"
+            exit 1
+          fi
+          # বাংলা: মিরর-বট নিজেই এই কমিট এনেছে ([skip-mirror-sync]) হলেও dispatch হয় — PR কিউ রিফ্রেশ দরকার;
+          # supremeai পাশে কনটেন্ট-সমতা চেক ইকো-লুপকে no-op করে।
+          gh api repos/Supremeai-bd/supremeai/dispatches -X POST \
+            -f event_type=public-main-push \
+            -F "client_payload[sha]=$HEAD_SHA" \
+            -F "client_payload[skip_mirror]=$(case "$HEAD_MSG" in *'[skip-mirror-sync]'*) echo true;; *) echo false;; esac)"

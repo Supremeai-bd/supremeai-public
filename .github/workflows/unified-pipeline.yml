@@ -847,14 +847,3 @@ jobs:
           echo "### Server Budget Report (A6)" >> "$GITHUB_STEP_SUMMARY"
           echo "- \`server.ts\` lines: **$LINES**" >> "$GITHUB_STEP_SUMMARY"
           echo "- Registered route modules (\`src/server/routes/*.ts\`): **$ROUTERS**" >> "$GITHUB_STEP_SUMMARY"
-
-  notify-private-pr-queue:
-    name: Notify SupremeAI PR Queue on Main Push
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    steps:
-      - name: Dispatch public-main-push to Supremeai-bd/supremeai
-        env:
-          GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.SYNC_PAT || secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
-        run: |
-          gh api repos/Supremeai-bd/supremeai/dispatches -f event_type=public-main-push || true
