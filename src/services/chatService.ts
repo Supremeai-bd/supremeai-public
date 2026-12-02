@@ -11,6 +11,7 @@ import { SUPREMEAI_MODELS } from '../data/models';
 import { env, resolveApiUrl } from '../config/env';
 import { DEFAULT_BACKEND_ORIGIN } from '../config/platformEndpoints';
 import { apiClient } from './apiClient';
+import { dialectInstructionFor, isBanglaAppLanguage } from '../utils/appLanguage';
 import { detectBengaliOrBanglish } from '../utils/speechUtils';
 import { authService } from './authService';
 import {
@@ -37,6 +38,7 @@ import {
   isWebRelayFailure,
   markWebRelayDown,
 } from './webRelayHealth';
+import { safeStorage } from '../utils/safeStorage';
 
 export function prepareConversationMessagesForGateway(messages: ChatMessage[]): {
   preparedMessages: ChatMessage[];
@@ -276,7 +278,7 @@ export const chatService = {
     const reasoningEffort = derivedThinking?.reasoningEffort;
 
     try {
-      const userToken = localStorage.getItem('supremeai_access_token');
+      const userToken = safeStorage.getItem('supremeai_access_token');
       let activeToken = userToken || authService.getCachedGuestToken();
       if (!activeToken) {
         const pendingGuest = authService.getInFlightGuestTokenPromise();
@@ -299,11 +301,14 @@ export const chatService = {
         });
       }
       const lastUserText = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-      const wantsBengali = language === 'bn' || detectBengaliOrBanglish(lastUserText);
+      // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট (bn-raj, bn-ctg…) ইউজারদের জন্যও বাংলা ডিফল্ট নির্দেশ ও ডায়ালেক্ট ব্লক প্রয়োগ (Issue #307)।
+      const wantsBengali = isBanglaAppLanguage(language) || detectBengaliOrBanglish(lastUserText);
+      const extraDialectDirective =
+        systemInstruction?.includes('[DIALECT-VOICE') ? '' : dialectInstructionFor(language);
       formattedMessages.push({
         role: 'system',
         content: wantsBengali
-          ? 'Always respond naturally, fluently, and authoritatively in Bengali (বাংলা script, NOT Romanized Banglish unless explicitly requested) by default, keeping code syntax, technical identifiers, and commands in English unless the user explicitly requests another language.'
+          ? `Always respond naturally, fluently, and authoritatively in Bengali (বাংলা script, NOT Romanized Banglish unless explicitly requested) by default, keeping code syntax, technical identifiers, and commands in English unless the user explicitly requests another language.${extraDialectDirective}`
           : 'Always respond clearly, naturally, and authoritatively in English by default unless the user writes in Bengali (বাংলা) or Romanized Bengali (Banglish), or explicitly requests another language.',
       });
       const { preparedMessages, hasImageAttachment } =
@@ -548,7 +553,7 @@ export const chatService = {
           response.status === 500
             ? `Upstream API Gateway returned HTTP 500 (${extractedMsg || 'Internal Server Error'}).`
             : response.status === 429
-              ? (extractedMsg || (language === 'bn' ? 'সার্ভার অতিরিক্ত অনুরোধ পেয়েছে (429 Rate Limit)। কিছুক্ষণ পর পুনরায় চেষ্টা করুন বা সাইন-ইন করুন।' : 'Server is temporarily rate-limited (429). Please retry shortly or sign in.'))
+              ? (extractedMsg || (isBanglaAppLanguage(language) ? 'সার্ভার অতিরিক্ত অনুরোধ পেয়েছে (429 Rate Limit)। কিছুক্ষণ পর পুনরায় চেষ্টা করুন বা সাইন-ইন করুন।' : 'Server is temporarily rate-limited (429). Please retry shortly or sign in.'))
               : extractedMsg || `Server error: ${response.status} ${response.statusText}`.trim();
 
         if (hasImageAttachment) {

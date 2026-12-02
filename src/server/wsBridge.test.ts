@@ -74,28 +74,43 @@ describe('WebSocket bridge security hardening (wsBridge)', () => {
       async (port) => {
         // 1. Cross-site Origin is rejected with 403
         const crossOriginStatus = await expectUpgradeRejected(
-          `ws://127.0.0.1:${port}/api/live?token=valid-prod-token`,
-          { Origin: 'https://evil-attacker.example' }
+          `ws://127.0.0.1:${port}/api/live`,
+          {
+            Origin: 'https://evil-attacker.example',
+            Authorization: 'Bearer valid-prod-token',
+          }
         );
         expect(crossOriginStatus).toBe(403);
 
         // 2. Blocked client IP behind proxy (X-Forwarded-For) is rejected with 403
         const blockedIpStatus = await expectUpgradeRejected(
-          `ws://127.0.0.1:${port}/api/live?token=valid-prod-token`,
-          { 'X-Forwarded-For': '198.51.100.77' }
+          `ws://127.0.0.1:${port}/api/live`,
+          {
+            'X-Forwarded-For': '198.51.100.77',
+            Authorization: 'Bearer valid-prod-token',
+          }
         );
         expect(blockedIpStatus).toBe(403);
 
-        // 3. Synthetic tok_guest_* token is rejected with 401 in production
+        // 3. Synthetic tok_guest_* token (and query-string ?token= leak vector) is rejected with 401 in production
         const guestBypassStatus = await expectUpgradeRejected(
-          `ws://127.0.0.1:${port}/api/live?token=tok_guest_spoofed`
+          `ws://127.0.0.1:${port}/api/live`,
+          { Authorization: 'Bearer tok_guest_spoofed' }
         );
         expect(guestBypassStatus).toBe(401);
 
-        // 4. Valid authenticated token connects to /ws broadcaster and receives pong
+        const queryTokenLeakStatus = await expectUpgradeRejected(
+          `ws://127.0.0.1:${port}/api/live?token=valid-prod-token`
+        );
+        expect(queryTokenLeakStatus).toBe(401);
+
+        // 4. Valid authenticated token via Sec-WebSocket-Protocol connects to /ws broadcaster and receives pong
         const messages: Array<Record<string, unknown>> = [];
         await new Promise<void>((resolve, reject) => {
-          const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=valid-prod-token`);
+          const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, [
+            'supremeai-v1',
+            'bearer.valid-prod-token',
+          ]);
           ws.on('message', (raw) => {
             const parsed = JSON.parse(raw.toString()) as Record<string, unknown>;
             messages.push(parsed);

@@ -7,6 +7,12 @@ import {
   isIntlTtsLanguage,
   normalizeTtsLanguage,
 } from '../shared/ttsLanguages';
+import {
+  isBanglaAppLanguage,
+  isSupportedAppLanguage,
+  normalizeSupportedLanguage,
+} from './appLanguage';
+import { safeStorage } from './safeStorage';
 
 export const VOICE_AVATAR_SYNC_EVENT = 'supremeai:voice-avatar-updated';
 
@@ -122,7 +128,7 @@ export function normalizeBanglaAccent(raw: unknown): BanglaAccentId {
 
 export function loadBanglaAccentPreference(): BanglaAccentId {
   try {
-    const raw = localStorage.getItem(BANGLA_ACCENT_STORAGE_KEY);
+    const raw = safeStorage.getItem(BANGLA_ACCENT_STORAGE_KEY);
     if (raw === 'bn-in' || raw === 'bn-bd') return raw;
   } catch {
     // Ignore storage issues gracefully
@@ -154,17 +160,22 @@ export function buildVoiceTtsSyncSnapshotFromStorage(
       ? clampMicInputGain(overrides.micGain)
       : loadMicInputGainPreference();
 
+  let hasUserSettingsLanguage = false;
   try {
-    const rawSettings = localStorage.getItem('supremeai_studio_user_settings');
+    const rawSettings = safeStorage.getItem('supremeai_studio_user_settings');
     if (rawSettings) {
       const parsedSettings = JSON.parse(rawSettings) as { language?: unknown };
-      if (parsedSettings?.language === 'bn') language = 'bn';
+      // বাংলা মন্তব্য: আঞ্চলিক ডায়ালেক্ট (bn-raj, bn-ctg…) এবং আন্তর্জাতিক ভাষা অবিকৃতভাবে সংরক্ষণ করা হচ্ছে (Issue #305)।
+      if (isSupportedAppLanguage(parsedSettings?.language)) {
+        language = normalizeSupportedLanguage(parsedSettings.language, language);
+        hasUserSettingsLanguage = true;
+      }
     }
-    const rawVoice = localStorage.getItem('supremeai_live_voice_name_v1') as LiveVoiceName | null;
+    const rawVoice = safeStorage.getItem('supremeai_live_voice_name_v1') as LiveVoiceName | null;
     if (rawVoice && ['Zephyr', 'Puck', 'Kore', 'Charon', 'Fenrir'].includes(rawVoice)) {
       voicePersona = rawVoice;
     }
-    const rawTts = localStorage.getItem('supremeai_global_tts_config_v1');
+    const rawTts = safeStorage.getItem('supremeai_global_tts_config_v1');
     if (rawTts) {
       const parsedTts = JSON.parse(rawTts) as {
         language?: unknown;
@@ -172,8 +183,9 @@ export function buildVoiceTtsSyncSnapshotFromStorage(
         pitch?: unknown;
         banglaAccent?: unknown;
       };
-      if (parsedTts?.language === 'bn') language = 'bn';
-      else if (parsedTts?.language === 'en' && language !== 'bn') language = 'en';
+      if (!hasUserSettingsLanguage && isSupportedAppLanguage(parsedTts?.language)) {
+        language = normalizeSupportedLanguage(parsedTts.language, language);
+      }
       if (
         typeof parsedTts?.voicePersona === 'string' &&
         ['Zephyr', 'Puck', 'Kore', 'Charon', 'Fenrir'].includes(parsedTts.voicePersona)
@@ -192,8 +204,9 @@ export function buildVoiceTtsSyncSnapshotFromStorage(
   }
 
   return {
-    language:
-      overrides.language === 'bn' || overrides.language === 'en' ? overrides.language : language,
+    language: isSupportedAppLanguage(overrides.language)
+      ? normalizeSupportedLanguage(overrides.language, language)
+      : language,
     voicePersona: overrides.voicePersona || voicePersona,
     pitch: typeof overrides.pitch === 'number' ? clampVoicePitch(overrides.pitch) : pitch,
     banglaAccent: overrides.banglaAccent
@@ -209,7 +222,7 @@ export function saveBanglaAccentPreference(
 ): void {
   const safe = normalizeBanglaAccent(accent);
   try {
-    localStorage.setItem(BANGLA_ACCENT_STORAGE_KEY, safe);
+    safeStorage.setItem(BANGLA_ACCENT_STORAGE_KEY, safe);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(VOICE_AVATAR_SYNC_EVENT));
     }
@@ -230,7 +243,7 @@ export function clampVoicePitch(pitch: number): number {
 
 export function loadVoicePitchPreference(): number {
   try {
-    const raw = localStorage.getItem(VOICE_PITCH_STORAGE_KEY);
+    const raw = safeStorage.getItem(VOICE_PITCH_STORAGE_KEY);
     if (raw !== null) {
       const parsed = Number.parseFloat(raw);
       if (Number.isFinite(parsed)) {
@@ -246,7 +259,7 @@ export function loadVoicePitchPreference(): number {
 export function saveVoicePitchPreference(pitch: number, syncRemote: boolean = true): void {
   const safe = clampVoicePitch(pitch);
   try {
-    localStorage.setItem(VOICE_PITCH_STORAGE_KEY, String(safe));
+    safeStorage.setItem(VOICE_PITCH_STORAGE_KEY, String(safe));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(VOICE_AVATAR_SYNC_EVENT));
     }
@@ -304,8 +317,13 @@ export function buildBanglaSpeechStylePrompt(options: {
   if (options.hasBengali && options.hasLatin) {
     return `Bilingual speaker fluent in Bengali (বাংলা) and English. ${accentCue} ${pitchCue} Pronounce every Bengali and English word clearly and audibly.`;
   }
-  if (options.hasBengali || options.language === 'bn') {
+  if (options.hasBengali || isBanglaAppLanguage(options.language)) {
     return `Warm, expressive native Bengali (বাংলা) conversational speaker. ${accentCue} ${pitchCue} Speak every word clearly with natural phrasing.`;
+  }
+  // বাংলা মন্তব্য: আন্তর্জাতিক ভাষা নির্বাচিত থাকলে সেই লোকেলের প্রাকৃতিক উচ্চারণ নির্দেশ যুক্ত করা হচ্ছে।
+  const intlVoice = TTS_INTL_VOICES[normalizeTtsLanguage(options.language)];
+  if (intlVoice) {
+    return `Clear, natural, expressive native conversational speaker (${intlVoice.lang}). ${pitchCue} Pronounce every word authentically in ${intlVoice.lang}.`;
   }
   return `Clear, natural, expressive conversational speaker. ${pitchCue}`;
 }
@@ -369,14 +387,15 @@ export function resolveEdgeNeuralVoice(
   banglaAccent: BanglaAccentId = DEFAULT_BANGLA_ACCENT
 ): { voice: string; lang: string } {
   const hasBengaliScript = /[\u0980-\u09FF]/.test(text);
-  const isBanglaFamily = language === 'bn' || language.startsWith('bn-');
+  const isBanglaFamily = isBanglaAppLanguage(language);
+  const isRegionalBanglaDialect = language.startsWith('bn-');
   const preferMale =
     preferredPersona === 'Puck' || preferredPersona === 'Charon' || preferredPersona === 'Fenrir';
   const accent = normalizeBanglaAccent(banglaAccent);
 
   // Respect explicit international language selection first unless text actually contains Bengali script
-  const intlVoice = INTERNATIONAL_EDGE_VOICES[language];
-  if (intlVoice && !hasBengaliScript) {
+  const intlVoice = INTERNATIONAL_EDGE_VOICES[normalizeTtsLanguage(language)];
+  if (intlVoice && !isBanglaFamily && !hasBengaliScript) {
     return {
       voice: preferMale ? intlVoice.male : intlVoice.female,
       lang: intlVoice.lang,
@@ -384,7 +403,7 @@ export function resolveEdgeNeuralVoice(
   }
 
   if (hasBengaliScript || (isBanglaFamily && !/[A-Za-z]{2,}/.test(text)) || (isBanglaFamily && detectBengaliOrBanglish(text))) {
-    if (accent === 'bn-in' && language === 'bn') {
+    if (accent === 'bn-in' && isBanglaFamily && !isRegionalBanglaDialect) {
       return {
         voice: preferMale ? 'bn-IN-BashkarNeural' : 'bn-IN-TanishaaNeural',
         lang: 'bn-IN',
@@ -426,7 +445,7 @@ export function clampMicInputGain(gain: number): number {
 
 export function loadMicInputGainPreference(): number {
   try {
-    const raw = localStorage.getItem(MIC_INPUT_GAIN_STORAGE_KEY);
+    const raw = safeStorage.getItem(MIC_INPUT_GAIN_STORAGE_KEY);
     if (raw !== null) {
       const parsed = Number.parseFloat(raw);
       if (Number.isFinite(parsed)) {
@@ -442,7 +461,7 @@ export function loadMicInputGainPreference(): number {
 export function saveMicInputGainPreference(gain: number, syncRemote: boolean = true): void {
   const safe = clampMicInputGain(gain);
   try {
-    localStorage.setItem(MIC_INPUT_GAIN_STORAGE_KEY, String(safe));
+    safeStorage.setItem(MIC_INPUT_GAIN_STORAGE_KEY, String(safe));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(VOICE_AVATAR_SYNC_EVENT));
     }
@@ -520,7 +539,7 @@ export function resolveSpeechUtteranceTarget<T extends MinimalSpeechVoice>(
   const targetScriptLang: 'bn-BD' | 'en-US' =
     isBanglishOrBn || segmentLangHint === 'bn-BD'
       ? 'bn-BD'
-      : defaultLanguage === 'bn' && !/[a-zA-Z]{2,}/.test(text)
+      : isBanglaAppLanguage(defaultLanguage) && !/[a-zA-Z]{2,}/.test(text)
         ? 'bn-BD'
         : 'en-US';
 

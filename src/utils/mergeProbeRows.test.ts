@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeProbeRows } from '../../src/utils/mergeProbeRows';
+import { mergeProbeRows } from './mergeProbeRows';
 
 describe('mergeProbeRows', () => {
   it('keeps an earlier verdict when a later batch reports untested', () => {

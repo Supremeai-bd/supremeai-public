@@ -2,9 +2,9 @@ import type { Express, Request, Response } from 'express';
 import crypto from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
+import { resolveServerBackendOrigin } from '../../config/endpoints';
 import { routeRateLimit } from '../routeRateLimit';
 import { registerSyncRoutes, type ServerSyncPlatform } from './sync';
-import { resolveBackendOrigin } from '../backendOrigin';
 
 /**
  * Cross-Device User Preferences Vault — `GET/POST/PUT /api(v1)/user/preferences`
@@ -110,8 +110,7 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
     }
 
     if (!token.startsWith('tok_') && !token.startsWith('mock_tok_')) {
-      const remoteGatewayUrl =
-resolveBackendOrigin();
+      const remoteGatewayUrl = resolveServerBackendOrigin();
       try {
         const meRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/me`, {
           method: 'GET',
@@ -170,8 +169,7 @@ resolveBackendOrigin();
       }
 
       if (!token.startsWith('tok_') && !token.startsWith('mock_tok_')) {
-        const remoteGatewayUrl =
-  resolveBackendOrigin();
+        const remoteGatewayUrl = resolveServerBackendOrigin();
         try {
           const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/user/preferences`, {
             method: 'GET',
@@ -269,8 +267,7 @@ resolveBackendOrigin();
     );
 
     if (!token.startsWith('tok_') && !token.startsWith('mock_tok_')) {
-      const remoteGatewayUrl =
-resolveBackendOrigin();
+      const remoteGatewayUrl = resolveServerBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/user/preferences`, {
           method: req.method === 'PUT' ? 'PUT' : 'POST',

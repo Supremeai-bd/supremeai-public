@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowRight, Sparkles, X } from 'lucide-react';
 import type { PendingClarification } from '../../services/intentOrchestrator';
+import { isBanglaAppLanguage } from '../../utils/appLanguage';
 
 interface IntentClarificationCardProps {
   clarification: PendingClarification;
@@ -15,7 +16,8 @@ export const IntentClarificationCard: React.FC<IntentClarificationCardProps> = (
   onSkip,
   onCancel,
 }) => {
-  const isBn = clarification.language === 'bn';
+  // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডের ক্ষেত্রেও বাংলা UI লেবেল নিশ্চিত করা হচ্ছে (Issue #307)।
+  const isBn = isBanglaAppLanguage(clarification.language);
   const isBanglish = clarification.language === 'banglish';
 
   const kickerText = isBn

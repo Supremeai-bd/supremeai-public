@@ -11,6 +11,7 @@ import {
 } from './faceAlignment';
 import { schedulePreferencesPatch } from '../services/userPreferencesSyncBus';
 import { buildVoiceTtsSyncSnapshotFromStorage } from './speechUtils';
+import { safeStorage } from './safeStorage';
 
 export type AvatarPresetId = 'female' | 'male' | 'custom';
 
@@ -67,7 +68,7 @@ const VALID_VOICES: LiveVoiceName[] = ['Zephyr', 'Puck', 'Kore', 'Charon', 'Fenr
 
 export function loadVoicePreference(): LiveVoiceName {
   try {
-    const raw = localStorage.getItem(VOICE_STORAGE_KEY) as LiveVoiceName | null;
+    const raw = safeStorage.getItem(VOICE_STORAGE_KEY) as LiveVoiceName | null;
     if (raw && VALID_VOICES.includes(raw)) return raw;
   } catch {
     // Ignore storage issues
@@ -77,7 +78,7 @@ export function loadVoicePreference(): LiveVoiceName {
 
 export function saveVoicePreference(voice: LiveVoiceName, syncRemote: boolean = true): void {
   try {
-    localStorage.setItem(VOICE_STORAGE_KEY, voice);
+    safeStorage.setItem(VOICE_STORAGE_KEY, voice);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(VOICE_AVATAR_SYNC_EVENT));
     }
@@ -93,7 +94,7 @@ export function saveVoicePreference(voice: LiveVoiceName, syncRemote: boolean = 
 
 export function loadAvatarPreference(): AvatarPreference {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = safeStorage.getItem(STORAGE_KEY);
     if (!raw) {
       return { preset: 'female', customImageDataUrl: null };
     }
@@ -124,7 +125,7 @@ export function loadAvatarPreference(): AvatarPreference {
 
 export function saveAvatarPreference(pref: AvatarPreference, syncRemote: boolean = true): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(pref));
+    safeStorage.setItem(STORAGE_KEY, JSON.stringify(pref));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(VOICE_AVATAR_SYNC_EVENT));
     }

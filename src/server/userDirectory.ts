@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { resolveServerBackendOrigin } from '../config/endpoints';
 import {
   ADMIN_SESSION_TTL_MS,
   parseCookieHeader,
@@ -11,7 +12,6 @@ import {
 } from '../shared/serverSecurity';
 import type { PlanTier } from './platformState';
 import { PersistentSessionMap } from './redisStore';
-import { resolveBackendOrigin } from './backendOrigin';
 
 /**
  * User & customer directory primitives for the Express bootstrap: admin identity
@@ -549,7 +549,7 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
     }
 
     if (!rawToken.startsWith('tok_') && !rawToken.startsWith('mock_tok_')) {
-      const remoteGatewayUrl = resolveBackendOrigin();
+      const remoteGatewayUrl = resolveServerBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/me`, {
           method: 'GET',

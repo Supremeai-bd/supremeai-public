@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { onRequest as adminOnRequest } from '../api/admin/[[path]]';
+import { onRequest as adminOnRequest } from './[[path]]';
 
 describe('Provider Vault W4/W7 Edge Gateway relay', () => {
   it('relays /api/admin/provider-keys exclusively through supremeai-core-edge without exposing local Infisical credentials', async () => {

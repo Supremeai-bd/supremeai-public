@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { onRequest as adminOnRequest } from '../api/admin/[[path]]';
+import { onRequest as adminOnRequest } from './[[path]]';
 
 describe('Admin Audit W7 Edge Gateway relay', () => {
   it('blocks unauthenticated audit reads and relays authorized /api/admin/audit queries', async () => {

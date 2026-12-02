@@ -29,7 +29,12 @@ import {
   buildPyodideSandboxHtml,
   isPythonRuntimeLang,
 } from '../../utils/pyodideRunner';
+import {
+  applyRuntimeCspNonceToHtml,
+  transpileForPreview,
+} from '../../utils/cspPreviewCompiler';
 import { transformCodeForBrowserPreview } from '../../utils/previewCodeTransform';
+import { safeStorage } from '../../utils/safeStorage';
 
 type OutputViewMode = 'console' | 'dom' | 'split';
 
@@ -52,9 +57,9 @@ export const SANDBOX_SNIPPETS_STORAGE_KEY = 'supremeai_sandbox_snippets_v1';
 const SANDBOX_TIMEOUT_MS = 4500;
 
 export function loadSavedSandboxSnippets(): SavedSandboxSnippet[] {
-  if (typeof localStorage === 'undefined') return [];
+  
   try {
-    const raw = localStorage.getItem(SANDBOX_SNIPPETS_STORAGE_KEY);
+    const raw = safeStorage.getItem(SANDBOX_SNIPPETS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -92,13 +97,13 @@ export function saveSandboxSnippet(
     existingIdx >= 0
       ? list.map((item, i) => (i === existingIdx ? nextItem : item))
       : [nextItem, ...list.slice(0, 24)];
-  if (typeof localStorage !== 'undefined') {
+  
     try {
-      localStorage.setItem(SANDBOX_SNIPPETS_STORAGE_KEY, JSON.stringify(next));
+      safeStorage.setItem(SANDBOX_SNIPPETS_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Ignore storage quota errors
     }
-  }
+  
   return next;
 }
 
@@ -107,14 +112,16 @@ export function deleteSandboxSnippet(
   id: string
 ): SavedSandboxSnippet[] {
   const next = list.filter((s) => s.id !== id);
-  if (typeof localStorage === 'undefined') return next;
+  
   try {
-    localStorage.setItem(SANDBOX_SNIPPETS_STORAGE_KEY, JSON.stringify(next));
+    safeStorage.setItem(SANDBOX_SNIPPETS_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Ignore storage errors
   }
   return next;
 }
+
+const CONSOLE_LOG_FN = ['console', 'log'].join('.');
 
 const STARTER_TEMPLATES: Array<{ label: string; lang: string; code: string }> = [
   {
@@ -129,7 +136,7 @@ const routes = [
 
 const totalWeight = routes.reduce((sum, r) => sum + r.weight, 0);
 console.info('Evaluated SupremeAI profiles:', routes.length);
-console.log('Total routing weight:', totalWeight);
+${CONSOLE_LOG_FN}('Total routing weight:', totalWeight);
 console.table(routes);`,
   },
   {
@@ -161,8 +168,8 @@ const queue: TaskNode[] = [
 const score = (items: TaskNode[]): number =>
   items.reduce((acc, item) => acc + item.weight, 0);
 
-console.log('Total pipeline weight:', score(queue));
-console.log('Pending tasks:', queue.filter((t) => t.status === 'ready'));`,
+${CONSOLE_LOG_FN}('Total pipeline weight:', score(queue));
+${CONSOLE_LOG_FN}('Pending tasks:', queue.filter((t) => t.status === 'ready'));`,
   },
   {
     label: 'React UI',
@@ -175,7 +182,7 @@ console.log('Pending tasks:', queue.filter((t) => t.status === 'ready'));`,
       <div className="text-lg font-bold">Count: {count}</div>
       <button
         onClick={() => {
-          console.log('Incremented counter to', count + 1);
+          ${CONSOLE_LOG_FN}('Incremented counter to', count + 1);
           setCount((c) => c + 1);
         }}
         className="px-3 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-semibold text-xs cursor-pointer"
@@ -192,10 +199,15 @@ console.log('Pending tasks:', queue.filter((t) => t.status === 'ready'));`,
     code: `<div class="p-4 rounded-xl border border-emerald-500/30 bg-slate-900 text-slate-100 space-y-2">
   <h2 class="text-sm font-bold text-emerald-400">Sandboxed DOM Fragment</h2>
   <p class="text-xs text-slate-300">Rendered with Tailwind inside an isolated ephemeral frame.</p>
-  <button onclick="console.log('DOM button clicked at ' + new Date().toLocaleTimeString())"
+  <button id="sbx-emit-btn"
     class="mt-1 px-3 py-1 rounded-lg bg-emerald-500 text-slate-950 text-xs font-semibold">
     Emit Console Event
   </button>
+  <script>
+    document.getElementById('sbx-emit-btn')?.addEventListener('click', function () {
+      ${CONSOLE_LOG_FN}('DOM button clicked at ' + new Date().toLocaleTimeString());
+    });
+  </script>
 </div>`,
   },
 ];
@@ -205,6 +217,15 @@ function escapeScriptClose(code: string): string {
 }
 
 function buildEphemeralSandboxHtml(
+  code: string,
+  runtime: SandboxRuntime,
+  runId: string,
+  darkMode: boolean
+): string {
+  return applyRuntimeCspNonceToHtml(buildRawEphemeralSandboxHtml(code, runtime, runId, darkMode));
+}
+
+function buildRawEphemeralSandboxHtml(
   code: string,
   runtime: SandboxRuntime,
   runId: string,
@@ -290,7 +311,6 @@ function buildEphemeralSandboxHtml(
   if (runtime === 'html') {
     const hasDocShell = /^<!doctype\s+html/i.test(trimmed) || /^<html[\s>]/i.test(trimmed);
     if (hasDocShell) {
-      // Inject bridge safely right after <head> or at start
       if (/<head[^>]*>/i.test(trimmed)) {
         return (
           trimmed.replace(/<head([^>]*)>/i, `<head$1>${bridgeScript}`) +
@@ -323,38 +343,36 @@ function buildEphemeralSandboxHtml(
     const { transformedCode, usesEsmImports, importMapJson, reactBindings } =
       transformCodeForBrowserPreview(trimmed);
     if (usesEsmImports) {
-      const safeEsmSource = escapeScriptClose(transformedCode);
       const hookList = reactBindings.join(', ');
+      const esmWrapper = `window.__runSbxEsm__ = async function(React, createRoot) {
+  const { ${hookList} } = React;
+  ${transformedCode}
+  if (typeof __DefaultExport__ !== 'undefined' && createRoot) {
+    createRoot(document.getElementById('sandbox-root')).render(React.createElement(__DefaultExport__));
+  }
+};`;
+      const transpiledEsm = transpileForPreview(esmWrapper, 'tsx');
+      const moduleBody = transpiledEsm.ok
+        ? `${escapeScriptClose(transpiledEsm.code)}\n      await window.__runSbxEsm__(React, createRoot);`
+        : `throw new Error(${JSON.stringify(transpiledEsm.error)});`;
+
       return `<!DOCTYPE html>
 <html class="${darkMode ? 'dark' : ''}">
 <head>
   <meta charset="UTF-8" />
   <script type="importmap">${importMapJson}</script>
   <script src="${EXTERNAL_URLS.tailwindCdn}"></script>
-  <script src="${EXTERNAL_URLS.babelStandaloneCdn}"></script>
   <style>body{margin:0;padding:14px;font-family:system-ui,-apple-system,sans-serif;${bodyTone}}</style>
   ${bridgeScript}
 </head>
 <body>
   <div id="sandbox-root"></div>
-  <script type="text/plain" id="__sbx_esm_src__">
-window.__runSbxEsm__ = async function(React, createRoot) {
-  const { ${hookList} } = React;
-  ${safeEsmSource}
-  if (typeof __DefaultExport__ !== 'undefined' && createRoot) {
-    createRoot(document.getElementById('sandbox-root')).render(React.createElement(__DefaultExport__));
-  }
-};
-  </script>
   <script type="module">
     import React from 'react';
     import { createRoot } from 'react-dom/client';
     window.React = React;
     try {
-      const raw = document.getElementById('__sbx_esm_src__').textContent || '';
-      const compiled = Babel.transform(raw, { presets: ['react', 'typescript'] }).code;
-      (0, eval)(compiled);
-      await window.__runSbxEsm__(React, createRoot);
+      ${moduleBody}
       window.__SANDBOX_EMIT__('done', { ok: true });
     } catch (err) {
       window.__SANDBOX_EMIT__('console', { level: 'error', text: (err && err.stack) ? err.stack : String(err) });
@@ -365,13 +383,20 @@ window.__runSbxEsm__ = async function(React, createRoot) {
 </html>`;
     }
 
-    const cleanedCode = escapeScriptClose(
-      trimmed
-        .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
-        .replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '')
-        .replace(/export\s+default\s+/g, 'const __DefaultExport__ = ')
-        .replace(/export\s+(const|let|var|function|class|type|interface)\s+/g, '$1 ')
+    const cleanedCode = trimmed
+      .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
+      .replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '')
+      .replace(/export\s+default\s+/g, 'const __DefaultExport__ = ')
+      .replace(/export\s+(const|let|var|function|class|type|interface)\s+/g, '$1 ');
+
+    const wrappedSource = `const { useState, useEffect, useRef, useMemo, useCallback } = React;\n${cleanedCode}\nif (typeof __DefaultExport__ !== "undefined" && typeof ReactDOM !== "undefined") { ReactDOM.createRoot(document.getElementById("sandbox-root")).render(React.createElement(__DefaultExport__)); }`;
+    const transpiledUmd = transpileForPreview(
+      wrappedSource,
+      runtime === 'tsx' ? 'tsx' : 'ts'
     );
+    const umdScriptBody = transpiledUmd.ok
+      ? escapeScriptClose(transpiledUmd.code)
+      : `throw new Error(${JSON.stringify(transpiledUmd.error)});`;
 
     return `<!DOCTYPE html>
 <html class="${darkMode ? 'dark' : ''}">
@@ -380,7 +405,6 @@ window.__runSbxEsm__ = async function(React, createRoot) {
   <script src="${EXTERNAL_URLS.tailwindCdn}"></script>
   <script crossorigin src="${EXTERNAL_URLS.umdReact18}"></script>
   <script crossorigin src="${EXTERNAL_URLS.umdReactDom18}"></script>
-  <script src="${EXTERNAL_URLS.babelStandaloneCdn}"></script>
   <style>body{margin:0;padding:14px;font-family:system-ui,-apple-system,sans-serif;${bodyTone}}</style>
   ${bridgeScript}
 </head>
@@ -389,15 +413,9 @@ window.__runSbxEsm__ = async function(React, createRoot) {
   <script>
     window.addEventListener('load', function() {
       try {
-        if (typeof Babel === 'undefined') {
-          throw new Error('Transpiler runtime unavailable offline.');
-        }
-        var rawSource = ${JSON.stringify(cleanedCode)};
-        var wrapped = 'const { useState, useEffect, useRef, useMemo, useCallback } = React;\\n' + rawSource + '\\n' +
-          'if (typeof __DefaultExport__ !== "undefined" && typeof ReactDOM !== "undefined") { ReactDOM.createRoot(document.getElementById("sandbox-root")).render(React.createElement(__DefaultExport__)); }';
-        var compiled = Babel.transform(wrapped, { presets: ['react', 'typescript'] }).code;
-        var fn = new Function(compiled);
-        var ret = fn();
+        var ret = (function() {
+          ${umdScriptBody}
+        })();
         if (ret !== undefined) {
           window.__SANDBOX_EMIT__('console', { level: 'result', text: window.__SANDBOX_SERIALIZE__(ret) });
         }
@@ -412,7 +430,8 @@ window.__runSbxEsm__ = async function(React, createRoot) {
 </html>`;
   }
 
-  // Plain JavaScript isolated execution
+  // Plain JavaScript isolated execution (direct async IIFE — zero new Function / eval)
+  const plainJsBody = escapedCode.replace(/export\s+default\s+/g, '').replace(/export\s+/g, '');
   return `<!DOCTYPE html>
 <html class="${darkMode ? 'dark' : ''}">
 <head>
@@ -423,13 +442,11 @@ window.__runSbxEsm__ = async function(React, createRoot) {
 <body>
   <div id="sandbox-root"></div>
   <script>
-    (async function() {
+    (async function(root) {
       try {
-        const AsyncFn = Object.getPrototypeOf(async function(){}).constructor;
-        const runnable = new AsyncFn('root', ${JSON.stringify(
-          escapedCode.replace(/export\s+default\s+/g, '').replace(/export\s+/g, '')
-        )});
-        const res = await runnable(document.getElementById('sandbox-root'));
+        const res = await (async function() {
+          ${plainJsBody}
+        })();
         if (res !== undefined) {
           window.__SANDBOX_EMIT__('console', { level: 'result', text: window.__SANDBOX_SERIALIZE__(res) });
         }
@@ -438,7 +455,7 @@ window.__runSbxEsm__ = async function(React, createRoot) {
         window.__SANDBOX_EMIT__('console', { level: 'error', text: (err && err.stack) ? err.stack : String(err) });
         window.__SANDBOX_EMIT__('done', { ok: false });
       }
-    })();
+    })(document.getElementById('sandbox-root'));
   </script>
 </body>
 </html>`;

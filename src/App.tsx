@@ -36,7 +36,11 @@ import { usePlatformStore } from './stores/usePlatformStore';
 import { useTabRouter } from './hooks/useTabRouter';
 import { useMcpTelemetry } from './hooks/useMcpTelemetry';
 import { useAutoUpdater } from './hooks/useAutoUpdater';
-import { dialectVoiceInstructionFor } from './utils/appLanguage';
+import {
+  dialectVoiceInstructionFor,
+  isBanglaAppLanguage,
+  toChatLanguage,
+} from './utils/appLanguage';
 import { useOsThemeSync } from './hooks/useOsThemeSync';
 import { LiveScreenBackdrop } from './components/theme/LiveScreenBackdrop';
 import type { ChatAttachment, UserProject } from './types';
@@ -51,6 +55,7 @@ import {
 import { AppChatWorkspace } from './components/app/AppChatWorkspace';
 import { AppSubviewRouter } from './components/app/AppSubviewRouter';
 import { AppGlobalModals } from './components/app/AppGlobalModals';
+import { safeStorage } from './utils/safeStorage';
 
 // বাংলা মন্তব্য: SupremeAI Studio রুট অ্যাপ্লিকেশন শেল — লাইভ সিঙ্ক, JARVIS/Voice ব্রিজ, চ্যাট ওয়ার্কস্পেস ও সাব-ভিউ রাউটার সমন্বয় করে।
 export default function App() {
@@ -300,9 +305,9 @@ export default function App() {
 
     let token: string;
     try {
-      token = (localStorage.getItem('supremeai_access_token') || '').trim();
+      token = (safeStorage.getItem('supremeai_access_token') || '').trim();
       if (!token) {
-        const rawUser = localStorage.getItem('supremeai_auth_user');
+        const rawUser = safeStorage.getItem('supremeai_auth_user');
         const parsed = rawUser ? (JSON.parse(rawUser) as { token?: unknown }) : null;
         token = typeof parsed?.token === 'string' ? parsed.token.trim() : '';
       }
@@ -661,7 +666,8 @@ export default function App() {
         classification.language,
         classification.dashboardMatch.payload
       );
-      const bn = classification.language === 'bn';
+      // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট ইউজারদের জন্যও বাংলা ভয়েস কনফার্মেশন নিশ্চিত করা হচ্ছে (Issue #307)।
+      const bn = isBanglaAppLanguage(classification.language);
       const confirmMsg =
         !actionHandled && action === 'run_last_code'
           ? bn
@@ -677,7 +683,7 @@ export default function App() {
 
     if (classification.kind === 'autonomous_task') {
       liveVoice.interruptPlayback();
-      jarvisService.notifyTaskAccepted(classification.language === 'bn' ? 'bn' : 'en');
+      jarvisService.notifyTaskAccepted(toChatLanguage(classification.language));
       void handleSendMessageWrapper(
         classification.cleanedTranscript,
         undefined,

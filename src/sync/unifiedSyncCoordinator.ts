@@ -29,6 +29,7 @@ import { useWorkspaceStore } from '../stores/useWorkspaceStore';
 import { useAuthStore } from '../stores/useAuthStore';
 import { ttsService } from '../services/ttsService';
 import { saveAvatarPreference, type AvatarPreference } from '../utils/hologramAvatar';
+import { isSupportedAppLanguage, normalizeSupportedLanguage } from '../utils/appLanguage';
 
 export const SYNC_ACTIVITY_EVENT = 'supremeai-sync-activity';
 
@@ -153,10 +154,11 @@ export function applyIncomingSyncEnvelope(envelope: SyncEnvelope): void {
           avatar?: AvatarPreference;
         };
         if (va?.voice && typeof va.voice === 'object') {
+          // বাংলা মন্তব্য: আঞ্চলিক ডায়ালেক্ট ও আন্তর্জাতিক ভয়েস ভাষা সিঙ্ক সমর্থন (Issue #304)।
           ttsService.updateConfig(
             {
-              ...(va.voice.language === 'bn' || va.voice.language === 'en'
-                ? { language: va.voice.language }
+              ...(isSupportedAppLanguage(va.voice.language)
+                ? { language: normalizeSupportedLanguage(va.voice.language) }
                 : {}),
               ...(typeof va.voice.voicePersona === 'string'
                 ? {

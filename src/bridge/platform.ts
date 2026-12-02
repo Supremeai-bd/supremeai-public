@@ -1,4 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { resolveMeshServiceOrigin } from '../config/endpoints';
 import {
   DEFAULT_BACKEND_ORIGIN,
   DEFAULT_PUBLIC_API_PROXY_URL,
@@ -81,10 +82,14 @@ export function isEligibleForNativeApiProxy(url: string, headers?: HeadersInit):
   ) {
     return true;
   }
+  const primaryNodeOrigin = resolveMeshServiceOrigin(
+    'supremeai-primary-node-5xso',
+    'VITE_MESH_PRIMARY_NODE_URL'
+  );
   return (
     trimmed.startsWith(`${DEFAULT_PUBLIC_API_PROXY_URL}/`) ||
     trimmed.startsWith(`${DEFAULT_BACKEND_ORIGIN}/`) ||
-    trimmed.startsWith('https://supremeai-primary-node-5xso.onrender.com/')
+    trimmed.startsWith(`${primaryNodeOrigin}/`)
   );
 }
 

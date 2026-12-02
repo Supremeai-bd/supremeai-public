@@ -33,6 +33,7 @@ import { schedulePreferencesPatch } from '../services/userPreferencesSyncBus';
 import { logger } from '../utils/logger';
 import { logSettledRejections } from '../utils/settledDiagnostics';
 import { htmlLangFor, normalizeSupportedLanguage } from '../utils/appLanguage';
+import { safeStorage } from '../utils/safeStorage';
 
 const API_KEYS_KEY = 'supremeai_studio_api_keys';
 const WEBHOOKS_KEY = 'supremeai_studio_webhooks';
@@ -118,7 +119,7 @@ interface CustomerState {
 export const useCustomerStore = create<CustomerState>((set, get) => {
   const getInitialStorage = <T>(key: string, fallback: T): T => {
     try {
-      const saved = localStorage.getItem(key);
+      const saved = safeStorage.getItem(key);
       if (saved) return JSON.parse(saved);
     } catch (error) {
       logger.debug('useCustomerStore: suppressed non-fatal error', error);
@@ -292,7 +293,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       try {
         const whs = await webhookService.fetchWebhooks();
         set({ webhooks: whs });
-        localStorage.setItem(WEBHOOKS_KEY, JSON.stringify(whs));
+        safeStorage.setItem(WEBHOOKS_KEY, JSON.stringify(whs));
       } catch (err) {
         logger.warn('Failed to fetch webhooks from server:', err);
       }
@@ -303,7 +304,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
         const wh = await webhookService.createWebhook(newWebhook);
         set((state) => {
           const updated = [wh, ...state.webhooks.filter((w) => w.id !== wh.id)];
-          localStorage.setItem(WEBHOOKS_KEY, JSON.stringify(updated));
+          safeStorage.setItem(WEBHOOKS_KEY, JSON.stringify(updated));
           return { webhooks: updated };
         });
         toast.success('Webhook Endpoint Configured', wh.url);
@@ -319,7 +320,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
     deleteWebhook: async (id: string) => {
       set((state) => {
         const updated = state.webhooks.filter((w) => w.id !== id);
-        localStorage.setItem(WEBHOOKS_KEY, JSON.stringify(updated));
+        safeStorage.setItem(WEBHOOKS_KEY, JSON.stringify(updated));
         return { webhooks: updated };
       });
       toast.info('Webhook Removed', 'Endpoint unregistered.');
@@ -340,7 +341,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
           const updated = state.webhooks.map((w) =>
             w.id === id ? { ...w, lastTriggered: `Just now (${statusText})` } : w
           );
-          localStorage.setItem(WEBHOOKS_KEY, JSON.stringify(updated));
+          safeStorage.setItem(WEBHOOKS_KEY, JSON.stringify(updated));
           return { webhooks: updated };
         });
         if (res.success) {
@@ -361,7 +362,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       try {
         const docs = await knowledgeService.fetchUserDocs();
         set({ knowledgeDocs: docs });
-        localStorage.setItem(KNOWLEDGE_KEY, JSON.stringify(docs));
+        safeStorage.setItem(KNOWLEDGE_KEY, JSON.stringify(docs));
       } catch (err) {
         logger.warn('Failed to fetch knowledge docs from server:', err);
       }
@@ -372,7 +373,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
         const created = await knowledgeService.createDoc(doc);
         set((state) => {
           const updated = [created, ...state.knowledgeDocs.filter((d) => d.id !== created.id)];
-          localStorage.setItem(KNOWLEDGE_KEY, JSON.stringify(updated));
+          safeStorage.setItem(KNOWLEDGE_KEY, JSON.stringify(updated));
           return { knowledgeDocs: updated };
         });
         toast.success('Document Indexed', `"${created.title}" ready for semantic grounding.`);
@@ -395,7 +396,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
         const updated = state.knowledgeDocs.map((d) =>
           d.id === id ? { ...d, isGroundingActive: !d.isGroundingActive } : d
         );
-        localStorage.setItem(KNOWLEDGE_KEY, JSON.stringify(updated));
+        safeStorage.setItem(KNOWLEDGE_KEY, JSON.stringify(updated));
         return { knowledgeDocs: updated };
       });
       try {
@@ -408,7 +409,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
     deleteKnowledgeDoc: async (id: string) => {
       set((state) => {
         const updated = state.knowledgeDocs.filter((d) => d.id !== id);
-        localStorage.setItem(KNOWLEDGE_KEY, JSON.stringify(updated));
+        safeStorage.setItem(KNOWLEDGE_KEY, JSON.stringify(updated));
         return { knowledgeDocs: updated };
       });
       toast.info('Document Removed', 'Source removed from knowledge base index.');
@@ -423,7 +424,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       try {
         const res = await teamService.fetchTeam();
         set({ teamMembers: res.members, maxSeats: res.maxSeats });
-        localStorage.setItem(TEAM_KEY, JSON.stringify(res.members));
+        safeStorage.setItem(TEAM_KEY, JSON.stringify(res.members));
       } catch (err) {
         logger.warn('Failed to fetch team roster from server:', err);
       }
@@ -437,7 +438,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
             Array.isArray(res.members) && res.members.length > 0
               ? res.members
               : [...state.teamMembers, res.member];
-          localStorage.setItem(TEAM_KEY, JSON.stringify(updated));
+          safeStorage.setItem(TEAM_KEY, JSON.stringify(updated));
           return {
             teamMembers: updated,
             maxSeats: typeof res.maxSeats === 'number' ? res.maxSeats : state.maxSeats,
@@ -460,7 +461,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
             Array.isArray(res.members) && res.members.length > 0
               ? res.members
               : state.teamMembers.map((m) => (m.id === id ? { ...m, role: newRole } : m));
-          localStorage.setItem(TEAM_KEY, JSON.stringify(updated));
+          safeStorage.setItem(TEAM_KEY, JSON.stringify(updated));
           return { teamMembers: updated };
         });
         toast.info('Role Updated', 'Team permissions updated.');
@@ -480,7 +481,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
             Array.isArray(res.members) && !env.isMockEnabled
               ? res.members
               : state.teamMembers.filter((m) => m.id !== id);
-          localStorage.setItem(TEAM_KEY, JSON.stringify(updated));
+          safeStorage.setItem(TEAM_KEY, JSON.stringify(updated));
           return { teamMembers: updated };
         });
         toast.info('Member Removed', 'User removed from team roster.');
@@ -496,7 +497,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       try {
         const invs = await billingService.fetchInvoices();
         set({ invoices: invs });
-        localStorage.setItem(INVOICES_KEY, JSON.stringify(invs));
+        safeStorage.setItem(INVOICES_KEY, JSON.stringify(invs));
       } catch (err) {
         logger.warn('Failed to fetch invoices:', err);
       }
@@ -513,8 +514,8 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
             monthlyTokensLimit: state.userSettings.monthlyTokensLimit + addedTokens,
           };
           const updatedInvoices = [newInv, ...state.invoices];
-          localStorage.setItem(SETTINGS_KEY, JSON.stringify(updatedSettings));
-          localStorage.setItem(INVOICES_KEY, JSON.stringify(updatedInvoices));
+          safeStorage.setItem(SETTINGS_KEY, JSON.stringify(updatedSettings));
+          safeStorage.setItem(INVOICES_KEY, JSON.stringify(updatedInvoices));
           return {
             userSettings: updatedSettings,
             invoices: updatedInvoices,
@@ -537,7 +538,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       try {
         const projs = await projectService.fetchProjects();
         set({ userProjects: projs });
-        localStorage.setItem(PROJECTS_KEY, JSON.stringify(projs));
+        safeStorage.setItem(PROJECTS_KEY, JSON.stringify(projs));
       } catch (err) {
         logger.warn('Failed to fetch projects:', err);
       }
@@ -548,7 +549,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
         const newProject = await projectService.createProject(project);
         set((state) => {
           const updated = [newProject, ...state.userProjects.filter((p) => p.id !== newProject.id)];
-          localStorage.setItem(PROJECTS_KEY, JSON.stringify(updated));
+          safeStorage.setItem(PROJECTS_KEY, JSON.stringify(updated));
           return { userProjects: updated };
         });
         toast.success('Project Connected', `Repository ${newProject.name} linked.`);
@@ -571,7 +572,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
             result.project,
             ...state.userProjects.filter((p) => p.id !== result.project.id),
           ];
-          localStorage.setItem(PROJECTS_KEY, JSON.stringify(updated));
+          safeStorage.setItem(PROJECTS_KEY, JSON.stringify(updated));
           return { userProjects: updated };
         });
         toast.success(
@@ -611,7 +612,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
                 }
               : p
           );
-          localStorage.setItem(PROJECTS_KEY, JSON.stringify(updated));
+          safeStorage.setItem(PROJECTS_KEY, JSON.stringify(updated));
           return { userProjects: updated };
         });
       } catch (err) {
@@ -622,7 +623,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
     deleteProject: async (id: string) => {
       set((state) => {
         const updated = state.userProjects.filter((p) => p.id !== id);
-        localStorage.setItem(PROJECTS_KEY, JSON.stringify(updated));
+        safeStorage.setItem(PROJECTS_KEY, JSON.stringify(updated));
         return { userProjects: updated };
       });
       toast.info('Project Disconnected', 'Repository removed from studio.');
@@ -640,7 +641,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
           p.id === id ? { ...p, isEnabled: !p.isEnabled } : p
         );
         updatedPlugins = updated;
-        localStorage.setItem(PLUGINS_KEY, JSON.stringify(updated));
+        safeStorage.setItem(PLUGINS_KEY, JSON.stringify(updated));
         return { userPlugins: updated };
       });
       schedulePreferencesPatch({ user_plugins: updatedPlugins });
@@ -655,7 +656,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       set((state) => {
         const updated = [newPlugin, ...state.userPlugins];
         updatedPlugins = updated;
-        localStorage.setItem(PLUGINS_KEY, JSON.stringify(updated));
+        safeStorage.setItem(PLUGINS_KEY, JSON.stringify(updated));
         return { userPlugins: updated };
       });
       schedulePreferencesPatch({ user_plugins: updatedPlugins });
@@ -678,7 +679,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
         };
         resolvedLanguage = normalizedLang;
         latestUpdated = updated;
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(updated));
+        safeStorage.setItem(SETTINGS_KEY, JSON.stringify(updated));
         if (typeof document !== 'undefined') {
           if (updated.contentLayout) {
             document.documentElement.dataset.workspaceLayout = updated.contentLayout;
@@ -720,7 +721,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
           language: normalizedLang,
         };
         resolvedLanguage = normalizedLang;
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(merged));
+        safeStorage.setItem(SETTINGS_KEY, JSON.stringify(merged));
         if (typeof document !== 'undefined') {
           if (merged.contentLayout) {
             document.documentElement.dataset.workspaceLayout = merged.contentLayout;
@@ -734,7 +735,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
 
     applyRemotePlugins: (remotePlugins) => {
       if (!Array.isArray(remotePlugins) || remotePlugins.length === 0) return;
-      localStorage.setItem(PLUGINS_KEY, JSON.stringify(remotePlugins));
+      safeStorage.setItem(PLUGINS_KEY, JSON.stringify(remotePlugins));
       set({ userPlugins: remotePlugins });
     },
 
@@ -756,13 +757,13 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
         language: get().userSettings.language,
       };
       try {
-        localStorage.removeItem(API_KEYS_KEY);
-        localStorage.removeItem(WEBHOOKS_KEY);
-        localStorage.removeItem(KNOWLEDGE_KEY);
-        localStorage.removeItem(TEAM_KEY);
-        localStorage.removeItem(INVOICES_KEY);
-        localStorage.removeItem(PROJECTS_KEY);
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(resetSettings));
+        safeStorage.removeItem(API_KEYS_KEY);
+        safeStorage.removeItem(WEBHOOKS_KEY);
+        safeStorage.removeItem(KNOWLEDGE_KEY);
+        safeStorage.removeItem(TEAM_KEY);
+        safeStorage.removeItem(INVOICES_KEY);
+        safeStorage.removeItem(PROJECTS_KEY);
+        safeStorage.setItem(SETTINGS_KEY, JSON.stringify(resetSettings));
       } catch {
         // ignore storage errors
       }
@@ -783,7 +784,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
           ...state.userSettings,
           monthlyTokensUsed: state.userSettings.monthlyTokensUsed + estimatedTokens,
         };
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(updated));
+        safeStorage.setItem(SETTINGS_KEY, JSON.stringify(updated));
         return { userSettings: updated };
       });
     },

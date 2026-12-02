@@ -30,6 +30,7 @@ import {
   revokePasskeyDevice,
   type PasskeyDevice,
 } from '../../services/passkeyService';
+import { safeStorage } from '../../utils/safeStorage';
 
 interface McpGatewayState {
   slug: string | null;
@@ -114,10 +115,10 @@ async function fetchMcpWithFallback(path: string, init?: RequestInit): Promise<R
 }
 
 function getToken(): string {
-  if (typeof localStorage === 'undefined') return '';
+  
   return (
-    localStorage.getItem('supremeai_access_token') ||
-    localStorage.getItem('supremeai_token') ||
+    safeStorage.getItem('supremeai_access_token') ||
+    safeStorage.getItem('supremeai_token') ||
     ''
   );
 }

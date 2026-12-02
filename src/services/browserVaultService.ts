@@ -1,6 +1,7 @@
 import { resolveApiUrl } from '../config/env';
 import { normalizeProxyInputUrl } from '../stores/useWorkspaceStore';
 import { parseCookiePairs } from './browserSessionJar';
+import { safeStorage } from '../utils/safeStorage';
 
 export const BROWSER_VAULT_STORAGE_KEY = 'supremeai_browser_vault_v1';
 export const BROWSER_VAULT_KEY_STORAGE = 'supremeai_browser_vault_key_v1';
@@ -146,10 +147,7 @@ async function getOrCreateVaultMasterKey(): Promise<CryptoKey | null> {
   const subtle = getSubtleCrypto();
   if (!subtle) return null;
 
-  let rawKeyB64 = '';
-  if (typeof localStorage !== 'undefined') {
-    rawKeyB64 = localStorage.getItem(BROWSER_VAULT_KEY_STORAGE) || '';
-  }
+  const rawKeyB64 = safeStorage.getItem(BROWSER_VAULT_KEY_STORAGE) || '';
 
   if (rawKeyB64) {
     try {
@@ -169,13 +167,13 @@ async function getOrCreateVaultMasterKey(): Promise<CryptoKey | null> {
 
   const rawKey = new Uint8Array(32);
   globalThis.crypto.getRandomValues(rawKey);
-  if (typeof localStorage !== 'undefined') {
+  
     try {
-      localStorage.setItem(BROWSER_VAULT_KEY_STORAGE, bytesToBase64(rawKey));
+      safeStorage.setItem(BROWSER_VAULT_KEY_STORAGE, bytesToBase64(rawKey));
     } catch {
       // Ignore quota errors
     }
-  }
+  
   const keyBuf = rawKey.buffer.slice(
     rawKey.byteOffset,
     rawKey.byteOffset + rawKey.byteLength
@@ -229,9 +227,9 @@ export async function decryptVaultPayload(
 }
 
 export function loadVaultEntries(): BrowserVaultEntry[] {
-  if (typeof localStorage === 'undefined') return [];
+  
   try {
-    const raw = localStorage.getItem(BROWSER_VAULT_STORAGE_KEY);
+    const raw = safeStorage.getItem(BROWSER_VAULT_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -250,9 +248,9 @@ export function loadVaultEntries(): BrowserVaultEntry[] {
 }
 
 function persistVaultEntries(entries: BrowserVaultEntry[]): void {
-  if (typeof localStorage === 'undefined') return;
+  
   try {
-    localStorage.setItem(BROWSER_VAULT_STORAGE_KEY, JSON.stringify(entries));
+    safeStorage.setItem(BROWSER_VAULT_STORAGE_KEY, JSON.stringify(entries));
   } catch {
     // Ignore storage quota errors
   }
@@ -272,7 +270,7 @@ async function syncEncryptedEntryToBackend(entry: BrowserVaultEntry): Promise<bo
   if (typeof fetch === 'undefined') return false;
   try {
     const token =
-      typeof localStorage !== 'undefined' ? localStorage.getItem('supremeai_access_token') : null;
+      safeStorage.getItem('supremeai_access_token');
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetch(resolveApiUrl('/api/workspace/browser-vault'), {
@@ -394,7 +392,7 @@ export async function deleteVaultEntry(id: string): Promise<BrowserVaultEntry[]>
   if (typeof fetch !== 'undefined') {
     try {
       const token =
-        typeof localStorage !== 'undefined' ? localStorage.getItem('supremeai_access_token') : null;
+        safeStorage.getItem('supremeai_access_token');
       await fetch(resolveApiUrl(`/api/workspace/browser-vault?id=${encodeURIComponent(id)}`), {
         method: 'DELETE',
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
@@ -454,9 +452,9 @@ export async function resolveDomainCredentialsForAutofill(
 export const BROWSER_NEVER_SAVE_DOMAINS_KEY = 'supremeai_browser_never_save_v1';
 
 export function loadNeverSaveDomains(): string[] {
-  if (typeof localStorage === 'undefined') return [];
+  
   try {
-    const raw = localStorage.getItem(BROWSER_NEVER_SAVE_DOMAINS_KEY);
+    const raw = safeStorage.getItem(BROWSER_NEVER_SAVE_DOMAINS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
@@ -478,26 +476,26 @@ export function markDomainNeverSave(urlOrDomain: string): string[] {
   const current = loadNeverSaveDomains();
   if (!domain || current.includes(domain)) return current;
   const next = [...current, domain];
-  if (typeof localStorage !== 'undefined') {
+  
     try {
-      localStorage.setItem(BROWSER_NEVER_SAVE_DOMAINS_KEY, JSON.stringify(next));
+      safeStorage.setItem(BROWSER_NEVER_SAVE_DOMAINS_KEY, JSON.stringify(next));
     } catch {
       // Ignore storage quota errors
     }
-  }
+  
   return next;
 }
 
 export function clearDomainNeverSave(urlOrDomain: string): string[] {
   const domain = extractVaultDomain(urlOrDomain);
   const next = loadNeverSaveDomains().filter((d) => d !== domain);
-  if (typeof localStorage !== 'undefined') {
+  
     try {
-      localStorage.setItem(BROWSER_NEVER_SAVE_DOMAINS_KEY, JSON.stringify(next));
+      safeStorage.setItem(BROWSER_NEVER_SAVE_DOMAINS_KEY, JSON.stringify(next));
     } catch {
       // Ignore storage quota errors
     }
-  }
+  
   return next;
 }
 
@@ -533,18 +531,18 @@ export async function shouldPromptSaveSubmittedPassword(params: {
 }
 
 export function loadVaultCloudSyncEnabled(): boolean {
-  if (typeof localStorage === 'undefined') return false;
+  
   try {
-    return localStorage.getItem(BROWSER_VAULT_CLOUD_SYNC_KEY) === 'true';
+    return safeStorage.getItem(BROWSER_VAULT_CLOUD_SYNC_KEY) === 'true';
   } catch {
     return false;
   }
 }
 
 export function setVaultCloudSyncEnabled(enabled: boolean): void {
-  if (typeof localStorage === 'undefined') return;
+  
   try {
-    localStorage.setItem(BROWSER_VAULT_CLOUD_SYNC_KEY, enabled ? 'true' : 'false');
+    safeStorage.setItem(BROWSER_VAULT_CLOUD_SYNC_KEY, enabled ? 'true' : 'false');
   } catch {
     // Ignore quota errors
   }
@@ -675,7 +673,7 @@ export async function syncVaultWithCloud(): Promise<{
 
   try {
     const token =
-      typeof localStorage !== 'undefined' ? localStorage.getItem('supremeai_access_token') : null;
+      safeStorage.getItem('supremeai_access_token');
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetch(resolveApiUrl('/api/workspace/browser-vault?includeEncrypted=1'), {
@@ -734,9 +732,9 @@ export function getDefaultCronForCadence(cadence: ScheduleCadence): string {
 }
 
 export function loadScheduledTasks(): BrowserScheduledTask[] {
-  if (typeof localStorage === 'undefined') return [];
+  
   try {
-    const raw = localStorage.getItem(BROWSER_SCHEDULES_STORAGE_KEY);
+    const raw = safeStorage.getItem(BROWSER_SCHEDULES_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -753,13 +751,13 @@ export function loadScheduledTasks(): BrowserScheduledTask[] {
 }
 
 function persistScheduledTasks(tasks: BrowserScheduledTask[]): void {
-  if (typeof localStorage !== 'undefined') {
+  
     try {
-      localStorage.setItem(BROWSER_SCHEDULES_STORAGE_KEY, JSON.stringify(tasks));
+      safeStorage.setItem(BROWSER_SCHEDULES_STORAGE_KEY, JSON.stringify(tasks));
     } catch {
       // Ignore storage quota errors
     }
-  }
+  
   if (typeof window !== 'undefined') {
     try {
       window.dispatchEvent(new CustomEvent('supremeai-schedules-updated'));
@@ -771,7 +769,7 @@ function persistScheduledTasks(tasks: BrowserScheduledTask[]): void {
 
 function scheduledTaskHeaders(): Record<string, string> {
   const token =
-    typeof localStorage !== 'undefined' ? localStorage.getItem('supremeai_access_token') : null;
+    safeStorage.getItem('supremeai_access_token');
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}`, 'X-SupremeAI-Key': token } : {}),
@@ -779,9 +777,9 @@ function scheduledTaskHeaders(): Record<string, string> {
 }
 
 function getAuthenticatedScheduleToken(): string | null {
-  if (typeof localStorage === 'undefined') return null;
+  
   try {
-    const token = localStorage.getItem('supremeai_access_token');
+    const token = safeStorage.getItem('supremeai_access_token');
     if (!token || token.startsWith('tok_guest_') || token.startsWith('sk-supreme-guest')) {
       return null;
     }

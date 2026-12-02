@@ -1,10 +1,106 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { execSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { defineConfig, type PluginOption } from 'vite';
+import { injectCspNonceIntoHtmlTags } from './src/utils/cspPreviewCompiler';
 
 const require = createRequire(import.meta.url);
+
+function resolveBuildCommitSha(): string {
+  const fromEnv = (
+    process.env.CF_PAGES_COMMIT_SHA ||
+    process.env.GITHUB_SHA ||
+    process.env.VITE_GIT_COMMIT_SHA ||
+    ''
+  ).trim();
+  if (fromEnv) return fromEnv.slice(0, 12);
+  try {
+    return execSync('git rev-parse --short=12 HEAD', {
+      cwd: import.meta.dirname,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString('utf8')
+      .trim();
+  } catch {
+    return 'unknown';
+  }
+}
+
+function injectNonceIntoHtmlDocument(html: string, nonce: string): string {
+  const withMeta = html.includes('name="csp-nonce"')
+    ? html
+    : html.replace(
+        '<meta charset="UTF-8" />',
+        `<meta charset="UTF-8" />\n    <meta name="csp-nonce" content="${nonce}" />`
+      );
+  return injectCspNonceIntoHtmlTags(withMeta, nonce);
+}
+
+function createWebCspNoncePlugin(): PluginOption {
+  const buildNonce = randomBytes(16).toString('base64');
+  let resolvedOutDir = path.resolve(import.meta.dirname, 'dist');
+
+  return {
+    name: 'supremeai-web-csp-nonce',
+    configResolved(config) {
+      resolvedOutDir = path.resolve(config.root, config.build.outDir);
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        return injectNonceIntoHtmlDocument(html, buildNonce);
+      },
+    },
+    closeBundle() {
+      const headersPath = path.join(resolvedOutDir, '_headers');
+      // বাংলা মন্তব্য: TOCTOU রেস এড়াতে existsSync ছাড়া সরাসরি readFileSync ও ENOENT হ্যান্ডলিং।
+      let rawHeaders: string;
+      try {
+        rawHeaders = readFileSync(headersPath, 'utf8');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return;
+        throw err;
+      }
+      if (!rawHeaders.includes('__CSP_NONCE__')) return;
+      writeFileSync(headersPath, rawHeaders.replaceAll('__CSP_NONCE__', buildNonce), 'utf8');
+    },
+  };
+}
+
+function createVersionProvenancePlugin(): PluginOption {
+  return {
+    name: 'supremeai-version-provenance',
+    generateBundle() {
+      let baseManifest: Record<string, unknown> = {
+        version: '2.5.0',
+        tag: 'latest',
+        releaseTag: 'v2.5.0',
+        repo: 'Supremeai-bd/supremeai-public',
+      };
+      try {
+        baseManifest = JSON.parse(
+          readFileSync(path.resolve(import.meta.dirname, 'version.json'), 'utf8')
+        ) as Record<string, unknown>;
+      } catch {
+        // Keep defaults
+      }
+      const enriched = {
+        ...baseManifest,
+        commit: resolveBuildCommitSha(),
+        builtAt: new Date().toISOString(),
+      };
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: `${JSON.stringify(enriched, null, 2)}\n`,
+      });
+    },
+  };
+}
 
 // বাংলা মন্তব্য: vite-plugin-pwa প্যাকেজটি node_modules-এ থাকলে লোড হবে, না থাকলে নিরাপদ noop প্লাগইন ব্যবহৃত হবে।
 function loadVitePwaPlugin(): ((options: Record<string, unknown>) => PluginOption) | null {
@@ -18,15 +114,26 @@ function loadVitePwaPlugin(): ((options: Record<string, unknown>) => PluginOptio
   }
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   const isTauriBuild = Boolean(process.env.TAURI_ENV_PLATFORM);
   const VitePWA = !isTauriBuild ? loadVitePwaPlugin() : null;
 
   return {
     base: isTauriBuild ? './' : '/',
+    define:
+      command === 'build'
+        ? {
+            'console.log': 'console.debug',
+          }
+        : undefined,
+    esbuild: {
+      pure: ['console.log', 'console.debug'],
+    },
     plugins: [
       react(),
       tailwindcss(),
+      createVersionProvenancePlugin(),
+      ...(!isTauriBuild ? [createWebCspNoncePlugin()] : []),
       ...(VitePWA
         ? [
             VitePWA({
@@ -46,6 +153,7 @@ export default defineConfig(() => {
                 share_target: {
                   action: '/',
                   method: 'GET',
+                  enctype: 'application/x-www-form-urlencoded',
                   params: {
                     title: 'shared_title',
                     text: 'shared_text',
@@ -76,7 +184,7 @@ export default defineConfig(() => {
               workbox: {
                 globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
                 maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-                navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
+                navigateFallbackDenylist: [/^\/api\//, /^\/v1\//, /^\/ws/, /^\/version\.json$/],
                 runtimeCaching: [
                   {
                     urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -176,6 +284,8 @@ export default defineConfig(() => {
               return 'theme-backdrops';
             }
             if (
+              id.includes('node_modules/sucrase') ||
+              id.includes('/src/utils/cspPreviewCompiler') ||
               id.includes('/src/hooks/useLiveVoiceSession') ||
               id.includes('/src/utils/phpPreviewRuntime') ||
               id.includes('/src/utils/documentTextExtractor') ||

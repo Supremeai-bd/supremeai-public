@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import QRCode from 'qrcode';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { resolveServerBackendOrigin } from '../../config/endpoints';
 import { buildOtpAuthUri, generateTotpSecret, verifyTotpToken } from '../totp';
 import { parseCookieHeader } from '../../shared/serverSecurity';
 import { parseBody, totpConfirmSchema, verify2faSchema } from '../validation';
@@ -15,7 +16,6 @@ import {
   upstreamString,
   upstreamStringList,
 } from '../upstreamJson';
-import { resolveBackendOrigin } from '../backendOrigin';
 
 /**
  * RFC 6238 TOTP — `GET/POST /api/auth/totp/*` + `POST /api/auth/verify-2fa`
@@ -162,7 +162,7 @@ export function registerAuthTotpRoutes(app: Express, ctx: AuthTotpContext): void
     }
 
     if (bearer && !bearer.startsWith('tok_') && !bearer.startsWith('mock_tok_')) {
-      const remoteGatewayUrl = resolveBackendOrigin();
+      const remoteGatewayUrl = resolveServerBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/me`, {
           method: 'GET',

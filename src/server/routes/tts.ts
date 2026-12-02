@@ -22,7 +22,6 @@ import {
   resolveEdgeTtsClientConfig,
 } from '../../shared/edgeTtsConfig';
 import { googleTlForLocale, normalizeTtsLanguage } from '../../shared/ttsLanguages';
-import { isBanglaAppLanguage } from '../../utils/appLanguage';
 
 /**
  * Multilingual Neural TTS — `POST /api/tts` + `POST /api/tts/edge`
@@ -58,8 +57,8 @@ export function registerTtsRoutes(app: Express, ctx: TtsContext): void {
       const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
       const voiceRaw =
         typeof req.body?.voiceName === 'string' ? req.body.voiceName.trim() : 'Zephyr';
-      // বাংলা মন্তব্য (root-fix): ডায়ালেক্ট কোড (bn-raj ইত্যাদি) আগে 'en' পড়ে যেত।
-      const language = isBanglaAppLanguage(req.body?.language) ? 'bn' : 'en';
+      // বাংলা মন্তব্য: ডায়ালেক্ট কোড (bn-*) এবং আন্তর্জাতিক ভাষা (hi, ar, es…) উভয়ই প্যারিটিসহ সংরক্ষণ (Issue #305)।
+      const language = normalizeTtsLanguage(req.body?.language);
       const pitchRaw =
         typeof req.body?.pitch === 'number'
           ? req.body.pitch

@@ -12,6 +12,11 @@ import {
   selectMoaCriticModel,
   shouldRunMoaVerification,
 } from '../../src/shared/moaVerifier';
+import {
+  dialectInstructionFor,
+  isSupportedAppLanguage,
+  normalizeSupportedLanguage,
+} from '../../src/utils/appLanguage';
 
 type Attachment = { name?: string; mimeType?: string; data?: string; extractedText?: string };
 interface ChatMessage {
@@ -62,7 +67,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     !['model', 'systemInstruction', 'groundingContext'].every(
       (key) => body[key] === undefined || typeof body[key] === 'string'
     ) ||
-    (body.language !== undefined && body.language !== 'en' && body.language !== 'bn') ||
+    // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট (bn-raj, bn-ctg…) এবং আন্তর্জাতিক ভাষা (hi, ar, es…) সমর্থন (Issue #304)।
+    (body.language !== undefined && !isSupportedAppLanguage(body.language)) ||
     !['temperature', 'top_p', 'max_tokens', 'thinking_budget'].every(
       (key) => body[key] === undefined || Number.isFinite(body[key])
     ) ||
@@ -80,8 +86,12 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     );
   }
   const rawMessages = body.messages as ChatMessage[];
+  const resolvedLanguage = normalizeSupportedLanguage(body.language, 'en');
   const systemInstruction =
     typeof body.systemInstruction === 'string' ? body.systemInstruction.trim() : '';
+  const dialectBlock = systemInstruction.includes('[DIALECT-VOICE')
+    ? ''
+    : dialectInstructionFor(resolvedLanguage);
   const groundingContext =
     typeof body.groundingContext === 'string' ? body.groundingContext.trim() : '';
   const model = (typeof body.model === 'string' && body.model) || 'supreme-spark';
@@ -92,8 +102,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   upstreamMessages.push({
     role: 'system',
     content: systemInstruction
-      ? `${systemInstruction}\n\n${runtimeTemporalContext}`
-      : runtimeTemporalContext,
+      ? `${systemInstruction}${dialectBlock}\n\n${runtimeTemporalContext}`
+      : `${runtimeTemporalContext}${dialectBlock}`,
   });
 
   const extractedAttachmentDocs: string[] = [];
@@ -127,7 +137,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       {
         model,
         messages: upstreamMessages,
-        language: body.language || 'en',
+        language: resolvedLanguage,
         ...(typeof body.temperature === 'number' ? { temperature: body.temperature } : {}),
         ...(typeof body.top_p === 'number' ? { top_p: body.top_p } : {}),
         ...(typeof body.max_tokens === 'number' ? { max_tokens: body.max_tokens } : {}),
@@ -166,9 +176,9 @@ export async function onRequest(context: PagesContext): Promise<Response> {
           messages: buildMoaCriticMessages({
             userQuestion,
             draftAnswer: draftText,
-            language: typeof body.language === 'string' ? body.language : 'en',
+            language: resolvedLanguage,
           }),
-          language: body.language || 'en',
+          language: resolvedLanguage,
           temperature: 0.2,
         },
         12000

@@ -27,12 +27,10 @@ const VALID_DOMAINS = new Set<string>(SYNC_DOMAINS);
 const VALID_PLATFORMS = new Set<string>(SYNC_PLATFORMS);
 const edgeSyncFallbackCache = new Map<string, Record<string, EdgeSyncEnvelope>>();
 
-function extractAuthToken(request: Request, url: URL): string {
+function extractAuthToken(request: Request): string {
   const auth = (request.headers.get('Authorization') || '').trim();
   if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
-  const key = (request.headers.get('X-SupremeAI-Key') || '').trim();
-  if (key) return key;
-  return (url.searchParams.get('token') || '').trim();
+  return (request.headers.get('X-SupremeAI-Key') || '').trim();
 }
 
 async function sha256Short(input: string): Promise<string> {
@@ -50,8 +48,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     return jsonEdgeResponse({ error: 'Method not allowed' }, 405, request, undefined, env);
   }
 
-  const incomingUrl = new URL(request.url);
-  const token = extractAuthToken(request, incomingUrl);
+  const token = extractAuthToken(request);
   if (!token || token.startsWith('tok_guest_') || token.startsWith('sk-supreme-guest')) {
     return jsonEdgeResponse(
       request.method === 'GET'
@@ -65,6 +62,9 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   }
 
   const upstreamOrigin = resolveUpstreamOrigin(env);
+  const syncHubOrigin = String(env?.SUPREMEAI_SYNC_HUB_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
   const authHeaders: Record<string, string> = {
     Authorization: `Bearer ${token}`,
     'X-SupremeAI-Key': token,
@@ -79,31 +79,33 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
   }
 
-  // ১) প্রথমে ডেডিকেটেড আপস্ট্রিম `/api/v1/sync/state` চেষ্টা করা হচ্ছে
-  try {
-    const upstreamRes = await fetchWithTimeout(
-      `${upstreamOrigin}/api/v1/sync/state`,
-      {
-        method: request.method,
-        headers:
-          request.method === 'POST' || request.method === 'PUT'
-            ? { ...authHeaders, 'Content-Type': 'application/json' }
-            : authHeaders,
-        body:
-          request.method === 'POST' || request.method === 'PUT'
-            ? JSON.stringify(parsedBody)
-            : undefined,
-      },
-      4500
-    );
-    if (upstreamRes.ok) {
-      const data = await upstreamRes.json().catch(() => null);
-      if (data && typeof data === 'object') {
-        return jsonEdgeResponse(data, 200, request, undefined, env);
+  // ১) কেবলমাত্র ডেডিকেটেড `SUPREMEAI_SYNC_HUB_URL` থাকলে আপস্ট্রিম `/api/v1/sync/state` চেষ্টা করা হচ্ছে (Python API-তে 404 স্প্যাম এড়াতে)
+  if (syncHubOrigin) {
+    try {
+      const upstreamRes = await fetchWithTimeout(
+        `${syncHubOrigin}/api/v1/sync/state`,
+        {
+          method: request.method,
+          headers:
+            request.method === 'POST' || request.method === 'PUT'
+              ? { ...authHeaders, 'Content-Type': 'application/json' }
+              : authHeaders,
+          body:
+            request.method === 'POST' || request.method === 'PUT'
+              ? JSON.stringify(parsedBody)
+              : undefined,
+        },
+        4500
+      );
+      if (upstreamRes.ok) {
+        const data = await upstreamRes.json().catch(() => null);
+        if (data && typeof data === 'object') {
+          return jsonEdgeResponse(data, 200, request, undefined, env);
+        }
       }
+    } catch {
+      // Fallback to `/api/v1/user/preferences` envelope store below
     }
-  } catch {
-    // Fallback to `/api/v1/user/preferences` envelope store below
   }
 
   // ২) ফলব্যাক: `/api/v1/user/preferences`-এর `__sync_domains` এবং Edge ক্যাশ

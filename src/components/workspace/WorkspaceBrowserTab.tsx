@@ -54,6 +54,7 @@ import { isGoogleStrictAuthUrl, setDomainLiveCookies } from '../../services/brow
 import { UniversalInboxPanel } from '../inbox/UniversalInboxPanel';
 import { MobileDeviceFrame } from './MobileDeviceFrame';
 import { useI18n } from '../../utils/i18n';
+import { safeStorage } from '../../utils/safeStorage';
 
 export interface BrowserBookmark {
   id: string;
@@ -75,9 +76,9 @@ function deriveBookmarkLabel(url: string, explicitLabel?: string): string {
 }
 
 export function loadBrowserBookmarks(): BrowserBookmark[] {
-  if (typeof localStorage === 'undefined') return [];
+  
   try {
-    const raw = localStorage.getItem(BROWSER_BOOKMARKS_STORAGE_KEY);
+    const raw = safeStorage.getItem(BROWSER_BOOKMARKS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -100,9 +101,9 @@ export function loadBrowserBookmarks(): BrowserBookmark[] {
 }
 
 export function saveBrowserBookmarks(bookmarks: BrowserBookmark[]): void {
-  if (typeof localStorage === 'undefined') return;
+  
   try {
-    localStorage.setItem(BROWSER_BOOKMARKS_STORAGE_KEY, JSON.stringify(bookmarks));
+    safeStorage.setItem(BROWSER_BOOKMARKS_STORAGE_KEY, JSON.stringify(bookmarks));
   } catch {
     // Ignore quota or storage restriction errors
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { relayUuidSessionViaEdgeGateway } from './edgeHelpers';
-import { onRequest as memoriesOnRequest } from '../api/user/memories/[[path]]';
+import { relayUuidSessionViaEdgeGateway } from '../../../_lib/edgeHelpers';
+import { onRequest as memoriesOnRequest } from './[[path]]';
 
 const USER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 

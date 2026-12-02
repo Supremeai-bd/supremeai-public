@@ -29,6 +29,7 @@ import { logger } from '../utils/logger';
 import { TTS_INTL_VOICES, isIntlTtsLanguage, normalizeTtsLanguage } from '../shared/ttsLanguages';
 import type { AppLanguage } from '../types';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
+import { safeStorage } from '../utils/safeStorage';
 
 export type LiveVoiceName = 'Zephyr' | 'Puck' | 'Kore' | 'Charon' | 'Fenrir';
 
@@ -637,11 +638,13 @@ export function useLiveVoiceSession({
         const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const storedToken =
           typeof window !== 'undefined'
-            ? (localStorage.getItem('supremeai_access_token') || '').trim()
+            ? (safeStorage.getItem('supremeai_access_token') || '').trim()
             : '';
-        const wsTokenParam = storedToken ? `?token=${encodeURIComponent(storedToken)}` : '';
-        const wsUrl = `${wsProtocol}//${window.location.host}/api/live${wsTokenParam}`;
-        const ws = new WebSocket(wsUrl);
+        const wsUrl = `${wsProtocol}//${window.location.host}/api/live`;
+        const wsProtocols = storedToken
+          ? ['supremeai-v1', `bearer.${storedToken}`]
+          : ['supremeai-v1'];
+        const ws = new WebSocket(wsUrl, wsProtocols);
         wsRef.current = ws;
 
         if (stream) {

@@ -1,7 +1,9 @@
 import type { ChatAttachment, ChatMessage, KnowledgeDoc, WorkbenchThinkingLevel } from '../types';
 import { resolveApiUrl } from '../config/env';
+import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { parseSmartIntent, type SmartIntentResult } from '../utils/chatAutoIntent';
 import { getWorkspaceAuthHeaders } from '../utils/workspaceAuth';
+import { safeStorage } from '../utils/safeStorage';
 
 export type IntentPrimaryGoal =
   | 'chat'
@@ -110,17 +112,17 @@ export function loadUserMemory(): UserMemoryProfile {
     developerAffinityScore: 0,
     updatedAt: Date.now(),
   };
-  if (typeof localStorage === 'undefined') {
-    return empty;
-  }
+  
   try {
-    const raw = localStorage.getItem(USER_MEMORY_STORAGE_KEY);
+    const raw = safeStorage.getItem(USER_MEMORY_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<UserMemoryProfile>;
+      // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডগুলোও বাংলা প্রিফারেন্স হিসেবে স্বীকৃত হবে (Issue #307)।
       return {
-        preferredLanguage:
-          parsed.preferredLanguage === 'bn' || parsed.preferredLanguage === 'banglish'
-            ? parsed.preferredLanguage
+        preferredLanguage: isBanglaAppLanguage(parsed.preferredLanguage)
+          ? 'bn'
+          : parsed.preferredLanguage === 'banglish'
+            ? 'banglish'
             : 'en',
         recentTopics: Array.isArray(parsed.recentTopics)
           ? parsed.recentTopics.filter((t): t is string => typeof t === 'string').slice(0, 6)
@@ -181,13 +183,13 @@ export function recordUserMemory(update: {
     updatedAt: Date.now(),
   };
 
-  if (typeof localStorage !== 'undefined') {
+  
     try {
-      localStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
+      safeStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Ignore quota issues
     }
-  }
+  
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(USER_MEMORY_UPDATED_EVENT, { detail: next }));
   }
@@ -203,13 +205,13 @@ export function forgetUserMemoryTopic(topic: string): UserMemoryProfile {
     recentTopics: current.recentTopics.filter((t) => t.toLowerCase() !== needle),
     updatedAt: Date.now(),
   };
-  if (typeof localStorage !== 'undefined') {
+  
     try {
-      localStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
+      safeStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Ignore quota issues
     }
-  }
+  
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(USER_MEMORY_UPDATED_EVENT, { detail: next }));
   }
@@ -217,13 +219,13 @@ export function forgetUserMemoryTopic(topic: string): UserMemoryProfile {
 }
 
 export function clearUserMemory(): void {
-  if (typeof localStorage !== 'undefined') {
+  
     try {
-      localStorage.removeItem(USER_MEMORY_STORAGE_KEY);
+      safeStorage.removeItem(USER_MEMORY_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
-  }
+  
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(USER_MEMORY_UPDATED_EVENT));
   }
@@ -232,7 +234,7 @@ export function clearUserMemory(): void {
 export function buildMemoryContextPrompt(memory: UserMemoryProfile): string {
   if (memory.interactionCount === 0 && memory.recentTopics.length === 0) return '';
   const langNote =
-    memory.preferredLanguage === 'bn'
+    isBanglaAppLanguage(memory.preferredLanguage)
       ? 'User frequently communicates in Bengali (বাংলা); mirror their language naturally.'
       : memory.preferredLanguage === 'banglish'
         ? 'User often writes in Banglish (Bengali in Latin script); respond clearly in natural Bengali or Banglish matching their tone.'
@@ -477,7 +479,7 @@ function buildHeuristicClarification(
     /^(ekta|akta)\s+(website|site|web\s*app)\s+(banao|banabo|lagbe|dao)\.?$/i.test(trimmed);
 
   if (isVagueWebsite) {
-    if (lang === 'bn') {
+    if (isBanglaAppLanguage(lang)) {
       return {
         question: 'কোন ধরনের ওয়েবসাইট বানাতে চান?',
         options: [
@@ -518,7 +520,7 @@ function buildHeuristicClarification(
     /^(ekta|akta)\s+(app|dashboard|project|software)\s+(banao|banabo|lagbe|dao)\.?$/i.test(trimmed);
 
   if (isVagueApp) {
-    if (lang === 'bn') {
+    if (isBanglaAppLanguage(lang)) {
       return {
         question: 'এই অ্যাপটির মূল কাজ কী হবে?',
         options: [
@@ -560,10 +562,10 @@ function buildPlanSummary(params: {
   enableRag: boolean;
   thinkingLevel: WorkbenchThinkingLevel;
   autoOpenDockTab: AutoDockTab;
-  lang: 'en' | 'bn' | 'banglish';
+  lang: 'en' | 'bn' | 'banglish' | string;
 }): string {
   const parts: string[] = [];
-  const bn = params.lang === 'bn';
+  const bn = isBanglaAppLanguage(params.lang);
 
   if (params.primaryGoal === 'build_app') {
     parts.push(bn ? 'অ্যাপ ও কোড বিল্ডার' : 'App & Code Builder');
@@ -640,7 +642,9 @@ export async function orchestrateUserIntent(params: {
       dashboardAction: directMatch.action,
       actionPayload: directMatch.payload,
       needsClarification: false,
-      planSummary: inferredLanguage === 'bn' ? 'ড্যাশবোর্ড অ্যাকশন' : 'Workspace Action',
+      planSummary: isBanglaAppLanguage(inferredLanguage)
+        ? 'ড্যাশবোর্ড অ্যাকশন'
+        : 'Workspace Action',
       inferredLanguage,
       source: 'heuristic',
     };

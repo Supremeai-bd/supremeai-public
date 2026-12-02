@@ -20,6 +20,7 @@ import {
   type ThemePersistedConfig,
   type ThemeSpecificOptions,
 } from '../data/themePresets';
+import { safeStorage } from '../utils/safeStorage';
 
 export * from '../data/themePresets';
 
@@ -51,7 +52,7 @@ const loadPersistedConfig = (): PersistedThemeConfig => {
 
   try {
     const raw =
-      localStorage.getItem(THEME_STORAGE_KEY) || localStorage.getItem('supremeai_studio_theme_v2');
+      safeStorage.getItem(THEME_STORAGE_KEY) || safeStorage.getItem('supremeai_studio_theme_v2');
     if (raw) {
       const parsed = JSON.parse(raw);
       const validThemes: LiveThemeId[] = LIVE_THEMES.map((t) => t.id);
@@ -87,7 +88,7 @@ const loadPersistedConfig = (): PersistedThemeConfig => {
 
 const savePersistedConfig = (cfg: PersistedThemeConfig) => {
   try {
-    localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(cfg));
+    safeStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(cfg));
   } catch {
     // Ignore storage write failures
   }

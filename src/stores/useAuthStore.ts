@@ -13,6 +13,7 @@ import {
   flushPendingPreferences,
 } from '../services/userPreferencesSyncBus';
 import { logger } from '../utils/logger';
+import { safeStorage } from '../utils/safeStorage';
 
 const hasAdminAccess = (user?: AuthUser | null): boolean =>
   Boolean(
@@ -72,7 +73,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
   // Initialize from localStorage
   const getInitialUser = (): AuthUser | null => {
     try {
-      const saved = localStorage.getItem(AUTH_USER_KEY);
+      const saved = safeStorage.getItem(AUTH_USER_KEY);
       if (saved) return JSON.parse(saved);
     } catch (error) {
       logger.debug('useAuthStore: suppressed non-fatal error', error);
@@ -87,16 +88,16 @@ export const useAuthStore = create<AuthState>((set, get) => {
     const user = getInitialUser();
     try {
       if (!hasAdminAccess(user)) {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(ROLE_KEY, 'user');
-        }
+        
+          safeStorage.setItem(ROLE_KEY, 'user');
+        
         return 'user';
       }
-      if (typeof localStorage !== 'undefined') {
-        const saved = localStorage.getItem(ROLE_KEY);
+      
+        const saved = safeStorage.getItem(ROLE_KEY);
         // বাংলা মন্তব্য: অ্যাডমিন সুবিধা থাকা ইউজারের ক্ষেত্রে পূর্বে 'user' জোর করে সেট না করা থাকলে সরাসরি 'admin' রাখা হবে
         return saved === 'user' && !isAuthorizedAdminEmail(user?.email) ? 'user' : 'admin';
-      }
+      
     } catch (error) {
       logger.debug('useAuthStore: suppressed non-fatal error', error);
     }
@@ -105,7 +106,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
   const getInitialTrustedUntil = (): number | null => {
     try {
-      const saved = localStorage.getItem(TRUSTED_BROWSER_KEY);
+      const saved = safeStorage.getItem(TRUSTED_BROWSER_KEY);
       if (saved) {
         const val = Number(saved);
         if (val > Date.now()) return val;
@@ -135,14 +136,14 @@ export const useAuthStore = create<AuthState>((set, get) => {
       if (env.isMockEnabled) return;
 
       const token =
-        localStorage.getItem('supremeai_access_token') ||
+        safeStorage.getItem('supremeai_access_token') ||
         (() => {
           try {
-            const raw = localStorage.getItem(AUTH_USER_KEY);
+            const raw = safeStorage.getItem(AUTH_USER_KEY);
             if (!raw) return null;
             const parsed = JSON.parse(raw);
             if (typeof parsed?.token === 'string' && parsed.token.trim()) {
-              localStorage.setItem('supremeai_access_token', parsed.token.trim());
+              safeStorage.setItem('supremeai_access_token', parsed.token.trim());
               return parsed.token.trim();
             }
           } catch {
@@ -154,20 +155,20 @@ export const useAuthStore = create<AuthState>((set, get) => {
         // No token: check if cached admin user exists before clearing
         let localUser: AuthUser | null = null;
         try {
-          const raw = localStorage.getItem(AUTH_USER_KEY);
+          const raw = safeStorage.getItem(AUTH_USER_KEY);
           if (raw) localUser = JSON.parse(raw);
         } catch {
           // ignore
         }
         if (localUser && hasAdminAccess(localUser)) {
           // বাংলা মন্তব্য: ক্যাশে থাকা অনুমোদিত অ্যাডমিন পরিচয় প্রিজার্ভ করা হচ্ছে
-          localStorage.setItem(ROLE_KEY, 'admin');
+          safeStorage.setItem(ROLE_KEY, 'admin');
           set({ authUser: localUser, currentRole: 'admin', isLoading: false });
           return;
         }
-        if (localStorage.getItem(AUTH_USER_KEY)) {
-          localStorage.removeItem(AUTH_USER_KEY);
-          localStorage.setItem(ROLE_KEY, 'user');
+        if (safeStorage.getItem(AUTH_USER_KEY)) {
+          safeStorage.removeItem(AUTH_USER_KEY);
+          safeStorage.setItem(ROLE_KEY, 'user');
           set({ authUser: null, currentRole: 'user' });
         }
         // Proactively obtain a short-lived signed guest trial token for Guest Mode chat
@@ -181,7 +182,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         // বাংলা মন্তব্য: পূর্ববর্তী ক্যাশড ইউজার ডেটা থেকে অ্যাডমিন তথ্য ও ইমেইল প্রিজার্ভ করা
         let existingUser: AuthUser | null = null;
         try {
-          const raw = localStorage.getItem(AUTH_USER_KEY);
+          const raw = safeStorage.getItem(AUTH_USER_KEY);
           if (raw) existingUser = JSON.parse(raw);
         } catch {
           // ignore parse errors
@@ -201,10 +202,10 @@ export const useAuthStore = create<AuthState>((set, get) => {
           : (existingUser && hasAdminAccess(existingUser) ? existingUser : null);
 
         if (effectiveUser && hasAdminAccess(effectiveUser)) {
-          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(effectiveUser));
-          const savedRole = localStorage.getItem(ROLE_KEY);
+          safeStorage.setItem(AUTH_USER_KEY, JSON.stringify(effectiveUser));
+          const savedRole = safeStorage.getItem(ROLE_KEY);
           const role: UserRole = savedRole === 'user' && !isAuthorizedAdminEmail(effectiveUser.email) ? 'user' : 'admin';
-          localStorage.setItem(ROLE_KEY, role);
+          safeStorage.setItem(ROLE_KEY, role);
           set({ authUser: effectiveUser, currentRole: role, isLoading: false });
           useCustomerStore.getState().updateSettings(
             {
@@ -225,8 +226,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
             .syncRemoteSessions()
             .catch(() => {});
         } else if (effectiveUser) {
-          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(effectiveUser));
-          localStorage.setItem(ROLE_KEY, 'user');
+          safeStorage.setItem(AUTH_USER_KEY, JSON.stringify(effectiveUser));
+          safeStorage.setItem(ROLE_KEY, 'user');
           set({ authUser: effectiveUser, currentRole: 'user', isLoading: false });
           useCustomerStore.getState().updateSettings(
             {
@@ -248,13 +249,13 @@ export const useAuthStore = create<AuthState>((set, get) => {
             .catch(() => {});
         } else if (existingUser && hasAdminAccess(existingUser)) {
           // বাংলা মন্তব্য: আপস্ট্রিম ব্যাকএন্ড সাময়িক ডাউন বা কোল্ড-স্টার্ট হলেও অনুমোদিত অ্যাডমিনকে সাধারণ ইউজারে ডিমোট করা যাবে না
-          localStorage.setItem(ROLE_KEY, 'admin');
+          safeStorage.setItem(ROLE_KEY, 'admin');
           set({ authUser: existingUser, currentRole: 'admin', isLoading: false });
         } else {
           // Expired or invalid credentials: clear the session fail-closed.
-          localStorage.removeItem(AUTH_USER_KEY);
-          localStorage.removeItem('supremeai_access_token');
-          localStorage.setItem(ROLE_KEY, 'user');
+          safeStorage.removeItem(AUTH_USER_KEY);
+          safeStorage.removeItem('supremeai_access_token');
+          safeStorage.setItem(ROLE_KEY, 'user');
           set({ authUser: null, currentRole: 'user', isLoading: false });
         }
       } catch {
@@ -268,10 +269,10 @@ export const useAuthStore = create<AuthState>((set, get) => {
       set({ isLoading: true, authError: null });
       try {
         const res = await authService.login(email, password, captchaToken);
-        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(res.user));
+        safeStorage.setItem(AUTH_USER_KEY, JSON.stringify(res.user));
         const isAllowedAdmin = hasAdminAccess(res.user);
         const roleToSet = isAllowedAdmin ? 'admin' : 'user';
-        localStorage.setItem(ROLE_KEY, roleToSet);
+        safeStorage.setItem(ROLE_KEY, roleToSet);
 
         set({
           authUser: res.user,
@@ -332,10 +333,10 @@ export const useAuthStore = create<AuthState>((set, get) => {
           isDeveloperEligible,
           captchaToken
         );
-        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(res.user));
+        safeStorage.setItem(AUTH_USER_KEY, JSON.stringify(res.user));
         const isAllowedAdmin = hasAdminAccess(res.user);
         const roleToSet: UserRole = isAllowedAdmin && res.user.role === 'admin' ? 'admin' : 'user';
-        localStorage.setItem(ROLE_KEY, roleToSet);
+        safeStorage.setItem(ROLE_KEY, roleToSet);
 
         set({
           authUser: res.user,
@@ -375,9 +376,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
       void flushPendingPreferences();
       clearPendingPreferences();
       authService.logout();
-      localStorage.removeItem(AUTH_USER_KEY);
-      localStorage.removeItem('supremeai_access_token');
-      localStorage.setItem(ROLE_KEY, 'user');
+      safeStorage.removeItem(AUTH_USER_KEY);
+      safeStorage.removeItem('supremeai_access_token');
+      safeStorage.setItem(ROLE_KEY, 'user');
       sessionStorage.removeItem('supremeai_admin_authed');
       sessionStorage.removeItem('supremeai_admin_token');
       useCustomerStore.getState().resetAccountScopedData();
@@ -403,10 +404,10 @@ export const useAuthStore = create<AuthState>((set, get) => {
         if (res.verified) {
           if (res.trustedBrowser || (typeof res.trustedUntil === 'number' && res.trustedUntil > Date.now())) {
             const localExpiryEpochMs = Date.now() + 7 * 24 * 60 * 60 * 1000;
-            localStorage.setItem(TRUSTED_BROWSER_KEY, String(localExpiryEpochMs));
+            safeStorage.setItem(TRUSTED_BROWSER_KEY, String(localExpiryEpochMs));
             set({ trustedBrowserUntil: res.trustedUntil ?? localExpiryEpochMs });
           }
-          localStorage.setItem(ROLE_KEY, 'admin');
+          safeStorage.setItem(ROLE_KEY, 'admin');
           set({
             currentRole: 'admin',
             isTwoFactorModalOpen: false,
@@ -444,7 +445,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
             'Only verified accounts with Administrator RBAC access can switch to Admin Studio.'
           );
           set({ currentRole: 'user' });
-          localStorage.setItem(ROLE_KEY, 'user');
+          safeStorage.setItem(ROLE_KEY, 'user');
           return;
         }
 
@@ -455,7 +456,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         }
       }
 
-      localStorage.setItem(ROLE_KEY, nextRole);
+      safeStorage.setItem(ROLE_KEY, nextRole);
       set({ currentRole: nextRole });
       toast.info(
         'Workspace Switch',
@@ -467,7 +468,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     setIsAdminAuthModalOpen: (open: boolean) => set({ isAdminAuthModalOpen: open }),
 
     revokeTrustedBrowser: () => {
-      localStorage.removeItem(TRUSTED_BROWSER_KEY);
+      safeStorage.removeItem(TRUSTED_BROWSER_KEY);
       set({ trustedBrowserUntil: null });
       toast.info(
         'Trusted Device Revoked',
@@ -495,7 +496,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         avatar: nextAvatar,
       };
       try {
-        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(updatedUser));
+        safeStorage.setItem(AUTH_USER_KEY, JSON.stringify(updatedUser));
       } catch {
         // Ignore storage quota errors
       }
@@ -518,7 +519,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         createdAt: customer.joinedDate,
       };
 
-      localStorage.setItem(ROLE_KEY, 'user');
+      safeStorage.setItem(ROLE_KEY, 'user');
       useCustomerStore.getState().updateSettings(
         {
           name: customer.name,
@@ -546,7 +547,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
       const { originalAdminUser } = get();
       if (!originalAdminUser) return;
 
-      localStorage.setItem(ROLE_KEY, 'admin');
+      safeStorage.setItem(ROLE_KEY, 'admin');
       useCustomerStore.getState().updateSettings(
         {
           name: originalAdminUser.name,
