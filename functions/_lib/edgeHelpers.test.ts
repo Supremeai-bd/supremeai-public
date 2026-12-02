@@ -7,6 +7,7 @@ import {
   authorizeAdminRequest,
   buildUpstreamForwardHeaders,
   callMcpTowerRpc,
+  clearMcpEdgeSessionCache,
   isAllowedEdgeOrigin,
   mintOrExtractAuthHeaders,
   relayUuidSessionViaEdgeGateway,
@@ -27,7 +28,9 @@ describe('verifyUpstreamSession', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    fetchMock = vi.fn(async () => new Response(JSON.stringify({ email: 'user@example.com' }), { status: 200 }));
+    fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ email: 'user@example.com' }), { status: 200 })
+    );
     vi.stubGlobal('fetch', fetchMock);
   });
 
@@ -122,7 +125,9 @@ describe('verifyUpstreamSession', () => {
     await verifyUpstreamSession(request, UPSTREAM);
     fetchMock.mockImplementation(async () => new Response('{}', { status: 401 }));
 
-    expect((await verifyUpstreamSession(request, 'https://cookie-upstream.example')).valid).toBe(false);
+    expect((await verifyUpstreamSession(request, 'https://cookie-upstream.example')).valid).toBe(
+      false
+    );
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -171,7 +176,11 @@ describe('authorizeAdminRequest (shared by admin, control-plane, mcp-tower)', ()
       'https://upstream.test'
     );
     expect(ok).toEqual({ hasToken: true, isAdmin: true, actor: 'admin-key' });
-    const none = await authorizeAdminRequest(new Request('https://x.test/'), {}, 'https://upstream.test');
+    const none = await authorizeAdminRequest(
+      new Request('https://x.test/'),
+      {},
+      'https://upstream.test'
+    );
     expect(none).toEqual({ hasToken: false, isAdmin: false });
   });
 
@@ -287,5 +296,89 @@ describe('Android APK & Windows EXE Edge CORS + Origin stripping', () => {
     );
     expect(headers.get('Access-Control-Allow-Headers')).toContain('X-Turnstile-Token');
     expect(headers.get('Access-Control-Allow-Headers')).toContain('X-Admin-Token');
+  });
+});
+
+describe('callMcpTowerRpc session caching & hibernate auto-reinit (#364)', () => {
+  beforeEach(() => {
+    clearMcpEdgeSessionCache();
+  });
+
+  afterEach(() => {
+    clearMcpEdgeSessionCache();
+    vi.unstubAllGlobals();
+  });
+
+  it('reuses a warm mcp-session-id across calls and auto-reinitializes once on HTTP 404 session death', async () => {
+    let initCount = 0;
+    let deadFirstSession = false;
+    const methodsCalled: Array<{ method: string; sid: string | null }> = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        const sid = headers.get('mcp-session-id');
+        const payload = JSON.parse(String(init?.body || '{}')) as { method: string };
+        methodsCalled.push({ method: payload.method, sid });
+
+        if (payload.method === 'initialize') {
+          initCount += 1;
+          return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} }), {
+            status: 200,
+            headers: { 'mcp-session-id': `sess-${initCount}` },
+          });
+        }
+
+        if (payload.method === 'notifications/initialized') {
+          return new Response('', { status: 202 });
+        }
+
+        if (deadFirstSession && sid === 'sess-1') {
+          return new Response(
+            JSON.stringify({
+              error: { code: -32001, message: 'Session not found after hibernate' },
+            }),
+            { status: 404, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 2,
+            result: { tools: [{ name: 'system.health' }], sid },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      })
+    );
+
+    const env = {
+      SUPREMEAI_MCP_TOWER_URL: 'https://tower.example/mcp',
+      SUPREMEAI_TOWER_TOKEN: 'tok-edge',
+    };
+
+    // Call 1: initializes sess-1 (3 requests: initialize, notifications/initialized, tools/list)
+    const first = await callMcpTowerRpc(env, 'tools/list');
+    expect(first).toEqual({ tools: [{ name: 'system.health' }], sid: 'sess-1' });
+    expect(initCount).toBe(1);
+
+    // Call 2: reuses warm sess-1 directly (only 1 request: tools/list, no second initialize)
+    const second = await callMcpTowerRpc(env, 'tools/list');
+    expect(second).toEqual({ tools: [{ name: 'system.health' }], sid: 'sess-1' });
+    expect(initCount).toBe(1);
+
+    // Call 3: simulate Render hibernate wiping sess-1 -> HTTP 404 triggers automatic re-init -> sess-2 succeeds
+    deadFirstSession = true;
+    const third = await callMcpTowerRpc(env, 'tools/list');
+    expect(third).toEqual({ tools: [{ name: 'system.health' }], sid: 'sess-2' });
+    expect(initCount).toBe(2);
+    expect(methodsCalled.filter((m) => m.method === 'tools/list').map((m) => m.sid)).toEqual([
+      'sess-1',
+      'sess-1',
+      'sess-1',
+      'sess-2',
+    ]);
   });
 });
