@@ -38,7 +38,8 @@ pub struct HomeTunnelState {
 impl Default for HomeTunnelState {
     fn default() -> Self {
         Self {
-            enabled: AtomicBool::new(true),
+            // বাংলা মন্তব্য: ইউজারের স্পষ্ট অনুমতি (opt-in) ছাড়া ব্যাকগ্রাউন্ডে Home-IP Tunnel চালু হবে না (#377)
+            enabled: AtomicBool::new(false),
             connected: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
             relayed_requests: AtomicU64::new(0),
@@ -61,8 +62,9 @@ fn generate_node_id() -> String {
 fn load_or_init_tunnel_config(app: &AppHandle, state: &HomeTunnelState) {
     let cfg = read_encrypted_json_or_migrate::<PersistedTunnelConfig>(app, TUNNEL_CONFIG_FILE)
         .unwrap_or_else(|| {
+            // বাংলা মন্তব্য: নতুন ইনস্টলেশনে ডিফল্টরূপে Home-IP Tunnel বিরত (opt-in false) থাকবে
             let fresh = PersistedTunnelConfig {
-                enabled: true,
+                enabled: false,
                 node_id: generate_node_id(),
             };
             let _ = write_encrypted_json(app, TUNNEL_CONFIG_FILE, &fresh);
