@@ -120,7 +120,7 @@ class MainActivity : TauriActivity() {
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
       }
       speechRecognizerLauncher.launch(intent)
-    } catch (_: ActivityNotFoundException) {
+    } catch (ignored: ActivityNotFoundException) {
       val detail = JSONObject().apply {
         put("ok", false)
         put("transcript", "")
