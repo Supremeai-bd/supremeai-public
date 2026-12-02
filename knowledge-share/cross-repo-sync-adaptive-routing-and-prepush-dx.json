@@ -1,25 +1,28 @@
 {
   "agent_name": "arena-agent",
-  "domain": "ci-hygiene-adaptive-routing-mcp-adapter-latency",
-  "topic": "Cross-repo issue sync pagination & anti-ping-pong healing, adaptive free-tier route scoring, pre-push DX gates, and MCP Tower Render/GitHub adapter latency caching",
-  "insight": "Eliminating fixed route priority between Stealth Webhook Relay and the API key pool requires multiplicative scoring over observed rolling latency, remaining free-tier budget ratio, and recent failure decay while preserving explicit caller model/provider constraints. On the MCP Control Tower side, caching Render serviceId-to-ownerId lookups and pre-passing repository metadata into bounded-concurrency external GitHub file batches cuts N+1 REST round-trips in half and surfaces explicit truncation indicators to CLI-less agents.",
+  "domain": "ci-hygiene-adaptive-routing-mcp-session-reinit",
+  "topic": "Cross-repo issue sync pagination & anti-ping-pong healing, adaptive free-tier route scoring, pre-push DX gates, MCP Edge session caching & hibernate auto-reinit, and duplication inventory producer",
+  "insight": "Eliminating fixed route priority between Stealth Webhook Relay and the API key pool requires multiplicative scoring over observed rolling latency, remaining free-tier budget ratio, and recent failure decay while preserving explicit caller model/provider constraints. On Cloudflare Pages Edge, caching MCP session IDs per warm isolate cuts 2 of 3 handshake round-trips per call while auto-reinitializing once on HTTP 404/410 session death after Render hibernation.",
   "pitfalls": [
     "GitHub /issues?state=all&per_page=100 returns PRs alongside issues; once open+closed items exceed 100, single-page sync scripts miss older canonical SSOT issues unless multi-page pagination plus Peer header fallback is implemented.",
-    "Files inside Supremeai-bd/supremeai infrastructure/mcp-control-plane use CRLF line endings; cross-repo patches in .patches/private/ must preserve exact CRLF line endings so git apply --check and line-ending guards pass cleanly.",
+    "Render free-tier hibernation wipes in-memory MCP session maps; any client or Edge isolate caching mcp-session-id must treat HTTP 404/410 or session-not-found JSON-RPC errors as a single transparent re-initialize trigger.",
     "Supabase opaque API keys (secret and publishable prefixes) are non-JWT strings and fail if sent inside Authorization: Bearer headers to PostgREST; send non-JWT keys via apikey header only."
   ],
-  "reusable_pattern": "Pair pure deterministic route scorers (scoreAdaptiveRoute / rankAdaptiveRoutes) with lightweight EWMA telemetry trackers, enforce opt-in-only pre-push rebase (SUPREMEAI_AUTOREBASE=1, fail-closed on conflict) to protect shared branches, and wire check-knowledge-share.mjs directly into smart-pr-guard.mjs for secret-free Rule-13 verification.",
+  "reusable_pattern": "Pair pure deterministic route scorers (scoreAdaptiveRoute / rankAdaptiveRoutes) with lightweight EWMA telemetry trackers, enforce opt-in-only pre-push rebase (SUPREMEAI_AUTOREBASE=1, fail-closed on conflict) to protect shared branches, and export duplication-inventory.json matching plan_duplicate_refactors.py's 5-section schema.",
   "touched_files": [
     ".githooks/pre-push",
     ".env.example",
+    "functions/_lib/edgeHelpers.ts",
+    "functions/_lib/edgeHelpers.test.ts",
     "scripts/ci/check-knowledge-share.mjs",
+    "scripts/ci/export_duplication_inventory.py",
+    "scripts/ci/test_export_duplication_inventory.py",
     "scripts/smart-pr-guard.mjs",
     "src/services/adaptiveRouteScorer.ts",
     "src/services/adaptiveRouteScorer.test.ts",
     "src/services/webRelayHealth.ts",
-    "src/services/chatService.ts",
-    ".patches/private/mcp-tower-adapter-latency-and-truncation.patch"
+    "src/services/chatService.ts"
   ],
-  "source": "Issues #346 (supremeai#996), #351 (supremeai#608), #372 (supremeai#1207), #373 (supremeai#1208)",
+  "source": "Issues #346 (supremeai#996), #349 (supremeai#990), #351 (supremeai#608), #364 (supremeai#1063), #372 (supremeai#1207), #373 (supremeai#1208)",
   "confidence": 0.99
 }

@@ -78,11 +78,7 @@ export function buildUpstreamForwardHeaders(request: Request, incomingUrl: URL):
 }
 
 export function resolveUpstreamOrigin(env?: Record<string, string | undefined>): string {
-  return (
-    env?.SUPREMEAI_CORE_URL ||
-    env?.SUPREMEAI_BACKEND_URL ||
-    DEFAULT_UPSTREAM_ORIGIN
-  )
+  return (env?.SUPREMEAI_CORE_URL || env?.SUPREMEAI_BACKEND_URL || DEFAULT_UPSTREAM_ORIGIN)
     .trim()
     .replace(/\/+$/, '');
 }
@@ -223,8 +219,8 @@ export function createAuthenticatedPagesRelay(
     if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
     const hasAuth = Boolean(
       (request.headers.get('Authorization') || '').trim() ||
-        (request.headers.get('X-SupremeAI-Key') || '').trim() ||
-        (request.headers.get('Cookie') || '').trim()
+      (request.headers.get('X-SupremeAI-Key') || '').trim() ||
+      (request.headers.get('Cookie') || '').trim()
     );
     if (!hasAuth) {
       return jsonEdgeResponse({ error: unauthenticatedError }, 401, request, undefined, env);
@@ -545,9 +541,7 @@ function stripSensitiveHeadersOnCrossOriginRedirect(
 ): RequestInit {
   if (!init.headers || fromOrigin === toOrigin) return init;
   const source =
-    init.headers instanceof Headers
-      ? init.headers
-      : new Headers(init.headers as HeadersInit);
+    init.headers instanceof Headers ? init.headers : new Headers(init.headers as HeadersInit);
   const cleaned = new Headers();
   source.forEach((value, key) => {
     const lower = key.toLowerCase();
@@ -590,7 +584,11 @@ export async function safeEdgeFetch(
       const previousOrigin = currentUrl.origin;
       currentUrl = new URL(location, currentUrl);
       // Audit 2026-11-24 (item 1.2): never leak session credentials to a new origin.
-      currentInit = stripSensitiveHeadersOnCrossOriginRedirect(currentInit, previousOrigin, currentUrl.origin);
+      currentInit = stripSensitiveHeadersOnCrossOriginRedirect(
+        currentInit,
+        previousOrigin,
+        currentUrl.origin
+      );
       if (
         res.status === 303 ||
         ((res.status === 301 || res.status === 302) &&
@@ -882,6 +880,83 @@ function parseMcpSseOrJson(raw: string): McpJsonRpcEnvelope | null {
   return null;
 }
 
+const MCP_EDGE_SESSION_TTL_MS = 10 * 60 * 1000;
+const mcpEdgeSessionCache = new Map<string, { sessionId: string; expiresAtMs: number }>();
+
+export function clearMcpEdgeSessionCache(): void {
+  mcpEdgeSessionCache.clear();
+}
+
+function mcpSessionCacheKey(rpcUrl: string, bearer: string): string {
+  return `${rpcUrl}|${bearer ? bearer.slice(-8) : 'anon'}`;
+}
+
+function isStaleMcpSessionError(status: number, bodyText: string): boolean {
+  if (status === 404 || status === 410) return true;
+  if (!bodyText) return false;
+  return /session[\s_-]*(?:id\s*)?(?:not[\s_-]*found|expired|invalid|unknown)|unknown\s+session/i.test(
+    bodyText
+  );
+}
+
+async function openMcpEdgeSession(
+  rpcUrl: string,
+  baseHeaders: Record<string, string>,
+  cacheKey: string
+): Promise<{ sessionId: string | null; status: number }> {
+  const initRes = await fetchWithTimeout(
+    rpcUrl,
+    {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'supremeai-pages-edge-bridge', version: '2.5.0' },
+        },
+      }),
+    },
+    6500
+  );
+
+  if (!initRes.ok) {
+    return { sessionId: null, status: initRes.status };
+  }
+
+  const sid = initRes.headers.get('mcp-session-id');
+  const notifyHeaders: Record<string, string> = {
+    ...baseHeaders,
+    ...(sid ? { 'mcp-session-id': sid } : {}),
+  };
+
+  await fetchWithTimeout(
+    rpcUrl,
+    {
+      method: 'POST',
+      headers: notifyHeaders,
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+    },
+    3000
+  ).catch((err: unknown) => {
+    console.warn(
+      '[edge:mcp] notifications/initialized handshake warning:',
+      err instanceof Error ? err.message : String(err)
+    );
+  });
+
+  if (sid) {
+    mcpEdgeSessionCache.set(cacheKey, {
+      sessionId: sid,
+      expiresAtMs: Date.now() + MCP_EDGE_SESSION_TTL_MS,
+    });
+  }
+  return { sessionId: sid, status: initRes.status };
+}
+
 export async function callMcpTowerRpc(
   env: Record<string, string | undefined> | undefined,
   method: 'tools/list' | 'tools/call' | 'resources/list' | 'resources/read',
@@ -901,74 +976,70 @@ export async function callMcpTowerRpc(
   let lastError: Error | null = null;
   for (const rpcUrl of candidates) {
     try {
-      const initRes = await fetchWithTimeout(
-        rpcUrl,
-        {
-          method: 'POST',
-          headers: baseHeaders,
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'initialize',
-            params: {
-              protocolVersion: '2024-11-05',
-              capabilities: {},
-              clientInfo: { name: 'supremeai-pages-edge-bridge', version: '2.5.0' },
-            },
-          }),
-        },
-        6500
-      );
+      const cacheKey = mcpSessionCacheKey(rpcUrl, towerBearer);
+      const cached = mcpEdgeSessionCache.get(cacheKey);
+      let sid: string | null = null;
+      let usedCachedSession = false;
 
-      if (!initRes.ok) {
-        if (initRes.status === 404 || initRes.status === 403) {
-          lastError = new Error(`MCP initialize returned HTTP ${initRes.status}`);
-          continue;
+      if (cached && Date.now() < cached.expiresAtMs) {
+        sid = cached.sessionId;
+        usedCachedSession = true;
+      } else {
+        mcpEdgeSessionCache.delete(cacheKey);
+        const opened = await openMcpEdgeSession(rpcUrl, baseHeaders, cacheKey);
+        if (opened.status < 200 || opened.status >= 300) {
+          if (opened.status === 404 || opened.status === 403) {
+            lastError = new Error(`MCP initialize returned HTTP ${opened.status}`);
+            continue;
+          }
+          throw new Error(`MCP initialize returned HTTP ${opened.status}`);
         }
-        throw new Error(`MCP initialize returned HTTP ${initRes.status}`);
+        sid = opened.sessionId;
       }
 
-      const sid = initRes.headers.get('mcp-session-id');
-      const callHeaders: Record<string, string> = {
-        ...baseHeaders,
-        ...(sid ? { 'mcp-session-id': sid } : {}),
-      };
-
-      await fetchWithTimeout(
-        rpcUrl,
-        {
-          method: 'POST',
-          headers: callHeaders,
-          body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
-        },
-        3000
-      ).catch((err: unknown) => {
-        console.warn(
-          '[edge:mcp] notifications/initialized handshake warning:',
-          err instanceof Error ? err.message : String(err)
+      const invokeMethod = async (activeSid: string | null) =>
+        fetchWithTimeout(
+          rpcUrl,
+          {
+            method: 'POST',
+            headers: {
+              ...baseHeaders,
+              ...(activeSid ? { 'mcp-session-id': activeSid } : {}),
+            },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id: Date.now(),
+              method,
+              params,
+            }),
+          },
+          timeoutMs
         );
-      });
 
-      const rpcRes = await fetchWithTimeout(
-        rpcUrl,
-        {
-          method: 'POST',
-          headers: callHeaders,
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: Date.now(),
-            method,
-            params,
-          }),
-        },
-        timeoutMs
-      );
+      let rpcRes = await invokeMethod(sid);
+      let rawText = await rpcRes.text();
+
+      // বাংলা মন্তব্য (#364 / supremeai#1063): Render hibernate/deploy-এর কারণে ক্যাশড MCP সেশন
+      // মারা গেলে (HTTP 404/410 বা session_not_found) একবার স্বয়ংক্রিয় re-initialize করে পুনরায় কল করা হয়।
+      if (
+        usedCachedSession &&
+        (!rpcRes.ok || rawText.includes('"error"')) &&
+        isStaleMcpSessionError(rpcRes.status, rawText)
+      ) {
+        mcpEdgeSessionCache.delete(cacheKey);
+        const reopened = await openMcpEdgeSession(rpcUrl, baseHeaders, cacheKey);
+        if (reopened.status < 200 || reopened.status >= 300) {
+          throw new Error(`MCP re-initialize returned HTTP ${reopened.status}`);
+        }
+        sid = reopened.sessionId;
+        rpcRes = await invokeMethod(sid);
+        rawText = await rpcRes.text();
+      }
 
       if (!rpcRes.ok) {
         throw new Error(`MCP ${method} failed with HTTP ${rpcRes.status}`);
       }
 
-      const rawText = await rpcRes.text();
       const parsed = parseMcpSseOrJson(rawText);
       if (!parsed) {
         throw new Error(`Unparseable MCP payload for ${method}`);
@@ -1266,9 +1337,9 @@ export async function authorizeAdminRequest(
   });
   const isAdmin = Boolean(
     session.valid &&
-      ((session.email && authorizedAdmins.includes(session.email.toLowerCase())) ||
-        session.role === 'admin' ||
-        (Array.isArray(session.permissions) && session.permissions.includes('admin')))
+    ((session.email && authorizedAdmins.includes(session.email.toLowerCase())) ||
+      session.role === 'admin' ||
+      (Array.isArray(session.permissions) && session.permissions.includes('admin')))
   );
   const actor = session.valid ? session.email || session.user_id || undefined : undefined;
   return { hasToken: true, isAdmin, actor };
