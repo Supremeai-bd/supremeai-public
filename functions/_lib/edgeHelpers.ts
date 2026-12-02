@@ -1301,3 +1301,33 @@ export function checkEdgeSlidingRateLimit(
   buckets.set(bucketKey, recent);
   return { allowed: true };
 }
+
+/**
+ * বাংলা মন্তব্য: নতুন Supabase অপ্রতিসম কী (`sb_secret_*` / `sb_publishable_*`) ব্যবহারের সময়
+ * `Authorization: Bearer sb_*` পাঠালে PostgREST JWS ডিকোড এররে 401 দেয়; তাই কেবল লিগ্যাসি JWT কী-তেই
+ * `Authorization: Bearer` যোগ করা হয়, এবং `sb_*` কী-তে শুধু `apikey` পাঠানো হয় (#333 / #1030)।
+ */
+export function isSupabaseOpaqueApiKey(key: string): boolean {
+  const trimmed = key.trim();
+  return trimmed.startsWith('sb_secret_') || trimmed.startsWith('sb_publishable_');
+}
+
+export function buildSupabaseEdgeHeaders(
+  apiKey: string,
+  extra?: Record<string, string>,
+  explicitBearer?: string
+): Record<string, string> {
+  const cleanKey = apiKey.trim();
+  const headers: Record<string, string> = {
+    apikey: cleanKey,
+    'Content-Type': 'application/json',
+  };
+  const bearerCandidate = (explicitBearer ?? cleanKey).trim();
+  if (bearerCandidate && !isSupabaseOpaqueApiKey(bearerCandidate)) {
+    headers.Authorization = `Bearer ${bearerCandidate}`;
+  }
+  if (extra) {
+    Object.assign(headers, extra);
+  }
+  return headers;
+}

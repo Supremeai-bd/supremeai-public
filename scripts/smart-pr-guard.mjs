@@ -36,6 +36,7 @@ const SECRET_PATTERNS = [
   /(?:^|[^A-Za-z0-9])AIza[0-9A-Za-z_-]{30,}/,
   /(?:^|[^A-Za-z0-9])AKIA[0-9A-Z]{16}/,
   /(?:^|[^A-Za-z0-9])xox[baprs]-[0-9A-Za-z-]{15,}/,
+  /(?:^|[^A-Za-z0-9])sb_secret_[A-Za-z0-9_-]{16,}/,
   /-----BEGIN (?:RSA|EC|DSA|OPENSSH) PRIVATE KEY-----/,
   /eyJhbGciOi[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/, // JWT pattern in code
 ];
@@ -170,6 +171,47 @@ function checkTestTampering(baseRef = 'origin/main') {
   return violations;
 }
 
+// বাংলা মন্তব্য: ইস্যু #346 (P0.2 ও P0.3) — ডাবল-ইউনেস্কেপ নিরাপত্তা প্রি-পাস এবং টেস্টে Date.now() ও হার্ডকোডেড তারিখের মিশ্রণ সতর্কবার্তা
+function checkSecurityPatternsAndTestDateDrift(files, baseRef = 'origin/main') {
+  const violations = [];
+  for (const file of files) {
+    if (file === 'scripts/smart-pr-guard.mjs') continue;
+    if (/\.[cm]?[jt]sx?$/i.test(file) && !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(file)) {
+      try {
+        const diff = execSync(`git diff ${baseRef}...HEAD -- ${JSON.stringify(file)}`, {
+          encoding: 'utf8',
+          maxBuffer: 4 * 1024 * 1024,
+        });
+        for (const line of diff.split('\n')) {
+          if (!line.startsWith('+') || line.startsWith('+++')) continue;
+          if (/decodeURIComponent\s*\(\s*decodeURIComponent\s*\(/.test(line)) {
+            violations.push({
+              file,
+              reason: 'Double decodeURIComponent(...) detected (#346 P0.2 security pre-pass).',
+            });
+            break;
+          }
+        }
+      } catch {
+        // Ignore unreadable diff
+      }
+    }
+    if (/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(file)) {
+      try {
+        const content = readFileSync(file, 'utf8');
+        if (/\bDate\.now\s*\(\s*\)/.test(content) && /['"]202\d-\d{2}-\d{2}T\d{2}:\d{2}/.test(content)) {
+          console.warn(
+            `::warning file=${file}::Test mixes Date.now() with hardcoded ISO timestamps (#346 P0.3); prefer relative offsets or vi.setSystemTime().`
+          );
+        }
+      } catch {
+        // Ignore deleted/unreadable test file
+      }
+    }
+  }
+  return violations;
+}
+
 function checkLockfileSync(files, baseRef = 'origin/main') {
   const hasRootPkg = files.includes('package.json');
   const hasRootLock = files.includes('package-lock.json');
@@ -249,8 +291,11 @@ function main() {
     process.exit(1);
   }
 
-  // 4. Test Integrity Guard (Anti-Tamper)
-  const testTamper = checkTestTampering();
+  // 4. Test Integrity Guard (Anti-Tamper) + #346 P0.2/P0.3 Pre-Pass
+  const testTamper = [
+    ...checkTestTampering(),
+    ...checkSecurityPatternsAndTestDateDrift(files),
+  ];
   if (testTamper.length > 0) {
     console.error('\n❌ REJECTED: Test integrity violation detected:');
     testTamper.forEach((v) => console.error(`  - ${v.file}: ${v.reason}`));

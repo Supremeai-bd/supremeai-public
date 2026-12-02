@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -33,8 +34,9 @@ class InMemoryGitHubApi:
         body: str = "",
         labels: list[str] | None = None,
         state: str = "open",
+        is_pr: bool = False,
     ) -> dict[str, Any]:
-        obj = {
+        obj: dict[str, Any] = {
             "number": number,
             "title": title,
             "body": body,
@@ -42,6 +44,8 @@ class InMemoryGitHubApi:
             "state": state,
             "html_url": f"https://github.com/{repo}/issues/{number}",
         }
+        if is_pr:
+            obj["pull_request"] = {"url": f"https://api.github.com/repos/{repo}/pulls/{number}"}
         self.issues.setdefault(repo, {})[number] = obj
         return obj
 
@@ -49,13 +53,25 @@ class InMemoryGitHubApi:
         self, url: str, method: str = "GET", data: dict[str, Any] | None = None
     ) -> tuple[int, Any]:
         prefix = "https://api.github.com/repos/"
-        rest = url[len(prefix) :].split("?", 1)[0]
-        parts = rest.split("/")
+        raw_path, _, query_str = url[len(prefix) :].partition("?")
+        qs = urllib.parse.parse_qs(query_str)
+        parts = raw_path.split("/")
         repo = f"{parts[0]}/{parts[1]}"
 
         if len(parts) == 3 and parts[2] == "issues":
             if method == "GET":
-                return 200, list(self.issues.get(repo, {}).values())
+                state_filter = (qs.get("state", ["open"])[0] or "open").lower()
+                per_page = int(qs.get("per_page", ["30"])[0] or 30)
+                page = max(1, int(qs.get("page", ["1"])[0] or 1))
+                ordered = [
+                    item
+                    for _, item in sorted(
+                        self.issues.get(repo, {}).items(), key=lambda kv: kv[0], reverse=True
+                    )
+                    if state_filter == "all" or str(item.get("state") or "open") == state_filter
+                ]
+                start = (page - 1) * per_page
+                return 200, ordered[start : start + per_page]
             if method == "POST" and data:
                 repo_map = self.issues.setdefault(repo, {})
                 next_num = (max(repo_map.keys()) + 1) if repo_map else 1
@@ -132,9 +148,13 @@ class SyncIssueCrossRepoTests(unittest.TestCase):
     def test_sanitizes_tokens_across_visibility_boundary(self) -> None:
         fake_pat = "ghp_" + ("A1b2C3d4" * 3)
         fake_bearer = "Bearer " + ("Zx9Yw8Vu7Ts6" * 2)
-        cleaned = sync_mod.sanitize_cross_repo_text(f"Leaked {fake_pat} and {fake_bearer}")
+        fake_sb = "sb_secret_" + ("K9m2Qp7Lx4" * 2)
+        cleaned = sync_mod.sanitize_cross_repo_text(
+            f"Leaked {fake_pat}, {fake_bearer}, and {fake_sb}"
+        )
         self.assertNotIn("ghp_", cleaned)
-        self.assertEqual(cleaned.count("[REDACTED_SECRET]"), 2)
+        self.assertNotIn("sb_secret_", cleaned)
+        self.assertEqual(cleaned.count("[REDACTED_SECRET]"), 3)
 
     def test_desired_labels_syncs_priority_and_status_only(self) -> None:
         desired = sync_mod.compute_desired_labels(
@@ -220,6 +240,68 @@ class SyncIssueCrossRepoTests(unittest.TestCase):
         res = sync_mod.sync_single_issue(sync_mod.PUBLIC_REPO, 288, api_fn=api)
         self.assertEqual(len(res["duplicates"]), 1)
         self.assertGreaterEqual(res["duplicates"][0]["similarity"], 0.86)
+
+    def test_paginates_beyond_100_prs_without_creating_ping_pong_duplicates(self) -> None:
+        api = InMemoryGitHubApi()
+        api.add_issue(
+            sync_mod.SSOT_REPO,
+            1030,
+            "[P0] ক্যানোনিকাল SSOT ইস্যু",
+            "মূল বিবরণ",
+            labels=["P0-critical", "status:unclaimed"],
+        )
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 1030, verify_honest=True, api_fn=api)
+        # Push 125 newer PRs into SSOT_REPO so #1030 falls onto page 2 of `/issues?per_page=100`
+        for pr_num in range(1031, 1156):
+            api.add_issue(sync_mod.SSOT_REPO, pr_num, f"PR {pr_num}", is_pr=True)
+
+        ssot_count_before = len(api.issues[sync_mod.SSOT_REPO])
+        res = sync_mod.sync_single_issue(
+            sync_mod.PUBLIC_REPO, 1, verify_honest=True, api_fn=api
+        )
+        self.assertEqual(res["peer"], f"{sync_mod.SSOT_REPO}#1030")
+        self.assertEqual(len(api.issues[sync_mod.SSOT_REPO]), ssot_count_before)
+
+    def test_heals_ping_pong_mirror_back_to_canonical_ssot_issue(self) -> None:
+        api = InMemoryGitHubApi()
+        pair_orig = sync_mod.compute_pair_id(
+            sync_mod.SSOT_REPO, 1030, sync_mod.PUBLIC_REPO, 333
+        )
+        api.add_issue(
+            sync_mod.SSOT_REPO,
+            1030,
+            "[P0] আসল SSOT ইস্যু",
+            f"<!-- cross-repo-sync:pair={pair_orig},src={sync_mod.SSOT_REPO}#1030,peer={sync_mod.PUBLIC_REPO}#333 -->\n\nমূল বিবরণ",
+            labels=["P0-critical", "status:unclaimed"],
+        )
+        pair_dup = sync_mod.compute_pair_id(
+            sync_mod.PUBLIC_REPO, 333, sync_mod.SSOT_REPO, 1166
+        )
+        api.add_issue(
+            sync_mod.SSOT_REPO,
+            1166,
+            "[P0] আসল SSOT ইস্যু",
+            f"<!-- cross-repo-sync:pair={pair_dup},src={sync_mod.PUBLIC_REPO}#333,peer={sync_mod.SSOT_REPO}#1166 -->\n\n> 🔗 **Cross-Repo Synced Issue** — Peer: `{sync_mod.SSOT_REPO}#1030`\n\nমূল বিবরণ",
+            labels=["P0-critical", "status:unclaimed", "cross-repo-mirror"],
+        )
+        api.add_issue(
+            sync_mod.PUBLIC_REPO,
+            333,
+            "[P0] আসল SSOT ইস্যু",
+            f"<!-- cross-repo-sync:pair={pair_dup},src={sync_mod.PUBLIC_REPO}#333,peer={sync_mod.SSOT_REPO}#1166 -->\n\n> 🔗 **Cross-Repo Synced Issue** — Peer: `{sync_mod.SSOT_REPO}#1030`\n\nমূল বিবরণ",
+            labels=["P0-critical", "status:unclaimed", "cross-repo-mirror"],
+        )
+
+        res = sync_mod.sync_single_issue(
+            sync_mod.PUBLIC_REPO, 333, verify_honest=True, detect_duplicates=False, api_fn=api
+        )
+        self.assertEqual(res["peer"], f"{sync_mod.SSOT_REPO}#1030")
+        self.assertEqual(res["pair_id"], pair_orig)
+        repaired_marker = sync_mod.parse_sync_marker(api.issues[sync_mod.PUBLIC_REPO][333]["body"])
+        assert repaired_marker is not None
+        self.assertEqual(repaired_marker["src_repo"], sync_mod.SSOT_REPO)
+        self.assertEqual(repaired_marker["src_num"], 1030)
+        self.assertEqual(repaired_marker["peer_num"], 333)
 
 
 if __name__ == "__main__":

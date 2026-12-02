@@ -6,6 +6,10 @@ import type { TaskQueueJob } from '../../types';
 
 afterEach(() => cleanup());
 
+// বাংলা মন্তব্য: হার্ডকোডেড তারিখের বদলে আপেক্ষিক সময় ব্যবহার করা হলো যাতে সময়ের সাথে টেস্ট কখনো ভেঙে না পড়ে (#346)
+const NOW_MS = Date.now();
+const isoAgo = (ms: number): string => new Date(NOW_MS - ms).toISOString();
+
 const SAMPLE_JOBS: TaskQueueJob[] = [
   {
     id: 'job-pending-1',
@@ -15,7 +19,7 @@ const SAMPLE_JOBS: TaskQueueJob[] = [
     status: 'waiting',
     attempts: 0,
     maxAttempts: 3,
-    createdAt: '2026-11-28T10:00:00Z',
+    createdAt: isoAgo(5 * 60_000),
     latencyMs: 120,
   },
   {
@@ -26,7 +30,7 @@ const SAMPLE_JOBS: TaskQueueJob[] = [
     status: 'completed',
     attempts: 1,
     maxAttempts: 3,
-    createdAt: '2026-11-28T09:55:00Z',
+    createdAt: isoAgo(10 * 60_000),
     latencyMs: 240,
   },
   {
@@ -37,7 +41,7 @@ const SAMPLE_JOBS: TaskQueueJob[] = [
     status: 'failed',
     attempts: 3,
     maxAttempts: 3,
-    createdAt: '2026-11-28T09:50:00Z',
+    createdAt: isoAgo(15 * 60_000),
     latencyMs: 510,
     errorDetails: 'Timeout after 5s',
   },
@@ -79,6 +83,7 @@ describe('AdminTaskQueueView', () => {
   });
 
   it('filters status distribution and job list by 24h, 7d, 30d, and All time ranges', () => {
+    const baseMs = Date.now();
     const timedJobs: TaskQueueJob[] = [
       {
         id: 'job-recent-2h',
@@ -88,7 +93,7 @@ describe('AdminTaskQueueView', () => {
         status: 'completed',
         attempts: 1,
         maxAttempts: 3,
-        createdAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
+        createdAt: new Date(baseMs - 2 * 3600_000).toISOString(),
         latencyMs: 110,
       },
       {
@@ -99,7 +104,7 @@ describe('AdminTaskQueueView', () => {
         status: 'failed',
         attempts: 3,
         maxAttempts: 3,
-        createdAt: '2026-11-26T18:00:00Z',
+        createdAt: new Date(baseMs - 40 * 3600_000).toISOString(),
         latencyMs: 320,
       },
       {
@@ -110,7 +115,7 @@ describe('AdminTaskQueueView', () => {
         status: 'waiting',
         attempts: 0,
         maxAttempts: 3,
-        createdAt: '2026-11-16T10:00:00Z',
+        createdAt: new Date(baseMs - 12 * 86_400_000).toISOString(),
         latencyMs: 180,
       },
       {
@@ -121,7 +126,7 @@ describe('AdminTaskQueueView', () => {
         status: 'completed',
         attempts: 1,
         maxAttempts: 3,
-        createdAt: '2026-10-14T10:00:00Z',
+        createdAt: new Date(baseMs - 45 * 86_400_000).toISOString(),
         latencyMs: 210,
       },
     ];
