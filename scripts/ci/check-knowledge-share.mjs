@@ -13,7 +13,8 @@ const REQUIRED_FIELDS = [
   'source',
   'confidence',
 ];
-const SECRET_RE = /(?:sk-[a-zA-Z0-9_-]{16,}|ghp_[a-zA-Z0-9]{20,}|eyJ[a-zA-Z0-9_-]{20,}\.)/;
+const SECRET_RE =
+  /(?:sk-[a-zA-Z0-9_-]{16,}|ghp_[a-zA-Z0-9]{20,}|github_pat_[a-zA-Z0-9_]{20,}|sb_secret_[a-zA-Z0-9_-]{16,}|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|eyJ[a-zA-Z0-9_-]{20,}\.)/;
 
 const dir = join(process.cwd(), 'knowledge-share');
 let files = [];

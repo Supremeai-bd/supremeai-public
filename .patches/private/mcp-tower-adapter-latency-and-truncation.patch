@@ -1,0 +1,520 @@
+diff --git a/infrastructure/mcp-control-plane/src/adapters/github/external.ts b/infrastructure/mcp-control-plane/src/adapters/github/external.ts
+index 5df8f2d..0738e62 100644
+--- a/infrastructure/mcp-control-plane/src/adapters/github/external.ts
++++ b/infrastructure/mcp-control-plane/src/adapters/github/external.ts
+@@ -28,6 +28,26 @@ export interface RepoRef {
+   ref?: string;
+ }
+ 
++type RepoInfoSnapshot = {
++  owner: string;
++  repo: string;
++  stars: number;
++  forks: number;
++  licenseVerdict: ReturnType<typeof checkLicense>;
++  defaultBranch: string;
++  description: string;
++};
++
++// #1208: 5-minute TTL cache on repository metadata to eliminate repeated
++// GET /repos/{owner}/{repo} round-trips across tree/file/highlight operations.
++const REPO_INFO_CACHE_TTL_MS = 5 * 60 * 1000;
++const EXTERNAL_FETCH_CONCURRENCY = 4;
++const repoInfoCache = new Map<string, { value: RepoInfoSnapshot; expiresAtMs: number }>();
++
++export function clearExternalRepoInfoCache(): void {
++  repoInfoCache.clear();
++}
++
+ export function parseRepoRef(input: string): RepoRef {
+   const value = input.trim();
+   if (!value.includes("/")) {
+@@ -44,15 +64,12 @@ export function parseRepoRef(input: string): RepoRef {
+   return { owner, repo, ref };
+ }
+ 
+-export async function getRepoInfo(ref: RepoRef): Promise<{
+-  owner: string;
+-  repo: string;
+-  stars: number;
+-  forks: number;
+-  licenseVerdict: ReturnType<typeof checkLicense>;
+-  defaultBranch: string;
+-  description: string;
+-}> {
++export async function getRepoInfo(ref: RepoRef): Promise<RepoInfoSnapshot> {
++  const cacheKey = `${ref.owner.toLowerCase()}/${ref.repo.toLowerCase()}`;
++  const cached = repoInfoCache.get(cacheKey);
++  if (cached && Date.now() < cached.expiresAtMs) {
++    return cached.value;
++  }
+   const url = `https://api.github.com/repos/${ref.owner}/${ref.repo}`;
+   const res = await httpRequest(url, { headers: ghHeaders(), timeoutMs: 10_000 });
+   const data = res.data as any;
+@@ -60,7 +77,7 @@ export async function getRepoInfo(ref: RepoRef): Promise<{
+     throw new Error(`Repo not found or access denied: ${ref.owner}/${ref.repo} (${data?.message || res.status})`);
+   }
+   const spdx = data.license?.spdx_id || data.license?.key || "";
+-  return {
++  const snapshot: RepoInfoSnapshot = {
+     owner: ref.owner,
+     repo: ref.repo,
+     stars: data.stargazers_count ?? 0,
+@@ -69,6 +86,8 @@ export async function getRepoInfo(ref: RepoRef): Promise<{
+     defaultBranch: data.default_branch ?? "main",
+     description: data.description || "",
+   };
++  repoInfoCache.set(cacheKey, { value: snapshot, expiresAtMs: Date.now() + REPO_INFO_CACHE_TTL_MS });
++  return snapshot;
+ }
+ 
+ export async function searchRepos(query: string, sort: "stars" | "forks" | "updated" = "stars", limit = 10): Promise<unknown> {
+@@ -112,9 +131,8 @@ export async function getRepoTree(ref: RepoRef, maxFiles = 30): Promise<unknown>
+   };
+ }
+ 
+-export async function readExternalFile(ref: RepoRef, path: string): Promise<unknown> {
++async function readExternalFileWithInfo(ref: RepoRef, path: string, info: RepoInfoSnapshot): Promise<unknown> {
+   if (!path?.trim()) throw new Error("path is required");
+-  const info = await getRepoInfo(ref);
+   const branch = ref.ref || info.defaultBranch;
+ 
+   if (info.licenseVerdict.tier === "reject") {
+@@ -154,9 +172,14 @@ export async function readExternalFile(ref: RepoRef, path: string): Promise<unkn
+   };
+ }
+ 
++export async function readExternalFile(ref: RepoRef, path: string): Promise<unknown> {
++  if (!path?.trim()) throw new Error("path is required");
++  const info = await getRepoInfo(ref);
++  return readExternalFileWithInfo(ref, path, info);
++}
++
+ /** Коллекция приоритетных файлов репозитория с общим бюджетом токенов. */
+ export async function collectRepoHighlights(ref: RepoRef, maxFiles = 10): Promise<unknown> {
+-
+   const info = await getRepoInfo(ref);
+   if (info.licenseVerdict.tier === "reject") {
+     return { error: "License guard blocked repo extraction", license: info.licenseVerdict };
+@@ -166,28 +189,46 @@ export async function collectRepoHighlights(ref: RepoRef, maxFiles = 10): Promis
+   const res = await httpRequest(treeUrl, { headers: ghHeaders(), timeoutMs: 15_000 });
+   const data = res.data as any;
+   const blobItems = (data.tree || []).filter((i: any) => i.type === "blob");
+-  const considered = blobItems
++  const eligible = blobItems
+     .map((item: any) => ({ path: item.path, size: item.size ?? 0, decision: decideFile(item.path, item.size ?? 0) }))
+     .filter((f: any) => f.decision.shouldScrape)
+-    .sort((a: any, b: any) => b.decision.priority - a.decision.priority)
+-    .slice(0, Math.min(maxFiles, 20));
++    .sort((a: any, b: any) => b.decision.priority - a.decision.priority);
++  const considered = eligible.slice(0, Math.min(maxFiles, 20));
+ 
+   const budget = new TokenBudget();
+   const collected: unknown[] = [];
+-  for (const file of considered) {
+-    try {
+-      const fileRes = await readExternalFile({ owner: ref.owner, repo: ref.repo, ref: branch }, file.path);
+-      const fileData = fileRes as any;
++  let budgetStopped = false;
++
++  // #1208: Fetch candidate files in bounded parallel batches while preserving
++  // deterministic priority ordering and TokenBudget accounting.
++  for (let offset = 0; offset < considered.length && !budgetStopped; offset += EXTERNAL_FETCH_CONCURRENCY) {
++    const batch = considered.slice(offset, offset + EXTERNAL_FETCH_CONCURRENCY);
++    const results = await Promise.allSettled(
++      batch.map((file: any) =>
++        readExternalFileWithInfo({ owner: ref.owner, repo: ref.repo, ref: branch }, file.path, info)
++      )
++    );
++    for (let idx = 0; idx < batch.length; idx++) {
++      const settled = results[idx];
++      if (settled.status !== "fulfilled") {
++        const reason = settled.reason;
++        console.error(reason instanceof Error ? reason.name : "error");
++        continue;
++      }
++      const file = batch[idx];
++      const fileData = settled.value as any;
+       const tokens = estimateTokens(fileData.content || "");
+-      if (!budget.canAdd(tokens)) break;
++      if (!budget.canAdd(tokens)) {
++        budgetStopped = true;
++        break;
++      }
+       budget.add(tokens);
+       collected.push({ path: file.path, size: file.size, tokens, content: (fileData.content || "").slice(0, 4000) });
+-    } catch (err) {
+-      console.error(err instanceof Error ? err.name : "error");
+-      continue;
+     }
+   }
+ 
++  const truncated = Boolean(data.truncated) || considered.length < eligible.length || budgetStopped;
++
+   return {
+     owner: ref.owner,
+     repo: ref.repo,
+@@ -195,6 +236,7 @@ export async function collectRepoHighlights(ref: RepoRef, maxFiles = 10): Promis
+     stars: info.stars,
+     license: info.licenseVerdict,
+     filesCount: collected.length,
++    truncated,
+     tokenBudgetUsed: budget.used,
+     files: collected,
+   };
+diff --git a/infrastructure/mcp-control-plane/src/adapters/render/index.ts b/infrastructure/mcp-control-plane/src/adapters/render/index.ts
+index 777a13f..d956591 100644
+--- a/infrastructure/mcp-control-plane/src/adapters/render/index.ts
++++ b/infrastructure/mcp-control-plane/src/adapters/render/index.ts
+@@ -46,6 +46,8 @@ export interface RenderLogFilters {
+   limit?: number;
+   /** Pagination cursor from a previous response */
+   cursor?: string;
++  /** Fast-tail window in seconds relative to endTime/now when startTime is omitted (#1207) */
++  tailSeconds?: number;
+ }
+ 
+ export interface RenderLogEntry {
+@@ -63,6 +65,10 @@ export interface RenderLogsResult {
+   window: { startTime: string; endTime: string };
+   filters: { level: string | null; type: string | null; text: string | null };
+   count: number;
++  /** Explicit cap/pagination indicator (#1208): true when nextCursor exists or requested limit exceeded API cap */
++  truncated: boolean;
++  /** Original caller limit before clamping to MAX_LOG_LIMIT (100), or null when defaulted */
++  requestedLimit: number | null;
+   /** Cursor for the next page, when the API provides one */
+   nextCursor: string | null;
+   logs: RenderLogEntry[];
+@@ -97,7 +103,33 @@ function getApiKey(accountId: string): string {
+   return resolveRenderApiKey(accountId);
+ }
+ 
++// #1207 / #1208: In-memory TTL cache for serviceId -> ownerId to avoid an extra
++// GET /v1/services/{serviceId} round-trip on every listLogs / getDeployLogs call.
++const OWNER_ID_CACHE_TTL_MS = 30 * 60 * 1000;
++const ownerIdCache = new Map<string, { ownerId: string; expiresAtMs: number }>();
++
++function ownerCacheKey(apiKey: string, serviceId: string): string {
++  return `${apiKey.slice(-8)}:${serviceId}`;
++}
++
++export function primeRenderOwnerCache(apiKey: string, serviceId: string, ownerId: string, nowMs = Date.now()): void {
++  if (!serviceId || !ownerId) return;
++  ownerIdCache.set(ownerCacheKey(apiKey, serviceId), {
++    ownerId,
++    expiresAtMs: nowMs + OWNER_ID_CACHE_TTL_MS,
++  });
++}
++
++export function clearRenderOwnerCache(): void {
++  ownerIdCache.clear();
++}
++
+ async function resolveOwnerId(apiKey: string, serviceId: string): Promise<string> {
++  const cached = ownerIdCache.get(ownerCacheKey(apiKey, serviceId));
++  if (cached && Date.now() < cached.expiresAtMs) {
++    return cached.ownerId;
++  }
++
+   const res = await httpRequest(`${BASE_URL}/services/${encodeURIComponent(serviceId)}`, {
+     headers: bearerAuth(apiKey),
+   });
+@@ -126,6 +158,7 @@ async function resolveOwnerId(apiKey: string, serviceId: string): Promise<string
+       `Render service ${serviceId} did not expose ownerId — cannot query logs (owner mapping missing).`
+     );
+   }
++  primeRenderOwnerCache(apiKey, serviceId, owner);
+   return owner;
+ }
+ 
+@@ -145,7 +178,16 @@ export function buildRenderLogQuery(
+   params.set("resource", serviceId);
+ 
+   const endTime = filters.endTime ?? now.toISOString();
+-  const startTime = filters.startTime ?? new Date(now.getTime() - DEFAULT_LOG_WINDOW_MS).toISOString();
++  let windowMs = DEFAULT_LOG_WINDOW_MS;
++  if (filters.tailSeconds !== undefined && filters.startTime === undefined) {
++    if (!Number.isInteger(filters.tailSeconds) || filters.tailSeconds < 1 || filters.tailSeconds > 86_400) {
++      throw new Error(`Invalid tailSeconds: ${filters.tailSeconds} (must be an integer between 1 and 86400)`);
++    }
++    windowMs = filters.tailSeconds * 1000;
++  }
++  const endEpochMs = Date.parse(endTime);
++  const anchorMs = Number.isFinite(endEpochMs) ? endEpochMs : now.getTime();
++  const startTime = filters.startTime ?? new Date(anchorMs - windowMs).toISOString();
+   params.set("startTime", startTime);
+   params.set("endTime", endTime);
+ 
+@@ -232,6 +274,10 @@ export async function listLogs(
+   const logs = entries.map(normalizeLogEntry);
+   const windowStart = params.get("startTime") as string;
+   const windowEnd = params.get("endTime") as string;
++  const requestedLimit = filters.limit !== undefined ? filters.limit : null;
++  const clampedByMax =
++    requestedLimit !== null && requestedLimit > MAX_LOG_LIMIT && logs.length >= MAX_LOG_LIMIT;
++  const truncated = Boolean(nextCursor) || clampedByMax;
+ 
+   return {
+     serviceId,
+@@ -243,6 +289,8 @@ export async function listLogs(
+       text: params.get("text"),
+     },
+     count: logs.length,
++    truncated,
++    requestedLimit,
+     nextCursor,
+     logs,
+   };
+@@ -253,6 +301,16 @@ export async function listServices(accountId: string): Promise<unknown> {
+   const res = await httpRequest(`${BASE_URL}/services?limit=20`, {
+     headers: bearerAuth(apiKey),
+   });
++  if (Array.isArray(res.data)) {
++    for (const item of res.data) {
++      const svc = item && typeof item === "object" && "service" in (item as Record<string, unknown>)
++        ? ((item as Record<string, unknown>).service as Record<string, unknown> | null)
++        : (item as Record<string, unknown> | null);
++      if (svc && typeof svc.id === "string" && typeof svc.ownerId === "string") {
++        primeRenderOwnerCache(apiKey, svc.id, svc.ownerId);
++      }
++    }
++  }
+   return res.data;
+ }
+ 
+@@ -262,6 +320,17 @@ export async function getServiceHealth(accountId: string, serviceId: string): Pr
+     headers: bearerAuth(apiKey),
+   });
+ 
++  if (res.ok && res.data && typeof res.data === "object") {
++    const bodyObj = res.data as Record<string, unknown>;
++    const owner =
++      typeof bodyObj.ownerId === "string"
++        ? bodyObj.ownerId
++        : bodyObj.service && typeof bodyObj.service === "object" && typeof (bodyObj.service as Record<string, unknown>).ownerId === "string"
++          ? ((bodyObj.service as Record<string, unknown>).ownerId as string)
++          : null;
++    if (owner) primeRenderOwnerCache(apiKey, serviceId, owner);
++  }
++
+   if (!res.ok) {
+     const errorDetails =
+       typeof res.data === "object" && res.data !== null && "message" in res.data
+@@ -276,6 +345,7 @@ export async function getServiceHealth(accountId: string, serviceId: string): Pr
+   // Try to fetch deploys to calculate last deploy status and monthly free build minutes usage
+   let deployStatus = "unknown";
+   let monthlyBuildMinutes = 0;
++  let buildWindowTruncated = false;
+   const FREE_BUILD_MINUTES_LIMIT = 500; // Render Free Tier limit per account: 500 build minutes/month
+ 
+   try {
+@@ -303,6 +373,9 @@ export async function getServiceHealth(accountId: string, serviceId: string): Pr
+       if (windowSaturated(items, monthStart)) break;
+       after = nextCursor(items);
+       if (!after) break;
++      if (page === BUILD_WINDOW_MAX_PAGES - 1) {
++        buildWindowTruncated = true;
++      }
+     }
+     monthlyBuildMinutes = Math.round((totalSeconds / 60) * 10) / 10;
+   } catch (err) { console.error(err instanceof Error ? err.name : "error"); }
+@@ -314,6 +387,7 @@ export async function getServiceHealth(accountId: string, serviceId: string): Pr
+     service: res.data,
+     lastDeployStatus: deployStatus,
+     monthlyBuildMinutes,
++    buildWindowTruncated,
+     freeLimitRemaining,
+     freeLimitExhausted,
+     freeLimitLimit: FREE_BUILD_MINUTES_LIMIT,
+diff --git a/infrastructure/mcp-control-plane/src/tools/render.tools.ts b/infrastructure/mcp-control-plane/src/tools/render.tools.ts
+index dfe2fb5..a415fe8 100644
+--- a/infrastructure/mcp-control-plane/src/tools/render.tools.ts
++++ b/infrastructure/mcp-control-plane/src/tools/render.tools.ts
+@@ -47,6 +47,13 @@ const renderLogFiltersSchema = {
+     .optional()
+     .describe("Max entries per page (default 50, API cap 100)"),
+   cursor: z.string().optional().describe("Pagination cursor returned by a previous call"),
++  tailSeconds: z
++    .number()
++    .int()
++    .min(1)
++    .max(86400)
++    .optional()
++    .describe("Fast-tail window in seconds relative to endTime/now when startTime is omitted (#1207)"),
+ };
+ 
+ export async function registerRenderTools(server: McpServer): Promise<void> {
+@@ -61,7 +68,7 @@ export async function registerRenderTools(server: McpServer): Promise<void> {
+       ...renderLogFiltersSchema,
+     },
+     { readOnlyHint: true, idempotentHint: true },
+-    async ({ accountId, serviceId, action, startTime, endTime, level, type, text, limit, cursor }) => {
++    async ({ accountId, serviceId, action, startTime, endTime, level, type, text, limit, cursor, tailSeconds }) => {
+       const denial = assertRenderAccess("render.manage", "agent");
+       if (denial) return { isError: true, content: [{ type: "text", text: denial }] };
+ 
+@@ -81,7 +88,7 @@ export async function registerRenderTools(server: McpServer): Promise<void> {
+           if (!serviceId) {
+             return { isError: true, content: [{ type: "text", text: "Error: 'serviceId' is required for get_logs" }] };
+           }
+-          const filters: RenderLogFilters = { startTime, endTime, level, type, text, limit, cursor };
++          const filters: RenderLogFilters = { startTime, endTime, level, type, text, limit, cursor, tailSeconds };
+           const result = await listLogs(accountId, serviceId, filters);
+           return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+         }
+@@ -155,7 +162,7 @@ export async function registerRenderTools(server: McpServer): Promise<void> {
+       ...renderLogFiltersSchema,
+     },
+     { readOnlyHint: true, idempotentHint: true },
+-    async ({ accountId, account_id, serviceId, service_id, startTime, endTime, level, type, text, limit, cursor }) => {
++    async ({ accountId, account_id, serviceId, service_id, startTime, endTime, level, type, text, limit, cursor, tailSeconds }) => {
+       const denial = assertRenderAccess("render.get_logs", "agent");
+       if (denial) return { isError: true, content: [{ type: "text", text: denial }] };
+       const resolvedAccount = (accountId || account_id || "render-primary").trim();
+@@ -167,7 +174,7 @@ export async function registerRenderTools(server: McpServer): Promise<void> {
+         };
+       }
+       try {
+-        const filters: RenderLogFilters = { startTime, endTime, level, type, text, limit, cursor };
++        const filters: RenderLogFilters = { startTime, endTime, level, type, text, limit, cursor, tailSeconds };
+         const result = await listLogs(resolvedAccount, resolvedService, filters);
+         return {
+           content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+diff --git a/infrastructure/mcp-control-plane/test_render_logs.ts b/infrastructure/mcp-control-plane/test_render_logs.ts
+index 490e2c7..0c52378 100644
+--- a/infrastructure/mcp-control-plane/test_render_logs.ts
++++ b/infrastructure/mcp-control-plane/test_render_logs.ts
+@@ -15,9 +15,16 @@
+  */
+ import {
+   buildRenderLogQuery,
++  clearRenderOwnerCache,
++  getServiceHealth,
++  listLogs,
+   normalizeLogEntry,
+   resolveRenderApiKey,
+ } from "./src/adapters/render/index.js";
++import {
++  clearExternalRepoInfoCache,
++  collectRepoHighlights,
++} from "./src/adapters/github/external.js";
+ import { redactSecretsInText } from "./src/lib/masking.js";
+ import { buildAccountRegistry } from "./src/registry/account.registry.js";
+ 
+@@ -170,6 +177,115 @@ async function main(): Promise<void> {
+ 
+   check("redactSecretsInText exported and safe on empty", redactSecretsInText("") === "");
+ 
++  // ── 4. #1207 / #1208: fast-tail window, ownerId cache, truncation & external repo batching ──
++  console.log("\n=== 4. Fast-tail, ownerId caching, truncation & external repo batching ===");
++  const tailQuery = buildRenderLogQuery("usr-owner", "srv-x", { tailSeconds: 90 }, now);
++  check(
++    "tailSeconds=90 sets startTime to endTime - 90s",
++    tailQuery.get("startTime") === "2026-10-15T11:58:30.000Z" && tailQuery.get("endTime") === "2026-10-15T12:00:00.000Z",
++    tailQuery.get("startTime")
++  );
++  expectThrows(
++    "invalid tailSeconds (0) fails honestly",
++    () => buildRenderLogQuery("u", "s", { tailSeconds: 0 }, now),
++    "Invalid tailSeconds"
++  );
++
++  const origFetch = globalThis.fetch;
++  const prevPrimaryKey = process.env.RENDER_API_KEY;
++  try {
++    process.env.RENDER_API_KEY = "rnd-unit-test-key";
++    clearRenderOwnerCache();
++    const calledUrls: string[] = [];
++    globalThis.fetch = (async (input: RequestInfo | URL) => {
++      const u = String(input);
++      calledUrls.push(u);
++      if (u.includes("/v1/services/srv-cached/deploys")) {
++        return new Response(JSON.stringify([{ deploy: { status: "live", createdAt: "2026-10-15T00:00:00Z" } }]), {
++          status: 200,
++          headers: { "Content-Type": "application/json" },
++        });
++      }
++      if (u.includes("/v1/services/srv-cached")) {
++        return new Response(JSON.stringify({ id: "srv-cached", ownerId: "tea-owner-1" }), {
++          status: 200,
++          headers: { "Content-Type": "application/json" },
++        });
++      }
++      if (u.includes("/v1/logs?")) {
++        return new Response(
++          JSON.stringify({
++            logs: [{ log: { timestamp: "2026-10-15T11:59:50Z", level: "info", type: "app", resource: "srv-cached", message: "ready" } }],
++            nextCursor: "cur-next",
++          }),
++          { status: 200, headers: { "Content-Type": "application/json" } }
++        );
++      }
++      return new Response("{}", { status: 404 });
++    }) as typeof fetch;
++
++    const firstLogs = await listLogs("render-primary", "srv-cached", { tailSeconds: 60, limit: 150 });
++    const secondLogs = await listLogs("render-primary", "srv-cached", { tailSeconds: 60 });
++    const serviceCalls = calledUrls.filter((u) => u.endsWith("/v1/services/srv-cached"));
++    check("ownerId cached across listLogs invocations (1 lookup for 2 calls)", serviceCalls.length === 1, serviceCalls);
++    check("truncated=true when nextCursor/cap present and requestedLimit preserved", firstLogs.truncated === true && firstLogs.requestedLimit === 150, firstLogs);
++    check("second cached listLogs returns same ownerId", secondLogs.ownerId === "tea-owner-1");
++
++    clearRenderOwnerCache();
++    calledUrls.length = 0;
++    await getServiceHealth("render-primary", "srv-cached");
++    await listLogs("render-primary", "srv-cached", { limit: 10 });
++    const postHealthServiceCalls = calledUrls.filter((u) => u.endsWith("/v1/services/srv-cached"));
++    check("getServiceHealth primes ownerId cache so subsequent listLogs skips service lookup", postHealthServiceCalls.length === 1, postHealthServiceCalls);
++
++    clearExternalRepoInfoCache();
++    const ghCalls: string[] = [];
++    globalThis.fetch = (async (input: RequestInfo | URL) => {
++      const u = String(input);
++      ghCalls.push(u);
++      if (u === "https://api.github.com/repos/octo/demo") {
++        return new Response(
++          JSON.stringify({ stargazers_count: 10, forks_count: 2, license: { spdx_id: "MIT" }, default_branch: "main", description: "demo" }),
++          { status: 200, headers: { "Content-Type": "application/json" } }
++        );
++      }
++      if (u.includes("/git/trees/main?recursive=1")) {
++        return new Response(
++          JSON.stringify({
++            truncated: false,
++            tree: [
++              { type: "blob", path: "src/a.ts", size: 50 },
++              { type: "blob", path: "src/b.ts", size: 50 },
++              { type: "blob", path: "src/c.ts", size: 50 },
++              { type: "blob", path: "src/d.ts", size: 50 },
++              { type: "blob", path: "src/e.ts", size: 50 },
++            ],
++          }),
++          { status: 200, headers: { "Content-Type": "application/json" } }
++        );
++      }
++      if (u.includes("/contents/src/")) {
++        const encoded = Buffer.from("export const ok = true;\n", "utf-8").toString("base64");
++        return new Response(
++          JSON.stringify({ path: u.split("/contents/")[1]?.split("?")[0], sha: "abc", size: 24, encoding: "base64", content: encoded }),
++          { status: 200, headers: { "Content-Type": "application/json" } }
++        );
++      }
++      return new Response("{}", { status: 404 });
++    }) as typeof fetch;
++
++    const highlights = (await collectRepoHighlights({ owner: "octo", repo: "demo" }, 3)) as Record<string, unknown>;
++    const repoInfoCalls = ghCalls.filter((u) => u === "https://api.github.com/repos/octo/demo");
++    check("collectRepoHighlights fetches repo metadata once instead of N+1 times", repoInfoCalls.length === 1, repoInfoCalls);
++    check("collectRepoHighlights flags truncated=true when maxFiles caps eligible tree files", highlights.truncated === true && highlights.filesCount === 3, highlights);
++  } finally {
++    globalThis.fetch = origFetch;
++    if (prevPrimaryKey === undefined) delete process.env.RENDER_API_KEY;
++    else process.env.RENDER_API_KEY = prevPrimaryKey;
++    clearRenderOwnerCache();
++    clearExternalRepoInfoCache();
++  }
++
+   // ── Summary ──────────────────────────────────────────────────────────────
+   console.log(`\n=== Summary: ${passed} passed, ${failed} failed ===`);
+   if (failed > 0) {
