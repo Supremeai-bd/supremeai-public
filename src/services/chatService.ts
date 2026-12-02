@@ -41,6 +41,7 @@ import {
   isWebRelayDown,
   isWebRelayFailure,
   markWebRelayDown,
+  recordChatLaneOutcome,
 } from './webRelayHealth';
 import { safeStorage } from '../utils/safeStorage';
 
@@ -201,10 +202,14 @@ export const chatService = {
     }
     let emitted = false;
     let relayFailure: Error | null = null;
+    const startedAt = Date.now();
     await chatService.streamChatOnce({
       ...options,
       onChunk: (chunk) => {
-        if (chunk) emitted = true;
+        if (chunk && !emitted) {
+          emitted = true;
+          recordChatLaneOutcome(WEB_RELAY_MODEL, { ok: true, latencyMs: Date.now() - startedAt });
+        }
         options.onChunk(chunk);
       },
       onError: (err) => {
@@ -212,6 +217,7 @@ export const chatService = {
           relayFailure = err;
           return;
         }
+        recordChatLaneOutcome(WEB_RELAY_MODEL, { ok: false });
         options.onError(err);
       },
     });

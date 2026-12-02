@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SupremeAI Public Repo pre-push hook
+# SupremeAI Public Repo pre-push hook (#346 Pre-Push DX: P0.1, P0.4, P1.2)
 # Enable once per clone:  git config core.hooksPath .githooks
 set -euo pipefail
 
@@ -15,8 +15,36 @@ fi
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$REPO_ROOT"
 
+# P0.4 (#346): Opt-in auto-rebase onto origin/main (default OFF so shared agent branches are never rewritten unexpectedly).
+if [ "${SUPREMEAI_AUTOREBASE:-0}" = "1" ]; then
+    echo "[pre-push] SUPREMEAI_AUTOREBASE=1: fetching and rebasing onto origin/main..."
+    git fetch origin main
+    if ! git rebase --autostash origin/main; then
+        git rebase --abort >/dev/null 2>&1 || true
+        echo "BLOCKED: Rebase onto origin/main failed with conflicts; aborted cleanly (fail-closed)." >&2
+        exit 1
+    fi
+fi
+
+# P0.1 (#346): Changed-file fast gates against origin/main
+CHANGED_FILES="$(git diff --name-only origin/main...HEAD 2>/dev/null || git diff --name-only HEAD~1...HEAD 2>/dev/null || true)"
+
 if command -v node >/dev/null 2>&1; then
     node scripts/smart-pr-guard.mjs
 else
     echo "WARN: node not found; skipping smart-pr-guard.mjs" >&2
+fi
+
+if printf '%s\n' "$CHANGED_FILES" | grep -qE '^functions/.*\.[jt]sx?$'; then
+    if command -v npm >/dev/null 2>&1; then
+        echo "[pre-push] Edge TypeScript files changed; running fast edge typecheck..."
+        npm run typecheck:edge
+    fi
+fi
+
+if printf '%s\n' "$CHANGED_FILES" | grep -qE '^scripts/ci/.*\.py$'; then
+    if command -v python3 >/dev/null 2>&1; then
+        echo "[pre-push] Python CI scripts changed; running scripts/ci unit tests..."
+        python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+    fi
 fi

@@ -191,6 +191,13 @@ function checkSecurityPatternsAndTestDateDrift(files, baseRef = 'origin/main') {
             });
             break;
           }
+          if (/<script\b[^>]*>[^`]*\$\{JSON\.stringify\([^)]+\)\}[^`]*<\/script>/i.test(line)) {
+            violations.push({
+              file,
+              reason: 'Inline <script> JSON.stringify interpolation without </script> escaping detected (#346 P0.2).',
+            });
+            break;
+          }
         }
       } catch {
         // Ignore unreadable diff
@@ -310,11 +317,12 @@ function main() {
     process.exit(1);
   }
 
-  // 6. Canonical & Cross-Repo Contract Schema Verification
+  // 6. Canonical & Cross-Repo Contract Schema Verification + Rule-13 Secret-Free Lint (#346 P1.2)
   try {
     execSync('node scripts/verify-cross-repo-contracts.mjs', { stdio: 'inherit' });
+    execSync('node scripts/ci/check-knowledge-share.mjs', { stdio: 'inherit' });
   } catch {
-    console.error('\n❌ REJECTED: Canonical/cross-repo contract schema verification failed.');
+    console.error('\n❌ REJECTED: Canonical/cross-repo contract or knowledge-share schema verification failed.');
     process.exit(1);
   }
 
