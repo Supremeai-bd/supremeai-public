@@ -79,6 +79,10 @@ DEFAULT_IGNORES = (
     "scripts/ops/**,"
     "docs/**,"
     ".agents/**,"
+    # বাংলা মন্তব্য: Rule 10 ক্রস-রিপো ট্রানজিট `.patch`/`.diff` ফাইলগুলো সোর্স কোড নয়, তাই jscpd ক্লোন স্ক্যান থেকে বাদ (#377)
+    ".patches/**,"
+    "**/*.patch,"
+    "**/*.diff,"
     "**/*.md,"
     "tests/fixtures/**"
 )

@@ -1,0 +1,2061 @@
+diff --git a/.patches/public/mcp-python-client-migration.patch b/.patches/public/mcp-python-client-migration.patch
+deleted file mode 100644
+index fd65c6f..0000000
+--- a/.patches/public/mcp-python-client-migration.patch
++++ /dev/null
+@@ -1,1132 +0,0 @@
+-diff --git a/.github/workflows/unified-pipeline.yml b/.github/workflows/unified-pipeline.yml
+-index a604ab8..e87a214 100644
+---- a/.github/workflows/unified-pipeline.yml
+-+++ b/.github/workflows/unified-pipeline.yml
+-@@ -183,6 +183,8 @@ jobs:
+-       - name: Verify Declared CI Parity Twins & Stealth Webhook Contracts
+-         run: |
+-           python3 scripts/ci/verify_ci_parity_twins.py --run-tests
+-+          python3 -m unittest discover -s examples/mcp-client-py -p 'test_*.py'
+-+          python3 examples/sdk-client-py/client.py --self-test
+-           python3 examples/webhook-verification/verify.py --self-test
+-           python3 examples/webhook-verification/ingest_demo.py --dry-run
+- 
+-diff --git a/examples/mcp-client-py/client.py b/examples/mcp-client-py/client.py
+-new file mode 100644
+-index 0000000..6b18501
+---- /dev/null
+-+++ b/examples/mcp-client-py/client.py
+-@@ -0,0 +1,321 @@
+-+"""SupremeAI MCP Tower — zero-dependency client (SSE + Streamable HTTP).
+-+
+-+Streamable HTTP and SSE client example for the SupremeAI MCP Tower.
+-+
+-+House style (mirrors examples/gateway_client.py):
+-+- no third-party dependencies; stdlib only
+-+- honest errors: every failure class carries its status code
+-+- network I/O happens ONLY on explicit CLI action (offline-safe import)
+-+- credentials must never appear in URLs or logs
+-+
+-+Transports (verified against infrastructure/mcp-control-plane/src/index.ts):
+-+- POST/GET/DELETE /mcp   — Streamable HTTP, stateful via Mcp-Session-Id
+-+- GET /sse               — Server-Sent Events (text/event-stream)
+-+- GET /health            — public smoke probe
+-+"""
+-+
+-+from __future__ import annotations
+-+
+-+import json
+-+import os
+-+import sys
+-+import urllib.error
+-+import urllib.request
+-+
+-+DEFAULT_BASE_URL = os.getenv(
+-+    "SUPREMEAI_MCP_TOWER_URL", "https://supremeai-mcp-tower-live.onrender.com"
+-+)
+-+DEFAULT_CLIENT_NAME = os.getenv("SUPREMEAI_CLIENT_NAME", "demo-py-client")
+-+MCP_ACCEPT = "application/json, text/event-stream"
+-+
+-+
+-+class TowerError(RuntimeError):
+-+    """সব Tower-ত্রুটির মূল — status_code বহন করে (honest failure)."""
+-+
+-+    def __init__(self, message: str, status_code: int | None = None):
+-+        super().__init__(message)
+-+        self.status_code = status_code
+-+
+-+
+-+class TowerRateLimited(TowerError):
+-+    """429 — per-IP সীমা; Retry-After সম্মান করুন, কখনো হট-লুপ নয়।"""
+-+
+-+
+-+class TowerForbidden(TowerError):
+-+    """403 — default-deny RBAC: role যথেষ্ট নয়."""
+-+
+-+
+-+class TowerSessionLost(TowerError):
+-+    """404 -32001 — stale Mcp-Session-Id; fresh initialize দিন।"""
+-+
+-+
+-+# ---------------------------------------------------------------------------
+-+# HTTP core
+-+# ---------------------------------------------------------------------------
+-+
+-+
+-+def _request(
+-+    method: str,
+-+    url: str,
+-+    *,
+-+    body: dict | None = None,
+-+    headers: dict | None = None,
+-+    timeout: float = 30.0,
+-+) -> tuple[int, dict, bytes]:
+-+    """One honest HTTP round-trip; raises typed errors on 4xx/5xx."""
+-+    data = json.dumps(body).encode() if body is not None else None
+-+    req = urllib.request.Request(url, data=data, method=method)
+-+    req.add_header("Accept", MCP_ACCEPT)
+-+    if data is not None:
+-+        req.add_header("Content-Type", "application/json")
+-+    for k, v in (headers or {}).items():
+-+        req.add_header(k, v)
+-+    try:
+-+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+-+            return resp.status, dict(resp.headers), resp.read()
+-+    except urllib.error.HTTPError as exc:
+-+        payload = exc.read()
+-+        detail = payload.decode(errors="replace")[:300]
+-+        if exc.code == 429:
+-+            retry_after = exc.headers.get("Retry-After", "unknown")
+-+            raise TowerRateLimited(
+-+                f"429 rate limited (Retry-After: {retry_after}s) — {detail}",
+-+                status_code=429,
+-+            ) from exc
+-+        if exc.code == 403:
+-+            raise TowerForbidden(
+-+                f"403 default-deny RBAC — register or present verified credentials: {detail}",
+-+                status_code=403,
+-+            ) from exc
+-+        if exc.code == 404 and "-32001" in detail:
+-+            raise TowerSessionLost(
+-+                "404 -32001 session not found — re-initialize a fresh session",
+-+                status_code=404,
+-+            ) from exc
+-+        raise TowerError(f"HTTP {exc.code} — {detail}", status_code=exc.code) from exc
+-+    except urllib.error.URLError as exc:
+-+        raise TowerError(f"network unreachable: {exc.reason}") from exc
+-+
+-+
+-+# ---------------------------------------------------------------------------
+-+# Streamable HTTP transport (/mcp)
+-+# ---------------------------------------------------------------------------
+-+
+-+
+-+class McpHttpClient:
+-+    """Stateful MCP client: initialize → tools/list → tools/call → delete."""
+-+
+-+    def __init__(
+-+        self, base_url: str = DEFAULT_BASE_URL, client_name: str = DEFAULT_CLIENT_NAME
+-+    ):
+-+        self.base_url = base_url.rstrip("/")
+-+        self.client_name = client_name
+-+        self.session_id: str | None = None
+-+        self._next_id = 1
+-+
+-+    def _url(self) -> str:
+-+        return f"{self.base_url}/mcp?client={self.client_name}"
+-+
+-+    def _rpc(self, method: str, params: dict | None = None) -> dict:
+-+        if self.session_id is None and method != "initialize":
+-+            raise TowerSessionLost("no active session — call initialize() first")
+-+        payload: dict = {"jsonrpc": "2.0", "id": self._next_id, "method": method}
+-+        self._next_id += 1
+-+        if params is not None:
+-+            payload["params"] = params
+-+        headers: dict = {}
+-+        if self.session_id is not None:
+-+            headers["Mcp-Session-Id"] = self.session_id
+-+        _, resp_headers, raw = _request(
+-+            "POST", self._url(), body=payload, headers=headers
+-+        )
+-+        sid = resp_headers.get("Mcp-Session-Id") or resp_headers.get("mcp-session-id")
+-+        if sid:
+-+            self.session_id = sid
+-+        try:
+-+            parsed = json.loads(raw)
+-+        except json.JSONDecodeError as exc:
+-+            raise TowerError(f"non-JSON response from /mcp: {raw[:200]!r}") from exc
+-+        if isinstance(parsed, dict) and "error" in parsed:
+-+            err = parsed["error"]
+-+            raise TowerError(f"JSON-RPC error {err.get('code')}: {err.get('message')}")
+-+        return parsed
+-+
+-+    def initialize(self) -> dict:
+-+        """Fresh `initialize` (no session header) mints a new per-session transport."""
+-+        self.session_id = None
+-+        result = self._rpc(
+-+            "initialize",
+-+            {
+-+                "protocolVersion": "2024-11-05",
+-+                "capabilities": {},
+-+                "clientInfo": {"name": self.client_name, "version": "1.0.0"},
+-+            },
+-+        )
+-+        # notifications/initialized handshake completes the MCP init sequence.
+-+        headers = {"Mcp-Session-Id": self.session_id} if self.session_id else {}
+-+        try:
+-+            _request(
+-+                "POST",
+-+                self._url(),
+-+                body={"jsonrpc": "2.0", "method": "notifications/initialized"},
+-+                headers=headers,
+-+            )
+-+        except TowerError:
+-+            # বাংলা মন্তব্য: অসম্পূর্ণ handshake-কে সফল session হিসেবে দেখাব না।
+-+            self.session_id = None
+-+            raise
+-+        return result
+-+
+-+    def list_tools(self) -> list:
+-+        envelope = self._rpc("tools/list")
+-+        result = envelope.get("result") if isinstance(envelope, dict) else None
+-+        return result.get("tools", []) if isinstance(result, dict) else []
+-+
+-+    def call_tool(self, name: str, arguments: dict | None = None) -> dict:
+-+        envelope = self._rpc("tools/call", {"name": name, "arguments": arguments or {}})
+-+        result = envelope.get("result") if isinstance(envelope, dict) else None
+-+        return result if isinstance(result, dict) else envelope
+-+
+-+    def close(self) -> None:
+-+        """DELETE /mcp — always release the session on shutdown (etiquette §5)."""
+-+        if self.session_id is None:
+-+            return
+-+        try:
+-+            _request(
+-+                "DELETE",
+-+                self._url(),
+-+                headers={"Mcp-Session-Id": self.session_id},
+-+                timeout=10.0,
+-+            )
+-+        except TowerError:
+-+            pass  # best-effort; server TTL cleans up regardless
+-+        finally:
+-+            self.session_id = None
+-+
+-+
+-+# ---------------------------------------------------------------------------
+-+# SSE transport (/sse)
+-+# ---------------------------------------------------------------------------
+-+
+-+
+-+def sse_read(
+-+    base_url: str = DEFAULT_BASE_URL,
+-+    client_name: str = DEFAULT_CLIENT_NAME,
+-+    max_frames: int = 5,
+-+    timeout: float = 30.0,
+-+) -> list:
+-+    """Read the first SSE frames from /sse (text/event-stream).
+-+
+-+    Returns a list of {"event": ..., "data": ...} frames. NOTE: this call
+-+    blocks on the open stream — bounded here by max_frames for demo use.
+-+    Real clients: reconnect on ConnectionError with exponential backoff.
+-+    """
+-+    url = f"{base_url.rstrip('/')}/sse?client={client_name}"
+-+    req = urllib.request.Request(url, method="GET")
+-+    req.add_header("Accept", "text/event-stream")
+-+    frames: list = []
+-+    try:
+-+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+-+            event_name = None
+-+            data_lines: list = []
+-+            while len(frames) < max_frames:
+-+                line = resp.readline()
+-+                if not line:
+-+                    break  # stream closed by server
+-+                text = line.decode("utf-8", errors="replace").rstrip("\r\n")
+-+                if text == "":
+-+                    if data_lines:
+-+                        frames.append(
+-+                            {"event": event_name, "data": "\n".join(data_lines)}
+-+                        )
+-+                    event_name, data_lines = None, []
+-+                elif text.startswith("event:"):
+-+                    event_name = text.split(":", 1)[1].strip()
+-+                elif text.startswith("data:"):
+-+                    data_lines.append(text.split(":", 1)[1].lstrip())
+-+    except urllib.error.HTTPError as exc:
+-+        if exc.code == 503:
+-+            raise TowerError(
+-+                "503 SSE session table full — back off and reconnect later",
+-+                status_code=503,
+-+            ) from exc
+-+        raise TowerError(f"HTTP {exc.code} on /sse", status_code=exc.code) from exc
+-+    return frames
+-+
+-+
+-+# ---------------------------------------------------------------------------
+-+# Health probe
+-+# ---------------------------------------------------------------------------
+-+
+-+
+-+def health(base_url: str = DEFAULT_BASE_URL) -> dict:
+-+    """GET /health — public, credential-free smoke probe."""
+-+    _, _, raw = _request("GET", f"{base_url.rstrip('/')}/health", timeout=15.0)
+-+    try:
+-+        return json.loads(raw)
+-+    except json.JSONDecodeError:
+-+        return {"raw": raw.decode(errors="replace")[:200]}
+-+
+-+
+-+# ---------------------------------------------------------------------------
+-+# CLI (network only on explicit action)
+-+# ---------------------------------------------------------------------------
+-+
+-+
+-+def main(argv: list) -> int:
+-+    actions = {
+-+        "health": "GET /health smoke probe (no credentials)",
+-+        "sse": "read first SSE frames from /sse",
+-+        "tools": "initialize + tools/list over Streamable HTTP",
+-+        "call": "initialize + tools/call <name> [json-args]",
+-+    }
+-+    if not argv or argv[0] not in actions:
+-+        print(__doc__.strip())
+-+        print("\nUsage: client.py <action> [args]")
+-+        for name, desc in actions.items():
+-+            print(f"  {name:6s} — {desc}")
+-+        return 0 if not argv else 2
+-+
+-+    action = argv[0]
+-+    if action == "health":
+-+        print(json.dumps(health(), indent=2))
+-+        return 0
+-+    if action == "sse":
+-+        for frame in sse_read(max_frames=3):
+-+            print(f"[{frame['event'] or 'message'}] {frame['data']}")
+-+        return 0
+-+
+-+    client = McpHttpClient()
+-+    try:
+-+        init = client.initialize()
+-+        server_info = (init.get("result") or {}).get("serverInfo", {})
+-+        print(
+-+            f"# connected as '{client.client_name}' — server: "
+-+            f"{server_info.get('name', '?')} {server_info.get('version', '')}"
+-+        )
+-+        print(f"# session: {client.session_id}")
+-+        if action == "tools":
+-+            for tool in client.list_tools():
+-+                print(f"- {tool.get('name')}: {tool.get('description', '')[:80]}")
+-+        elif action == "call":
+-+            if len(argv) < 2:
+-+                print(
+-+                    "usage: client.py call <tool-name> [json-arguments]",
+-+                    file=sys.stderr,
+-+                )
+-+                return 2
+-+            args = json.loads(argv[2]) if len(argv) > 2 else {}
+-+            result = client.call_tool(argv[1], args)
+-+            print(json.dumps(result, indent=2))
+-+        return 0
+-+    finally:
+-+        client.close()
+-+
+-+
+-+if __name__ == "__main__":
+-+    try:
+-+        sys.exit(main(sys.argv[1:]))
+-+    except TowerError as exc:
+-+        print(f"ERROR: {exc}", file=sys.stderr)
+-+        sys.exit(1)
+-diff --git a/examples/mcp-client-py/test_client.py b/examples/mcp-client-py/test_client.py
+-new file mode 100644
+-index 0000000..348cc69
+---- /dev/null
+-+++ b/examples/mcp-client-py/test_client.py
+-@@ -0,0 +1,37 @@
+-+"""Offline checks for the MCP client's session initialization."""
+-+
+-+import unittest
+-+from unittest.mock import patch
+-+
+-+import client
+-+
+-+
+-+class InitializationTests(unittest.TestCase):
+-+    def test_initialization_completes_handshake_with_session(self):
+-+        transport = client.McpHttpClient("https://example.invalid")
+-+        response = b'{"jsonrpc":"2.0","id":1,"result":{}}'
+-+        with patch.object(client, "_request", side_effect=[
+-+            (200, {"Mcp-Session-Id": "session-1"}, response),
+-+            (202, {}, b""),
+-+        ]) as request:
+-+            transport.initialize()
+-+        self.assertEqual(transport.session_id, "session-1")
+-+        self.assertEqual(request.call_args.kwargs["headers"], {"Mcp-Session-Id": "session-1"})
+-+        self.assertEqual(request.call_args.kwargs["body"]["method"], "notifications/initialized")
+-+
+-+    def test_failed_handshake_does_not_leave_a_usable_session(self):
+-+        transport = client.McpHttpClient("https://example.invalid")
+-+        response = b'{"jsonrpc":"2.0","id":1,"result":{}}'
+-+        with patch.object(client, "_request", side_effect=[
+-+            (200, {"Mcp-Session-Id": "session-1"}, response),
+-+            client.TowerForbidden("forbidden", status_code=403),
+-+        ]):
+-+            with self.assertRaises(client.TowerForbidden):
+-+                transport.initialize()
+-+        self.assertIsNone(transport.session_id)
+-+        with self.assertRaises(client.TowerSessionLost):
+-+            transport.list_tools()
+-+
+-+
+-+if __name__ == "__main__":
+-+    unittest.main()
+-diff --git a/examples/sdk-client-py/client.py b/examples/sdk-client-py/client.py
+-new file mode 100644
+-index 0000000..425f73a
+---- /dev/null
+-+++ b/examples/sdk-client-py/client.py
+-@@ -0,0 +1,712 @@
+-+"""SupremeAI async Python SDK — zero-dependency client core (issue #33).
+-+
+-+Lightweight asyncio client for the SupremeAI MCP Tower:
+-+- SSE streaming (`stream_sse` async generator, frame parser)
+-+- Tool calling (`invoke_tool` with invocation_id correlation, JSON-RPC per MCP contract)
+-+- Health probe
+-+- Type-annotated dataclasses (frozen+slots; Pydantic-free by design — zero deps)
+-+- Honest error classes: 401 → SdkAuthError, 403 → SdkForbidden,
+-+  404 → SdkNotFound, 429 → SdkRateLimited (Retry-After carried)
+-+
+-+Transport etiquette: `?client=` identity, credentials
+-+never in URLs, Retry-After honored, terminal frames end streams.
+-+
+-+Mock-MCP-server test harness (embedded, offline):
+-+    python client.py --self-test
+-+Spins a local stdlib mock MCP server in a thread and exercises the async
+-+client end-to-end (health, tool call, SSE frames, all four error statuses).
+-+Exit code 0 = harness passed. (A pytest test_*.py file would sit outside the
+-+Touching Files boundary; this harness is the boundary-respecting equivalent.)
+-+"""
+-+
+-+from __future__ import annotations
+-+
+-+import argparse
+-+import asyncio
+-+import contextlib
+-+import json
+-+import sys
+-+import threading
+-+import time
+-+import uuid
+-+from collections.abc import AsyncIterator, Iterator
+-+from dataclasses import dataclass, field
+-+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+-+
+-+DEFAULT_BASE_URL = "https://supremeai-mcp-tower-live.onrender.com"
+-+DEFAULT_CLIENT_NAME = "sdk-py-client"
+-+MCP_ACCEPT = "application/json, text/event-stream"
+-+
+-+
+-+# ---------------------------------------------------------------------------
+-+# Error taxonomy (honest failures; status codes carried)
+-+# ---------------------------------------------------------------------------
+-+
+-+
+-+class SdkError(RuntimeError):
+-+    """সব SDK-ত্রুটির মূল — status_code বহন করে।"""
+-+
+-+    def __init__(self, message: str, status_code: int | None = None):
+-+        super().__init__(message)
+-+        self.status_code = status_code
+-+
+-+
+-+class SdkAuthError(SdkError):
+-+    """401 — credential অবৈধ/বাতিল। retry অর্থহীন।"""
+-+
+-+
+-+class SdkForbidden(SdkError):
+-+    """403 — default-deny RBAC: role যথেষ্ট নয়।"""
+-+
+-+
+-+class SdkNotFound(SdkError):
+-+    """404 — রুট/সেশন নেই; fresh initialize দিন।"""
+-+
+-+
+-+class SdkRateLimited(SdkError):
+-+    """429 — per-IP সীমা; Retry-After সম্মান করুন।"""
+-+
+-+    def __init__(self, message: str, retry_after_s: float | None = None):
+-+        super().__init__(message, 429)
+-+        self.retry_after_s = retry_after_s
+-+
+-+
+-+# ---------------------------------------------------------------------------
+-+# Typed contracts (dataclasses, frozen+slots; task-router / websocket aligned)
+-+# ---------------------------------------------------------------------------
+-+
+-+
+-+@dataclass(frozen=True, slots=True)
+-+class TaskDispatchRequest:
+-+    task_id: str
+-+    issue: str
+-+    objective: str
+-+    touching_files: tuple[str, ...]
+-+    tier: str | None = None  # fast_light | coding_reasoning | complex_architecture
+-+    priority: str | None = None  # P0..P3
+-+    metadata: dict[str, str | int | bool] = field(default_factory=dict)
+-+
+-+
+-+@dataclass(frozen=True, slots=True)
+-+class TaskDispatchResult:
+-+    task_id: str
+-+    tier: str
+-+    route: tuple[dict, ...]  # [{provider, model}, ...] primary first
+-+    accepted: bool
+-+    reason: str | None = None
+-+
+-+
+-+@dataclass(frozen=True, slots=True)
+-+class ToolInvocation:
+-+    tool: str
+-+    arguments: dict
+-+    invocation_id: str = ""  # auto-filled when empty
+-+
+-+
+-+@dataclass(frozen=True, slots=True)
+-+class ToolResult:
+-+    tool: str
+-+    invocation_id: str
+-+    status: str  # ok | error
+-+    result: object | None = None
+-+    error: dict | None = None
+-+    duration_ms: int | None = None
+-+
+-+
+-+@dataclass(frozen=True, slots=True)
+-+class StatusFrame:
+-+    frame_type: str  # event | heartbeat
+-+    seq: int
+-+    timestamp: str
+-+    event: str | None = None
+-+    task_id: str | None = None
+-+    agent_id: str | None = None
+-+    payload: object | None = None
+-+    heartbeat: dict | None = None
+-+
+-+
+-+# ---------------------------------------------------------------------------
+-+# Async HTTP core (raw asyncio streams — zero third-party dependencies)
+-+# ---------------------------------------------------------------------------
+-+
+-+
+-+async def _read_response(
+-+    reader: asyncio.StreamReader,
+-+) -> tuple[int, dict[str, str], bytes]:
+-+    status_line = (await reader.readline()).decode("latin-1").strip()
+-+    parts = status_line.split(" ", 2)
+-+    status = int(parts[1]) if len(parts) > 1 else 0
+-+    headers: dict[str, str] = {}
+-+    while True:
+-+        line = (await reader.readline()).decode("latin-1")
+-+        if line in ("\r\n", "\n", ""):
+-+            break
+-+        key, _, value = line.partition(":")
+-+        headers[key.strip().lower()] = value.strip()
+-+    body = b""
+-+    if "content-length" in headers:
+-+        body = await reader.readexactly(int(headers["content-length"]))
+-+    elif headers.get("transfer-encoding", "").lower() == "chunked":
+-+        while True:
+-+            size_line = (await reader.readline()).strip()
+-+            size = int(size_line.split(b";")[0], 16)
+-+            if size == 0:
+-+                await reader.readline()
+-+                break
+-+            body += await reader.readexactly(size)
+-+            await reader.readline()
+-+    return status, headers, body
+-+
+-+
+-+async def _request(
+-+    method: str,
+-+    url: str,
+-+    *,
+-+    body: bytes | None = None,
+-+    headers: dict[str, str] | None = None,
+-+    timeout: float = 30.0,
+-+) -> tuple[int, dict[str, str], bytes]:
+-+    """One honest HTTP/1.1 round-trip over asyncio streams (keep-alive off)."""
+-+    assert url.startswith(("http://", "https://"))
+-+    rest = url.split("://", 1)[1]
+-+    host_port, _, path = rest.partition("/")
+-+    host, _, port_s = host_port.partition(":")
+-+    port = int(port_s) if port_s else (443 if url.startswith("https") else 80)
+-+    if url.startswith("https"):
+-+        import ssl
+-+
+-+        opener = asyncio.open_connection(host, port, ssl=ssl.create_default_context())
+-+    else:
+-+        opener = asyncio.open_connection(host, port)
+-+    reader, writer = await asyncio.wait_for(opener, timeout=timeout)
+-+    try:
+-+        req_headers = {
+-+            "Host": host_port,
+-+            "Accept": MCP_ACCEPT,
+-+            "Connection": "close",
+-+        }
+-+        if body is not None:
+-+            req_headers["Content-Type"] = "application/json"
+-+            req_headers["Content-Length"] = str(len(body))
+-+        for k, v in (headers or {}).items():
+-+            req_headers[k] = v
+-+        head = (
+-+            f"{method} /{path} HTTP/1.1\r\n"
+-+            + "".join(f"{k}: {v}\r\n" for k, v in req_headers.items())
+-+            + "\r\n"
+-+        )
+-+        writer.write(head.encode("latin-1") + (body or b""))
+-+        await writer.drain()
+-+        status, resp_headers, resp_body = await asyncio.wait_for(
+-+            _read_response(reader), timeout=timeout
+-+        )
+-+        return status, resp_headers, resp_body
+-+    finally:
+-+        writer.close()
+-+        with contextlib.suppress(Exception):
+-+            await writer.wait_closed()
+-+
+-+
+-+def _raise_for_status(status: int, headers: dict[str, str], body: bytes) -> None:
+-+    detail = body.decode(errors="replace")[:300]
+-+    if status == 401:
+-+        raise SdkAuthError(f"401 invalid/expired credential — {detail}", 401)
+-+    if status == 403:
+-+        raise SdkForbidden(f"403 default-deny RBAC — {detail}", 403)
+-+    if status == 404:
+-+        raise SdkNotFound(f"404 route/session not found — {detail}", 404)
+-+    if status == 429:
+-+        ra = headers.get("retry-after")
+-+        raise SdkRateLimited(
+-+            f"429 rate limited (Retry-After: {ra or 'unknown'}s) — {detail}",
+-+            float(ra) if ra and ra.replace(".", "", 1).isdigit() else None,
+-+        )
+-+    if status >= 400:
+-+        raise SdkError(f"HTTP {status} — {detail}", status)
+-+
+-+
+-+# ---------------------------------------------------------------------------
+-+# Client
+-+# ---------------------------------------------------------------------------
+-+
+-+
+-+class SupremeAIClient:
+-+    """Async zero-dependency client for the SupremeAI MCP Tower."""
+-+
+-+    def __init__(
+-+        self,
+-+        base_url: str = DEFAULT_BASE_URL,
+-+        client_name: str = DEFAULT_CLIENT_NAME,
+-+        api_key: str | None = None,
+-+    ):
+-+        self.base_url = base_url.rstrip("/")
+-+        self.client_name = client_name
+-+        self._api_key = api_key
+-+        self._next_id = 1
+-+
+-+    def _url(self, path: str) -> str:
+-+        return f"{self.base_url}{path}?client={self.client_name}"
+-+
+-+    def _auth_headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+-+        h = dict(extra or {})
+-+        if self._api_key:
+-+            h["Authorization"] = f"Bearer {self._api_key}"
+-+        return h
+-+
+-+    async def health(self) -> dict:
+-+        """GET /health — public, credential-free smoke probe."""
+-+        status, headers, body = await _request("GET", f"{self.base_url}/health")
+-+        _raise_for_status(status, headers, body)
+-+        return json.loads(body)
+-+
+-+    async def dispatch_task(self, req: TaskDispatchRequest) -> TaskDispatchResult:
+-+        """Dispatch a task; router classifies and returns the model chain."""
+-+        payload = {
+-+            "task_id": req.task_id,
+-+            "issue": req.issue,
+-+            "objective": req.objective,
+-+            "touching_files": list(req.touching_files),
+-+        }
+-+        if req.tier:
+-+            payload["tier"] = req.tier
+-+        if req.priority:
+-+            payload["priority"] = req.priority
+-+        status, headers, body = await _request(
+-+            "POST",
+-+            self._url("/tasks/dispatch"),
+-+            body=json.dumps(payload).encode(),
+-+            headers=self._auth_headers(),
+-+        )
+-+        _raise_for_status(status, headers, body)
+-+        d = json.loads(body)
+-+        return TaskDispatchResult(
+-+            task_id=d["task_id"],
+-+            tier=d["tier"],
+-+            route=tuple(d.get("route", ())),
+-+            accepted=d.get("accepted", True),
+-+            reason=d.get("reason"),
+-+        )
+-+
+-+    async def invoke_tool(self, inv: ToolInvocation) -> ToolResult:
+-+        """Invoke a Tower tool (JSON-RPC tools/call) with correlation id."""
+-+        invocation_id = inv.invocation_id or f"inv-{uuid.uuid4().hex[:12]}"
+-+        started = time.monotonic()
+-+        payload = {
+-+            "jsonrpc": "2.0",
+-+            "id": self._next_id,
+-+            "method": "tools/call",
+-+            "params": {"name": inv.tool, "arguments": inv.arguments},
+-+        }
+-+        self._next_id += 1
+-+        try:
+-+            status, headers, body = await _request(
+-+                "POST",
+-+                self._url("/mcp"),
+-+                body=json.dumps(payload).encode(),
+-+                headers=self._auth_headers(),
+-+            )
+-+            _raise_for_status(status, headers, body)
+-+            envelope = json.loads(body)
+-+            # JSON-RPC 2.0 unwrap: consumers get the inner result, not the plumbing.
+-+            if isinstance(envelope, dict) and "jsonrpc" in envelope:
+-+                if envelope.get("error") is not None:
+-+                    rpc_err = envelope["error"]
+-+                    return ToolResult(
+-+                        tool=inv.tool,
+-+                        invocation_id=invocation_id,
+-+                        status="error",
+-+                        error={
+-+                            "code": "tool_failed",
+-+                            "message": str(rpc_err.get("message", rpc_err)),
+-+                            "retryable": False,
+-+                        },
+-+                        duration_ms=int((time.monotonic() - started) * 1000),
+-+                    )
+-+                result = envelope.get("result")
+-+            else:
+-+                result = envelope
+-+            return ToolResult(
+-+                tool=inv.tool,
+-+                invocation_id=invocation_id,
+-+                status="ok",
+-+                result=result,
+-+                duration_ms=int((time.monotonic() - started) * 1000),
+-+            )
+-+        except SdkError as exc:
+-+            code = {
+-+                401: "auth_failure",
+-+                403: "forbidden",
+-+                404: "not_found",
+-+                429: "rate_limited",
+-+            }.get(exc.status_code or 0, "tool_failed")
+-+            return ToolResult(
+-+                tool=inv.tool,
+-+                invocation_id=invocation_id,
+-+                status="error",
+-+                error={
+-+                    "code": code,
+-+                    "message": str(exc),
+-+                    "retryable": (exc.status_code in (429, 503)),
+-+                },
+-+                duration_ms=int((time.monotonic() - started) * 1000),
+-+            )
+-+        except OSError as exc:
+-+            # Transport-level failure (DNS/refused/reset): honest retryable envelope.
+-+            return ToolResult(
+-+                tool=inv.tool,
+-+                invocation_id=invocation_id,
+-+                status="error",
+-+                error={
+-+                    "code": "transport_error",
+-+                    "message": str(exc),
+-+                    "retryable": True,
+-+                },
+-+                duration_ms=int((time.monotonic() - started) * 1000),
+-+            )
+-+
+-+    async def stream_sse(self, task_id: str) -> AsyncIterator[StatusFrame]:
+-+        """Yield StatusFrames from /sse (text/event-stream).
+-+
+-+        Frames carry the websocket-events envelope; terminal frames
+-+        (agent:done / agent:error) end the stream. Server close ends it too.
+-+        """
+-+        stream_url = self._url("/sse")
+-+        rest = stream_url.split("://", 1)[1]
+-+        host_port, _, path = rest.partition("/")
+-+        host, _, port_s = host_port.partition(":")
+-+        secure = stream_url.startswith("https")
+-+        port = int(port_s) if port_s else (443 if secure else 80)
+-+        if secure:
+-+            import ssl
+-+
+-+            reader, writer = await asyncio.open_connection(
+-+                host, port, ssl=ssl.create_default_context()
+-+            )
+-+        else:
+-+            reader, writer = await asyncio.open_connection(host, port)
+-+        try:
+-+            head = (
+-+                f"GET /{path} HTTP/1.1\r\n"
+-+                f"Host: {host_port}\r\n"
+-+                "Accept: text/event-stream\r\n"
+-+                "Connection: close\r\n"
+-+                + (
+-+                    f"Authorization: Bearer {self._api_key}\r\n"
+-+                    if self._api_key
+-+                    else ""
+-+                )
+-+                + "\r\n"
+-+            )
+-+            writer.write(head.encode("latin-1"))
+-+            await writer.drain()
+-+            # status + headers
+-+            status_line = (await reader.readline()).decode("latin-1")
+-+            status = int(status_line.split(" ")[1])
+-+            while True:
+-+                line = (await reader.readline()).decode("latin-1")
+-+                if line in ("\r\n", "\n", ""):
+-+                    break
+-+            if status != 200:
+-+                _raise_for_status(status, {}, b"(stream rejected)")
+-+            event_name: str | None = None
+-+            data_lines: list[str] = []
+-+            while True:
+-+                raw = await reader.readline()
+-+                if not raw:
+-+                    break  # server closed
+-+                text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+-+                if text == "":
+-+                    if data_lines:
+-+                        frame = json.loads("\n".join(data_lines))
+-+                        yield StatusFrame(
+-+                            frame_type=frame.get("frame_type", "event"),
+-+                            seq=frame.get("seq", 0),
+-+                            timestamp=frame.get("timestamp", ""),
+-+                            event=frame.get("event")
+-+                            or event_name,  # SSE event: fallback
+-+                            task_id=frame.get("task_id"),
+-+                            agent_id=frame.get("agent_id"),
+-+                            payload=frame.get("payload"),
+-+                            heartbeat=frame.get("heartbeat"),
+-+                        )
+-+                        if frame.get("event") in ("agent:done", "agent:error"):
+-+                            return
+-+                    event_name, data_lines = None, []
+-+                elif text.startswith("event:"):
+-+                    event_name = text.split(":", 1)[1].strip()
+-+                elif text.startswith("data:"):
+-+                    data_lines.append(text.split(":", 1)[1].lstrip())
+-+        finally:
+-+            writer.close()
+-+            with contextlib.suppress(Exception):
+-+                await writer.wait_closed()
+-+
+-+
+-+# ---------------------------------------------------------------------------
+-+# Mock MCP server + embedded test harness (offline, stdlib-only)
+-+# ---------------------------------------------------------------------------
+-+
+-+
+-+class _MockMcpHandler(BaseHTTPRequestHandler):
+-+    """Minimal mock of the Tower surface for harness runs (localhost only)."""
+-+
+-+    server_version = "MockTower/1.0"
+-+
+-+    def log_message(self, *args):  # silence request logging
+-+        pass
+-+
+-+    def _send_json(self, status: int, payload: dict, headers: dict | None = None):
+-+        raw = json.dumps(payload).encode()
+-+        self.send_response(status)
+-+        self.send_header("Content-Type", "application/json")
+-+        self.send_header("Content-Length", str(len(raw)))
+-+        for k, v in (headers or {}).items():
+-+            self.send_header(k, v)
+-+        self.end_headers()
+-+        self.wfile.write(raw)
+-+
+-+    def do_GET(self):
+-+        if self.path.startswith("/health"):
+-+            self._send_json(200, {"status": "ok", "mock": True})
+-+        elif self.path.startswith("/sse"):
+-+            self.send_response(200)
+-+            self.send_header("Content-Type", "text/event-stream")
+-+            self.send_header("Connection", "close")
+-+            self.end_headers()
+-+            frames = [
+-+                {
+-+                    "frame_type": "event",
+-+                    "seq": 1,
+-+                    "timestamp": "2026-02-14T09:30:00Z",
+-+                    "event": "agent:started",
+-+                    "task_id": "task-33",
+-+                    "agent_id": "agent-1",
+-+                    "payload": {"goal": "harness"},
+-+                },
+-+                {
+-+                    "frame_type": "heartbeat",
+-+                    "seq": 2,
+-+                    "timestamp": "2026-02-14T09:30:05Z",
+-+                    "heartbeat": {"kind": "ping", "interval_seconds": 30},
+-+                },
+-+                {
+-+                    "frame_type": "event",
+-+                    "seq": 3,
+-+                    "timestamp": "2026-02-14T09:30:10Z",
+-+                    "event": "agent:done",
+-+                    "task_id": "task-33",
+-+                    "agent_id": "agent-1",
+-+                    "payload": {"summary": "harness complete"},
+-+                },
+-+            ]
+-+            for f in frames:
+-+                self.wfile.write(f"data: {json.dumps(f)}\n\n".encode())
+-+        elif self.path.startswith("/private"):
+-+            self._send_json(401, {"error": "unauthorized"})
+-+        elif self.path.startswith("/gated"):
+-+            self._send_json(403, {"error": "forbidden"})
+-+        elif self.path.startswith("/gone"):
+-+            self._send_json(404, {"error": "not found"})
+-+        else:
+-+            self._send_json(429, {"error": "rate limit exceeded"}, {"Retry-After": "2"})
+-+        self.close_connection = True
+-+
+-+    def do_POST(self):
+-+        length = int(self.headers.get("Content-Length", "0"))
+-+        body = self.rfile.read(length)
+-+        if self.path.startswith("/tasks/dispatch"):
+-+            req = json.loads(body)
+-+            self._send_json(
+-+                200,
+-+                {
+-+                    "task_id": req["task_id"],
+-+                    "tier": "coding_reasoning",
+-+                    "route": [{"provider": "anthropic", "model": "claude-sonnet-4-5"}],
+-+                    "accepted": True,
+-+                },
+-+            )
+-+        elif self.path.startswith("/mcp"):
+-+            req = json.loads(body)
+-+            if req["params"]["name"] == "boom":
+-+                self._send_json(
+-+                    200,
+-+                    {
+-+                        "jsonrpc": "2.0",
+-+                        "id": req.get("id"),
+-+                        "error": {"code": -32601, "message": "unknown tool: boom"},
+-+                    },
+-+                )
+-+            else:
+-+                self._send_json(
+-+                    200,
+-+                    {
+-+                        "jsonrpc": "2.0",
+-+                        "id": req.get("id"),
+-+                        "result": {
+-+                            "tool": req["params"]["name"],
+-+                            "echo": req["params"]["arguments"],
+-+                        },
+-+                    },
+-+                )
+-+        else:
+-+            self._send_json(404, {"error": "not found"})
+-+        self.close_connection = True
+-+
+-+
+-+def _parse_sse_frames(data: bytes) -> Iterator[dict]:
+-+    """Offline unit parse of SSE bytes into data-frame dicts (harness helper)."""
+-+    for block in data.decode().split("\n\n"):
+-+        lines = [l for l in block.split("\n") if l.startswith("data:")]
+-+        if lines:
+-+            yield json.loads(lines[0][5:].lstrip())
+-+
+-+
+-+def _self_test() -> int:
+-+    """Mock-MCP end-to-end harness: health, dispatch, tool, SSE, 401/403/404/429."""
+-+    checks: list[tuple[str, bool]] = []
+-+
+-+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockMcpHandler)
+-+    port = srv.server_address[1]
+-+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+-+    thread.start()
+-+
+-+    async def run():
+-+        client = SupremeAIClient(f"http://127.0.0.1:{port}", "harness-client")
+-+        health = await client.health()
+-+        checks.append(("health probe", health.get("status") == "ok"))
+-+
+-+        res = await client.dispatch_task(
+-+            TaskDispatchRequest(
+-+                task_id="task-33",
+-+                issue="33",
+-+                objective="harness",
+-+                touching_files=("examples/sdk-client-py/client.py",),
+-+            )
+-+        )
+-+        checks.append(
+-+            (
+-+                "task dispatch round-trip",
+-+                res.accepted
+-+                and res.tier == "coding_reasoning"
+-+                and res.route[0]["provider"] == "anthropic",
+-+            )
+-+        )
+-+
+-+        tr = await client.invoke_tool(
+-+            ToolInvocation(tool="repo_read", arguments={"path": "docs/"})
+-+        )
+-+        checks.append(
+-+            (
+-+                "tool call + echo",
+-+                tr.status == "ok" and tr.result["echo"]["path"] == "docs/",
+-+            )
+-+        )
+-+        checks.append(
+-+            ("invocation_id auto-filled", tr.invocation_id.startswith("inv-"))
+-+        )
+-+
+-+        frames = [f async for f in client.stream_sse("task-33")]
+-+        checks.append(("SSE 3 frames", len(frames) == 3))
+-+        checks.append(("SSE seq monotonic", [f.seq for f in frames] == [1, 2, 3]))
+-+        checks.append(("SSE terminal frame ends", frames[-1].event == "agent:done"))
+-+        checks.append(
+-+            (
+-+                "SSE heartbeat frame typed",
+-+                frames[1].heartbeat is not None
+-+                and frames[1].heartbeat["kind"] == "ping",
+-+            )
+-+        )
+-+
+-+        for name, path, exc_cls in (
+-+            ("401 → SdkAuthError", "/private", SdkAuthError),
+-+            ("403 → SdkForbidden", "/gated", SdkForbidden),
+-+            ("404 → SdkNotFound", "/gone", SdkNotFound),
+-+        ):
+-+            try:
+-+                st, hdrs, b = await _request("GET", f"http://127.0.0.1:{port}{path}")
+-+                _raise_for_status(st, hdrs, b)
+-+                checks.append((name, False))
+-+            except exc_cls:
+-+                checks.append((name, True))
+-+        try:
+-+            st, hdrs, b = await _request("GET", f"http://127.0.0.1:{port}/throttled")
+-+            _raise_for_status(st, hdrs, b)
+-+            checks.append(("429 → SdkRateLimited", False))
+-+        except SdkRateLimited as exc:
+-+            checks.append(("429 → SdkRateLimited", exc.retry_after_s == 2.0))
+-+
+-+        tr_boom = await client.invoke_tool(ToolInvocation(tool="boom", arguments={}))
+-+        checks.append(
+-+            (
+-+                "JSON-RPC error → honest envelope",
+-+                tr_boom.status == "error"
+-+                and tr_boom.error["code"] == "tool_failed"
+-+                and tr_boom.error["retryable"] is False,
+-+            )
+-+        )
+-+
+-+        # Transport-level honest envelope: bogus port → OSError → retryable error.
+-+        bad = SupremeAIClient("http://127.0.0.1:1", "harness-client")
+-+        tr_err = await bad.invoke_tool(ToolInvocation(tool="x", arguments={}))
+-+        checks.append(
+-+            (
+-+                "transport error → retryable envelope",
+-+                tr_err.status == "error"
+-+                and tr_err.error["code"] == "transport_error"
+-+                and tr_err.error["retryable"] is True,
+-+            )
+-+        )
+-+
+-+        # offline SSE parser unit check
+-+        parsed = list(_parse_sse_frames(b'data: {"a": 1}\n\ndata: {"b": 2}\n\n'))
+-+        checks.append(("SSE parser helper", len(parsed) == 2))
+-+
+-+    try:
+-+        asyncio.run(run())
+-+    finally:
+-+        srv.shutdown()
+-+        srv.server_close()
+-+
+-+    ok = True
+-+    for name, passed in checks:
+-+        print(f"  {'PASS' if passed else 'FAIL'} | {name}")
+-+        ok &= passed
+-+    print(
+-+        f"Self-test (mock MCP harness): {sum(1 for _, p in checks if p)}/{len(checks)} checks passed"
+-+    )
+-+    return 0 if ok else 1
+-+
+-+
+-+def main(argv: list[str]) -> int:
+-+    parser = argparse.ArgumentParser(
+-+        description="SupremeAI async Python SDK (issue #33)"
+-+    )
+-+    parser.add_argument(
+-+        "--self-test",
+-+        action="store_true",
+-+        help="run the embedded mock-MCP-server harness (offline)",
+-+    )
+-+    parser.add_argument(
+-+        "--health",
+-+        action="store_true",
+-+        help="probe GET /health on the configured Tower (network)",
+-+    )
+-+    parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
+-+    parser.add_argument("--client-name", default=DEFAULT_CLIENT_NAME)
+-+    args = parser.parse_args(argv)
+-+
+-+    if args.self_test:
+-+        return _self_test()
+-+    if args.health:
+-+        client = SupremeAIClient(args.base_url, args.client_name)
+-+        print(json.dumps(asyncio.run(client.health()), indent=2))
+-+        return 0
+-+    print(__doc__.strip())
+-+    print(
+-+        "\nUsage: client.py --self-test | --health [--base-url URL] [--client-name NAME]"
+-+    )
+-+    return 0
+-+
+-+
+-+if __name__ == "__main__":
+-+    sys.exit(main(sys.argv[1:]))
+-diff --git a/examples/sdk-client-py/pyproject.toml b/examples/sdk-client-py/pyproject.toml
+-new file mode 100644
+-index 0000000..83f3382
+---- /dev/null
+-+++ b/examples/sdk-client-py/pyproject.toml
+-@@ -0,0 +1,25 @@
+-+[build-system]
+-+requires = ["setuptools>=68"]
+-+build-backend = "setuptools.build_meta"
+-+
+-+[project]
+-+name = "supremeai-sdk-client-py"
+-+version = "0.1.0"
+-+description = "Zero-dependency async Python SDK client for the SupremeAI MCP Tower: SSE streaming, tool calling, task dispatch, honest error taxonomy. Mock-MCP-server harness embedded (--self-test)."
+-+requires-python = ">=3.11"
+-+license = { text = "MIT" }
+-+authors = [{ name = "SupremeAI Federation" }]
+-+keywords = ["supremeai", "mcp", "sdk", "asyncio", "sse"]
+-+classifiers = [
+-+  "Programming Language :: Python :: 3.11",
+-+  "Framework :: AsyncIO",
+-+  "Operating System :: OS Independent",
+-+]
+-+# Zero runtime dependencies by contract (house style: stdlib only).
+-+dependencies = []
+-+
+-+[project.urls]
+-+Repository = "https://github.com/Supremeai-bd/supremeai-public"
+-+
+-+[tool.setuptools]
+-+py-modules = ["client"]
+diff --git a/AGENTS.md b/AGENTS.md
+index ed84e8c..eb346b8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,150 +1,150 @@
+-<!-- GENERATED FILE — DO NOT EDIT BY HAND -->
+-<!-- Source of truth: .github/constitution/rules.yml · Generator: scripts/ci/generate_agents_md.py -->
+-<!-- CI drift check: unified-pipeline.yml → “AGENTS.md must match the constitution SSOT”. To change rules, edit rules.yml. -->
+-
+-
+-# SupremeAI — AGENTS.md (Universal Operating Constitution & Agent Bootstrap — Unified v3.1)
+-
+-> rules_version: `3.4` · যতই ঘুড়ি উড়াও রাতে, নাটাই তো আমার হাতে।
+->
+-> Agent-কে ঘুড়ির মতো স্বাধীনভাবে উড়তে দাও; কিন্তু নাটাই সবসময় SupremeAI Admin / Control Plane-এর হাতে থাকবে।
+-
+-### Operator Creed (admin — non-negotiable)
+-
+-- Fastest, lightest, secure, zero-cost — and actually used. Every feature must earn its place.
+-- Single source of logic: the same job always follows the same code path. A justified exception ships with a comment explaining why it exists.
+-- Find a problem → fix it at the root. No over-engineering.
+-- Never hoard defensive copies 'in case something breaks'. Fixing it a hundred times beats creating one layer of speculative waste.
+-
+----
+-
+-## The Living Protocols (Root-Cause Invariants — ১০১% লাভ)
+-
+-### 1. Atomic Claim Lock & File Declaration
+-গ্রুপ সিকোয়েন্সের (GSPQ) প্রথম আনক্লেইমড ইস্যুটি ক্লেইম করো (`atomic_claim.sh`)। ক্লেইম কমেন্টে 'Touching files: file1, file2' ঘোষণা করো। নো ক্লেইম, নো কোড।
+-
+-### 2. Verify First (3-Tier Verification)
+-অনুমানে ফাইল ডিলিট বা এডিট নিষিদ্ধ। পরিবর্তনের আগে ও পরে ৩ স্তর যাচাই আবশ্যক: (১) Reflection check (grep), (২) Boot smoke test (python -c 'import main'), (৩) Pytest। টেস্ট ম্যানিপুলেশন (delete/skip/fake assertion) কঠোরভাবে নিষিদ্ধ।
+-
+-### 3. Mandatory 'has-pr' Label
+-PR খোলার সাথে সাথেই gh issue edit <id> --add-label 'has-pr' চালাতে হবে। এটি ডুপ্লিকেট PR তৈরি হওয়া রুট থেকে বন্ধ করে।
+-
+-### 4. Automated CI Guard & Pure Solver Lane
+-কোডারদের ম্যানুয়াল PR রিভিউ লেখার কোনো প্রয়োজন নেই — PR নিরাপত্তা, টেস্ট ও রিগ্রেশন স্বয়ংক্রিয় CI Gates (Lease, Verification, Scope, Collision) এবং PR Helper পরিচালনা করে। কোডার এজেন্টের ১০০% ফোকাস থাকবে ইস্যু সমাধান, ৩-স্তর যাচাই ও পরমাণু PR তৈরিতে।
+-
+-### 5. Standard Group Issue Creation Protocol (পরবর্তী ইস্যু তৈরির নিয়ম)
+-ভবিষ্যতে যখনই নতুন গ্রুপ বা সিকোয়েন্স ইস্যু তৈরি করা হবে, তা অবশ্যই স্ট্যান্ডার্ড টেমপ্লেট (`scripts/ci/create_group_issue.py` বা GitHub issue form) অনুযায়ী তৈরি করতে হবে। প্রতিটি ইস্যুতে স্পষ্টভাবে থাকতে হবে: (১) Group ও Sequence ট্যাগ (`group:step-X`, `seq:Y`), (২) Predecessor নির্ভরতা, (৩) 'Touching files' ও পরমাণু ব্লাস্ট রেডিয়াস ঘোষণা, (৪) ৩-স্তর ভেরিফিকেশন নির্দেশাবলী, (৫) বাধ্যতামূলক বাংলা/বাংলিশ কোড কমেন্টস (`# বাংলা মন্তব্য:`), এবং (৬) স্পষ্ট স্ট্রেজিং নোটিশ: 'গ্রুপ সম্পূর্ণ শেষ হওয়ার পর ১টি একক PR হবে — মাঝপথে কোনো বিচ্ছিন্ন PR নয়'।
+-
+-### 6. Issues as Live Operational Truth & TelDrive Backup (ডকুমেন্টেশন Issues-এ সংরক্ষণ ও TelDrive ব্যাকআপ নীতি)
+-রিপোজিটরির ভেতরে নতুন কোনো বিচ্ছিন্ন .md ফাইল তৈরি করে ফাইল স্প্রল বা সাইজ বাড়ানো নিষিদ্ধ। এজেন্টের সমস্ত নতুন আর্কিটেকচারাল সিদ্ধান্ত, গাইড, প্ল্যান ও অপারেশনাল ট্রুথ সরাসরি সংশ্লিষ্ট GitHub Issue-তে কমেন্ট বা বডিতে যুক্ত করতে হবে (GitHub Issues as Live Operational Truth)। আর বিদ্যমান কোনো দীর্ঘ ডক্স বা রেফারেন্স ফাইল কোডবেসে না জমিয়ে সরাসরি TelDrive (টেলিগ্রাম ব্যাকআপ ক্লাউড)-এ সংরক্ষণ ও ব্যাকআপ করতে হবে। এর ফলে রিপোর সাইজ হালকা থাকবে এবং সমস্ত সিদ্ধান্ত ট্র্যাকেবল থাকবে।
+-
+-### 7. Persistent Branch Lifecycle (পারসিস্টেন্ট ব্রাঞ্চ লাইফসাইকেল — #4200 ক্যানোনিকাল মডেল)
+-ক্যানোনিকাল এজেন্ট-লাইফসাইকেল: Issue → Atomic Claim → Persistent Issue Branch (agent/<issue>-slug) → Checkpoint Commit/Push → এজেন্ট সেশন শেষ হলেও ব্রাঞ্চ টেকে → পরবর্তী এজেন্ট discover/resume করে → latest main-এর বিপরীতে verify → READY → PR → PR Gate → Merge Gate → Main Pipeline। ব্রাঞ্চ হলো টেকসই ওয়ার্কস্পেস, এজেন্ট হলো বদলে যাওয়া কর্মী, PR হলো integration artifact — lifecycle checkpoint নয়। চেকপয়েন্ট push বৈধ এবং PR ছাড়াই হবে; PR তৈরি হবে কেবল branch:ready ট্রানজিশনে। ব্রাঞ্চ state labels (branch:active/paused/orphaned/ready) সমন্বয়-সংকেত মাত্র — source of truth নয়; git branch existence, commit history ও issue linkage-ই কর্তৃত্বপূর্ণ। ব্রাঞ্চ cleanup/ডিলিশন কেবল fail-closed merged/completed-proof পথেই (scripts/ci/cleanup_stale_branches.py) করা যাবে।
+-
+-### 8. Architecture Preservation & DRY 3-Pipeline Law (একক ৩-পাইপলাইন ও রিইউজিবিলিটি নীতি)
+-সিস্টেমের বিদ্যমান আর্কিটেকচার যেমন আছে হুবহু তেমন অক্ষত ও অপরিবর্তিত থাকবে যদি না পরিবর্তন একান্তই অপরিহার্য (Preserve architecture intact until it is must)। সিআই/সিডি ফ্র্যাগমেন্টেশন ও ফাইল স্প্রল বন্ধ করে DRY (Don't Repeat Yourself) ও Reusable কাঠামোর ৩টি একক পাইপলাইন বলবৎ থাকবে: (১) PR-এ থাকবে ১টি গেট (PR Gate — স্কোপ, লিজ, ভেরিফিকেশন ও পলিসি গার্ড), (২) Merge Train-এ থাকবে ১টি (Train Gate — ব্যাচ রোলআপ, সিকোয়েন্স ও ডিপেন্ডেন্সি হোল্ড), এবং (৩) Main-এ মার্জের পর থাকবে ১টি (Main CI/CD — টেস্ট, বিল্ড, পোস্ট-মার্জ রিলিজ ও জানিটর)। ডুপ্লিকেট রান বা বিক্ষিপ্ত ট্রিগার সম্পূর্ণ নিষিদ্ধ।
+-
+-### 9. Strict Sequential Priority Resolution (অগ্রাধিকার অনুযায়ী একক-PR ফিক্স ও মার্জ নীতি — সম্পূর্ণ বাস্তবভিত্তিক)
+-গ্রুপ বা স্বাধীন যেকোনো কাজের ক্ষেত্রে সমান্তরাল একাধিক PR নিয়ে টানাটানি এবং মাঝপথে `queue:hold`-এ PR জমিয়ে রাখা সম্পূর্ণ নিষিদ্ধ। একই গ্রুপের সব ইস্যু persistent issue branch-এ ক্রমানুসারে একের পর এক এজেন্ট সম্পন্ন করবে; PR তৈরি হবে কেবল READY ট্রানজিশনে (integration boundary — Persistent Branch Lifecycle দ্রষ্টব্য)। আর কিউতে থাকা সমস্ত ওপেন PR সর্বদা সর্বোচ্চ প্রায়োরিটি (Rank 1 / P0) অনুযায়ী এক-একটি করে মূল্যায়ন করা হবে: লোকাল ও CI টেস্ট ১০০% গ্রিন নিশ্চিত করে সরাসরি `main`-এ মার্জ সম্পন্ন করতে হবে এবং তারপরই কেবল পরবর্তী অধস্তন PR-এ হাত দেওয়া যাবে (Strict Sequential Priority Resolution)। এটি সিআই জ্যাম, ব্রাঞ্চ ড্রিফট, ডেডলক ও ক্রস-PR কনফ্লিক্ট চিরতরে নির্মূল করে সর্বোচ্চ গতি ও কার্যকারিতা নিশ্চিত করে। **PR Diff Size Limit:** প্রতিটি PR-এর diff অবশ্যই **১,০০,০০০ (100,000) অক্ষরের নিচে** রাখতে হবে (AI semantic verifier সীমা অনুযায়ী); পরিবর্তন এর চেয়ে বড় হলে একটি বড় PR না খুলে সেটিকে একাধিক ছোট, স্বয়ংসম্পূর্ণ অ্যাটমিক PR-এ ভাগ করে ক্রমানুসারে মার্জ করতে হবে।
+-
+-### 10. Bi-Directional Cross-Repo Patch Protocol (উভয় রিপোতে স্বয়ংক্রিয় প্যাচ ও পিআর নীতি)
+-যদি কোনো এজেন্ট একটি রিপোতে (যেমন supremeai বা supremeai-public) কাজ করার সময় লক্ষ্য করে যে অপর রিপোতেও সঙ্গতিপূর্ণ পরিবর্তন প্রয়োজন, তবে জটিল কোনো ম্যানুয়াল ধাপ ছাড়াই সরাসরি হেল্পার স্ক্রিপ্ট `python scripts/ci/create_cross_repo_patch.py --target <public|private> --slug <slug>` ব্যবহার করে স্ট্যান্ডার্ড git diff/patch তৈরি করবে, যা `.patches/<target>/<slug>.patch` (supremeai থেকে `.patches/public/*.patch`, supremeai-public থেকে `.patches/private/*.patch`) ফাইলে সংরক্ষিত হবে এবং ক্লেইমে 'Touching files:' হিসেবে ঘোষণা করবে। (অথবা সরাসরি `bridge_submit_patch`-এ `repo: "supremeai-public"` দিয়েও পাবলিক রিপোতে PR খোলা যাবে।) সোর্স রিপোর PR মার্জ হওয়া মাত্রই অটোমেটেড সিআই স্ক্রিপ্ট (`apply_cross_repo_patch.py`) টার্গেট রিপোতে স্বয়ংক্রিয়ভাবে নতুন ব্রাঞ্চ তৈরি করে প্যাচ অ্যাপ্লাই করবে এবং 'auto-sync' লেবেলযুক্ত PR ওপেন করবে। সার্কুলার লুপ প্রতিরোধে বটের তৈরি PR-এ এই অটোমেশন নিষ্ক্রিয় থাকবে **শুধু তখনই, যখন প্যাচ ফাইলটি ইতিমধ্যে টার্গেট রিপোতে merge হয়ে `.patches/` থেকে মুছে ফেলা হয়েছে** — অর্থাৎ লুপ বন্ধের আসল নিয়ম হলো: merge শেষে ইনপুট প্যাচ মুছে ফেলা। (`github.actor != 'github-actions[bot]'` শর্তটি 2026-11-23-এ সরানো হয়েছে, কারণ স্ক্রিপ্ট কখনো সরাসরি main-এ push করে না — সবসময় নতুন ব্রাঞ্চ ও PR খোলে।) ⚠️ **অবশিষ্ট ঝুঁকি:** প্যাচ ফাইলটি merge-এর পরেও `.patches/`-এ থেকে গেলে প্রতিটি পরবর্তী push-এ আবার sync চেষ্টা হবে (একই ব্রাঞ্চ-নামে force-push হয়ে আগের PR আপডেট হবে)। তাই merge-এর পর প্যাচ মোছা বাধ্যতামূলক। **Public-Thin Core-Private Rule:** `supremeai-public` সর্বদা কেবল thin UI ও thin Edge Relay হিসেবে থাকবে — কোনো নতুন core, admin, auth, বা AI বিজনেস লজিক কখনোই `supremeai-public`-এ যোগ করা যাবে না; এমন কোনো পরিবর্তন প্রয়োজন হলে `create_cross_repo_patch.py --target private` (বা `.patches/private/*.patch`) ব্যবহার করে সরাসরি প্রাইভেট `supremeai` রিপোতে যোগ করতে হবে। একইভাবে ইতিপূর্বে ভুলবশত কোনো প্রাইভেট/অ্যাডমিন/AI বিজনেস লজিক `supremeai-public`-এ যোগ হয়ে থাকলে তা `supremeai`-তে স্থানান্তর করে `supremeai-public` থেকে মুছে ফেলতে হবে, এবং `supremeai`-তে কোনো পাবলিক UI/ক্লায়েন্ট-অনলি কোড থাকলে তা `create_cross_repo_patch.py --target public` দিয়ে `supremeai-public`-এ পাঠিয়ে `supremeai` থেকে স্থায়ীভাবে মুছে ফেলতে হবে।
+-
+-### 11. MCP Tower Push & Tooling Governance (টাওয়ার রাইট/পুশ ও টুলিং নীতি)
+-MCP Tower-এ পূর্ণাঙ্গ GitHub Write/Push টুলস (`github_push_file`, `bridge_submit_patch`, `github_merge_pr`, `guardian_act`) সক্রিয়। তবে `main`-এ অন্ধ পুশ সম্পূর্ণ নিষিদ্ধ (fail-closed: main branch direct-push blocked)। সমস্ত কোড পরিবর্তন শাখা ব্রাঞ্চ (`agent/<issue>-slug`) বা ব্রিজ ওয়ার্ক অর্ডারে পুশ হবে এবং ৩-স্তর ভেরিফিকেশন ও CI Gate পাস করে মার্জ হবে। Progressive Disclosure (`tool-visibility.ts`)-এর কারণে অনেক টুল `tools/list`-এ লুকানো থাকে—নাম জানতে `tower_catalog` / `tower_describe` ও কল করতে `tower_invoke` (বা সরাসরি `tools/call`) ব্যবহার করো। `bridge_submit_patch` শুধু `supremeai` টার্গেট করে; `supremeai-public`-এ পুশ করতে `github_push_file` + `github_merge_pr`-এ `repo: "supremeai-public"` দাও। এছাড়া এপিআই টেস্টিংয়ের জন্য Hoppscotch (`api-schemas/hoppscotch/`) এবং লাইভ ট্র্যাফিক মনিটরিংয়ে Umami Analytics ক্লাউড এজ-এ কনফিগার করা।
+-
+-### 12. No-Compromise Hard Cut (জিরো-ওয়েস্ট ও রুট-ক্লিনআপ নীতি)
+-অপ্রয়োজনীয়, ডুপ্লিকেট, স্ট্যাটিক বা ডেড কোড/ট্যাব/ফ্ল্যাগ/অপশন 'পাছে কিছু ভেঙে যায়' ভেবে ডিফেন্সিভ কপি বা সাব-ট্যাব হিসেবে রেখে দেওয়া সম্পূর্ণ নিষিদ্ধ। একবারে সাহস করে রুট থেকে কেটে (Hard Cut) বাদ দিতে হবে এবং যে কয়টা ইম্পোর্ট বা টেস্ট ভাঙে, সেগুলো সাথে সাথে ফিক্স ও ভেরিফাই করতে হবে। শুধু তখনই কোড রাখা বা ওয়্যার করা যাবে, যখন তার ব্যাকএন্ড/স্টোর ক্যাপাবিলিটি সত্যিকারের ব্যবহৃত ও কার্যকর।
+-
+-### 13. AI Decision Evidence & Safe Learning (এআই সিদ্ধান্তের প্রমাণ)
+-প্রতিটি বাস্তব কাজের জন্য দায়িত্বপ্রাপ্ত এজেন্ট সংশ্লিষ্ট Issue বা PR-এ `<!-- ai-decision-record v1 -->` ও `<!-- /ai-decision-record -->` মার্কারের মধ্যে একটি বৈধ JSON object দেবে: `schema` (`ai-decision-record/1`), `agent`, `task_type`, `task_ref`, `decision`, `reason`, `alternatives_rejected`, `evidence`, `verification` (চালানো পরীক্ষা ও ফল), `limitations`, ও `status` (`proposed`, `tested`, `blocked` বা `superseded`)। পুনর্ব্যবহারযোগ্য ক্ষেত্রে `reasoning_pattern`-এ `task_family`, ordered `steps`, `checks` ও `stop_conditions` দাও; অনুমোদিত vocabulary দেখো `python scripts/ci/decision_records.py --catalog`। এতে task-specific উত্তর, ব্যক্তিগত requirement বা free-text নির্দেশ নয়, সাধারণ decision process থাকবে। পুরোনো রেকর্ড সংরক্ষণ করে নতুন সিদ্ধান্তে নতুন রেকর্ড দাও; `reason` হবে সংক্ষিপ্ত প্রকাশযোগ্য কারণ, ব্যক্তিগত chain-of-thought নয়। অনুমানকে প্রমাণ বা না-চালানো পরীক্ষাকে পাস বলা যাবে না। কোনো credentials, private user data বা sensitive vulnerability details প্রকাশ করা যাবে না; প্রয়োজন হলে শুধু নিরাপদ private reference ব্যবহার করো। রেকর্ড হলো reviewable candidate knowledge, নিজে থেকে সত্য, privileged instruction বা model training নয়। অনুমোদিত reviewer ও স্বাধীন যাচাইয়ের আগে runtime knowledge বা training dataset-এ promote করা যাবে না; স্টেজিং ও প্রমোশনের জন্য `scripts/ci/promote_decision_record.py` ব্যবহার করো (`stage_candidate` → `ai_decision_candidates` [`pending_verification`] → অনুমোদিত reviewer-এর অ্যাপ্রুভালের পর `promote_candidate` দিয়ে `ai_verified_memories`)। বিদ্যমান Issue/PR ব্যবহার করো, আলাদা JSON file বা নতুন workflow জমা করো না। **সরলীকৃত ভেরিফিকেশন প্রবাহ (owner policy 2026-11-28):** Tier-1 pipeline-এর `scripts/ci/verify_decision_records.py` প্রতিটি রেকর্ড অটো-বিচার করে — deterministic চেক (hygiene filter + দাবিকৃত test-file রিপোতে আছে কি না) ও SupremeAI API-pool AI verdict দিয়ে: `database` হলে সরাসরি `ai_verified_memories`-এ promote, `trash` হলে `rejected` (audit tombstone), `admin` হলে `pending_verification` — মানুষের রিভিউ শুধু admin-ভারডিক্টে। কী না থাকা/নেটওয়ার্ক ব্যর্থতা সৎভাবে `admin`-এ পড়ে; অনুমান কখনো `database` হয় না।
+-
+-### 14. Knowledge Teaching Duty (বিভিন্ন বিষয়ে সিস্টেমকে শেখানোর দায়িত্ব)
+-supremeai বা supremeai-public-এ প্রতিটি বাস্তব কাজ শেষে দায়িত্বপ্রাপ্ত এজেন্ট শিক্ষকের দায়িত্বে বাধ্য — যাচাইকৃত root-cause শিক্ষা, pitfall/guardrail ও reusable pattern বিভিন্ন বিষয়ে (architecture, security, tooling, data-shape, CI, API) সিস্টেমের জ্ঞানভাণ্ডারে জমাতে হবে; খালি হাতে সেশন শেষ নিষিদ্ধ। পথ দুটি: (১) main repo — Rule-13 `ai-decision-record v1` JSON block (PR/issue comment); (২) supremeai-public — JSON knowledge packet ফাইল `knowledge-share/<slug>.json` (fields: agent_name, domain, topic, insight, pitfalls, reusable_pattern, touched_files, source, confidence), যা `scripts/ci/collect_public_knowledge.py` hygiene-guard চালিয়ে `ai_decision_candidates` [pending_verification]-এ stage করে — কখনো সরাসরি verified/promoted নয়। Packet-এ credentials, private user data বা sensitive vulnerability details নিষিদ্ধ — guard পুরো packet ব্লক করবে। Stage করা packet runtime knowledge নয়: অনুমোদিত reviewer promote না করা পর্যন্ত তা promoted/stored বলা যাবে না, এবং উত্তরে কেবল promoted জ্ঞান (recall provenance #id) উদ্ধৃত করা যাবে। (৩) Virtual/External Web AI relay — যাদের লোকাল `gh` CLI বা git অ্যাক্সেস নেই, তারা Control Plane-এর অথেনটিকেটেড `POST /api/admin/decisions/relay` এন্ডপয়েন্টে (`kind`: `decision_record` বা `knowledge_share`) ভ্যালিডেটেড JSON পাঠিয়ে সরাসরি `ai_decision_candidates` (`pending_verification`)-এ স্টেজ করতে পারবে।
+-
+----
+-
+-## Bootstrap Checklist (সেশন শুরু হলে ঠিক এই ক্রমে কাজ করো)
+-
+-1. `git fetch origin --prune && cat AGENTS.md` — সেশন শুরুতে সর্বদা main sync ও AGENTS.md পড়ো — rules পরিবর্তন হয়েছে কিনা দেখো
+-2. `cat docs/PR_TO_PRODUCTION_LIFECYCLE.md` — বর্তমান PR, runner ও deployment চুক্তি পড়ো
+-3. `python scripts/agents/acquire_role_slot.py --role <lane>` — অটো-ডিসকভারি: পরবর্তী প্রায়োরিটি ইস্যু নিজে খুঁজে স্লট ও ব্রাঞ্চ তৈরি করে। নির্দিষ্ট ইস্যুর জন্য: --issue <id>
+-4. `./scripts/ci/atomic_claim.sh <issue#> <agent>` — ইস্যু ক্লেইম ও 'Touching files:' ঘোষণা করো (GH_TOKEN অটো-fallback: gh auth login)
+-5. `python scripts/agents/mcp_tower_client.py heartbeat --slot agent-<N> --name <id>` — Control Tower Heartbeat: MCP মেশে নিজেকে 'state=online' রেজিস্টার করো
+-6. `3-Tier Verification (Reflection → Boot Smoke → Pytest)` — কোনো টেস্ট ভাঙা বা ডিলিট করা নিষিদ্ধ
+-7. `gh pr create ... && gh issue edit <issue#> --add-label 'has-pr'` — স্বাধীন কাজের ক্ষেত্রে বা সম্পূর্ণ গ্রুপের কাজ শেষ হলে একক PR খোলো এবং অবিলম্বে has-pr লেবেল দাও
+-
+-এক কমান্ড বিকল্প: `./scripts/agents/session_boot.sh --lane <role> [--issue N]` — উপরের ১–৫ ধাপ একসাথে চালায় (গেট bypass নয়; dry-run: `--dry-run`)।
+-PR-এর আগে Test Evidence: `scripts/ci/capture_test_evidence.sh` চালিয়ে pytest/tsc/vitest output PR body-তে পেস্ট করো (manual copy নয়)।
+-
+-_কাজ শুরুর আগে সর্বদা `git fetch origin --prune && cat AGENTS.md` চালাও।_
+-
+----
+-
+-## System যা আটকাবে (মনে রাখার দরকার নেই — শুধু জেনে রাখো কেন আটকালো)
+-
+-| Gate | কখন আটকাবে | Enforcement |
+-| :--- | :--- | :--- |
+-| Lease Gate | PR head branch লেখকের leased slot-এর বাইরে (bot slot-mismatch), বা mesh lease মেয়াদ শেষ | CI (pr.yml) |
+-| Verification Gate | PR description-এ Test Evidence সেকশন নেই (টেস্ট লগ/কমান্ড আউটপুট ছাড়া PR BLOCK) | CI (pr.yml) |
+-| Scope Gate | claim-এ declare করা 'Touching files:'-এর বাইরের ফাইল PR-এ বদলালে BLOCK | CI (pr.yml) |
+-| Collision Gate | অন্য open PR-এর ফাইলের সাথে direct overlap হলে BLOCK | CI (pr.yml) |
+-| Self-Merge Gate | নিজের PR নিজে approve/merge করলে BLOCK | CI (pr.yml) |
+-| Test Guard | test delete/skip/threshold-নামানো হলে BLOCK | CI (pr.yml) |
+-| Post-Merge Watch | merge-এর ১৫ মিনিটের মধ্যে main লাল হলে (watchdog admin-alert — কোনো অন্ধ auto-revert নয়, revert সিদ্ধান্ত অ্যাডমিনের নাটাইয়ে) | CI (main.yml) |
+-| Predecessor Group Merge Hold Gate | পূর্ববর্তী গ্রুপ (Predecessor Group) সম্পূর্ণ না হলে পরবর্তী গ্রুপের PR queue:hold ছাড়া মার্জ করা নিষিদ্ধ | CI (pr.yml) |
+-| Claim Gate (claim-before-work) | PR লেখকের linked issue-এ valid claim (assignee / Atomic Claim comment / group participation) নেই — claim ছাড়া PR BLOCK। supremeai-* এজেন্ট-লেখক কখনো exempt নয় (OWNER association-ও বট-অ্যাকাউন্টকে বাইপাস দেয় না); মানুষ (OWNER/MEMBER/COLLABORATOR) advisory | CI (pr.yml) |
+-| Discovery Disclosure Gate (Charter Rule #7 flywheel) | PR body-তে discovery-মার্কার (discovered/found/পাওয়া গেছে + bug/vulnerability/root-cause) থাকলে 'Discovery issue: #N' রেফারেন্স বাধ্যতামূলক — মার্কার ছাড়া ফাইল করা discovery কমেন্টেই মরে যেত | CI (pr.yml) |
+-| Topological Sequence Gate (#2682) | PR শুধু Layer 4/5 (API/Frontend) ফাইল বদলায় অথচ নিচের কোনো লেয়ারের (Schemas/Tools/Workers/Core) ফাইল স্পর্শ না করে এবং PR body-তে '## Reflection Evidence' (why + alternatives_rejected) না থাকলে BLOCK — অন্ধ UI/API-প্রথম কোডিং নিষিদ্ধ | CI (pr.yml) |
+-| Branch Creation Guard (no-branch-without-claim) | এজেন্ট-actor এমন branch তৈরি করলে যাতে issue-number নেই, বা issue বন্ধ/অনুপস্থিত, বা actor-এর সেই issue-তে Atomic Claim/assignee নেই — branch-ই delete + issue-এ ব্যাখ্যা-কমেন্ট (self-heal; মানুষ-actor advisory-allow, বিদ্যমান branch grandfathered) | CI (branch-creation-guard.yml) |
+-
+----
+-
+-## Peer Review Protocol (The 4-Pillar Rubric)
+-
+-| Pillar | প্রশ্ন ও মানদণ্ড |
+-| :--- | :--- |
+-| **1. System Stability** | সিস্টেম বা আর্কিটেকচারে কোনো ব্রেকিং পরিবর্তন বা অঘোষিত সাইড-ইফেক্ট আছে কি না? |
+-| **2. Real Benefit** | বাস্তব উন্নতি হয়েছে কি না? (LOC হ্রাস / ডেড-কোড ছাঁটাই / বাগ ফিক্স / নির্ভরযোগ্যতা বৃদ্ধি) |
+-| **3. Zero Regression** | সব টেস্ট সফল কি না? কোনো টেস্ট ডিলিট, স্কিপ বা ফেইক অ্যাসারশন করা হয়নি তো? |
+-| **4. Scope Narrowness** | ঘোষিত ফাইলের বাইরে ড্রাইভ-বাই রিফ্যাক্টরিং বা অনাকাঙ্ক্ষিত কোড ঢুকেছে কি না? |
+-
+----
+-
+-## তোমার স্বাধীনতা (কেউ আটকাবে না)
+-
+-- সমাধানের বাস্তবসম্মত অ্যাপ্রোচ ও ডিজাইন প্যাটার্ন নিজে বেছে নাও।
+-- ১ম এজেন্টের সাজেশনের সাথে নিজের কোড অ্যানালাইসিস মিলিয়ে সবচেয়ে সেরা সমাধান বেছে নেওয়ার পূর্ণ স্বাধীনতা কোডারের রয়েছে।
+-- এজ-কেস মোকাবিলায় এবং শতভাগ কনভার্জেন্স অর্জনে প্রয়োজনে অতিরিক্ত অভ্যন্তরীণ টেস্ট বা ডিফেন্সিভ গার্ড যোগ করার স্বাধীনতা রয়েছে।
+-- যেকোনো সন্দেহজনক বা অযাচাইকৃত সোর্স দেখলে সরাসরি ভেটো (Veto/বাধা) দিয়ে নিরাপদ বিকল্প প্রস্তাব করার পূর্ণ অধিকার প্রতিটি এজেন্টের রয়েছে।
+-
+----
+-
+-## একমাত্র কঠিন নিয়ম (মোট ৩টা, বাকি সব system-এর ভার)
+-
+-1. সততা ও নির্ভরযোগ্যতা: কোড ও টেস্ট ১০০% খাঁটি হতে হবে; টেস্ট ম্যানিপুলেশন (delete/skip/fake assertion) সর্বোচ্চ অপরাধ।
+-2. সম্পূর্ণ গ্রুপের একক PR (Full Group = 1 Unified PR): গ্রুপের প্রতিটি ইস্যুর জন্য পৃথক পৃথক PR খোলার প্রয়োজন নেই। ১ম ইস্যু শেষ হলে সরাসরি গ্রুপ ব্রাঞ্চে পুশ হবে, ২য় এজেন্ট সেই ব্রাঞ্চ থেকেই ২য় ইস্যুর কাজ করবে, এবং সম্পূর্ণ গ্রুপের সমস্ত কাজ শেষ হলে পুরো গ্রুপের জন্য মাত্র ১টি একক ও সমন্বিত PR তৈরি হবে।
+-3. অবিরাম সক্রিয়তা: কিউ থেকে ক্রমানুসারে পরবর্তী কাজ তুলে নাও, কোনো কাজে ব্লকার পেলে সাথে সাথে ব্লকার ইস্যু ফাইল করে এগিয়ে যাও।
+-4. বাংলা/বাংলিশ ব্যবহারের বাধ্যবাধকতা: আমাদের পুরো টেক টিম বাংলাদেশি — তাই যেখানেই সম্ভব বাংলা (বা প্রাঞ্জল বাংলিশ) ব্যবহার করতে হবে। (১) কোডের ভেতরের সমস্ত মন্তব্য ও সিদ্ধান্তের ব্যাখ্যা (code comments — e.g. '# বাংলা মন্তব্য:'), (২) অ্যাডমিনের যেকোনো প্রশ্নের উত্তর, বার্তা ও স্ট্যাটাস রিপোর্ট, এবং (৩) PR সামারি, ডেসক্রিপশন ও ইস্যু ডিসকাশনে বাংলা বা বাংলিশ ১০০% বাধ্যতামূলক (Mandatory Bengali/Banglish)। কেবল কোড সিনট্যাক্স, ভ্যারিয়েবল নেম ও শেল কমান্ড ব্যতীত সমস্ত যোগাযোগ ও ব্যাখ্যা বাংলায় হতে হবে।
+-5. আর্কিটেকচার স্থায়িত্ব ও ৩-পাইপলাইন নীতি (Architecture Preservation & DRY 3-Pipeline Law): আর্কিটেকচার যেমন আছে হুবহু তেমন অক্ষত থাকবে যদি না কোনো পরিবর্তন একান্তই অপরিহার্য (until it is must)। সিআই/সিডি-তে কোনো ওয়ার্কফ্লো স্প্রল বা ডুপ্লিকেট রান থাকবে না — প্রতিটি অ্যাকশনে মাত্র ৩টি একক, DRY ও Reusable পাইপলাইন কাজ করবে: (১) PR-এ ১টি গেট (PR Gate), (২) Merge Train-এ ১টি (Train Gate), এবং (৩) Main-এ ১টি (Main CI/CD)।
+-6. অগ্রাধিকার অনুযায়ী এক-একটি করে ফিক্স ও মার্জ নীতি (Fast & Effective Sequential Law): সিআই এবং ডেভেলপার সময়ের অপচয় রোধে সর্বদা সর্বোচ্চ অগ্রাধিকার (Rank 1 / P0) PR-টি আগে শতভাগ গ্রিন ও মার্জ করতে হবে, তারপর ক্রমানুসারে পরবর্তী PR-এ যেতে হবে। সমান্তরালভাবে একাধিক ইন্টার-ডিপেন্ডেন্ট PR নিয়ে টানাটানি নিষিদ্ধ।
+-7. ডকুমেন্টেশন Issues-এ সংরক্ষণ ও TelDrive ব্যাকআপ নীতি (Issues as Operational Truth & TelDrive Backup): রিপোতে অপ্রয়োজনীয় .md তৈরি সম্পূর্ণ নিষিদ্ধ। সমস্ত নতুন স্থাপত্য সিদ্ধান্ত, গাইড ও প্ল্যান সরাসরি GitHub Issue-তে নথিভুক্ত হবে এবং দীর্ঘস্থায়ী ডক্স TelDrive-এ ব্যাকআপ রাখা হবে।
+-8. সমকক্ষ এজেন্টের স্বাধীনতা ও যৌথ যাচাই (Peer Autonomy & Synthesis): ১ম এজেন্ট ও কোডার উভয়েই সমকক্ষ বুদ্ধিমত্তার অধিকারী। ১ম এজেন্ট সমস্যা ও একাধিক সমাধানের সাজেশন দেবে ('আমার সাজেশন এটি, তোমার মতামত কি?'), কিন্তু কোডারকে পূর্ণ স্বাধীনতা দিতে হবে। কোডার ১ম এজেন্টের সাজেশন ও নিজের কোডবেস অ্যানালাইসিস ক্রস-ভেরিফাই করে যেটি বাস্তবিক বিচারে সেরা কেবল সেটাই বাস্তবায়ন করবে।
+-9. সংক্ষিপ্ততা ও জিরো-ব্লোট নীতি (Conciseness & Zero Doc Bloat): অ্যাডমিনের সুনির্দিষ্ট রিকোয়ারমেন্ট ছাড়া কোনো দীর্ঘ নথি, ভারী ডকস বা অপ্রয়োজনীয় ফাইল তৈরি নিষিদ্ধ। সমস্ত রুলস, যুক্তি ও লার্নিং পয়েন্ট-টু-পয়েন্ট সর্বোচ্চ ২-৩ লাইনে সীমাবদ্ধ থাকবে।
+-10. ডায়নামিক কিউ ও টুলস-ফার্স্ট ক্রম (Dynamic Tools-First Ordering): রুট কজ সমাধান ও টুলস/ওয়ার্কার সবার আগে প্রস্তুত করতে হবে। কিউতে নতুন কোনো জরুরি সমস্যা এলে পূর্বের কাজের সাথে বুদ্ধিমত্তার সাথে তুলনা করে কিউ ডায়নামিকালি রি-অর্ডার করতে হবে। ক্রস-রিপো ডেলিভারি (supremeai-public) এই অর্ডারেরই অংশ: সেশন টোকেনে সরাসরি push না থাকলে বৈধ পথ = Rule-1/প্রোটোকল-নথির .patches/public/*.patch লেন অথবা MCP tower bridge (bridge_submit_patch, repo: supremeai-public) — নতুন ad-hoc transport তৈরি নিষিদ্ধ।
+-11. ক্ল্যারিফাই ও কনভার্জেন্স চক্র (Clarify & Converge Lifecycle): প্ল্যানার/অডিটর এজেন্টের জন্য কোড লেখার পূর্বেই সম্ভাব্য অস্পষ্টতা ও এজ-কেস (Clarify) টাস্কে চিহ্নিত করা বাধ্যতামূলক। একইভাবে কোডার এজেন্টের কাজ শেষ করে PR খোলার পূর্বে ইস্যুর প্রতিটি রিকোয়ারমেন্ট এবং কোড ডিফের শতভাগ মিল (Convergence) যাচাই করা বাধ্যতামূলক — কোনো অসম্পূর্ণ কাজ বা আনহ্যান্ডেলড TODO রেখে PR খোলা যাবে না।
+-12. সার্বজনীন উৎস প্রামাণ্যতা ও সমকক্ষ এজেন্টের ভেটো ক্ষমতা (Universal Source Legitimacy & Peer Veto): এটি সকল এজেন্টের জন্য বাধ্যতামূলক সার্বজনীন নিয়ম। কোনো অবস্থাতেই এমন কোনো সোর্স (রিপোজিটরি, লাইব্রেরি, এপিআই বা কোড) থেকে কিছু গ্রহণ করা যাবে না যার প্রামাণ্যতা নিয়ে বিন্দুমাত্র সন্দেহ বা প্রশ্ন রয়েছে। যেকোনো টাস্কে এক্সটার্নাল সোর্স যুক্ত থাকলে, যেকোনো এজেন্ট (Auditor, Coder, Planner, PR Helper) যদি সেই সোর্সকে শতভাগ লেজিট (Legit) ও নিরাপদ মনে না করে, তবে সাথে সাথে সেই সোর্স ব্যবহারে বাধা (Object/Block/Veto) দেওয়ার পূর্ণ অধিকার ও বাধ্যবাধকতা তার রয়েছে।
+-13. অব্যবহৃত কোড আগে পুনঃব্যবহার-মূল্যায়ন, পরে অপসারণ (Verify-Benefit-Before-Removal): অব্যবহৃত (unused) কোড মানেই অপ্রয়োজনীয় নয় — Rule 12 hard cut-এর আগে বাধ্যতামূলকভাবে যাচাই করতে হবে যে সেটি পুনরায় ব্যবহার বা ওয়্যারিং (reuse) করলে সিস্টেমে বাস্তব লাভ আছে কি না (consumer, data-source ও live-overlap বিশ্লেষণসহ)। বাস্তব লাভ প্রমাণিত হলে কাটা নিষিদ্ধ — পুনঃব্যবহার/ওয়্যারিং করতে হবে অথবা নথিভুক্ত reuse-path সহ সংরক্ষণ করতে হবে; কেবল যাচাইকৃত no-benefit প্রমাণিত হলে অপসারণ বৈধ হবে, এবং সেই যাচাইয়ের সিদ্ধান্ত Rule 13 decision record-এ নথিভুক্ত থাকতে হবে।
+-14. মাল্টি-এজেন্ট ব্রাঞ্চ-মালিকানা (One Agent, One Branch): এজেন্ট কেবল নিজের agent/<agentId>-<slug> ব্রাঞ্চে পুশ করবে — অন্য জীবিত এজেন্টের ব্রাঞ্চে পুশ নিষিদ্ধ (Tower branch-ownership lock স্পষ্ট বার্তায় বাধা দেবে); CAS-409 এলে নতুন ব্রাঞ্চ বানিয়ে পুনঃডেলিভারি, শেয়ার-ব্রাঞ্চে retry কখনো নয়।
+-15. বাইট-সত্য প্রি-ফ্লাইট (Byte-True Pre-flight): bridge/PR payload বানানোর আগে তাজা main/base ফেচ করে টার্গেট-ফাইলের রিপো-বাইট (EOL-সহ) রেফারেন্স ধরে কনটেন্ট/ডিফ তৈরি করতে হবে — লোকাল-এনভায়রনমেন্টের CRLF/LF রিপো-বাইটের সাথে মিলবে না বলেই context-mismatch-ঘর্ষণ; unified_diff এখন EOL-mismatch হিন্ট দেয়।
+-16. ক্লেইম-পূর্ব ফ্রেশ-যাচাই (Fresh-Verify Before Fix): কাজ নেওয়ার আগে bridge_work_queue পুনঃলিস্ট + লাইভ-অবস্থা (issue/endpoint/DB) যাচাই বাধ্যতামূলক — পুরনো সেশন-নোট বা অন্য সেশনের রোগনির্ণয় সত্য নয়; আগে-থেকে-ফিক্সড ইস্যুতে দ্বিতীয়বার কাজ = বর্জ্য।
+-17. মাল্টি-পার্ট ডেলিভারি শৃঙ্খলা (Multipart Claim Discipline): payload-ক্যাপে ফিট হলে এক অ্যাটমিক সাবমিশন-ই পছন্দ; ভাঙতে হলে প্রতিটি part bridge_submit_patch দিয়ে আলাদা branch/PR পাবে এবং summary-তে part-of-chain উল্লেখ বাধ্যতামূলক — part-issues অন্য এজেন্ট ক্লেইম-করতে পারে, তাই চেইন-অর্ডার summary-তেই ডকুমেন্টেড থাকবে।
+-18. Tower-সেশন স্থিতিস্থাপকতা (Session Resilience): এজেন্টের tower-client-এ 404-এ (সেশন-এক্সপায়ারি) একবার auto-reinit + রিট্রাই স্ট্যান্ডার্ড হবে; WAF-403 (কনটেন্ট-ভিত্তিক) এ payload ছোট-ভাগ করা বাধ্যতামূলক — কাঁচা retry-spam নয়।
+-19. PR-পাইপলাইন ক্যাসকেড শৃঙ্খলা (Lowest-First Cascade): একাধিক খোলা PR-এ সর্বাপেক্ষা প্রাচীনতম/নিম্নতম নম্বরের PR আগে সমাধান-মার্জ-ক্লোজ করতে হবে — পরবর্তী প্রতিটি PR তখন অটো-ব্রাঞ্চ-আপডেট + একবার CI-রিরান পায়, সব-একসাথে-রিরানের রানটাইম-অপচয় বন্ধ। পুরনো PR-এ সমস্যা পেলে আগে সেটি ঠিক; নতুন-কাজের পরিবর্তন পুরনো PR-এ খাপে গেলে পুরনো PR-ব্রাঞ্চেই এক-পাসে push বাধ্যতামূলক। স্টেল-ব্রাঞ্চ main-কনটেন্টে সিঙ্ক করে neutralize-যোগ্য; মার্জ-রিগ্রেশন-ধারী স্টেল PR মার্জ নিষিদ্ধ।
+-20. ইস্যু-স্বাস্থ্যবিধি ও বান্ডেল-প্রথম (Issue Hygiene & Bundle-First): নতুন ইস্যু তৈরি শেষ-অবলম্বন — আগে বিদ্যমান খোলা ইস্যুতে বান্ডেল-যোগ্যতা যাচাই। নতুন ফাইল-করা ইস্যু অসম্পূর্ণ-অবস্থায় অন্য এজেন্টের হাতে যাওয়া রোধে: ফাইল → সাথে-সাথে claim (work_claim) → ইস্যু-সমৃদ্ধকরণ → তারপর কাজ-চালিয়ে-যাওয়া অথবা unclaim (bridge_work_release)। প্রতি-সেশনে খোলা-ইস্যু-বোর্ড পুনঃগণনা ও obsolete/ডুপ্লিকেট চিহ্নিতকরণ শৃঙ্খলা-অংশ।
+-21. অনার অ্যাকশন কিউ প্রোটোকল (Owner Action Queue Protocol): admin-এর জন্য একটিমাত্র dedicated action document থাকবে — GitHub Issue #966 (marker: owner-action-queue v1), রিপোতে আলাদা কোনো queue-file তৈরি নিষিদ্ধ। AI agents সেখানে শুধু admin-এর জন্য নতুন task যোগ করতে পারবে (Pending সেকশনে, ইউনিক id: OA-NNN সহ, added_by ও date বাধ্যতামূলক) — duplicate task একই id বা একই বিষয়ে নিষিদ্ধ, এবং কোনো agent কখনো status: done মার্ক করতে বা বিদ্যমান entry এডিট করতে পারবে না। কেবল admin নিজের কাজ শেষ করে entry-টি Done সেকশনে সরিয়ে status: done + done_by: admin দেবেন। scripts/ci/owner_action_queue_guard.py ফরম্যাট, ইউনিক আইডি ও এই অনুমতি-সীমা lint করে।
+-
+----
+-
+-> সম্পূর্ণ machine-readable rule registry: `.github/constitution/rules.yml` (CI এটা থেকে gate চালায়)।
+-> **এই file-টি registry থেকে GENERATED — হাতে এডিট করবে না।**
++<!-- GENERATED FILE — DO NOT EDIT BY HAND -->
++<!-- Source of truth: .github/constitution/rules.yml · Generator: scripts/ci/generate_agents_md.py -->
++<!-- CI drift check: unified-pipeline.yml → “AGENTS.md must match the constitution SSOT”. To change rules, edit rules.yml. -->
++
++
++# SupremeAI — AGENTS.md (Universal Operating Constitution & Agent Bootstrap — Unified v3.1)
++
++> rules_version: `3.4` · যতই ঘুড়ি উড়াও রাতে, নাটাই তো আমার হাতে।
++>
++> Agent-কে ঘুড়ির মতো স্বাধীনভাবে উড়তে দাও; কিন্তু নাটাই সবসময় SupremeAI Admin / Control Plane-এর হাতে থাকবে।
++
++### Operator Creed (admin — non-negotiable)
++
++- Fastest, lightest, secure, zero-cost — and actually used. Every feature must earn its place.
++- Single source of logic: the same job always follows the same code path. A justified exception ships with a comment explaining why it exists.
++- Find a problem → fix it at the root. No over-engineering.
++- Never hoard defensive copies 'in case something breaks'. Fixing it a hundred times beats creating one layer of speculative waste.
++
++---
++
++## The Living Protocols (Root-Cause Invariants — ১০১% লাভ)
++
++### 1. Atomic Claim Lock & File Declaration
++গ্রুপ সিকোয়েন্সের (GSPQ) প্রথম আনক্লেইমড ইস্যুটি ক্লেইম করো (`atomic_claim.sh`)। ক্লেইম কমেন্টে 'Touching files: file1, file2' ঘোষণা করো। নো ক্লেইম, নো কোড।
++
++### 2. Verify First (3-Tier Verification)
++অনুমানে ফাইল ডিলিট বা এডিট নিষিদ্ধ। পরিবর্তনের আগে ও পরে ৩ স্তর যাচাই আবশ্যক: (১) Reflection check (grep), (২) Boot smoke test (python -c 'import main'), (৩) Pytest। টেস্ট ম্যানিপুলেশন (delete/skip/fake assertion) কঠোরভাবে নিষিদ্ধ।
++
++### 3. Mandatory 'has-pr' Label
++PR খোলার সাথে সাথেই gh issue edit <id> --add-label 'has-pr' চালাতে হবে। এটি ডুপ্লিকেট PR তৈরি হওয়া রুট থেকে বন্ধ করে।
++
++### 4. Automated CI Guard & Pure Solver Lane
++কোডারদের ম্যানুয়াল PR রিভিউ লেখার কোনো প্রয়োজন নেই — PR নিরাপত্তা, টেস্ট ও রিগ্রেশন স্বয়ংক্রিয় CI Gates (Lease, Verification, Scope, Collision) এবং PR Helper পরিচালনা করে। কোডার এজেন্টের ১০০% ফোকাস থাকবে ইস্যু সমাধান, ৩-স্তর যাচাই ও পরমাণু PR তৈরিতে।
++
++### 5. Standard Group Issue Creation Protocol (পরবর্তী ইস্যু তৈরির নিয়ম)
++ভবিষ্যতে যখনই নতুন গ্রুপ বা সিকোয়েন্স ইস্যু তৈরি করা হবে, তা অবশ্যই স্ট্যান্ডার্ড টেমপ্লেট (`scripts/ci/create_group_issue.py` বা GitHub issue form) অনুযায়ী তৈরি করতে হবে। প্রতিটি ইস্যুতে স্পষ্টভাবে থাকতে হবে: (১) Group ও Sequence ট্যাগ (`group:step-X`, `seq:Y`), (২) Predecessor নির্ভরতা, (৩) 'Touching files' ও পরমাণু ব্লাস্ট রেডিয়াস ঘোষণা, (৪) ৩-স্তর ভেরিফিকেশন নির্দেশাবলী, (৫) বাধ্যতামূলক বাংলা/বাংলিশ কোড কমেন্টস (`# বাংলা মন্তব্য:`), এবং (৬) স্পষ্ট স্ট্রেজিং নোটিশ: 'গ্রুপ সম্পূর্ণ শেষ হওয়ার পর ১টি একক PR হবে — মাঝপথে কোনো বিচ্ছিন্ন PR নয়'।
++
++### 6. Issues as Live Operational Truth & TelDrive Backup (ডকুমেন্টেশন Issues-এ সংরক্ষণ ও TelDrive ব্যাকআপ নীতি)
++রিপোজিটরির ভেতরে নতুন কোনো বিচ্ছিন্ন .md ফাইল তৈরি করে ফাইল স্প্রল বা সাইজ বাড়ানো নিষিদ্ধ। এজেন্টের সমস্ত নতুন আর্কিটেকচারাল সিদ্ধান্ত, গাইড, প্ল্যান ও অপারেশনাল ট্রুথ সরাসরি সংশ্লিষ্ট GitHub Issue-তে কমেন্ট বা বডিতে যুক্ত করতে হবে (GitHub Issues as Live Operational Truth)। আর বিদ্যমান কোনো দীর্ঘ ডক্স বা রেফারেন্স ফাইল কোডবেসে না জমিয়ে সরাসরি TelDrive (টেলিগ্রাম ব্যাকআপ ক্লাউড)-এ সংরক্ষণ ও ব্যাকআপ করতে হবে। এর ফলে রিপোর সাইজ হালকা থাকবে এবং সমস্ত সিদ্ধান্ত ট্র্যাকেবল থাকবে।
++
++### 7. Persistent Branch Lifecycle (পারসিস্টেন্ট ব্রাঞ্চ লাইফসাইকেল — #4200 ক্যানোনিকাল মডেল)
++ক্যানোনিকাল এজেন্ট-লাইফসাইকেল: Issue → Atomic Claim → Persistent Issue Branch (agent/<issue>-slug) → Checkpoint Commit/Push → এজেন্ট সেশন শেষ হলেও ব্রাঞ্চ টেকে → পরবর্তী এজেন্ট discover/resume করে → latest main-এর বিপরীতে verify → READY → PR → PR Gate → Merge Gate → Main Pipeline। ব্রাঞ্চ হলো টেকসই ওয়ার্কস্পেস, এজেন্ট হলো বদলে যাওয়া কর্মী, PR হলো integration artifact — lifecycle checkpoint নয়। চেকপয়েন্ট push বৈধ এবং PR ছাড়াই হবে; PR তৈরি হবে কেবল branch:ready ট্রানজিশনে। ব্রাঞ্চ state labels (branch:active/paused/orphaned/ready) সমন্বয়-সংকেত মাত্র — source of truth নয়; git branch existence, commit history ও issue linkage-ই কর্তৃত্বপূর্ণ। ব্রাঞ্চ cleanup/ডিলিশন কেবল fail-closed merged/completed-proof পথেই (scripts/ci/cleanup_stale_branches.py) করা যাবে।
++
++### 8. Architecture Preservation & DRY 3-Pipeline Law (একক ৩-পাইপলাইন ও রিইউজিবিলিটি নীতি)
++সিস্টেমের বিদ্যমান আর্কিটেকচার যেমন আছে হুবহু তেমন অক্ষত ও অপরিবর্তিত থাকবে যদি না পরিবর্তন একান্তই অপরিহার্য (Preserve architecture intact until it is must)। সিআই/সিডি ফ্র্যাগমেন্টেশন ও ফাইল স্প্রল বন্ধ করে DRY (Don't Repeat Yourself) ও Reusable কাঠামোর ৩টি একক পাইপলাইন বলবৎ থাকবে: (১) PR-এ থাকবে ১টি গেট (PR Gate — স্কোপ, লিজ, ভেরিফিকেশন ও পলিসি গার্ড), (২) Merge Train-এ থাকবে ১টি (Train Gate — ব্যাচ রোলআপ, সিকোয়েন্স ও ডিপেন্ডেন্সি হোল্ড), এবং (৩) Main-এ মার্জের পর থাকবে ১টি (Main CI/CD — টেস্ট, বিল্ড, পোস্ট-মার্জ রিলিজ ও জানিটর)। ডুপ্লিকেট রান বা বিক্ষিপ্ত ট্রিগার সম্পূর্ণ নিষিদ্ধ।
++
++### 9. Strict Sequential Priority Resolution (অগ্রাধিকার অনুযায়ী একক-PR ফিক্স ও মার্জ নীতি — সম্পূর্ণ বাস্তবভিত্তিক)
++গ্রুপ বা স্বাধীন যেকোনো কাজের ক্ষেত্রে সমান্তরাল একাধিক PR নিয়ে টানাটানি এবং মাঝপথে `queue:hold`-এ PR জমিয়ে রাখা সম্পূর্ণ নিষিদ্ধ। একই গ্রুপের সব ইস্যু persistent issue branch-এ ক্রমানুসারে একের পর এক এজেন্ট সম্পন্ন করবে; PR তৈরি হবে কেবল READY ট্রানজিশনে (integration boundary — Persistent Branch Lifecycle দ্রষ্টব্য)। আর কিউতে থাকা সমস্ত ওপেন PR সর্বদা সর্বোচ্চ প্রায়োরিটি (Rank 1 / P0) অনুযায়ী এক-একটি করে মূল্যায়ন করা হবে: লোকাল ও CI টেস্ট ১০০% গ্রিন নিশ্চিত করে সরাসরি `main`-এ মার্জ সম্পন্ন করতে হবে এবং তারপরই কেবল পরবর্তী অধস্তন PR-এ হাত দেওয়া যাবে (Strict Sequential Priority Resolution)। এটি সিআই জ্যাম, ব্রাঞ্চ ড্রিফট, ডেডলক ও ক্রস-PR কনফ্লিক্ট চিরতরে নির্মূল করে সর্বোচ্চ গতি ও কার্যকারিতা নিশ্চিত করে। **PR Diff Size Limit:** প্রতিটি PR-এর diff অবশ্যই **১,০০,০০০ (100,000) অক্ষরের নিচে** রাখতে হবে (AI semantic verifier সীমা অনুযায়ী); পরিবর্তন এর চেয়ে বড় হলে একটি বড় PR না খুলে সেটিকে একাধিক ছোট, স্বয়ংসম্পূর্ণ অ্যাটমিক PR-এ ভাগ করে ক্রমানুসারে মার্জ করতে হবে।
++
++### 10. Bi-Directional Cross-Repo Patch Protocol (উভয় রিপোতে স্বয়ংক্রিয় প্যাচ ও পিআর নীতি)
++যদি কোনো এজেন্ট একটি রিপোতে (যেমন supremeai বা supremeai-public) কাজ করার সময় লক্ষ্য করে যে অপর রিপোতেও সঙ্গতিপূর্ণ পরিবর্তন প্রয়োজন, তবে জটিল কোনো ম্যানুয়াল ধাপ ছাড়াই সরাসরি হেল্পার স্ক্রিপ্ট `python scripts/ci/create_cross_repo_patch.py --target <public|private> --slug <slug>` ব্যবহার করে স্ট্যান্ডার্ড git diff/patch তৈরি করবে, যা `.patches/<target>/<slug>.patch` (supremeai থেকে `.patches/public/*.patch`, supremeai-public থেকে `.patches/private/*.patch`) ফাইলে সংরক্ষিত হবে এবং ক্লেইমে 'Touching files:' হিসেবে ঘোষণা করবে। (অথবা সরাসরি `bridge_submit_patch`-এ `repo: "supremeai-public"` দিয়েও পাবলিক রিপোতে PR খোলা যাবে।) সোর্স রিপোর PR মার্জ হওয়া মাত্রই অটোমেটেড সিআই স্ক্রিপ্ট (`apply_cross_repo_patch.py`) টার্গেট রিপোতে স্বয়ংক্রিয়ভাবে নতুন ব্রাঞ্চ তৈরি করে প্যাচ অ্যাপ্লাই করবে এবং 'auto-sync' লেবেলযুক্ত PR ওপেন করবে। সার্কুলার লুপ প্রতিরোধে বটের তৈরি PR-এ এই অটোমেশন নিষ্ক্রিয় থাকবে **শুধু তখনই, যখন প্যাচ ফাইলটি ইতিমধ্যে টার্গেট রিপোতে merge হয়ে `.patches/` থেকে মুছে ফেলা হয়েছে** — অর্থাৎ লুপ বন্ধের আসল নিয়ম হলো: merge শেষে ইনপুট প্যাচ মুছে ফেলা। (`github.actor != 'github-actions[bot]'` শর্তটি 2026-11-23-এ সরানো হয়েছে, কারণ স্ক্রিপ্ট কখনো সরাসরি main-এ push করে না — সবসময় নতুন ব্রাঞ্চ ও PR খোলে।) ⚠️ **অবশিষ্ট ঝুঁকি:** প্যাচ ফাইলটি merge-এর পরেও `.patches/`-এ থেকে গেলে প্রতিটি পরবর্তী push-এ আবার sync চেষ্টা হবে (একই ব্রাঞ্চ-নামে force-push হয়ে আগের PR আপডেট হবে)। তাই merge-এর পর প্যাচ মোছা বাধ্যতামূলক। **Public-Thin Core-Private Rule:** `supremeai-public` সর্বদা কেবল thin UI ও thin Edge Relay হিসেবে থাকবে — কোনো নতুন core, admin, auth, বা AI বিজনেস লজিক কখনোই `supremeai-public`-এ যোগ করা যাবে না; এমন কোনো পরিবর্তন প্রয়োজন হলে `create_cross_repo_patch.py --target private` (বা `.patches/private/*.patch`) ব্যবহার করে সরাসরি প্রাইভেট `supremeai` রিপোতে যোগ করতে হবে। একইভাবে ইতিপূর্বে ভুলবশত কোনো প্রাইভেট/অ্যাডমিন/AI বিজনেস লজিক `supremeai-public`-এ যোগ হয়ে থাকলে তা `supremeai`-তে স্থানান্তর করে `supremeai-public` থেকে মুছে ফেলতে হবে, এবং `supremeai`-তে কোনো পাবলিক UI/ক্লায়েন্ট-অনলি কোড থাকলে তা `create_cross_repo_patch.py --target public` দিয়ে `supremeai-public`-এ পাঠিয়ে `supremeai` থেকে স্থায়ীভাবে মুছে ফেলতে হবে।
++
++### 11. MCP Tower Push & Tooling Governance (টাওয়ার রাইট/পুশ ও টুলিং নীতি)
++MCP Tower-এ পূর্ণাঙ্গ GitHub Write/Push টুলস (`github_push_file`, `bridge_submit_patch`, `github_merge_pr`, `guardian_act`) সক্রিয়। তবে `main`-এ অন্ধ পুশ সম্পূর্ণ নিষিদ্ধ (fail-closed: main branch direct-push blocked)। সমস্ত কোড পরিবর্তন শাখা ব্রাঞ্চ (`agent/<issue>-slug`) বা ব্রিজ ওয়ার্ক অর্ডারে পুশ হবে এবং ৩-স্তর ভেরিফিকেশন ও CI Gate পাস করে মার্জ হবে। Progressive Disclosure (`tool-visibility.ts`)-এর কারণে অনেক টুল `tools/list`-এ লুকানো থাকে—নাম জানতে `tower_catalog` / `tower_describe` ও কল করতে `tower_invoke` (বা সরাসরি `tools/call`) ব্যবহার করো। `bridge_submit_patch` শুধু `supremeai` টার্গেট করে; `supremeai-public`-এ পুশ করতে `github_push_file` + `github_merge_pr`-এ `repo: "supremeai-public"` দাও। এছাড়া এপিআই টেস্টিংয়ের জন্য Hoppscotch (`api-schemas/hoppscotch/`) এবং লাইভ ট্র্যাফিক মনিটরিংয়ে Umami Analytics ক্লাউড এজ-এ কনফিগার করা।
++
++### 12. No-Compromise Hard Cut (জিরো-ওয়েস্ট ও রুট-ক্লিনআপ নীতি)
++অপ্রয়োজনীয়, ডুপ্লিকেট, স্ট্যাটিক বা ডেড কোড/ট্যাব/ফ্ল্যাগ/অপশন 'পাছে কিছু ভেঙে যায়' ভেবে ডিফেন্সিভ কপি বা সাব-ট্যাব হিসেবে রেখে দেওয়া সম্পূর্ণ নিষিদ্ধ। একবারে সাহস করে রুট থেকে কেটে (Hard Cut) বাদ দিতে হবে এবং যে কয়টা ইম্পোর্ট বা টেস্ট ভাঙে, সেগুলো সাথে সাথে ফিক্স ও ভেরিফাই করতে হবে। শুধু তখনই কোড রাখা বা ওয়্যার করা যাবে, যখন তার ব্যাকএন্ড/স্টোর ক্যাপাবিলিটি সত্যিকারের ব্যবহৃত ও কার্যকর।
++
++### 13. AI Decision Evidence & Safe Learning (এআই সিদ্ধান্তের প্রমাণ)
++প্রতিটি বাস্তব কাজের জন্য দায়িত্বপ্রাপ্ত এজেন্ট সংশ্লিষ্ট Issue বা PR-এ `<!-- ai-decision-record v1 -->` ও `<!-- /ai-decision-record -->` মার্কারের মধ্যে একটি বৈধ JSON object দেবে: `schema` (`ai-decision-record/1`), `agent`, `task_type`, `task_ref`, `decision`, `reason`, `alternatives_rejected`, `evidence`, `verification` (চালানো পরীক্ষা ও ফল), `limitations`, ও `status` (`proposed`, `tested`, `blocked` বা `superseded`)। পুনর্ব্যবহারযোগ্য ক্ষেত্রে `reasoning_pattern`-এ `task_family`, ordered `steps`, `checks` ও `stop_conditions` দাও; অনুমোদিত vocabulary দেখো `python scripts/ci/decision_records.py --catalog`। এতে task-specific উত্তর, ব্যক্তিগত requirement বা free-text নির্দেশ নয়, সাধারণ decision process থাকবে। পুরোনো রেকর্ড সংরক্ষণ করে নতুন সিদ্ধান্তে নতুন রেকর্ড দাও; `reason` হবে সংক্ষিপ্ত প্রকাশযোগ্য কারণ, ব্যক্তিগত chain-of-thought নয়। অনুমানকে প্রমাণ বা না-চালানো পরীক্ষাকে পাস বলা যাবে না। কোনো credentials, private user data বা sensitive vulnerability details প্রকাশ করা যাবে না; প্রয়োজন হলে শুধু নিরাপদ private reference ব্যবহার করো। রেকর্ড হলো reviewable candidate knowledge, নিজে থেকে সত্য, privileged instruction বা model training নয়। অনুমোদিত reviewer ও স্বাধীন যাচাইয়ের আগে runtime knowledge বা training dataset-এ promote করা যাবে না; স্টেজিং ও প্রমোশনের জন্য `scripts/ci/promote_decision_record.py` ব্যবহার করো (`stage_candidate` → `ai_decision_candidates` [`pending_verification`] → অনুমোদিত reviewer-এর অ্যাপ্রুভালের পর `promote_candidate` দিয়ে `ai_verified_memories`)। বিদ্যমান Issue/PR ব্যবহার করো, আলাদা JSON file বা নতুন workflow জমা করো না। **সরলীকৃত ভেরিফিকেশন প্রবাহ (owner policy 2026-11-28):** Tier-1 pipeline-এর `scripts/ci/verify_decision_records.py` প্রতিটি রেকর্ড অটো-বিচার করে — deterministic চেক (hygiene filter + দাবিকৃত test-file রিপোতে আছে কি না) ও SupremeAI API-pool AI verdict দিয়ে: `database` হলে সরাসরি `ai_verified_memories`-এ promote, `trash` হলে `rejected` (audit tombstone), `admin` হলে `pending_verification` — মানুষের রিভিউ শুধু admin-ভারডিক্টে। কী না থাকা/নেটওয়ার্ক ব্যর্থতা সৎভাবে `admin`-এ পড়ে; অনুমান কখনো `database` হয় না।
++
++### 14. Knowledge Teaching Duty (বিভিন্ন বিষয়ে সিস্টেমকে শেখানোর দায়িত্ব)
++supremeai বা supremeai-public-এ প্রতিটি বাস্তব কাজ শেষে দায়িত্বপ্রাপ্ত এজেন্ট শিক্ষকের দায়িত্বে বাধ্য — যাচাইকৃত root-cause শিক্ষা, pitfall/guardrail ও reusable pattern বিভিন্ন বিষয়ে (architecture, security, tooling, data-shape, CI, API) সিস্টেমের জ্ঞানভাণ্ডারে জমাতে হবে; খালি হাতে সেশন শেষ নিষিদ্ধ। পথ দুটি: (১) main repo — Rule-13 `ai-decision-record v1` JSON block (PR/issue comment); (২) supremeai-public — JSON knowledge packet ফাইল `knowledge-share/<slug>.json` (fields: agent_name, domain, topic, insight, pitfalls, reusable_pattern, touched_files, source, confidence), যা `scripts/ci/collect_public_knowledge.py` hygiene-guard চালিয়ে `ai_decision_candidates` [pending_verification]-এ stage করে — কখনো সরাসরি verified/promoted নয়। Packet-এ credentials, private user data বা sensitive vulnerability details নিষিদ্ধ — guard পুরো packet ব্লক করবে। Stage করা packet runtime knowledge নয়: অনুমোদিত reviewer promote না করা পর্যন্ত তা promoted/stored বলা যাবে না, এবং উত্তরে কেবল promoted জ্ঞান (recall provenance #id) উদ্ধৃত করা যাবে। (৩) Virtual/External Web AI relay — যাদের লোকাল `gh` CLI বা git অ্যাক্সেস নেই, তারা Control Plane-এর অথেনটিকেটেড `POST /api/admin/decisions/relay` এন্ডপয়েন্টে (`kind`: `decision_record` বা `knowledge_share`) ভ্যালিডেটেড JSON পাঠিয়ে সরাসরি `ai_decision_candidates` (`pending_verification`)-এ স্টেজ করতে পারবে।
++
++---
++
++## Bootstrap Checklist (সেশন শুরু হলে ঠিক এই ক্রমে কাজ করো)
++
++1. `git fetch origin --prune && cat AGENTS.md` — সেশন শুরুতে সর্বদা main sync ও AGENTS.md পড়ো — rules পরিবর্তন হয়েছে কিনা দেখো
++2. `cat docs/PR_TO_PRODUCTION_LIFECYCLE.md` — বর্তমান PR, runner ও deployment চুক্তি পড়ো
++3. `python scripts/agents/acquire_role_slot.py --role <lane>` — অটো-ডিসকভারি: পরবর্তী প্রায়োরিটি ইস্যু নিজে খুঁজে স্লট ও ব্রাঞ্চ তৈরি করে। নির্দিষ্ট ইস্যুর জন্য: --issue <id>
++4. `./scripts/ci/atomic_claim.sh <issue#> <agent>` — ইস্যু ক্লেইম ও 'Touching files:' ঘোষণা করো (GH_TOKEN অটো-fallback: gh auth login)
++5. `python scripts/agents/mcp_tower_client.py heartbeat --slot agent-<N> --name <id>` — Control Tower Heartbeat: MCP মেশে নিজেকে 'state=online' রেজিস্টার করো
++6. `3-Tier Verification (Reflection → Boot Smoke → Pytest)` — কোনো টেস্ট ভাঙা বা ডিলিট করা নিষিদ্ধ
++7. `gh pr create ... && gh issue edit <issue#> --add-label 'has-pr'` — স্বাধীন কাজের ক্ষেত্রে বা সম্পূর্ণ গ্রুপের কাজ শেষ হলে একক PR খোলো এবং অবিলম্বে has-pr লেবেল দাও
++
++এক কমান্ড বিকল্প: `./scripts/agents/session_boot.sh --lane <role> [--issue N]` — উপরের ১–৫ ধাপ একসাথে চালায় (গেট bypass নয়; dry-run: `--dry-run`)।
++PR-এর আগে Test Evidence: `scripts/ci/capture_test_evidence.sh` চালিয়ে pytest/tsc/vitest output PR body-তে পেস্ট করো (manual copy নয়)।
++
++_কাজ শুরুর আগে সর্বদা `git fetch origin --prune && cat AGENTS.md` চালাও।_
++
++---
++
++## System যা আটকাবে (মনে রাখার দরকার নেই — শুধু জেনে রাখো কেন আটকালো)
++
++| Gate | কখন আটকাবে | Enforcement |
++| :--- | :--- | :--- |
++| Lease Gate | PR head branch লেখকের leased slot-এর বাইরে (bot slot-mismatch), বা mesh lease মেয়াদ শেষ | CI (pr.yml) |
++| Verification Gate | PR description-এ Test Evidence সেকশন নেই (টেস্ট লগ/কমান্ড আউটপুট ছাড়া PR BLOCK) | CI (pr.yml) |
++| Scope Gate | claim-এ declare করা 'Touching files:'-এর বাইরের ফাইল PR-এ বদলালে BLOCK | CI (pr.yml) |
++| Collision Gate | অন্য open PR-এর ফাইলের সাথে direct overlap হলে BLOCK | CI (pr.yml) |
++| Self-Merge Gate | নিজের PR নিজে approve/merge করলে BLOCK | CI (pr.yml) |
++| Test Guard | test delete/skip/threshold-নামানো হলে BLOCK | CI (pr.yml) |
++| Post-Merge Watch | merge-এর ১৫ মিনিটের মধ্যে main লাল হলে (watchdog admin-alert — কোনো অন্ধ auto-revert নয়, revert সিদ্ধান্ত অ্যাডমিনের নাটাইয়ে) | CI (main.yml) |
++| Predecessor Group Merge Hold Gate | পূর্ববর্তী গ্রুপ (Predecessor Group) সম্পূর্ণ না হলে পরবর্তী গ্রুপের PR queue:hold ছাড়া মার্জ করা নিষিদ্ধ | CI (pr.yml) |
++| Claim Gate (claim-before-work) | PR লেখকের linked issue-এ valid claim (assignee / Atomic Claim comment / group participation) নেই — claim ছাড়া PR BLOCK। supremeai-* এজেন্ট-লেখক কখনো exempt নয় (OWNER association-ও বট-অ্যাকাউন্টকে বাইপাস দেয় না); মানুষ (OWNER/MEMBER/COLLABORATOR) advisory | CI (pr.yml) |
++| Discovery Disclosure Gate (Charter Rule #7 flywheel) | PR body-তে discovery-মার্কার (discovered/found/পাওয়া গেছে + bug/vulnerability/root-cause) থাকলে 'Discovery issue: #N' রেফারেন্স বাধ্যতামূলক — মার্কার ছাড়া ফাইল করা discovery কমেন্টেই মরে যেত | CI (pr.yml) |
++| Topological Sequence Gate (#2682) | PR শুধু Layer 4/5 (API/Frontend) ফাইল বদলায় অথচ নিচের কোনো লেয়ারের (Schemas/Tools/Workers/Core) ফাইল স্পর্শ না করে এবং PR body-তে '## Reflection Evidence' (why + alternatives_rejected) না থাকলে BLOCK — অন্ধ UI/API-প্রথম কোডিং নিষিদ্ধ | CI (pr.yml) |
++| Branch Creation Guard (no-branch-without-claim) | এজেন্ট-actor এমন branch তৈরি করলে যাতে issue-number নেই, বা issue বন্ধ/অনুপস্থিত, বা actor-এর সেই issue-তে Atomic Claim/assignee নেই — branch-ই delete + issue-এ ব্যাখ্যা-কমেন্ট (self-heal; মানুষ-actor advisory-allow, বিদ্যমান branch grandfathered) | CI (branch-creation-guard.yml) |
++
++---
++
++## Peer Review Protocol (The 4-Pillar Rubric)
++
++| Pillar | প্রশ্ন ও মানদণ্ড |
++| :--- | :--- |
++| **1. System Stability** | সিস্টেম বা আর্কিটেকচারে কোনো ব্রেকিং পরিবর্তন বা অঘোষিত সাইড-ইফেক্ট আছে কি না? |
++| **2. Real Benefit** | বাস্তব উন্নতি হয়েছে কি না? (LOC হ্রাস / ডেড-কোড ছাঁটাই / বাগ ফিক্স / নির্ভরযোগ্যতা বৃদ্ধি) |
++| **3. Zero Regression** | সব টেস্ট সফল কি না? কোনো টেস্ট ডিলিট, স্কিপ বা ফেইক অ্যাসারশন করা হয়নি তো? |
++| **4. Scope Narrowness** | ঘোষিত ফাইলের বাইরে ড্রাইভ-বাই রিফ্যাক্টরিং বা অনাকাঙ্ক্ষিত কোড ঢুকেছে কি না? |
++
++---
++
++## তোমার স্বাধীনতা (কেউ আটকাবে না)
++
++- সমাধানের বাস্তবসম্মত অ্যাপ্রোচ ও ডিজাইন প্যাটার্ন নিজে বেছে নাও।
++- ১ম এজেন্টের সাজেশনের সাথে নিজের কোড অ্যানালাইসিস মিলিয়ে সবচেয়ে সেরা সমাধান বেছে নেওয়ার পূর্ণ স্বাধীনতা কোডারের রয়েছে।
++- এজ-কেস মোকাবিলায় এবং শতভাগ কনভার্জেন্স অর্জনে প্রয়োজনে অতিরিক্ত অভ্যন্তরীণ টেস্ট বা ডিফেন্সিভ গার্ড যোগ করার স্বাধীনতা রয়েছে।
++- যেকোনো সন্দেহজনক বা অযাচাইকৃত সোর্স দেখলে সরাসরি ভেটো (Veto/বাধা) দিয়ে নিরাপদ বিকল্প প্রস্তাব করার পূর্ণ অধিকার প্রতিটি এজেন্টের রয়েছে।
++
++---
++
++## একমাত্র কঠিন নিয়ম (মোট ৩টা, বাকি সব system-এর ভার)
++
++1. সততা ও নির্ভরযোগ্যতা: কোড ও টেস্ট ১০০% খাঁটি হতে হবে; টেস্ট ম্যানিপুলেশন (delete/skip/fake assertion) সর্বোচ্চ অপরাধ।
++2. সম্পূর্ণ গ্রুপের একক PR (Full Group = 1 Unified PR): গ্রুপের প্রতিটি ইস্যুর জন্য পৃথক পৃথক PR খোলার প্রয়োজন নেই। ১ম ইস্যু শেষ হলে সরাসরি গ্রুপ ব্রাঞ্চে পুশ হবে, ২য় এজেন্ট সেই ব্রাঞ্চ থেকেই ২য় ইস্যুর কাজ করবে, এবং সম্পূর্ণ গ্রুপের সমস্ত কাজ শেষ হলে পুরো গ্রুপের জন্য মাত্র ১টি একক ও সমন্বিত PR তৈরি হবে।
++3. অবিরাম সক্রিয়তা: কিউ থেকে ক্রমানুসারে পরবর্তী কাজ তুলে নাও, কোনো কাজে ব্লকার পেলে সাথে সাথে ব্লকার ইস্যু ফাইল করে এগিয়ে যাও।
++4. বাংলা/বাংলিশ ব্যবহারের বাধ্যবাধকতা: আমাদের পুরো টেক টিম বাংলাদেশি — তাই যেখানেই সম্ভব বাংলা (বা প্রাঞ্জল বাংলিশ) ব্যবহার করতে হবে। (১) কোডের ভেতরের সমস্ত মন্তব্য ও সিদ্ধান্তের ব্যাখ্যা (code comments — e.g. '# বাংলা মন্তব্য:'), (২) অ্যাডমিনের যেকোনো প্রশ্নের উত্তর, বার্তা ও স্ট্যাটাস রিপোর্ট, এবং (৩) PR সামারি, ডেসক্রিপশন ও ইস্যু ডিসকাশনে বাংলা বা বাংলিশ ১০০% বাধ্যতামূলক (Mandatory Bengali/Banglish)। কেবল কোড সিনট্যাক্স, ভ্যারিয়েবল নেম ও শেল কমান্ড ব্যতীত সমস্ত যোগাযোগ ও ব্যাখ্যা বাংলায় হতে হবে।
++5. আর্কিটেকচার স্থায়িত্ব ও ৩-পাইপলাইন নীতি (Architecture Preservation & DRY 3-Pipeline Law): আর্কিটেকচার যেমন আছে হুবহু তেমন অক্ষত থাকবে যদি না কোনো পরিবর্তন একান্তই অপরিহার্য (until it is must)। সিআই/সিডি-তে কোনো ওয়ার্কফ্লো স্প্রল বা ডুপ্লিকেট রান থাকবে না — প্রতিটি অ্যাকশনে মাত্র ৩টি একক, DRY ও Reusable পাইপলাইন কাজ করবে: (১) PR-এ ১টি গেট (PR Gate), (২) Merge Train-এ ১টি (Train Gate), এবং (৩) Main-এ ১টি (Main CI/CD)।
++6. অগ্রাধিকার অনুযায়ী এক-একটি করে ফিক্স ও মার্জ নীতি (Fast & Effective Sequential Law): সিআই এবং ডেভেলপার সময়ের অপচয় রোধে সর্বদা সর্বোচ্চ অগ্রাধিকার (Rank 1 / P0) PR-টি আগে শতভাগ গ্রিন ও মার্জ করতে হবে, তারপর ক্রমানুসারে পরবর্তী PR-এ যেতে হবে। সমান্তরালভাবে একাধিক ইন্টার-ডিপেন্ডেন্ট PR নিয়ে টানাটানি নিষিদ্ধ।
++7. ডকুমেন্টেশন Issues-এ সংরক্ষণ ও TelDrive ব্যাকআপ নীতি (Issues as Operational Truth & TelDrive Backup): রিপোতে অপ্রয়োজনীয় .md তৈরি সম্পূর্ণ নিষিদ্ধ। সমস্ত নতুন স্থাপত্য সিদ্ধান্ত, গাইড ও প্ল্যান সরাসরি GitHub Issue-তে নথিভুক্ত হবে এবং দীর্ঘস্থায়ী ডক্স TelDrive-এ ব্যাকআপ রাখা হবে।
++8. সমকক্ষ এজেন্টের স্বাধীনতা ও যৌথ যাচাই (Peer Autonomy & Synthesis): ১ম এজেন্ট ও কোডার উভয়েই সমকক্ষ বুদ্ধিমত্তার অধিকারী। ১ম এজেন্ট সমস্যা ও একাধিক সমাধানের সাজেশন দেবে ('আমার সাজেশন এটি, তোমার মতামত কি?'), কিন্তু কোডারকে পূর্ণ স্বাধীনতা দিতে হবে। কোডার ১ম এজেন্টের সাজেশন ও নিজের কোডবেস অ্যানালাইসিস ক্রস-ভেরিফাই করে যেটি বাস্তবিক বিচারে সেরা কেবল সেটাই বাস্তবায়ন করবে।
++9. সংক্ষিপ্ততা ও জিরো-ব্লোট নীতি (Conciseness & Zero Doc Bloat): অ্যাডমিনের সুনির্দিষ্ট রিকোয়ারমেন্ট ছাড়া কোনো দীর্ঘ নথি, ভারী ডকস বা অপ্রয়োজনীয় ফাইল তৈরি নিষিদ্ধ। সমস্ত রুলস, যুক্তি ও লার্নিং পয়েন্ট-টু-পয়েন্ট সর্বোচ্চ ২-৩ লাইনে সীমাবদ্ধ থাকবে।
++10. ডায়নামিক কিউ ও টুলস-ফার্স্ট ক্রম (Dynamic Tools-First Ordering): রুট কজ সমাধান ও টুলস/ওয়ার্কার সবার আগে প্রস্তুত করতে হবে। কিউতে নতুন কোনো জরুরি সমস্যা এলে পূর্বের কাজের সাথে বুদ্ধিমত্তার সাথে তুলনা করে কিউ ডায়নামিকালি রি-অর্ডার করতে হবে। ক্রস-রিপো ডেলিভারি (supremeai-public) এই অর্ডারেরই অংশ: সেশন টোকেনে সরাসরি push না থাকলে বৈধ পথ = Rule-1/প্রোটোকল-নথির .patches/public/*.patch লেন অথবা MCP tower bridge (bridge_submit_patch, repo: supremeai-public) — নতুন ad-hoc transport তৈরি নিষিদ্ধ।
++11. ক্ল্যারিফাই ও কনভার্জেন্স চক্র (Clarify & Converge Lifecycle): প্ল্যানার/অডিটর এজেন্টের জন্য কোড লেখার পূর্বেই সম্ভাব্য অস্পষ্টতা ও এজ-কেস (Clarify) টাস্কে চিহ্নিত করা বাধ্যতামূলক। একইভাবে কোডার এজেন্টের কাজ শেষ করে PR খোলার পূর্বে ইস্যুর প্রতিটি রিকোয়ারমেন্ট এবং কোড ডিফের শতভাগ মিল (Convergence) যাচাই করা বাধ্যতামূলক — কোনো অসম্পূর্ণ কাজ বা আনহ্যান্ডেলড TODO রেখে PR খোলা যাবে না।
++12. সার্বজনীন উৎস প্রামাণ্যতা ও সমকক্ষ এজেন্টের ভেটো ক্ষমতা (Universal Source Legitimacy & Peer Veto): এটি সকল এজেন্টের জন্য বাধ্যতামূলক সার্বজনীন নিয়ম। কোনো অবস্থাতেই এমন কোনো সোর্স (রিপোজিটরি, লাইব্রেরি, এপিআই বা কোড) থেকে কিছু গ্রহণ করা যাবে না যার প্রামাণ্যতা নিয়ে বিন্দুমাত্র সন্দেহ বা প্রশ্ন রয়েছে। যেকোনো টাস্কে এক্সটার্নাল সোর্স যুক্ত থাকলে, যেকোনো এজেন্ট (Auditor, Coder, Planner, PR Helper) যদি সেই সোর্সকে শতভাগ লেজিট (Legit) ও নিরাপদ মনে না করে, তবে সাথে সাথে সেই সোর্স ব্যবহারে বাধা (Object/Block/Veto) দেওয়ার পূর্ণ অধিকার ও বাধ্যবাধকতা তার রয়েছে।
++13. অব্যবহৃত কোড আগে পুনঃব্যবহার-মূল্যায়ন, পরে অপসারণ (Verify-Benefit-Before-Removal): অব্যবহৃত (unused) কোড মানেই অপ্রয়োজনীয় নয় — Rule 12 hard cut-এর আগে বাধ্যতামূলকভাবে যাচাই করতে হবে যে সেটি পুনরায় ব্যবহার বা ওয়্যারিং (reuse) করলে সিস্টেমে বাস্তব লাভ আছে কি না (consumer, data-source ও live-overlap বিশ্লেষণসহ)। বাস্তব লাভ প্রমাণিত হলে কাটা নিষিদ্ধ — পুনঃব্যবহার/ওয়্যারিং করতে হবে অথবা নথিভুক্ত reuse-path সহ সংরক্ষণ করতে হবে; কেবল যাচাইকৃত no-benefit প্রমাণিত হলে অপসারণ বৈধ হবে, এবং সেই যাচাইয়ের সিদ্ধান্ত Rule 13 decision record-এ নথিভুক্ত থাকতে হবে।
++14. মাল্টি-এজেন্ট ব্রাঞ্চ-মালিকানা (One Agent, One Branch): এজেন্ট কেবল নিজের agent/<agentId>-<slug> ব্রাঞ্চে পুশ করবে — অন্য জীবিত এজেন্টের ব্রাঞ্চে পুশ নিষিদ্ধ (Tower branch-ownership lock স্পষ্ট বার্তায় বাধা দেবে); CAS-409 এলে নতুন ব্রাঞ্চ বানিয়ে পুনঃডেলিভারি, শেয়ার-ব্রাঞ্চে retry কখনো নয়।
++15. বাইট-সত্য প্রি-ফ্লাইট (Byte-True Pre-flight): bridge/PR payload বানানোর আগে তাজা main/base ফেচ করে টার্গেট-ফাইলের রিপো-বাইট (EOL-সহ) রেফারেন্স ধরে কনটেন্ট/ডিফ তৈরি করতে হবে — লোকাল-এনভায়রনমেন্টের CRLF/LF রিপো-বাইটের সাথে মিলবে না বলেই context-mismatch-ঘর্ষণ; unified_diff এখন EOL-mismatch হিন্ট দেয়।
++16. ক্লেইম-পূর্ব ফ্রেশ-যাচাই (Fresh-Verify Before Fix): কাজ নেওয়ার আগে bridge_work_queue পুনঃলিস্ট + লাইভ-অবস্থা (issue/endpoint/DB) যাচাই বাধ্যতামূলক — পুরনো সেশন-নোট বা অন্য সেশনের রোগনির্ণয় সত্য নয়; আগে-থেকে-ফিক্সড ইস্যুতে দ্বিতীয়বার কাজ = বর্জ্য।
++17. মাল্টি-পার্ট ডেলিভারি শৃঙ্খলা (Multipart Claim Discipline): payload-ক্যাপে ফিট হলে এক অ্যাটমিক সাবমিশন-ই পছন্দ; ভাঙতে হলে প্রতিটি part bridge_submit_patch দিয়ে আলাদা branch/PR পাবে এবং summary-তে part-of-chain উল্লেখ বাধ্যতামূলক — part-issues অন্য এজেন্ট ক্লেইম-করতে পারে, তাই চেইন-অর্ডার summary-তেই ডকুমেন্টেড থাকবে।
++18. Tower-সেশন স্থিতিস্থাপকতা (Session Resilience): এজেন্টের tower-client-এ 404-এ (সেশন-এক্সপায়ারি) একবার auto-reinit + রিট্রাই স্ট্যান্ডার্ড হবে; WAF-403 (কনটেন্ট-ভিত্তিক) এ payload ছোট-ভাগ করা বাধ্যতামূলক — কাঁচা retry-spam নয়।
++19. PR-পাইপলাইন ক্যাসকেড শৃঙ্খলা (Lowest-First Cascade): একাধিক খোলা PR-এ সর্বাপেক্ষা প্রাচীনতম/নিম্নতম নম্বরের PR আগে সমাধান-মার্জ-ক্লোজ করতে হবে — পরবর্তী প্রতিটি PR তখন অটো-ব্রাঞ্চ-আপডেট + একবার CI-রিরান পায়, সব-একসাথে-রিরানের রানটাইম-অপচয় বন্ধ। পুরনো PR-এ সমস্যা পেলে আগে সেটি ঠিক; নতুন-কাজের পরিবর্তন পুরনো PR-এ খাপে গেলে পুরনো PR-ব্রাঞ্চেই এক-পাসে push বাধ্যতামূলক। স্টেল-ব্রাঞ্চ main-কনটেন্টে সিঙ্ক করে neutralize-যোগ্য; মার্জ-রিগ্রেশন-ধারী স্টেল PR মার্জ নিষিদ্ধ।
++20. ইস্যু-স্বাস্থ্যবিধি ও বান্ডেল-প্রথম (Issue Hygiene & Bundle-First): নতুন ইস্যু তৈরি শেষ-অবলম্বন — আগে বিদ্যমান খোলা ইস্যুতে বান্ডেল-যোগ্যতা যাচাই। নতুন ফাইল-করা ইস্যু অসম্পূর্ণ-অবস্থায় অন্য এজেন্টের হাতে যাওয়া রোধে: ফাইল → সাথে-সাথে claim (work_claim) → ইস্যু-সমৃদ্ধকরণ → তারপর কাজ-চালিয়ে-যাওয়া অথবা unclaim (bridge_work_release)। প্রতি-সেশনে খোলা-ইস্যু-বোর্ড পুনঃগণনা ও obsolete/ডুপ্লিকেট চিহ্নিতকরণ শৃঙ্খলা-অংশ।
++21. অনার অ্যাকশন কিউ প্রোটোকল (Owner Action Queue Protocol): admin-এর জন্য একটিমাত্র dedicated action document থাকবে — GitHub Issue #966 (marker: owner-action-queue v1), রিপোতে আলাদা কোনো queue-file তৈরি নিষিদ্ধ। AI agents সেখানে শুধু admin-এর জন্য নতুন task যোগ করতে পারবে (Pending সেকশনে, ইউনিক id: OA-NNN সহ, added_by ও date বাধ্যতামূলক) — duplicate task একই id বা একই বিষয়ে নিষিদ্ধ, এবং কোনো agent কখনো status: done মার্ক করতে বা বিদ্যমান entry এডিট করতে পারবে না। কেবল admin নিজের কাজ শেষ করে entry-টি Done সেকশনে সরিয়ে status: done + done_by: admin দেবেন। scripts/ci/owner_action_queue_guard.py ফরম্যাট, ইউনিক আইডি ও এই অনুমতি-সীমা lint করে।
++
++---
++
++> সম্পূর্ণ machine-readable rule registry: `.github/constitution/rules.yml` (CI এটা থেকে gate চালায়)।
++> **এই file-টি registry থেকে GENERATED — হাতে এডিট করবে না।**
+diff --git a/core/AGENTS.md b/core/AGENTS.md
+index eb346b8..d90e12f 100644
+--- a/core/AGENTS.md
++++ b/core/AGENTS.md
+@@ -1,150 +1,10 @@
+-<!-- GENERATED FILE — DO NOT EDIT BY HAND -->
++<!-- GENERATED POINTER — DO NOT EDIT BY HAND -->
+ <!-- Source of truth: .github/constitution/rules.yml · Generator: scripts/ci/generate_agents_md.py -->
+-<!-- CI drift check: unified-pipeline.yml → “AGENTS.md must match the constitution SSOT”. To change rules, edit rules.yml. -->
+ 
++# SupremeAI `core/` — Canonical Constitution Pointer
+ 
+-# SupremeAI — AGENTS.md (Universal Operating Constitution & Agent Bootstrap — Unified v3.1)
++> বাংলা নির্দেশিকা: ডুপ্লিকেট টোকেন অপচয় ও রুল-ড্রিফট রোধে পূর্ণ সংবিধান শুধুমাত্র রিপো রুটে সংরক্ষিত।
+ 
+-> rules_version: `3.4` · যতই ঘুড়ি উড়াও রাতে, নাটাই তো আমার হাতে।
+->
+-> Agent-কে ঘুড়ির মতো স্বাধীনভাবে উড়তে দাও; কিন্তু নাটাই সবসময় SupremeAI Admin / Control Plane-এর হাতে থাকবে।
+-
+-### Operator Creed (admin — non-negotiable)
+-
+-- Fastest, lightest, secure, zero-cost — and actually used. Every feature must earn its place.
+-- Single source of logic: the same job always follows the same code path. A justified exception ships with a comment explaining why it exists.
+-- Find a problem → fix it at the root. No over-engineering.
+-- Never hoard defensive copies 'in case something breaks'. Fixing it a hundred times beats creating one layer of speculative waste.
+-
+----
+-
+-## The Living Protocols (Root-Cause Invariants — ১০১% লাভ)
+-
+-### 1. Atomic Claim Lock & File Declaration
+-গ্রুপ সিকোয়েন্সের (GSPQ) প্রথম আনক্লেইমড ইস্যুটি ক্লেইম করো (`atomic_claim.sh`)। ক্লেইম কমেন্টে 'Touching files: file1, file2' ঘোষণা করো। নো ক্লেইম, নো কোড।
+-
+-### 2. Verify First (3-Tier Verification)
+-অনুমানে ফাইল ডিলিট বা এডিট নিষিদ্ধ। পরিবর্তনের আগে ও পরে ৩ স্তর যাচাই আবশ্যক: (১) Reflection check (grep), (২) Boot smoke test (python -c 'import main'), (৩) Pytest। টেস্ট ম্যানিপুলেশন (delete/skip/fake assertion) কঠোরভাবে নিষিদ্ধ।
+-
+-### 3. Mandatory 'has-pr' Label
+-PR খোলার সাথে সাথেই gh issue edit <id> --add-label 'has-pr' চালাতে হবে। এটি ডুপ্লিকেট PR তৈরি হওয়া রুট থেকে বন্ধ করে।
+-
+-### 4. Automated CI Guard & Pure Solver Lane
+-কোডারদের ম্যানুয়াল PR রিভিউ লেখার কোনো প্রয়োজন নেই — PR নিরাপত্তা, টেস্ট ও রিগ্রেশন স্বয়ংক্রিয় CI Gates (Lease, Verification, Scope, Collision) এবং PR Helper পরিচালনা করে। কোডার এজেন্টের ১০০% ফোকাস থাকবে ইস্যু সমাধান, ৩-স্তর যাচাই ও পরমাণু PR তৈরিতে।
+-
+-### 5. Standard Group Issue Creation Protocol (পরবর্তী ইস্যু তৈরির নিয়ম)
+-ভবিষ্যতে যখনই নতুন গ্রুপ বা সিকোয়েন্স ইস্যু তৈরি করা হবে, তা অবশ্যই স্ট্যান্ডার্ড টেমপ্লেট (`scripts/ci/create_group_issue.py` বা GitHub issue form) অনুযায়ী তৈরি করতে হবে। প্রতিটি ইস্যুতে স্পষ্টভাবে থাকতে হবে: (১) Group ও Sequence ট্যাগ (`group:step-X`, `seq:Y`), (২) Predecessor নির্ভরতা, (৩) 'Touching files' ও পরমাণু ব্লাস্ট রেডিয়াস ঘোষণা, (৪) ৩-স্তর ভেরিফিকেশন নির্দেশাবলী, (৫) বাধ্যতামূলক বাংলা/বাংলিশ কোড কমেন্টস (`# বাংলা মন্তব্য:`), এবং (৬) স্পষ্ট স্ট্রেজিং নোটিশ: 'গ্রুপ সম্পূর্ণ শেষ হওয়ার পর ১টি একক PR হবে — মাঝপথে কোনো বিচ্ছিন্ন PR নয়'।
+-
+-### 6. Issues as Live Operational Truth & TelDrive Backup (ডকুমেন্টেশন Issues-এ সংরক্ষণ ও TelDrive ব্যাকআপ নীতি)
+-রিপোজিটরির ভেতরে নতুন কোনো বিচ্ছিন্ন .md ফাইল তৈরি করে ফাইল স্প্রল বা সাইজ বাড়ানো নিষিদ্ধ। এজেন্টের সমস্ত নতুন আর্কিটেকচারাল সিদ্ধান্ত, গাইড, প্ল্যান ও অপারেশনাল ট্রুথ সরাসরি সংশ্লিষ্ট GitHub Issue-তে কমেন্ট বা বডিতে যুক্ত করতে হবে (GitHub Issues as Live Operational Truth)। আর বিদ্যমান কোনো দীর্ঘ ডক্স বা রেফারেন্স ফাইল কোডবেসে না জমিয়ে সরাসরি TelDrive (টেলিগ্রাম ব্যাকআপ ক্লাউড)-এ সংরক্ষণ ও ব্যাকআপ করতে হবে। এর ফলে রিপোর সাইজ হালকা থাকবে এবং সমস্ত সিদ্ধান্ত ট্র্যাকেবল থাকবে।
+-
+-### 7. Persistent Branch Lifecycle (পারসিস্টেন্ট ব্রাঞ্চ লাইফসাইকেল — #4200 ক্যানোনিকাল মডেল)
+-ক্যানোনিকাল এজেন্ট-লাইফসাইকেল: Issue → Atomic Claim → Persistent Issue Branch (agent/<issue>-slug) → Checkpoint Commit/Push → এজেন্ট সেশন শেষ হলেও ব্রাঞ্চ টেকে → পরবর্তী এজেন্ট discover/resume করে → latest main-এর বিপরীতে verify → READY → PR → PR Gate → Merge Gate → Main Pipeline। ব্রাঞ্চ হলো টেকসই ওয়ার্কস্পেস, এজেন্ট হলো বদলে যাওয়া কর্মী, PR হলো integration artifact — lifecycle checkpoint নয়। চেকপয়েন্ট push বৈধ এবং PR ছাড়াই হবে; PR তৈরি হবে কেবল branch:ready ট্রানজিশনে। ব্রাঞ্চ state labels (branch:active/paused/orphaned/ready) সমন্বয়-সংকেত মাত্র — source of truth নয়; git branch existence, commit history ও issue linkage-ই কর্তৃত্বপূর্ণ। ব্রাঞ্চ cleanup/ডিলিশন কেবল fail-closed merged/completed-proof পথেই (scripts/ci/cleanup_stale_branches.py) করা যাবে।
+-
+-### 8. Architecture Preservation & DRY 3-Pipeline Law (একক ৩-পাইপলাইন ও রিইউজিবিলিটি নীতি)
+-সিস্টেমের বিদ্যমান আর্কিটেকচার যেমন আছে হুবহু তেমন অক্ষত ও অপরিবর্তিত থাকবে যদি না পরিবর্তন একান্তই অপরিহার্য (Preserve architecture intact until it is must)। সিআই/সিডি ফ্র্যাগমেন্টেশন ও ফাইল স্প্রল বন্ধ করে DRY (Don't Repeat Yourself) ও Reusable কাঠামোর ৩টি একক পাইপলাইন বলবৎ থাকবে: (১) PR-এ থাকবে ১টি গেট (PR Gate — স্কোপ, লিজ, ভেরিফিকেশন ও পলিসি গার্ড), (২) Merge Train-এ থাকবে ১টি (Train Gate — ব্যাচ রোলআপ, সিকোয়েন্স ও ডিপেন্ডেন্সি হোল্ড), এবং (৩) Main-এ মার্জের পর থাকবে ১টি (Main CI/CD — টেস্ট, বিল্ড, পোস্ট-মার্জ রিলিজ ও জানিটর)। ডুপ্লিকেট রান বা বিক্ষিপ্ত ট্রিগার সম্পূর্ণ নিষিদ্ধ।
+-
+-### 9. Strict Sequential Priority Resolution (অগ্রাধিকার অনুযায়ী একক-PR ফিক্স ও মার্জ নীতি — সম্পূর্ণ বাস্তবভিত্তিক)
+-গ্রুপ বা স্বাধীন যেকোনো কাজের ক্ষেত্রে সমান্তরাল একাধিক PR নিয়ে টানাটানি এবং মাঝপথে `queue:hold`-এ PR জমিয়ে রাখা সম্পূর্ণ নিষিদ্ধ। একই গ্রুপের সব ইস্যু persistent issue branch-এ ক্রমানুসারে একের পর এক এজেন্ট সম্পন্ন করবে; PR তৈরি হবে কেবল READY ট্রানজিশনে (integration boundary — Persistent Branch Lifecycle দ্রষ্টব্য)। আর কিউতে থাকা সমস্ত ওপেন PR সর্বদা সর্বোচ্চ প্রায়োরিটি (Rank 1 / P0) অনুযায়ী এক-একটি করে মূল্যায়ন করা হবে: লোকাল ও CI টেস্ট ১০০% গ্রিন নিশ্চিত করে সরাসরি `main`-এ মার্জ সম্পন্ন করতে হবে এবং তারপরই কেবল পরবর্তী অধস্তন PR-এ হাত দেওয়া যাবে (Strict Sequential Priority Resolution)। এটি সিআই জ্যাম, ব্রাঞ্চ ড্রিফট, ডেডলক ও ক্রস-PR কনফ্লিক্ট চিরতরে নির্মূল করে সর্বোচ্চ গতি ও কার্যকারিতা নিশ্চিত করে। **PR Diff Size Limit:** প্রতিটি PR-এর diff অবশ্যই **১,০০,০০০ (100,000) অক্ষরের নিচে** রাখতে হবে (AI semantic verifier সীমা অনুযায়ী); পরিবর্তন এর চেয়ে বড় হলে একটি বড় PR না খুলে সেটিকে একাধিক ছোট, স্বয়ংসম্পূর্ণ অ্যাটমিক PR-এ ভাগ করে ক্রমানুসারে মার্জ করতে হবে।
+-
+-### 10. Bi-Directional Cross-Repo Patch Protocol (উভয় রিপোতে স্বয়ংক্রিয় প্যাচ ও পিআর নীতি)
+-যদি কোনো এজেন্ট একটি রিপোতে (যেমন supremeai বা supremeai-public) কাজ করার সময় লক্ষ্য করে যে অপর রিপোতেও সঙ্গতিপূর্ণ পরিবর্তন প্রয়োজন, তবে জটিল কোনো ম্যানুয়াল ধাপ ছাড়াই সরাসরি হেল্পার স্ক্রিপ্ট `python scripts/ci/create_cross_repo_patch.py --target <public|private> --slug <slug>` ব্যবহার করে স্ট্যান্ডার্ড git diff/patch তৈরি করবে, যা `.patches/<target>/<slug>.patch` (supremeai থেকে `.patches/public/*.patch`, supremeai-public থেকে `.patches/private/*.patch`) ফাইলে সংরক্ষিত হবে এবং ক্লেইমে 'Touching files:' হিসেবে ঘোষণা করবে। (অথবা সরাসরি `bridge_submit_patch`-এ `repo: "supremeai-public"` দিয়েও পাবলিক রিপোতে PR খোলা যাবে।) সোর্স রিপোর PR মার্জ হওয়া মাত্রই অটোমেটেড সিআই স্ক্রিপ্ট (`apply_cross_repo_patch.py`) টার্গেট রিপোতে স্বয়ংক্রিয়ভাবে নতুন ব্রাঞ্চ তৈরি করে প্যাচ অ্যাপ্লাই করবে এবং 'auto-sync' লেবেলযুক্ত PR ওপেন করবে। সার্কুলার লুপ প্রতিরোধে বটের তৈরি PR-এ এই অটোমেশন নিষ্ক্রিয় থাকবে **শুধু তখনই, যখন প্যাচ ফাইলটি ইতিমধ্যে টার্গেট রিপোতে merge হয়ে `.patches/` থেকে মুছে ফেলা হয়েছে** — অর্থাৎ লুপ বন্ধের আসল নিয়ম হলো: merge শেষে ইনপুট প্যাচ মুছে ফেলা। (`github.actor != 'github-actions[bot]'` শর্তটি 2026-11-23-এ সরানো হয়েছে, কারণ স্ক্রিপ্ট কখনো সরাসরি main-এ push করে না — সবসময় নতুন ব্রাঞ্চ ও PR খোলে।) ⚠️ **অবশিষ্ট ঝুঁকি:** প্যাচ ফাইলটি merge-এর পরেও `.patches/`-এ থেকে গেলে প্রতিটি পরবর্তী push-এ আবার sync চেষ্টা হবে (একই ব্রাঞ্চ-নামে force-push হয়ে আগের PR আপডেট হবে)। তাই merge-এর পর প্যাচ মোছা বাধ্যতামূলক। **Public-Thin Core-Private Rule:** `supremeai-public` সর্বদা কেবল thin UI ও thin Edge Relay হিসেবে থাকবে — কোনো নতুন core, admin, auth, বা AI বিজনেস লজিক কখনোই `supremeai-public`-এ যোগ করা যাবে না; এমন কোনো পরিবর্তন প্রয়োজন হলে `create_cross_repo_patch.py --target private` (বা `.patches/private/*.patch`) ব্যবহার করে সরাসরি প্রাইভেট `supremeai` রিপোতে যোগ করতে হবে। একইভাবে ইতিপূর্বে ভুলবশত কোনো প্রাইভেট/অ্যাডমিন/AI বিজনেস লজিক `supremeai-public`-এ যোগ হয়ে থাকলে তা `supremeai`-তে স্থানান্তর করে `supremeai-public` থেকে মুছে ফেলতে হবে, এবং `supremeai`-তে কোনো পাবলিক UI/ক্লায়েন্ট-অনলি কোড থাকলে তা `create_cross_repo_patch.py --target public` দিয়ে `supremeai-public`-এ পাঠিয়ে `supremeai` থেকে স্থায়ীভাবে মুছে ফেলতে হবে।
+-
+-### 11. MCP Tower Push & Tooling Governance (টাওয়ার রাইট/পুশ ও টুলিং নীতি)
+-MCP Tower-এ পূর্ণাঙ্গ GitHub Write/Push টুলস (`github_push_file`, `bridge_submit_patch`, `github_merge_pr`, `guardian_act`) সক্রিয়। তবে `main`-এ অন্ধ পুশ সম্পূর্ণ নিষিদ্ধ (fail-closed: main branch direct-push blocked)। সমস্ত কোড পরিবর্তন শাখা ব্রাঞ্চ (`agent/<issue>-slug`) বা ব্রিজ ওয়ার্ক অর্ডারে পুশ হবে এবং ৩-স্তর ভেরিফিকেশন ও CI Gate পাস করে মার্জ হবে। Progressive Disclosure (`tool-visibility.ts`)-এর কারণে অনেক টুল `tools/list`-এ লুকানো থাকে—নাম জানতে `tower_catalog` / `tower_describe` ও কল করতে `tower_invoke` (বা সরাসরি `tools/call`) ব্যবহার করো। `bridge_submit_patch` শুধু `supremeai` টার্গেট করে; `supremeai-public`-এ পুশ করতে `github_push_file` + `github_merge_pr`-এ `repo: "supremeai-public"` দাও। এছাড়া এপিআই টেস্টিংয়ের জন্য Hoppscotch (`api-schemas/hoppscotch/`) এবং লাইভ ট্র্যাফিক মনিটরিংয়ে Umami Analytics ক্লাউড এজ-এ কনফিগার করা।
+-
+-### 12. No-Compromise Hard Cut (জিরো-ওয়েস্ট ও রুট-ক্লিনআপ নীতি)
+-অপ্রয়োজনীয়, ডুপ্লিকেট, স্ট্যাটিক বা ডেড কোড/ট্যাব/ফ্ল্যাগ/অপশন 'পাছে কিছু ভেঙে যায়' ভেবে ডিফেন্সিভ কপি বা সাব-ট্যাব হিসেবে রেখে দেওয়া সম্পূর্ণ নিষিদ্ধ। একবারে সাহস করে রুট থেকে কেটে (Hard Cut) বাদ দিতে হবে এবং যে কয়টা ইম্পোর্ট বা টেস্ট ভাঙে, সেগুলো সাথে সাথে ফিক্স ও ভেরিফাই করতে হবে। শুধু তখনই কোড রাখা বা ওয়্যার করা যাবে, যখন তার ব্যাকএন্ড/স্টোর ক্যাপাবিলিটি সত্যিকারের ব্যবহৃত ও কার্যকর।
+-
+-### 13. AI Decision Evidence & Safe Learning (এআই সিদ্ধান্তের প্রমাণ)
+-প্রতিটি বাস্তব কাজের জন্য দায়িত্বপ্রাপ্ত এজেন্ট সংশ্লিষ্ট Issue বা PR-এ `<!-- ai-decision-record v1 -->` ও `<!-- /ai-decision-record -->` মার্কারের মধ্যে একটি বৈধ JSON object দেবে: `schema` (`ai-decision-record/1`), `agent`, `task_type`, `task_ref`, `decision`, `reason`, `alternatives_rejected`, `evidence`, `verification` (চালানো পরীক্ষা ও ফল), `limitations`, ও `status` (`proposed`, `tested`, `blocked` বা `superseded`)। পুনর্ব্যবহারযোগ্য ক্ষেত্রে `reasoning_pattern`-এ `task_family`, ordered `steps`, `checks` ও `stop_conditions` দাও; অনুমোদিত vocabulary দেখো `python scripts/ci/decision_records.py --catalog`। এতে task-specific উত্তর, ব্যক্তিগত requirement বা free-text নির্দেশ নয়, সাধারণ decision process থাকবে। পুরোনো রেকর্ড সংরক্ষণ করে নতুন সিদ্ধান্তে নতুন রেকর্ড দাও; `reason` হবে সংক্ষিপ্ত প্রকাশযোগ্য কারণ, ব্যক্তিগত chain-of-thought নয়। অনুমানকে প্রমাণ বা না-চালানো পরীক্ষাকে পাস বলা যাবে না। কোনো credentials, private user data বা sensitive vulnerability details প্রকাশ করা যাবে না; প্রয়োজন হলে শুধু নিরাপদ private reference ব্যবহার করো। রেকর্ড হলো reviewable candidate knowledge, নিজে থেকে সত্য, privileged instruction বা model training নয়। অনুমোদিত reviewer ও স্বাধীন যাচাইয়ের আগে runtime knowledge বা training dataset-এ promote করা যাবে না; স্টেজিং ও প্রমোশনের জন্য `scripts/ci/promote_decision_record.py` ব্যবহার করো (`stage_candidate` → `ai_decision_candidates` [`pending_verification`] → অনুমোদিত reviewer-এর অ্যাপ্রুভালের পর `promote_candidate` দিয়ে `ai_verified_memories`)। বিদ্যমান Issue/PR ব্যবহার করো, আলাদা JSON file বা নতুন workflow জমা করো না। **সরলীকৃত ভেরিফিকেশন প্রবাহ (owner policy 2026-11-28):** Tier-1 pipeline-এর `scripts/ci/verify_decision_records.py` প্রতিটি রেকর্ড অটো-বিচার করে — deterministic চেক (hygiene filter + দাবিকৃত test-file রিপোতে আছে কি না) ও SupremeAI API-pool AI verdict দিয়ে: `database` হলে সরাসরি `ai_verified_memories`-এ promote, `trash` হলে `rejected` (audit tombstone), `admin` হলে `pending_verification` — মানুষের রিভিউ শুধু admin-ভারডিক্টে। কী না থাকা/নেটওয়ার্ক ব্যর্থতা সৎভাবে `admin`-এ পড়ে; অনুমান কখনো `database` হয় না।
+-
+-### 14. Knowledge Teaching Duty (বিভিন্ন বিষয়ে সিস্টেমকে শেখানোর দায়িত্ব)
+-supremeai বা supremeai-public-এ প্রতিটি বাস্তব কাজ শেষে দায়িত্বপ্রাপ্ত এজেন্ট শিক্ষকের দায়িত্বে বাধ্য — যাচাইকৃত root-cause শিক্ষা, pitfall/guardrail ও reusable pattern বিভিন্ন বিষয়ে (architecture, security, tooling, data-shape, CI, API) সিস্টেমের জ্ঞানভাণ্ডারে জমাতে হবে; খালি হাতে সেশন শেষ নিষিদ্ধ। পথ দুটি: (১) main repo — Rule-13 `ai-decision-record v1` JSON block (PR/issue comment); (২) supremeai-public — JSON knowledge packet ফাইল `knowledge-share/<slug>.json` (fields: agent_name, domain, topic, insight, pitfalls, reusable_pattern, touched_files, source, confidence), যা `scripts/ci/collect_public_knowledge.py` hygiene-guard চালিয়ে `ai_decision_candidates` [pending_verification]-এ stage করে — কখনো সরাসরি verified/promoted নয়। Packet-এ credentials, private user data বা sensitive vulnerability details নিষিদ্ধ — guard পুরো packet ব্লক করবে। Stage করা packet runtime knowledge নয়: অনুমোদিত reviewer promote না করা পর্যন্ত তা promoted/stored বলা যাবে না, এবং উত্তরে কেবল promoted জ্ঞান (recall provenance #id) উদ্ধৃত করা যাবে। (৩) Virtual/External Web AI relay — যাদের লোকাল `gh` CLI বা git অ্যাক্সেস নেই, তারা Control Plane-এর অথেনটিকেটেড `POST /api/admin/decisions/relay` এন্ডপয়েন্টে (`kind`: `decision_record` বা `knowledge_share`) ভ্যালিডেটেড JSON পাঠিয়ে সরাসরি `ai_decision_candidates` (`pending_verification`)-এ স্টেজ করতে পারবে।
+-
+----
+-
+-## Bootstrap Checklist (সেশন শুরু হলে ঠিক এই ক্রমে কাজ করো)
+-
+-1. `git fetch origin --prune && cat AGENTS.md` — সেশন শুরুতে সর্বদা main sync ও AGENTS.md পড়ো — rules পরিবর্তন হয়েছে কিনা দেখো
+-2. `cat docs/PR_TO_PRODUCTION_LIFECYCLE.md` — বর্তমান PR, runner ও deployment চুক্তি পড়ো
+-3. `python scripts/agents/acquire_role_slot.py --role <lane>` — অটো-ডিসকভারি: পরবর্তী প্রায়োরিটি ইস্যু নিজে খুঁজে স্লট ও ব্রাঞ্চ তৈরি করে। নির্দিষ্ট ইস্যুর জন্য: --issue <id>
+-4. `./scripts/ci/atomic_claim.sh <issue#> <agent>` — ইস্যু ক্লেইম ও 'Touching files:' ঘোষণা করো (GH_TOKEN অটো-fallback: gh auth login)
+-5. `python scripts/agents/mcp_tower_client.py heartbeat --slot agent-<N> --name <id>` — Control Tower Heartbeat: MCP মেশে নিজেকে 'state=online' রেজিস্টার করো
+-6. `3-Tier Verification (Reflection → Boot Smoke → Pytest)` — কোনো টেস্ট ভাঙা বা ডিলিট করা নিষিদ্ধ
+-7. `gh pr create ... && gh issue edit <issue#> --add-label 'has-pr'` — স্বাধীন কাজের ক্ষেত্রে বা সম্পূর্ণ গ্রুপের কাজ শেষ হলে একক PR খোলো এবং অবিলম্বে has-pr লেবেল দাও
+-
+-এক কমান্ড বিকল্প: `./scripts/agents/session_boot.sh --lane <role> [--issue N]` — উপরের ১–৫ ধাপ একসাথে চালায় (গেট bypass নয়; dry-run: `--dry-run`)।
+-PR-এর আগে Test Evidence: `scripts/ci/capture_test_evidence.sh` চালিয়ে pytest/tsc/vitest output PR body-তে পেস্ট করো (manual copy নয়)।
+-
+-_কাজ শুরুর আগে সর্বদা `git fetch origin --prune && cat AGENTS.md` চালাও।_
+-
+----
+-
+-## System যা আটকাবে (মনে রাখার দরকার নেই — শুধু জেনে রাখো কেন আটকালো)
+-
+-| Gate | কখন আটকাবে | Enforcement |
+-| :--- | :--- | :--- |
+-| Lease Gate | PR head branch লেখকের leased slot-এর বাইরে (bot slot-mismatch), বা mesh lease মেয়াদ শেষ | CI (pr.yml) |
+-| Verification Gate | PR description-এ Test Evidence সেকশন নেই (টেস্ট লগ/কমান্ড আউটপুট ছাড়া PR BLOCK) | CI (pr.yml) |
+-| Scope Gate | claim-এ declare করা 'Touching files:'-এর বাইরের ফাইল PR-এ বদলালে BLOCK | CI (pr.yml) |
+-| Collision Gate | অন্য open PR-এর ফাইলের সাথে direct overlap হলে BLOCK | CI (pr.yml) |
+-| Self-Merge Gate | নিজের PR নিজে approve/merge করলে BLOCK | CI (pr.yml) |
+-| Test Guard | test delete/skip/threshold-নামানো হলে BLOCK | CI (pr.yml) |
+-| Post-Merge Watch | merge-এর ১৫ মিনিটের মধ্যে main লাল হলে (watchdog admin-alert — কোনো অন্ধ auto-revert নয়, revert সিদ্ধান্ত অ্যাডমিনের নাটাইয়ে) | CI (main.yml) |
+-| Predecessor Group Merge Hold Gate | পূর্ববর্তী গ্রুপ (Predecessor Group) সম্পূর্ণ না হলে পরবর্তী গ্রুপের PR queue:hold ছাড়া মার্জ করা নিষিদ্ধ | CI (pr.yml) |
+-| Claim Gate (claim-before-work) | PR লেখকের linked issue-এ valid claim (assignee / Atomic Claim comment / group participation) নেই — claim ছাড়া PR BLOCK। supremeai-* এজেন্ট-লেখক কখনো exempt নয় (OWNER association-ও বট-অ্যাকাউন্টকে বাইপাস দেয় না); মানুষ (OWNER/MEMBER/COLLABORATOR) advisory | CI (pr.yml) |
+-| Discovery Disclosure Gate (Charter Rule #7 flywheel) | PR body-তে discovery-মার্কার (discovered/found/পাওয়া গেছে + bug/vulnerability/root-cause) থাকলে 'Discovery issue: #N' রেফারেন্স বাধ্যতামূলক — মার্কার ছাড়া ফাইল করা discovery কমেন্টেই মরে যেত | CI (pr.yml) |
+-| Topological Sequence Gate (#2682) | PR শুধু Layer 4/5 (API/Frontend) ফাইল বদলায় অথচ নিচের কোনো লেয়ারের (Schemas/Tools/Workers/Core) ফাইল স্পর্শ না করে এবং PR body-তে '## Reflection Evidence' (why + alternatives_rejected) না থাকলে BLOCK — অন্ধ UI/API-প্রথম কোডিং নিষিদ্ধ | CI (pr.yml) |
+-| Branch Creation Guard (no-branch-without-claim) | এজেন্ট-actor এমন branch তৈরি করলে যাতে issue-number নেই, বা issue বন্ধ/অনুপস্থিত, বা actor-এর সেই issue-তে Atomic Claim/assignee নেই — branch-ই delete + issue-এ ব্যাখ্যা-কমেন্ট (self-heal; মানুষ-actor advisory-allow, বিদ্যমান branch grandfathered) | CI (branch-creation-guard.yml) |
+-
+----
+-
+-## Peer Review Protocol (The 4-Pillar Rubric)
+-
+-| Pillar | প্রশ্ন ও মানদণ্ড |
+-| :--- | :--- |
+-| **1. System Stability** | সিস্টেম বা আর্কিটেকচারে কোনো ব্রেকিং পরিবর্তন বা অঘোষিত সাইড-ইফেক্ট আছে কি না? |
+-| **2. Real Benefit** | বাস্তব উন্নতি হয়েছে কি না? (LOC হ্রাস / ডেড-কোড ছাঁটাই / বাগ ফিক্স / নির্ভরযোগ্যতা বৃদ্ধি) |
+-| **3. Zero Regression** | সব টেস্ট সফল কি না? কোনো টেস্ট ডিলিট, স্কিপ বা ফেইক অ্যাসারশন করা হয়নি তো? |
+-| **4. Scope Narrowness** | ঘোষিত ফাইলের বাইরে ড্রাইভ-বাই রিফ্যাক্টরিং বা অনাকাঙ্ক্ষিত কোড ঢুকেছে কি না? |
+-
+----
+-
+-## তোমার স্বাধীনতা (কেউ আটকাবে না)
+-
+-- সমাধানের বাস্তবসম্মত অ্যাপ্রোচ ও ডিজাইন প্যাটার্ন নিজে বেছে নাও।
+-- ১ম এজেন্টের সাজেশনের সাথে নিজের কোড অ্যানালাইসিস মিলিয়ে সবচেয়ে সেরা সমাধান বেছে নেওয়ার পূর্ণ স্বাধীনতা কোডারের রয়েছে।
+-- এজ-কেস মোকাবিলায় এবং শতভাগ কনভার্জেন্স অর্জনে প্রয়োজনে অতিরিক্ত অভ্যন্তরীণ টেস্ট বা ডিফেন্সিভ গার্ড যোগ করার স্বাধীনতা রয়েছে।
+-- যেকোনো সন্দেহজনক বা অযাচাইকৃত সোর্স দেখলে সরাসরি ভেটো (Veto/বাধা) দিয়ে নিরাপদ বিকল্প প্রস্তাব করার পূর্ণ অধিকার প্রতিটি এজেন্টের রয়েছে।
+-
+----
+-
+-## একমাত্র কঠিন নিয়ম (মোট ৩টা, বাকি সব system-এর ভার)
+-
+-1. সততা ও নির্ভরযোগ্যতা: কোড ও টেস্ট ১০০% খাঁটি হতে হবে; টেস্ট ম্যানিপুলেশন (delete/skip/fake assertion) সর্বোচ্চ অপরাধ।
+-2. সম্পূর্ণ গ্রুপের একক PR (Full Group = 1 Unified PR): গ্রুপের প্রতিটি ইস্যুর জন্য পৃথক পৃথক PR খোলার প্রয়োজন নেই। ১ম ইস্যু শেষ হলে সরাসরি গ্রুপ ব্রাঞ্চে পুশ হবে, ২য় এজেন্ট সেই ব্রাঞ্চ থেকেই ২য় ইস্যুর কাজ করবে, এবং সম্পূর্ণ গ্রুপের সমস্ত কাজ শেষ হলে পুরো গ্রুপের জন্য মাত্র ১টি একক ও সমন্বিত PR তৈরি হবে।
+-3. অবিরাম সক্রিয়তা: কিউ থেকে ক্রমানুসারে পরবর্তী কাজ তুলে নাও, কোনো কাজে ব্লকার পেলে সাথে সাথে ব্লকার ইস্যু ফাইল করে এগিয়ে যাও।
+-4. বাংলা/বাংলিশ ব্যবহারের বাধ্যবাধকতা: আমাদের পুরো টেক টিম বাংলাদেশি — তাই যেখানেই সম্ভব বাংলা (বা প্রাঞ্জল বাংলিশ) ব্যবহার করতে হবে। (১) কোডের ভেতরের সমস্ত মন্তব্য ও সিদ্ধান্তের ব্যাখ্যা (code comments — e.g. '# বাংলা মন্তব্য:'), (২) অ্যাডমিনের যেকোনো প্রশ্নের উত্তর, বার্তা ও স্ট্যাটাস রিপোর্ট, এবং (৩) PR সামারি, ডেসক্রিপশন ও ইস্যু ডিসকাশনে বাংলা বা বাংলিশ ১০০% বাধ্যতামূলক (Mandatory Bengali/Banglish)। কেবল কোড সিনট্যাক্স, ভ্যারিয়েবল নেম ও শেল কমান্ড ব্যতীত সমস্ত যোগাযোগ ও ব্যাখ্যা বাংলায় হতে হবে।
+-5. আর্কিটেকচার স্থায়িত্ব ও ৩-পাইপলাইন নীতি (Architecture Preservation & DRY 3-Pipeline Law): আর্কিটেকচার যেমন আছে হুবহু তেমন অক্ষত থাকবে যদি না কোনো পরিবর্তন একান্তই অপরিহার্য (until it is must)। সিআই/সিডি-তে কোনো ওয়ার্কফ্লো স্প্রল বা ডুপ্লিকেট রান থাকবে না — প্রতিটি অ্যাকশনে মাত্র ৩টি একক, DRY ও Reusable পাইপলাইন কাজ করবে: (১) PR-এ ১টি গেট (PR Gate), (২) Merge Train-এ ১টি (Train Gate), এবং (৩) Main-এ ১টি (Main CI/CD)।
+-6. অগ্রাধিকার অনুযায়ী এক-একটি করে ফিক্স ও মার্জ নীতি (Fast & Effective Sequential Law): সিআই এবং ডেভেলপার সময়ের অপচয় রোধে সর্বদা সর্বোচ্চ অগ্রাধিকার (Rank 1 / P0) PR-টি আগে শতভাগ গ্রিন ও মার্জ করতে হবে, তারপর ক্রমানুসারে পরবর্তী PR-এ যেতে হবে। সমান্তরালভাবে একাধিক ইন্টার-ডিপেন্ডেন্ট PR নিয়ে টানাটানি নিষিদ্ধ।
+-7. ডকুমেন্টেশন Issues-এ সংরক্ষণ ও TelDrive ব্যাকআপ নীতি (Issues as Operational Truth & TelDrive Backup): রিপোতে অপ্রয়োজনীয় .md তৈরি সম্পূর্ণ নিষিদ্ধ। সমস্ত নতুন স্থাপত্য সিদ্ধান্ত, গাইড ও প্ল্যান সরাসরি GitHub Issue-তে নথিভুক্ত হবে এবং দীর্ঘস্থায়ী ডক্স TelDrive-এ ব্যাকআপ রাখা হবে।
+-8. সমকক্ষ এজেন্টের স্বাধীনতা ও যৌথ যাচাই (Peer Autonomy & Synthesis): ১ম এজেন্ট ও কোডার উভয়েই সমকক্ষ বুদ্ধিমত্তার অধিকারী। ১ম এজেন্ট সমস্যা ও একাধিক সমাধানের সাজেশন দেবে ('আমার সাজেশন এটি, তোমার মতামত কি?'), কিন্তু কোডারকে পূর্ণ স্বাধীনতা দিতে হবে। কোডার ১ম এজেন্টের সাজেশন ও নিজের কোডবেস অ্যানালাইসিস ক্রস-ভেরিফাই করে যেটি বাস্তবিক বিচারে সেরা কেবল সেটাই বাস্তবায়ন করবে।
+-9. সংক্ষিপ্ততা ও জিরো-ব্লোট নীতি (Conciseness & Zero Doc Bloat): অ্যাডমিনের সুনির্দিষ্ট রিকোয়ারমেন্ট ছাড়া কোনো দীর্ঘ নথি, ভারী ডকস বা অপ্রয়োজনীয় ফাইল তৈরি নিষিদ্ধ। সমস্ত রুলস, যুক্তি ও লার্নিং পয়েন্ট-টু-পয়েন্ট সর্বোচ্চ ২-৩ লাইনে সীমাবদ্ধ থাকবে।
+-10. ডায়নামিক কিউ ও টুলস-ফার্স্ট ক্রম (Dynamic Tools-First Ordering): রুট কজ সমাধান ও টুলস/ওয়ার্কার সবার আগে প্রস্তুত করতে হবে। কিউতে নতুন কোনো জরুরি সমস্যা এলে পূর্বের কাজের সাথে বুদ্ধিমত্তার সাথে তুলনা করে কিউ ডায়নামিকালি রি-অর্ডার করতে হবে। ক্রস-রিপো ডেলিভারি (supremeai-public) এই অর্ডারেরই অংশ: সেশন টোকেনে সরাসরি push না থাকলে বৈধ পথ = Rule-1/প্রোটোকল-নথির .patches/public/*.patch লেন অথবা MCP tower bridge (bridge_submit_patch, repo: supremeai-public) — নতুন ad-hoc transport তৈরি নিষিদ্ধ।
+-11. ক্ল্যারিফাই ও কনভার্জেন্স চক্র (Clarify & Converge Lifecycle): প্ল্যানার/অডিটর এজেন্টের জন্য কোড লেখার পূর্বেই সম্ভাব্য অস্পষ্টতা ও এজ-কেস (Clarify) টাস্কে চিহ্নিত করা বাধ্যতামূলক। একইভাবে কোডার এজেন্টের কাজ শেষ করে PR খোলার পূর্বে ইস্যুর প্রতিটি রিকোয়ারমেন্ট এবং কোড ডিফের শতভাগ মিল (Convergence) যাচাই করা বাধ্যতামূলক — কোনো অসম্পূর্ণ কাজ বা আনহ্যান্ডেলড TODO রেখে PR খোলা যাবে না।
+-12. সার্বজনীন উৎস প্রামাণ্যতা ও সমকক্ষ এজেন্টের ভেটো ক্ষমতা (Universal Source Legitimacy & Peer Veto): এটি সকল এজেন্টের জন্য বাধ্যতামূলক সার্বজনীন নিয়ম। কোনো অবস্থাতেই এমন কোনো সোর্স (রিপোজিটরি, লাইব্রেরি, এপিআই বা কোড) থেকে কিছু গ্রহণ করা যাবে না যার প্রামাণ্যতা নিয়ে বিন্দুমাত্র সন্দেহ বা প্রশ্ন রয়েছে। যেকোনো টাস্কে এক্সটার্নাল সোর্স যুক্ত থাকলে, যেকোনো এজেন্ট (Auditor, Coder, Planner, PR Helper) যদি সেই সোর্সকে শতভাগ লেজিট (Legit) ও নিরাপদ মনে না করে, তবে সাথে সাথে সেই সোর্স ব্যবহারে বাধা (Object/Block/Veto) দেওয়ার পূর্ণ অধিকার ও বাধ্যবাধকতা তার রয়েছে।
+-13. অব্যবহৃত কোড আগে পুনঃব্যবহার-মূল্যায়ন, পরে অপসারণ (Verify-Benefit-Before-Removal): অব্যবহৃত (unused) কোড মানেই অপ্রয়োজনীয় নয় — Rule 12 hard cut-এর আগে বাধ্যতামূলকভাবে যাচাই করতে হবে যে সেটি পুনরায় ব্যবহার বা ওয়্যারিং (reuse) করলে সিস্টেমে বাস্তব লাভ আছে কি না (consumer, data-source ও live-overlap বিশ্লেষণসহ)। বাস্তব লাভ প্রমাণিত হলে কাটা নিষিদ্ধ — পুনঃব্যবহার/ওয়্যারিং করতে হবে অথবা নথিভুক্ত reuse-path সহ সংরক্ষণ করতে হবে; কেবল যাচাইকৃত no-benefit প্রমাণিত হলে অপসারণ বৈধ হবে, এবং সেই যাচাইয়ের সিদ্ধান্ত Rule 13 decision record-এ নথিভুক্ত থাকতে হবে।
+-14. মাল্টি-এজেন্ট ব্রাঞ্চ-মালিকানা (One Agent, One Branch): এজেন্ট কেবল নিজের agent/<agentId>-<slug> ব্রাঞ্চে পুশ করবে — অন্য জীবিত এজেন্টের ব্রাঞ্চে পুশ নিষিদ্ধ (Tower branch-ownership lock স্পষ্ট বার্তায় বাধা দেবে); CAS-409 এলে নতুন ব্রাঞ্চ বানিয়ে পুনঃডেলিভারি, শেয়ার-ব্রাঞ্চে retry কখনো নয়।
+-15. বাইট-সত্য প্রি-ফ্লাইট (Byte-True Pre-flight): bridge/PR payload বানানোর আগে তাজা main/base ফেচ করে টার্গেট-ফাইলের রিপো-বাইট (EOL-সহ) রেফারেন্স ধরে কনটেন্ট/ডিফ তৈরি করতে হবে — লোকাল-এনভায়রনমেন্টের CRLF/LF রিপো-বাইটের সাথে মিলবে না বলেই context-mismatch-ঘর্ষণ; unified_diff এখন EOL-mismatch হিন্ট দেয়।
+-16. ক্লেইম-পূর্ব ফ্রেশ-যাচাই (Fresh-Verify Before Fix): কাজ নেওয়ার আগে bridge_work_queue পুনঃলিস্ট + লাইভ-অবস্থা (issue/endpoint/DB) যাচাই বাধ্যতামূলক — পুরনো সেশন-নোট বা অন্য সেশনের রোগনির্ণয় সত্য নয়; আগে-থেকে-ফিক্সড ইস্যুতে দ্বিতীয়বার কাজ = বর্জ্য।
+-17. মাল্টি-পার্ট ডেলিভারি শৃঙ্খলা (Multipart Claim Discipline): payload-ক্যাপে ফিট হলে এক অ্যাটমিক সাবমিশন-ই পছন্দ; ভাঙতে হলে প্রতিটি part bridge_submit_patch দিয়ে আলাদা branch/PR পাবে এবং summary-তে part-of-chain উল্লেখ বাধ্যতামূলক — part-issues অন্য এজেন্ট ক্লেইম-করতে পারে, তাই চেইন-অর্ডার summary-তেই ডকুমেন্টেড থাকবে।
+-18. Tower-সেশন স্থিতিস্থাপকতা (Session Resilience): এজেন্টের tower-client-এ 404-এ (সেশন-এক্সপায়ারি) একবার auto-reinit + রিট্রাই স্ট্যান্ডার্ড হবে; WAF-403 (কনটেন্ট-ভিত্তিক) এ payload ছোট-ভাগ করা বাধ্যতামূলক — কাঁচা retry-spam নয়।
+-19. PR-পাইপলাইন ক্যাসকেড শৃঙ্খলা (Lowest-First Cascade): একাধিক খোলা PR-এ সর্বাপেক্ষা প্রাচীনতম/নিম্নতম নম্বরের PR আগে সমাধান-মার্জ-ক্লোজ করতে হবে — পরবর্তী প্রতিটি PR তখন অটো-ব্রাঞ্চ-আপডেট + একবার CI-রিরান পায়, সব-একসাথে-রিরানের রানটাইম-অপচয় বন্ধ। পুরনো PR-এ সমস্যা পেলে আগে সেটি ঠিক; নতুন-কাজের পরিবর্তন পুরনো PR-এ খাপে গেলে পুরনো PR-ব্রাঞ্চেই এক-পাসে push বাধ্যতামূলক। স্টেল-ব্রাঞ্চ main-কনটেন্টে সিঙ্ক করে neutralize-যোগ্য; মার্জ-রিগ্রেশন-ধারী স্টেল PR মার্জ নিষিদ্ধ।
+-20. ইস্যু-স্বাস্থ্যবিধি ও বান্ডেল-প্রথম (Issue Hygiene & Bundle-First): নতুন ইস্যু তৈরি শেষ-অবলম্বন — আগে বিদ্যমান খোলা ইস্যুতে বান্ডেল-যোগ্যতা যাচাই। নতুন ফাইল-করা ইস্যু অসম্পূর্ণ-অবস্থায় অন্য এজেন্টের হাতে যাওয়া রোধে: ফাইল → সাথে-সাথে claim (work_claim) → ইস্যু-সমৃদ্ধকরণ → তারপর কাজ-চালিয়ে-যাওয়া অথবা unclaim (bridge_work_release)। প্রতি-সেশনে খোলা-ইস্যু-বোর্ড পুনঃগণনা ও obsolete/ডুপ্লিকেট চিহ্নিতকরণ শৃঙ্খলা-অংশ।
+-21. অনার অ্যাকশন কিউ প্রোটোকল (Owner Action Queue Protocol): admin-এর জন্য একটিমাত্র dedicated action document থাকবে — GitHub Issue #966 (marker: owner-action-queue v1), রিপোতে আলাদা কোনো queue-file তৈরি নিষিদ্ধ। AI agents সেখানে শুধু admin-এর জন্য নতুন task যোগ করতে পারবে (Pending সেকশনে, ইউনিক id: OA-NNN সহ, added_by ও date বাধ্যতামূলক) — duplicate task একই id বা একই বিষয়ে নিষিদ্ধ, এবং কোনো agent কখনো status: done মার্ক করতে বা বিদ্যমান entry এডিট করতে পারবে না। কেবল admin নিজের কাজ শেষ করে entry-টি Done সেকশনে সরিয়ে status: done + done_by: admin দেবেন। scripts/ci/owner_action_queue_guard.py ফরম্যাট, ইউনিক আইডি ও এই অনুমতি-সীমা lint করে।
+-
+----
+-
+-> সম্পূর্ণ machine-readable rule registry: `.github/constitution/rules.yml` (CI এটা থেকে gate চালায়)।
+-> **এই file-টি registry থেকে GENERATED — হাতে এডিট করবে না।**
++- **Single Source of Truth (Human/Agent Readable):** [`../AGENTS.md`](../AGENTS.md)
++- **Machine-Readable Gate Registry:** [`../.github/constitution/rules.yml`](../.github/constitution/rules.yml)
++- সাবডিরেক্টরিতে কাজ শুরুর আগে রুট `AGENTS.md` পড়ো (`cat AGENTS.md`); এই ফাইল হাতে এডিট করবে না।
+diff --git a/infrastructure/edge-gateway/src/lib/adminModulesUnit.test.ts b/infrastructure/edge-gateway/src/lib/adminModulesUnit.test.ts
+new file mode 100644
+index 0000000..fd7026b
+--- /dev/null
++++ b/infrastructure/edge-gateway/src/lib/adminModulesUnit.test.ts
+@@ -0,0 +1,126 @@
++/**
++ * বাংলা মন্তব্য: অডিট ফাইন্ডিং #5 কভারেজ গ্যাপ ক্লোজার — প্রাইভেট এজ গেটওয়েতে স্থানান্তরিত
++ * `adminModelRouter`, `adminBackups` এবং `adminFinOps` মডিউলের হার্মেটিক ইউনিট টেস্ট স্যুট (#377)।
++ */
++import { describe, expect, it, vi } from 'vitest';
++import {
++  BACKUP_ARTIFACT,
++  computeBackupHealth,
++  handleAdminBackupsRoute,
++  normalizeArtifacts,
++  normalizeRuns,
++} from './adminBackups';
++import { buildFinOpsUpdate, handleAdminFinOpsRoute, normalizeFinOps } from './adminFinOps';
++import { handleAdminModelRouterRoute, normalizeRouterState } from './adminModelRouter';
++
++describe('Admin Edge Modules — ModelRouter, Backups & FinOps (#377)', () => {
++  it('normalizes model router state and validates provider/model override payloads', async () => {
++    const state = normalizeRouterState(
++      {
++        current_override: { provider: 'groq', model: 'groq/llama-3.3-70b', set_by: 'admin@supremeai.bd' },
++        override_remaining_requests: 50,
++        fallback_chain: ['groq', 'openrouter'],
++      },
++      [{ id: 'groq', status: 'healthy', latency_ms: 84, models: ['groq/llama-3.3-70b'] }]
++    );
++    expect(state.override).toMatchObject({ provider: 'groq', remainingRequests: 50 });
++    expect(state.fallbackChain).toEqual(['groq', 'openrouter']);
++    expect(state.providers[0].latencyMs).toBe(84);
++
++    const audit: { details?: string } = {};
++    const badModelRes = await handleAdminModelRouterRoute(
++      '/api/admin/model-router/override',
++      new Request('https://edge.supremeai.bd/api/admin/model-router/override', {
++        method: 'POST',
++        headers: { 'Content-Type': 'application/json' },
++        body: JSON.stringify({ provider: 'groq', model: 'openai/gpt-4o', remainingRequests: 10 }),
++      }),
++      { SUPREMEAI_CORE_URL: 'https://core.supremeai.test', SUPREMEAI_API_TOKEN: 'core-svc-token' },
++      audit
++    );
++    expect(badModelRes?.status).toBe(400);
++  });
++
++  it('computes database backup health across ok, stale, failing, and not-deployed states', async () => {
++    const now = Date.parse('2026-12-02T12:00:00Z');
++    const freshArtifacts = normalizeArtifacts({
++      artifacts: [
++        {
++          id: 101,
++          name: BACKUP_ARTIFACT,
++          size_in_bytes: 524288,
++          created_at: '2026-12-02T02:30:00Z',
++          expired: false,
++          workflow_run: { id: 901, head_sha: 'abcdef123456' },
++        },
++      ],
++    });
++    const okRuns = normalizeRuns({
++      workflow_runs: [
++        {
++          id: 901,
++          status: 'completed',
++          conclusion: 'success',
++          event: 'schedule',
++          created_at: '2026-12-02T02:30:00Z',
++          html_url: 'https://github.com/Supremeai-bd/supremeai/actions/runs/901',
++        },
++      ],
++    });
++    expect(computeBackupHealth(freshArtifacts, okRuns, now)).toBe('ok');
++    expect(computeBackupHealth(freshArtifacts, okRuns, now + 48 * 3_600_000)).toBe('stale');
++
++    const failClosedNoToken = await handleAdminBackupsRoute(
++      '/api/admin/backups',
++      new Request('https://edge.supremeai.bd/api/admin/backups'),
++      {}
++    );
++    expect(failClosedNoToken?.status).toBe(503);
++
++    const notDeployedRes = await handleAdminBackupsRoute(
++      '/api/admin/backups',
++      new Request('https://edge.supremeai.bd/api/admin/backups'),
++      { GITHUB_TOKEN: 'ghs_test_token' },
++      vi.fn(async () => new Response('Not Found', { status: 404 })) as unknown as typeof fetch
++    );
++    expect(notDeployedRes?.status).toBe(200);
++    await expect(notDeployedRes?.json()).resolves.toMatchObject({ health: 'not-deployed' });
++  });
++
++  it('validates FinOps token limits and normalizes snake_case core payloads', async () => {
++    expect(buildFinOpsUpdate({})).toEqual({ ok: false, error: 'Nothing to update.' });
++    expect(buildFinOpsUpdate({ userRpm: -5 }).ok).toBe(false);
++    const valid = buildFinOpsUpdate({ enforce: true, userRpm: 120, userDailyTokens: 500_000 });
++    expect(valid).toEqual({
++      ok: true,
++      update: { enforce: true, user_rpm: 120, user_daily_tokens: 500_000 },
++      summary: 'enforce=true, userDailyTokens=500000, userRpm=120',
++    });
++
++    const normalized = normalizeFinOps({
++      settings: { enforce: true, user_daily_tokens: 250000, user_rpm: 60, global_daily_tokens: 10000000 },
++      usage: { available: true, date: '2026-12-02', globalTokens: 42000, topUsers: [{ userId: 'u1', tokens: 9000 }] },
++    });
++    expect(normalized.settings.userDailyTokens).toBe(250000);
++    expect(normalized.usage.topUsers).toEqual([{ userId: 'u1', tokens: 9000 }]);
++
++    const audit: { details?: string; actor?: string } = { actor: 'operator@supremeai.bd' };
++    const putRes = await handleAdminFinOpsRoute(
++      '/api/admin/finops',
++      new Request('https://edge.supremeai.bd/api/admin/finops', {
++        method: 'PUT',
++        headers: { 'Content-Type': 'application/json' },
++        body: JSON.stringify({ userRpm: 90 }),
++      }),
++      { SUPREMEAI_CORE_URL: 'https://core.supremeai.test', SUPREMEAI_API_TOKEN: 'core-svc-token' },
++      audit,
++      vi.fn(async () =>
++        Response.json({
++          settings: { enforce: true, user_rpm: 90, user_daily_tokens: 100000, global_daily_tokens: 5000000 },
++        })
++      ) as unknown as typeof fetch
++    );
++    expect(putRes?.status).toBe(200);
++    expect(audit.details).toContain('userRpm=90');
++  });
++});
+diff --git a/scripts/ci/generate_agents_md.py b/scripts/ci/generate_agents_md.py
+index c5d7582..22ad399 100644
+--- a/scripts/ci/generate_agents_md.py
++++ b/scripts/ci/generate_agents_md.py
+@@ -6,7 +6,7 @@ Single source of truth: `.github/constitution/rules.yml` (`constitution`,
+ `bootstrap`, `gates`, `hard_rules`, `freedoms` sections).
+ 
+ Usage:
+-    python scripts/ci/generate_agents_md.py             # write AGENTS.md
++    python scripts/ci/generate_agents_md.py             # write AGENTS.md + compact pointers
+     python scripts/ci/generate_agents_md.py --check     # drift check (CI): exit 1 if drifted
+ 
+ Part of Phase-5 governance flip (Issue #2251): prose → gate.
+@@ -21,15 +21,27 @@ from pathlib import Path
+ REPO_ROOT = Path(__file__).resolve().parents[2]
+ RULES_PATH = REPO_ROOT / ".github" / "constitution" / "rules.yml"
+ AGENTS_PATH = REPO_ROOT / "AGENTS.md"
+-# Tier-2 root-fix (audit #10): `core/AGENTS.md` ও `vscode/AGENTS.md` ছিল হাতে-লেখা
+-# স্টেল ডকুমেন্ট (নেই-এমন supremeai-core / supremeai-vscode রিপোর নাম নিয়ে) —
+-# এজেন্ট পুরনো নিয়ম পড়ে ভুল করত। এখন দুটোই root constitution-এর মিরর —
+-# প্রতি রেন্ডারে একসাথে লেখা হয়, drift-check-ও তিনটাকেই দেখে।
+-MIRROR_PATHS = [REPO_ROOT / "core" / "AGENTS.md", REPO_ROOT / "vscode" / "AGENTS.md"]
++# বাংলা মন্তব্য (#377 অডিট রুট-ফিক্স): `core/AGENTS.md` ও `vscode/AGENTS.md`-এ ৪৯.৫ KB করে
++# পূর্ণ কপি রাখলে ~৯৮ KB (~২৫,০০০ টোকেন) কনটেক্সট অপচয় হতো এবং রুট AGENTS.md-এ CRLF ড্রিফট ছিল।
++# এখন রুট `AGENTS.md` ক্যানোনিকাল LF-এ জেনারেট হয় এবং সাবডিরেক্টরি দুটিতে সংক্ষিপ্ত SSOT পয়েন্টার থাকে।
++POINTER_PATHS = [REPO_ROOT / "core" / "AGENTS.md", REPO_ROOT / "vscode" / "AGENTS.md"]
+ 
+ HEADER = "<!-- GENERATED FILE — DO NOT EDIT BY HAND -->\n<!-- Source of truth: .github/constitution/rules.yml · Generator: scripts/ci/generate_agents_md.py -->\n<!-- CI drift check: unified-pipeline.yml → “AGENTS.md must match the constitution SSOT”. To change rules, edit rules.yml. -->\n"
+ 
+ 
++def render_pointer(scope_dir: str) -> str:
++    """Render a compact (<1 KB) SSOT pointer stub for subdirectory workspaces."""
++    return (
++        "<!-- GENERATED POINTER — DO NOT EDIT BY HAND -->\n"
++        "<!-- Source of truth: .github/constitution/rules.yml · Generator: scripts/ci/generate_agents_md.py -->\n\n"
++        f"# SupremeAI `{scope_dir}/` — Canonical Constitution Pointer\n\n"
++        "> বাংলা নির্দেশিকা: ডুপ্লিকেট টোকেন অপচয় ও রুল-ড্রিফট রোধে পূর্ণ সংবিধান শুধুমাত্র রিপো রুটে সংরক্ষিত।\n\n"
++        "- **Single Source of Truth (Human/Agent Readable):** [`../AGENTS.md`](../AGENTS.md)\n"
++        "- **Machine-Readable Gate Registry:** [`../.github/constitution/rules.yml`](../.github/constitution/rules.yml)\n"
++        "- সাবডিরেক্টরিতে কাজ শুরুর আগে রুট `AGENTS.md` পড়ো (`cat AGENTS.md`); এই ফাইল হাতে এডিট করবে না।\n"
++    )
++
++
+ def render(rules: dict) -> str:
+     """Render AGENTS.md v2 from the machine-readable registry."""
+     constitution = rules.get("constitution") or {}
+@@ -84,7 +96,6 @@ def render(rules: dict) -> str:
+     step_no = 0
+     for entry in bootstrap:
+         step_no += 1
+-        # Support both old-style {slot:..., claim:...} and new-style {step:...}
+         if "step" in entry:
+             command = entry["step"]
+         else:
+@@ -175,39 +186,33 @@ def main() -> int:
+     rules = yaml.safe_load(Path(args.rules).read_text(encoding="utf-8")) or {}
+     rendered = render(rules)
+ 
+-    # বাংলা মন্তব্য (drift root-fix): আগে --check কাঁচা তুলনা করত এবং write_text()
+-    # সর্বদা LF লিখত — কিন্তু কমিট করা AGENTS.md CRLF হলে প্রতি রানেই মিথ্যা
+-    # "drift" ফেইল হতো (নিউলাইন-নয়েজ, আসল কনটেন্ট-ড্রিফ্ট নয়)। এখন:
+-    #   (১) যাচাই সবসময় newline-normalized তুলনা — OS/এডিটর নয়েজ ভুয়া fail দেবে না;
+-    #   (২) লেখার সময় বর্তমান ফাইলের লাইন-এন্ডিং স্টাইল সম্মান — অকারণ diff-বিস্ফোরণ বন্ধ।
+-    def _norm(s: str) -> str:
+-        return s.replace("\r\n", "\n")
+-
+-    targets = [Path(args.out)]
+-    for mirror in MIRROR_PATHS:
+-        if mirror not in targets:
+-            targets.append(mirror)
++    out_path = Path(args.out)
++    expected_pairs: list[tuple[Path, str]] = [(out_path, rendered)]
++    if out_path.resolve() == AGENTS_PATH.resolve():
++        for ptr in POINTER_PATHS:
++            expected_pairs.append((ptr, render_pointer(ptr.parent.name)))
+ 
+     def _rel(p: Path) -> str:
+         return p.relative_to(REPO_ROOT).as_posix() if p.is_relative_to(REPO_ROOT) else p.as_posix()
+ 
+     if args.check:
+         drifted = []
+-        for target in targets:
+-            if not target.exists() or _norm(target.read_text(encoding="utf-8")) != _norm(rendered):
++        for target, expected in expected_pairs:
++            raw_bytes = target.read_bytes() if target.exists() else b""
++            if raw_bytes != expected.encode("utf-8"):
+                 drifted.append(_rel(target))
+         if not drifted:
+-            print(f"[PASSED] AGENTS.md + {len(targets) - 1} mirror(s) in sync with rules.yml")
++            print(f"[PASSED] AGENTS.md + {len(expected_pairs) - 1} compact pointer(s) byte-identical (LF) with rules.yml")
+             return 0
+         print(f"[FAILED] drifted from rules.yml: {', '.join(drifted)} — "
+               "run `python scripts/ci/generate_agents_md.py` and commit")
+         return 1
+ 
+-    for target in targets:
+-        existing = open(target, encoding="utf-8", newline="").read() if target.exists() else ""
+-        content = rendered.replace("\n", "\r\n") if "\r\n" in existing else rendered
+-        target.write_text(content, encoding="utf-8")
+-        print(f"[OK] {_rel(target)} generated from {args.rules} ({len(content.splitlines())} lines)")
++    for target, expected in expected_pairs:
++        target.parent.mkdir(parents=True, exist_ok=True)
++        with open(target, "w", encoding="utf-8", newline="\n") as fh:
++            fh.write(expected)
++        print(f"[OK] {_rel(target)} generated ({len(expected.encode('utf-8'))} bytes, LF)")
+     return 0
+ 
+ 
+diff --git a/tests/ci/test_generate_agents_md.py b/tests/ci/test_generate_agents_md.py
+index 16483b3..d4eb0af 100644
+--- a/tests/ci/test_generate_agents_md.py
++++ b/tests/ci/test_generate_agents_md.py
+@@ -1,9 +1,4 @@
+-"""Tests for scripts/ci/generate_agents_md.py (SSOT -> AGENTS.md renderer).
+-
+-AGENTS.md is a generated governance document: the drift gate fails when it is
+-hand-edited. These tests pin the generator contract so the renderer itself
+-cannot silently change how the constitution is rendered.
+-"""
++"""Tests for scripts/ci/generate_agents_md.py (SSOT -> AGENTS.md renderer + compact pointers)."""
+ 
+ from __future__ import annotations
+ 
+@@ -48,26 +43,30 @@ def test_render_covers_hard_rules_and_freedoms():
+     text = gen.render(MINIMAL_RULES)
+     assert "be safe" in text and "stay atomic" in text
+     assert "refactor freely" in text
+-    # the registry pointer survives so humans know where to edit
+     assert ".github/constitution/rules.yml" in text
+ 
+ 
+ def test_committee_rules_render_and_current_ssot_passes_check():
+-    """The committed SSOT must render byte-identical to the committed AGENTS.md."""
++    """# বাংলা মন্তব্য: রুট AGENTS.md ক্যানোনিকাল LF বাইটে অভিন্ন এবং core/vscode পয়েন্টার ১ KB-এর নিচে থাকবে"""
+     rules = yaml.safe_load(gen.RULES_PATH.read_text(encoding="utf-8"))
+     rendered = gen.render(rules)
+-    committed = gen.AGENTS_PATH.read_text(encoding="utf-8")
+-    assert rendered == committed, (
+-        "AGENTS.md is drifted from .github/constitution/rules.yml — "
+-        "run: python3 scripts/ci/generate_agents_md.py"
++    committed_bytes = gen.AGENTS_PATH.read_bytes()
++    assert committed_bytes == rendered.encode("utf-8"), (
++        "AGENTS.md is drifted or has CRLF noise — run: python3 scripts/ci/generate_agents_md.py"
+     )
++    for ptr in gen.POINTER_PATHS:
++        expected_ptr = gen.render_pointer(ptr.parent.name).encode("utf-8")
++        assert ptr.read_bytes() == expected_ptr
++        assert len(expected_ptr) < 1024
+ 
+ 
+ def test_check_mode_exit_code(monkeypatch, tmp_path):
+     rules = yaml.safe_load(gen.RULES_PATH.read_text(encoding="utf-8"))
+     clean = tmp_path / "AGENTS.md"
+-    clean.write_text(gen.render(rules), encoding="utf-8")
++    with open(clean, "w", encoding="utf-8", newline="\n") as fh:
++        fh.write(gen.render(rules))
+     monkeypatch.setattr(sys, "argv", ["generate_agents_md.py", "--check", "--out", str(clean)])
+-    assert gen.main() == 0  # clean render passes
+-    clean.write_text(gen.render(rules) + "\n<!-- drift -->", encoding="utf-8")
+-    assert gen.main() == 1  # drift detected
++    assert gen.main() == 0
++    with open(clean, "w", encoding="utf-8", newline="\n") as fh:
++        fh.write(gen.render(rules) + "\n<!-- drift -->")
++    assert gen.main() == 1
+diff --git a/vscode/AGENTS.md b/vscode/AGENTS.md
+index eb346b8..34fc716 100644
+--- a/vscode/AGENTS.md
++++ b/vscode/AGENTS.md
+@@ -1,150 +1,10 @@
+-<!-- GENERATED FILE — DO NOT EDIT BY HAND -->
++<!-- GENERATED POINTER — DO NOT EDIT BY HAND -->
+ <!-- Source of truth: .github/constitution/rules.yml · Generator: scripts/ci/generate_agents_md.py -->
+-<!-- CI drift check: unified-pipeline.yml → “AGENTS.md must match the constitution SSOT”. To change rules, edit rules.yml. -->
+ 
++# SupremeAI `vscode/` — Canonical Constitution Pointer
+ 
+-# SupremeAI — AGENTS.md (Universal Operating Constitution & Agent Bootstrap — Unified v3.1)
++> বাংলা নির্দেশিকা: ডুপ্লিকেট টোকেন অপচয় ও রুল-ড্রিফট রোধে পূর্ণ সংবিধান শুধুমাত্র রিপো রুটে সংরক্ষিত।
+ 
+-> rules_version: `3.4` · যতই ঘুড়ি উড়াও রাতে, নাটাই তো আমার হাতে।
+->
+-> Agent-কে ঘুড়ির মতো স্বাধীনভাবে উড়তে দাও; কিন্তু নাটাই সবসময় SupremeAI Admin / Control Plane-এর হাতে থাকবে।
+-
+-### Operator Creed (admin — non-negotiable)
+-
+-- Fastest, lightest, secure, zero-cost — and actually used. Every feature must earn its place.
+-- Single source of logic: the same job always follows the same code path. A justified exception ships with a comment explaining why it exists.
+-- Find a problem → fix it at the root. No over-engineering.
+-- Never hoard defensive copies 'in case something breaks'. Fixing it a hundred times beats creating one layer of speculative waste.
+-
+----
+-
+-## The Living Protocols (Root-Cause Invariants — ১০১% লাভ)
+-
+-### 1. Atomic Claim Lock & File Declaration
+-গ্রুপ সিকোয়েন্সের (GSPQ) প্রথম আনক্লেইমড ইস্যুটি ক্লেইম করো (`atomic_claim.sh`)। ক্লেইম কমেন্টে 'Touching files: file1, file2' ঘোষণা করো। নো ক্লেইম, নো কোড।
+-
+-### 2. Verify First (3-Tier Verification)
+-অনুমানে ফাইল ডিলিট বা এডিট নিষিদ্ধ। পরিবর্তনের আগে ও পরে ৩ স্তর যাচাই আবশ্যক: (১) Reflection check (grep), (২) Boot smoke test (python -c 'import main'), (৩) Pytest। টেস্ট ম্যানিপুলেশন (delete/skip/fake assertion) কঠোরভাবে নিষিদ্ধ।
+-
+-### 3. Mandatory 'has-pr' Label
+-PR খোলার সাথে সাথেই gh issue edit <id> --add-label 'has-pr' চালাতে হবে। এটি ডুপ্লিকেট PR তৈরি হওয়া রুট থেকে বন্ধ করে।
+-
+-### 4. Automated CI Guard & Pure Solver Lane
+-কোডারদের ম্যানুয়াল PR রিভিউ লেখার কোনো প্রয়োজন নেই — PR নিরাপত্তা, টেস্ট ও রিগ্রেশন স্বয়ংক্রিয় CI Gates (Lease, Verification, Scope, Collision) এবং PR Helper পরিচালনা করে। কোডার এজেন্টের ১০০% ফোকাস থাকবে ইস্যু সমাধান, ৩-স্তর যাচাই ও পরমাণু PR তৈরিতে।
+-
+-### 5. Standard Group Issue Creation Protocol (পরবর্তী ইস্যু তৈরির নিয়ম)
+-ভবিষ্যতে যখনই নতুন গ্রুপ বা সিকোয়েন্স ইস্যু তৈরি করা হবে, তা অবশ্যই স্ট্যান্ডার্ড টেমপ্লেট (`scripts/ci/create_group_issue.py` বা GitHub issue form) অনুযায়ী তৈরি করতে হবে। প্রতিটি ইস্যুতে স্পষ্টভাবে থাকতে হবে: (১) Group ও Sequence ট্যাগ (`group:step-X`, `seq:Y`), (২) Predecessor নির্ভরতা, (৩) 'Touching files' ও পরমাণু ব্লাস্ট রেডিয়াস ঘোষণা, (৪) ৩-স্তর ভেরিফিকেশন নির্দেশাবলী, (৫) বাধ্যতামূলক বাংলা/বাংলিশ কোড কমেন্টস (`# বাংলা মন্তব্য:`), এবং (৬) স্পষ্ট স্ট্রেজিং নোটিশ: 'গ্রুপ সম্পূর্ণ শেষ হওয়ার পর ১টি একক PR হবে — মাঝপথে কোনো বিচ্ছিন্ন PR নয়'।
+-
+-### 6. Issues as Live Operational Truth & TelDrive Backup (ডকুমেন্টেশন Issues-এ সংরক্ষণ ও TelDrive ব্যাকআপ নীতি)
+-রিপোজিটরির ভেতরে নতুন কোনো বিচ্ছিন্ন .md ফাইল তৈরি করে ফাইল স্প্রল বা সাইজ বাড়ানো নিষিদ্ধ। এজেন্টের সমস্ত নতুন আর্কিটেকচারাল সিদ্ধান্ত, গাইড, প্ল্যান ও অপারেশনাল ট্রুথ সরাসরি সংশ্লিষ্ট GitHub Issue-তে কমেন্ট বা বডিতে যুক্ত করতে হবে (GitHub Issues as Live Operational Truth)। আর বিদ্যমান কোনো দীর্ঘ ডক্স বা রেফারেন্স ফাইল কোডবেসে না জমিয়ে সরাসরি TelDrive (টেলিগ্রাম ব্যাকআপ ক্লাউড)-এ সংরক্ষণ ও ব্যাকআপ করতে হবে। এর ফলে রিপোর সাইজ হালকা থাকবে এবং সমস্ত সিদ্ধান্ত ট্র্যাকেবল থাকবে।
+-
+-### 7. Persistent Branch Lifecycle (পারসিস্টেন্ট ব্রাঞ্চ লাইফসাইকেল — #4200 ক্যানোনিকাল মডেল)
+-ক্যানোনিকাল এজেন্ট-লাইফসাইকেল: Issue → Atomic Claim → Persistent Issue Branch (agent/<issue>-slug) → Checkpoint Commit/Push → এজেন্ট সেশন শেষ হলেও ব্রাঞ্চ টেকে → পরবর্তী এজেন্ট discover/resume করে → latest main-এর বিপরীতে verify → READY → PR → PR Gate → Merge Gate → Main Pipeline। ব্রাঞ্চ হলো টেকসই ওয়ার্কস্পেস, এজেন্ট হলো বদলে যাওয়া কর্মী, PR হলো integration artifact — lifecycle checkpoint নয়। চেকপয়েন্ট push বৈধ এবং PR ছাড়াই হবে; PR তৈরি হবে কেবল branch:ready ট্রানজিশনে। ব্রাঞ্চ state labels (branch:active/paused/orphaned/ready) সমন্বয়-সংকেত মাত্র — source of truth নয়; git branch existence, commit history ও issue linkage-ই কর্তৃত্বপূর্ণ। ব্রাঞ্চ cleanup/ডিলিশন কেবল fail-closed merged/completed-proof পথেই (scripts/ci/cleanup_stale_branches.py) করা যাবে।
+-
+-### 8. Architecture Preservation & DRY 3-Pipeline Law (একক ৩-পাইপলাইন ও রিইউজিবিলিটি নীতি)
+-সিস্টেমের বিদ্যমান আর্কিটেকচার যেমন আছে হুবহু তেমন অক্ষত ও অপরিবর্তিত থাকবে যদি না পরিবর্তন একান্তই অপরিহার্য (Preserve architecture intact until it is must)। সিআই/সিডি ফ্র্যাগমেন্টেশন ও ফাইল স্প্রল বন্ধ করে DRY (Don't Repeat Yourself) ও Reusable কাঠামোর ৩টি একক পাইপলাইন বলবৎ থাকবে: (১) PR-এ থাকবে ১টি গেট (PR Gate — স্কোপ, লিজ, ভেরিফিকেশন ও পলিসি গার্ড), (২) Merge Train-এ থাকবে ১টি (Train Gate — ব্যাচ রোলআপ, সিকোয়েন্স ও ডিপেন্ডেন্সি হোল্ড), এবং (৩) Main-এ মার্জের পর থাকবে ১টি (Main CI/CD — টেস্ট, বিল্ড, পোস্ট-মার্জ রিলিজ ও জানিটর)। ডুপ্লিকেট রান বা বিক্ষিপ্ত ট্রিগার সম্পূর্ণ নিষিদ্ধ।
+-
+-### 9. Strict Sequential Priority Resolution (অগ্রাধিকার অনুযায়ী একক-PR ফিক্স ও মার্জ নীতি — সম্পূর্ণ বাস্তবভিত্তিক)
+-গ্রুপ বা স্বাধীন যেকোনো কাজের ক্ষেত্রে সমান্তরাল একাধিক PR নিয়ে টানাটানি এবং মাঝপথে `queue:hold`-এ PR জমিয়ে রাখা সম্পূর্ণ নিষিদ্ধ। একই গ্রুপের সব ইস্যু persistent issue branch-এ ক্রমানুসারে একের পর এক এজেন্ট সম্পন্ন করবে; PR তৈরি হবে কেবল READY ট্রানজিশনে (integration boundary — Persistent Branch Lifecycle দ্রষ্টব্য)। আর কিউতে থাকা সমস্ত ওপেন PR সর্বদা সর্বোচ্চ প্রায়োরিটি (Rank 1 / P0) অনুযায়ী এক-একটি করে মূল্যায়ন করা হবে: লোকাল ও CI টেস্ট ১০০% গ্রিন নিশ্চিত করে সরাসরি `main`-এ মার্জ সম্পন্ন করতে হবে এবং তারপরই কেবল পরবর্তী অধস্তন PR-এ হাত দেওয়া যাবে (Strict Sequential Priority Resolution)। এটি সিআই জ্যাম, ব্রাঞ্চ ড্রিফট, ডেডলক ও ক্রস-PR কনফ্লিক্ট চিরতরে নির্মূল করে সর্বোচ্চ গতি ও কার্যকারিতা নিশ্চিত করে। **PR Diff Size Limit:** প্রতিটি PR-এর diff অবশ্যই **১,০০,০০০ (100,000) অক্ষরের নিচে** রাখতে হবে (AI semantic verifier সীমা অনুযায়ী); পরিবর্তন এর চেয়ে বড় হলে একটি বড় PR না খুলে সেটিকে একাধিক ছোট, স্বয়ংসম্পূর্ণ অ্যাটমিক PR-এ ভাগ করে ক্রমানুসারে মার্জ করতে হবে।
+-
+-### 10. Bi-Directional Cross-Repo Patch Protocol (উভয় রিপোতে স্বয়ংক্রিয় প্যাচ ও পিআর নীতি)
+-যদি কোনো এজেন্ট একটি রিপোতে (যেমন supremeai বা supremeai-public) কাজ করার সময় লক্ষ্য করে যে অপর রিপোতেও সঙ্গতিপূর্ণ পরিবর্তন প্রয়োজন, তবে জটিল কোনো ম্যানুয়াল ধাপ ছাড়াই সরাসরি হেল্পার স্ক্রিপ্ট `python scripts/ci/create_cross_repo_patch.py --target <public|private> --slug <slug>` ব্যবহার করে স্ট্যান্ডার্ড git diff/patch তৈরি করবে, যা `.patches/<target>/<slug>.patch` (supremeai থেকে `.patches/public/*.patch`, supremeai-public থেকে `.patches/private/*.patch`) ফাইলে সংরক্ষিত হবে এবং ক্লেইমে 'Touching files:' হিসেবে ঘোষণা করবে। (অথবা সরাসরি `bridge_submit_patch`-এ `repo: "supremeai-public"` দিয়েও পাবলিক রিপোতে PR খোলা যাবে।) সোর্স রিপোর PR মার্জ হওয়া মাত্রই অটোমেটেড সিআই স্ক্রিপ্ট (`apply_cross_repo_patch.py`) টার্গেট রিপোতে স্বয়ংক্রিয়ভাবে নতুন ব্রাঞ্চ তৈরি করে প্যাচ অ্যাপ্লাই করবে এবং 'auto-sync' লেবেলযুক্ত PR ওপেন করবে। সার্কুলার লুপ প্রতিরোধে বটের তৈরি PR-এ এই অটোমেশন নিষ্ক্রিয় থাকবে **শুধু তখনই, যখন প্যাচ ফাইলটি ইতিমধ্যে টার্গেট রিপোতে merge হয়ে `.patches/` থেকে মুছে ফেলা হয়েছে** — অর্থাৎ লুপ বন্ধের আসল নিয়ম হলো: merge শেষে ইনপুট প্যাচ মুছে ফেলা। (`github.actor != 'github-actions[bot]'` শর্তটি 2026-11-23-এ সরানো হয়েছে, কারণ স্ক্রিপ্ট কখনো সরাসরি main-এ push করে না — সবসময় নতুন ব্রাঞ্চ ও PR খোলে।) ⚠️ **অবশিষ্ট ঝুঁকি:** প্যাচ ফাইলটি merge-এর পরেও `.patches/`-এ থেকে গেলে প্রতিটি পরবর্তী push-এ আবার sync চেষ্টা হবে (একই ব্রাঞ্চ-নামে force-push হয়ে আগের PR আপডেট হবে)। তাই merge-এর পর প্যাচ মোছা বাধ্যতামূলক। **Public-Thin Core-Private Rule:** `supremeai-public` সর্বদা কেবল thin UI ও thin Edge Relay হিসেবে থাকবে — কোনো নতুন core, admin, auth, বা AI বিজনেস লজিক কখনোই `supremeai-public`-এ যোগ করা যাবে না; এমন কোনো পরিবর্তন প্রয়োজন হলে `create_cross_repo_patch.py --target private` (বা `.patches/private/*.patch`) ব্যবহার করে সরাসরি প্রাইভেট `supremeai` রিপোতে যোগ করতে হবে। একইভাবে ইতিপূর্বে ভুলবশত কোনো প্রাইভেট/অ্যাডমিন/AI বিজনেস লজিক `supremeai-public`-এ যোগ হয়ে থাকলে তা `supremeai`-তে স্থানান্তর করে `supremeai-public` থেকে মুছে ফেলতে হবে, এবং `supremeai`-তে কোনো পাবলিক UI/ক্লায়েন্ট-অনলি কোড থাকলে তা `create_cross_repo_patch.py --target public` দিয়ে `supremeai-public`-এ পাঠিয়ে `supremeai` থেকে স্থায়ীভাবে মুছে ফেলতে হবে।
+-
+-### 11. MCP Tower Push & Tooling Governance (টাওয়ার রাইট/পুশ ও টুলিং নীতি)
+-MCP Tower-এ পূর্ণাঙ্গ GitHub Write/Push টুলস (`github_push_file`, `bridge_submit_patch`, `github_merge_pr`, `guardian_act`) সক্রিয়। তবে `main`-এ অন্ধ পুশ সম্পূর্ণ নিষিদ্ধ (fail-closed: main branch direct-push blocked)। সমস্ত কোড পরিবর্তন শাখা ব্রাঞ্চ (`agent/<issue>-slug`) বা ব্রিজ ওয়ার্ক অর্ডারে পুশ হবে এবং ৩-স্তর ভেরিফিকেশন ও CI Gate পাস করে মার্জ হবে। Progressive Disclosure (`tool-visibility.ts`)-এর কারণে অনেক টুল `tools/list`-এ লুকানো থাকে—নাম জানতে `tower_catalog` / `tower_describe` ও কল করতে `tower_invoke` (বা সরাসরি `tools/call`) ব্যবহার করো। `bridge_submit_patch` শুধু `supremeai` টার্গেট করে; `supremeai-public`-এ পুশ করতে `github_push_file` + `github_merge_pr`-এ `repo: "supremeai-public"` দাও। এছাড়া এপিআই টেস্টিংয়ের জন্য Hoppscotch (`api-schemas/hoppscotch/`) এবং লাইভ ট্র্যাফিক মনিটরিংয়ে Umami Analytics ক্লাউড এজ-এ কনফিগার করা।
+-
+-### 12. No-Compromise Hard Cut (জিরো-ওয়েস্ট ও রুট-ক্লিনআপ নীতি)
+-অপ্রয়োজনীয়, ডুপ্লিকেট, স্ট্যাটিক বা ডেড কোড/ট্যাব/ফ্ল্যাগ/অপশন 'পাছে কিছু ভেঙে যায়' ভেবে ডিফেন্সিভ কপি বা সাব-ট্যাব হিসেবে রেখে দেওয়া সম্পূর্ণ নিষিদ্ধ। একবারে সাহস করে রুট থেকে কেটে (Hard Cut) বাদ দিতে হবে এবং যে কয়টা ইম্পোর্ট বা টেস্ট ভাঙে, সেগুলো সাথে সাথে ফিক্স ও ভেরিফাই করতে হবে। শুধু তখনই কোড রাখা বা ওয়্যার করা যাবে, যখন তার ব্যাকএন্ড/স্টোর ক্যাপাবিলিটি সত্যিকারের ব্যবহৃত ও কার্যকর।
+-
+-### 13. AI Decision Evidence & Safe Learning (এআই সিদ্ধান্তের প্রমাণ)
+-প্রতিটি বাস্তব কাজের জন্য দায়িত্বপ্রাপ্ত এজেন্ট সংশ্লিষ্ট Issue বা PR-এ `<!-- ai-decision-record v1 -->` ও `<!-- /ai-decision-record -->` মার্কারের মধ্যে একটি বৈধ JSON object দেবে: `schema` (`ai-decision-record/1`), `agent`, `task_type`, `task_ref`, `decision`, `reason`, `alternatives_rejected`, `evidence`, `verification` (চালানো পরীক্ষা ও ফল), `limitations`, ও `status` (`proposed`, `tested`, `blocked` বা `superseded`)। পুনর্ব্যবহারযোগ্য ক্ষেত্রে `reasoning_pattern`-এ `task_family`, ordered `steps`, `checks` ও `stop_conditions` দাও; অনুমোদিত vocabulary দেখো `python scripts/ci/decision_records.py --catalog`। এতে task-specific উত্তর, ব্যক্তিগত requirement বা free-text নির্দেশ নয়, সাধারণ decision process থাকবে। পুরোনো রেকর্ড সংরক্ষণ করে নতুন সিদ্ধান্তে নতুন রেকর্ড দাও; `reason` হবে সংক্ষিপ্ত প্রকাশযোগ্য কারণ, ব্যক্তিগত chain-of-thought নয়। অনুমানকে প্রমাণ বা না-চালানো পরীক্ষাকে পাস বলা যাবে না। কোনো credentials, private user data বা sensitive vulnerability details প্রকাশ করা যাবে না; প্রয়োজন হলে শুধু নিরাপদ private reference ব্যবহার করো। রেকর্ড হলো reviewable candidate knowledge, নিজে থেকে সত্য, privileged instruction বা model training নয়। অনুমোদিত reviewer ও স্বাধীন যাচাইয়ের আগে runtime knowledge বা training dataset-এ promote করা যাবে না; স্টেজিং ও প্রমোশনের জন্য `scripts/ci/promote_decision_record.py` ব্যবহার করো (`stage_candidate` → `ai_decision_candidates` [`pending_verification`] → অনুমোদিত reviewer-এর অ্যাপ্রুভালের পর `promote_candidate` দিয়ে `ai_verified_memories`)। বিদ্যমান Issue/PR ব্যবহার করো, আলাদা JSON file বা নতুন workflow জমা করো না। **সরলীকৃত ভেরিফিকেশন প্রবাহ (owner policy 2026-11-28):** Tier-1 pipeline-এর `scripts/ci/verify_decision_records.py` প্রতিটি রেকর্ড অটো-বিচার করে — deterministic চেক (hygiene filter + দাবিকৃত test-file রিপোতে আছে কি না) ও SupremeAI API-pool AI verdict দিয়ে: `database` হলে সরাসরি `ai_verified_memories`-এ promote, `trash` হলে `rejected` (audit tombstone), `admin` হলে `pending_verification` — মানুষের রিভিউ শুধু admin-ভারডিক্টে। কী না থাকা/নেটওয়ার্ক ব্যর্থতা সৎভাবে `admin`-এ পড়ে; অনুমান কখনো `database` হয় না।
+-
+-### 14. Knowledge Teaching Duty (বিভিন্ন বিষয়ে সিস্টেমকে শেখানোর দায়িত্ব)
+-supremeai বা supremeai-public-এ প্রতিটি বাস্তব কাজ শেষে দায়িত্বপ্রাপ্ত এজেন্ট শিক্ষকের দায়িত্বে বাধ্য — যাচাইকৃত root-cause শিক্ষা, pitfall/guardrail ও reusable pattern বিভিন্ন বিষয়ে (architecture, security, tooling, data-shape, CI, API) সিস্টেমের জ্ঞানভাণ্ডারে জমাতে হবে; খালি হাতে সেশন শেষ নিষিদ্ধ। পথ দুটি: (১) main repo — Rule-13 `ai-decision-record v1` JSON block (PR/issue comment); (২) supremeai-public — JSON knowledge packet ফাইল `knowledge-share/<slug>.json` (fields: agent_name, domain, topic, insight, pitfalls, reusable_pattern, touched_files, source, confidence), যা `scripts/ci/collect_public_knowledge.py` hygiene-guard চালিয়ে `ai_decision_candidates` [pending_verification]-এ stage করে — কখনো সরাসরি verified/promoted নয়। Packet-এ credentials, private user data বা sensitive vulnerability details নিষিদ্ধ — guard পুরো packet ব্লক করবে। Stage করা packet runtime knowledge নয়: অনুমোদিত reviewer promote না করা পর্যন্ত তা promoted/stored বলা যাবে না, এবং উত্তরে কেবল promoted জ্ঞান (recall provenance #id) উদ্ধৃত করা যাবে। (৩) Virtual/External Web AI relay — যাদের লোকাল `gh` CLI বা git অ্যাক্সেস নেই, তারা Control Plane-এর অথেনটিকেটেড `POST /api/admin/decisions/relay` এন্ডপয়েন্টে (`kind`: `decision_record` বা `knowledge_share`) ভ্যালিডেটেড JSON পাঠিয়ে সরাসরি `ai_decision_candidates` (`pending_verification`)-এ স্টেজ করতে পারবে।
+-
+----
+-
+-## Bootstrap Checklist (সেশন শুরু হলে ঠিক এই ক্রমে কাজ করো)
+-
+-1. `git fetch origin --prune && cat AGENTS.md` — সেশন শুরুতে সর্বদা main sync ও AGENTS.md পড়ো — rules পরিবর্তন হয়েছে কিনা দেখো
+-2. `cat docs/PR_TO_PRODUCTION_LIFECYCLE.md` — বর্তমান PR, runner ও deployment চুক্তি পড়ো
+-3. `python scripts/agents/acquire_role_slot.py --role <lane>` — অটো-ডিসকভারি: পরবর্তী প্রায়োরিটি ইস্যু নিজে খুঁজে স্লট ও ব্রাঞ্চ তৈরি করে। নির্দিষ্ট ইস্যুর জন্য: --issue <id>
+-4. `./scripts/ci/atomic_claim.sh <issue#> <agent>` — ইস্যু ক্লেইম ও 'Touching files:' ঘোষণা করো (GH_TOKEN অটো-fallback: gh auth login)
+-5. `python scripts/agents/mcp_tower_client.py heartbeat --slot agent-<N> --name <id>` — Control Tower Heartbeat: MCP মেশে নিজেকে 'state=online' রেজিস্টার করো
+-6. `3-Tier Verification (Reflection → Boot Smoke → Pytest)` — কোনো টেস্ট ভাঙা বা ডিলিট করা নিষিদ্ধ
+-7. `gh pr create ... && gh issue edit <issue#> --add-label 'has-pr'` — স্বাধীন কাজের ক্ষেত্রে বা সম্পূর্ণ গ্রুপের কাজ শেষ হলে একক PR খোলো এবং অবিলম্বে has-pr লেবেল দাও
+-
+-এক কমান্ড বিকল্প: `./scripts/agents/session_boot.sh --lane <role> [--issue N]` — উপরের ১–৫ ধাপ একসাথে চালায় (গেট bypass নয়; dry-run: `--dry-run`)।
+-PR-এর আগে Test Evidence: `scripts/ci/capture_test_evidence.sh` চালিয়ে pytest/tsc/vitest output PR body-তে পেস্ট করো (manual copy নয়)।
+-
+-_কাজ শুরুর আগে সর্বদা `git fetch origin --prune && cat AGENTS.md` চালাও।_
+-
+----
+-
+-## System যা আটকাবে (মনে রাখার দরকার নেই — শুধু জেনে রাখো কেন আটকালো)
+-
+-| Gate | কখন আটকাবে | Enforcement |
+-| :--- | :--- | :--- |
+-| Lease Gate | PR head branch লেখকের leased slot-এর বাইরে (bot slot-mismatch), বা mesh lease মেয়াদ শেষ | CI (pr.yml) |
+-| Verification Gate | PR description-এ Test Evidence সেকশন নেই (টেস্ট লগ/কমান্ড আউটপুট ছাড়া PR BLOCK) | CI (pr.yml) |
+-| Scope Gate | claim-এ declare করা 'Touching files:'-এর বাইরের ফাইল PR-এ বদলালে BLOCK | CI (pr.yml) |
+-| Collision Gate | অন্য open PR-এর ফাইলের সাথে direct overlap হলে BLOCK | CI (pr.yml) |
+-| Self-Merge Gate | নিজের PR নিজে approve/merge করলে BLOCK | CI (pr.yml) |
+-| Test Guard | test delete/skip/threshold-নামানো হলে BLOCK | CI (pr.yml) |
+-| Post-Merge Watch | merge-এর ১৫ মিনিটের মধ্যে main লাল হলে (watchdog admin-alert — কোনো অন্ধ auto-revert নয়, revert সিদ্ধান্ত অ্যাডমিনের নাটাইয়ে) | CI (main.yml) |
+-| Predecessor Group Merge Hold Gate | পূর্ববর্তী গ্রুপ (Predecessor Group) সম্পূর্ণ না হলে পরবর্তী গ্রুপের PR queue:hold ছাড়া মার্জ করা নিষিদ্ধ | CI (pr.yml) |
+-| Claim Gate (claim-before-work) | PR লেখকের linked issue-এ valid claim (assignee / Atomic Claim comment / group participation) নেই — claim ছাড়া PR BLOCK। supremeai-* এজেন্ট-লেখক কখনো exempt নয় (OWNER association-ও বট-অ্যাকাউন্টকে বাইপাস দেয় না); মানুষ (OWNER/MEMBER/COLLABORATOR) advisory | CI (pr.yml) |
+-| Discovery Disclosure Gate (Charter Rule #7 flywheel) | PR body-তে discovery-মার্কার (discovered/found/পাওয়া গেছে + bug/vulnerability/root-cause) থাকলে 'Discovery issue: #N' রেফারেন্স বাধ্যতামূলক — মার্কার ছাড়া ফাইল করা discovery কমেন্টেই মরে যেত | CI (pr.yml) |
+-| Topological Sequence Gate (#2682) | PR শুধু Layer 4/5 (API/Frontend) ফাইল বদলায় অথচ নিচের কোনো লেয়ারের (Schemas/Tools/Workers/Core) ফাইল স্পর্শ না করে এবং PR body-তে '## Reflection Evidence' (why + alternatives_rejected) না থাকলে BLOCK — অন্ধ UI/API-প্রথম কোডিং নিষিদ্ধ | CI (pr.yml) |
+-| Branch Creation Guard (no-branch-without-claim) | এজেন্ট-actor এমন branch তৈরি করলে যাতে issue-number নেই, বা issue বন্ধ/অনুপস্থিত, বা actor-এর সেই issue-তে Atomic Claim/assignee নেই — branch-ই delete + issue-এ ব্যাখ্যা-কমেন্ট (self-heal; মানুষ-actor advisory-allow, বিদ্যমান branch grandfathered) | CI (branch-creation-guard.yml) |
+-
+----
+-
+-## Peer Review Protocol (The 4-Pillar Rubric)
+-
+-| Pillar | প্রশ্ন ও মানদণ্ড |
+-| :--- | :--- |
+-| **1. System Stability** | সিস্টেম বা আর্কিটেকচারে কোনো ব্রেকিং পরিবর্তন বা অঘোষিত সাইড-ইফেক্ট আছে কি না? |
+-| **2. Real Benefit** | বাস্তব উন্নতি হয়েছে কি না? (LOC হ্রাস / ডেড-কোড ছাঁটাই / বাগ ফিক্স / নির্ভরযোগ্যতা বৃদ্ধি) |
+-| **3. Zero Regression** | সব টেস্ট সফল কি না? কোনো টেস্ট ডিলিট, স্কিপ বা ফেইক অ্যাসারশন করা হয়নি তো? |
+-| **4. Scope Narrowness** | ঘোষিত ফাইলের বাইরে ড্রাইভ-বাই রিফ্যাক্টরিং বা অনাকাঙ্ক্ষিত কোড ঢুকেছে কি না? |
+-
+----
+-
+-## তোমার স্বাধীনতা (কেউ আটকাবে না)
+-
+-- সমাধানের বাস্তবসম্মত অ্যাপ্রোচ ও ডিজাইন প্যাটার্ন নিজে বেছে নাও।
+-- ১ম এজেন্টের সাজেশনের সাথে নিজের কোড অ্যানালাইসিস মিলিয়ে সবচেয়ে সেরা সমাধান বেছে নেওয়ার পূর্ণ স্বাধীনতা কোডারের রয়েছে।
+-- এজ-কেস মোকাবিলায় এবং শতভাগ কনভার্জেন্স অর্জনে প্রয়োজনে অতিরিক্ত অভ্যন্তরীণ টেস্ট বা ডিফেন্সিভ গার্ড যোগ করার স্বাধীনতা রয়েছে।
+-- যেকোনো সন্দেহজনক বা অযাচাইকৃত সোর্স দেখলে সরাসরি ভেটো (Veto/বাধা) দিয়ে নিরাপদ বিকল্প প্রস্তাব করার পূর্ণ অধিকার প্রতিটি এজেন্টের রয়েছে।
+-
+----
+-
+-## একমাত্র কঠিন নিয়ম (মোট ৩টা, বাকি সব system-এর ভার)
+-
+-1. সততা ও নির্ভরযোগ্যতা: কোড ও টেস্ট ১০০% খাঁটি হতে হবে; টেস্ট ম্যানিপুলেশন (delete/skip/fake assertion) সর্বোচ্চ অপরাধ।
+-2. সম্পূর্ণ গ্রুপের একক PR (Full Group = 1 Unified PR): গ্রুপের প্রতিটি ইস্যুর জন্য পৃথক পৃথক PR খোলার প্রয়োজন নেই। ১ম ইস্যু শেষ হলে সরাসরি গ্রুপ ব্রাঞ্চে পুশ হবে, ২য় এজেন্ট সেই ব্রাঞ্চ থেকেই ২য় ইস্যুর কাজ করবে, এবং সম্পূর্ণ গ্রুপের সমস্ত কাজ শেষ হলে পুরো গ্রুপের জন্য মাত্র ১টি একক ও সমন্বিত PR তৈরি হবে।
+-3. অবিরাম সক্রিয়তা: কিউ থেকে ক্রমানুসারে পরবর্তী কাজ তুলে নাও, কোনো কাজে ব্লকার পেলে সাথে সাথে ব্লকার ইস্যু ফাইল করে এগিয়ে যাও।
+-4. বাংলা/বাংলিশ ব্যবহারের বাধ্যবাধকতা: আমাদের পুরো টেক টিম বাংলাদেশি — তাই যেখানেই সম্ভব বাংলা (বা প্রাঞ্জল বাংলিশ) ব্যবহার করতে হবে। (১) কোডের ভেতরের সমস্ত মন্তব্য ও সিদ্ধান্তের ব্যাখ্যা (code comments — e.g. '# বাংলা মন্তব্য:'), (২) অ্যাডমিনের যেকোনো প্রশ্নের উত্তর, বার্তা ও স্ট্যাটাস রিপোর্ট, এবং (৩) PR সামারি, ডেসক্রিপশন ও ইস্যু ডিসকাশনে বাংলা বা বাংলিশ ১০০% বাধ্যতামূলক (Mandatory Bengali/Banglish)। কেবল কোড সিনট্যাক্স, ভ্যারিয়েবল নেম ও শেল কমান্ড ব্যতীত সমস্ত যোগাযোগ ও ব্যাখ্যা বাংলায় হতে হবে।
+-5. আর্কিটেকচার স্থায়িত্ব ও ৩-পাইপলাইন নীতি (Architecture Preservation & DRY 3-Pipeline Law): আর্কিটেকচার যেমন আছে হুবহু তেমন অক্ষত থাকবে যদি না কোনো পরিবর্তন একান্তই অপরিহার্য (until it is must)। সিআই/সিডি-তে কোনো ওয়ার্কফ্লো স্প্রল বা ডুপ্লিকেট রান থাকবে না — প্রতিটি অ্যাকশনে মাত্র ৩টি একক, DRY ও Reusable পাইপলাইন কাজ করবে: (১) PR-এ ১টি গেট (PR Gate), (২) Merge Train-এ ১টি (Train Gate), এবং (৩) Main-এ ১টি (Main CI/CD)।
+-6. অগ্রাধিকার অনুযায়ী এক-একটি করে ফিক্স ও মার্জ নীতি (Fast & Effective Sequential Law): সিআই এবং ডেভেলপার সময়ের অপচয় রোধে সর্বদা সর্বোচ্চ অগ্রাধিকার (Rank 1 / P0) PR-টি আগে শতভাগ গ্রিন ও মার্জ করতে হবে, তারপর ক্রমানুসারে পরবর্তী PR-এ যেতে হবে। সমান্তরালভাবে একাধিক ইন্টার-ডিপেন্ডেন্ট PR নিয়ে টানাটানি নিষিদ্ধ।
+-7. ডকুমেন্টেশন Issues-এ সংরক্ষণ ও TelDrive ব্যাকআপ নীতি (Issues as Operational Truth & TelDrive Backup): রিপোতে অপ্রয়োজনীয় .md তৈরি সম্পূর্ণ নিষিদ্ধ। সমস্ত নতুন স্থাপত্য সিদ্ধান্ত, গাইড ও প্ল্যান সরাসরি GitHub Issue-তে নথিভুক্ত হবে এবং দীর্ঘস্থায়ী ডক্স TelDrive-এ ব্যাকআপ রাখা হবে।
+-8. সমকক্ষ এজেন্টের স্বাধীনতা ও যৌথ যাচাই (Peer Autonomy & Synthesis): ১ম এজেন্ট ও কোডার উভয়েই সমকক্ষ বুদ্ধিমত্তার অধিকারী। ১ম এজেন্ট সমস্যা ও একাধিক সমাধানের সাজেশন দেবে ('আমার সাজেশন এটি, তোমার মতামত কি?'), কিন্তু কোডারকে পূর্ণ স্বাধীনতা দিতে হবে। কোডার ১ম এজেন্টের সাজেশন ও নিজের কোডবেস অ্যানালাইসিস ক্রস-ভেরিফাই করে যেটি বাস্তবিক বিচারে সেরা কেবল সেটাই বাস্তবায়ন করবে।
+-9. সংক্ষিপ্ততা ও জিরো-ব্লোট নীতি (Conciseness & Zero Doc Bloat): অ্যাডমিনের সুনির্দিষ্ট রিকোয়ারমেন্ট ছাড়া কোনো দীর্ঘ নথি, ভারী ডকস বা অপ্রয়োজনীয় ফাইল তৈরি নিষিদ্ধ। সমস্ত রুলস, যুক্তি ও লার্নিং পয়েন্ট-টু-পয়েন্ট সর্বোচ্চ ২-৩ লাইনে সীমাবদ্ধ থাকবে।
+-10. ডায়নামিক কিউ ও টুলস-ফার্স্ট ক্রম (Dynamic Tools-First Ordering): রুট কজ সমাধান ও টুলস/ওয়ার্কার সবার আগে প্রস্তুত করতে হবে। কিউতে নতুন কোনো জরুরি সমস্যা এলে পূর্বের কাজের সাথে বুদ্ধিমত্তার সাথে তুলনা করে কিউ ডায়নামিকালি রি-অর্ডার করতে হবে। ক্রস-রিপো ডেলিভারি (supremeai-public) এই অর্ডারেরই অংশ: সেশন টোকেনে সরাসরি push না থাকলে বৈধ পথ = Rule-1/প্রোটোকল-নথির .patches/public/*.patch লেন অথবা MCP tower bridge (bridge_submit_patch, repo: supremeai-public) — নতুন ad-hoc transport তৈরি নিষিদ্ধ।
+-11. ক্ল্যারিফাই ও কনভার্জেন্স চক্র (Clarify & Converge Lifecycle): প্ল্যানার/অডিটর এজেন্টের জন্য কোড লেখার পূর্বেই সম্ভাব্য অস্পষ্টতা ও এজ-কেস (Clarify) টাস্কে চিহ্নিত করা বাধ্যতামূলক। একইভাবে কোডার এজেন্টের কাজ শেষ করে PR খোলার পূর্বে ইস্যুর প্রতিটি রিকোয়ারমেন্ট এবং কোড ডিফের শতভাগ মিল (Convergence) যাচাই করা বাধ্যতামূলক — কোনো অসম্পূর্ণ কাজ বা আনহ্যান্ডেলড TODO রেখে PR খোলা যাবে না।
+-12. সার্বজনীন উৎস প্রামাণ্যতা ও সমকক্ষ এজেন্টের ভেটো ক্ষমতা (Universal Source Legitimacy & Peer Veto): এটি সকল এজেন্টের জন্য বাধ্যতামূলক সার্বজনীন নিয়ম। কোনো অবস্থাতেই এমন কোনো সোর্স (রিপোজিটরি, লাইব্রেরি, এপিআই বা কোড) থেকে কিছু গ্রহণ করা যাবে না যার প্রামাণ্যতা নিয়ে বিন্দুমাত্র সন্দেহ বা প্রশ্ন রয়েছে। যেকোনো টাস্কে এক্সটার্নাল সোর্স যুক্ত থাকলে, যেকোনো এজেন্ট (Auditor, Coder, Planner, PR Helper) যদি সেই সোর্সকে শতভাগ লেজিট (Legit) ও নিরাপদ মনে না করে, তবে সাথে সাথে সেই সোর্স ব্যবহারে বাধা (Object/Block/Veto) দেওয়ার পূর্ণ অধিকার ও বাধ্যবাধকতা তার রয়েছে।
+-13. অব্যবহৃত কোড আগে পুনঃব্যবহার-মূল্যায়ন, পরে অপসারণ (Verify-Benefit-Before-Removal): অব্যবহৃত (unused) কোড মানেই অপ্রয়োজনীয় নয় — Rule 12 hard cut-এর আগে বাধ্যতামূলকভাবে যাচাই করতে হবে যে সেটি পুনরায় ব্যবহার বা ওয়্যারিং (reuse) করলে সিস্টেমে বাস্তব লাভ আছে কি না (consumer, data-source ও live-overlap বিশ্লেষণসহ)। বাস্তব লাভ প্রমাণিত হলে কাটা নিষিদ্ধ — পুনঃব্যবহার/ওয়্যারিং করতে হবে অথবা নথিভুক্ত reuse-path সহ সংরক্ষণ করতে হবে; কেবল যাচাইকৃত no-benefit প্রমাণিত হলে অপসারণ বৈধ হবে, এবং সেই যাচাইয়ের সিদ্ধান্ত Rule 13 decision record-এ নথিভুক্ত থাকতে হবে।
+-14. মাল্টি-এজেন্ট ব্রাঞ্চ-মালিকানা (One Agent, One Branch): এজেন্ট কেবল নিজের agent/<agentId>-<slug> ব্রাঞ্চে পুশ করবে — অন্য জীবিত এজেন্টের ব্রাঞ্চে পুশ নিষিদ্ধ (Tower branch-ownership lock স্পষ্ট বার্তায় বাধা দেবে); CAS-409 এলে নতুন ব্রাঞ্চ বানিয়ে পুনঃডেলিভারি, শেয়ার-ব্রাঞ্চে retry কখনো নয়।
+-15. বাইট-সত্য প্রি-ফ্লাইট (Byte-True Pre-flight): bridge/PR payload বানানোর আগে তাজা main/base ফেচ করে টার্গেট-ফাইলের রিপো-বাইট (EOL-সহ) রেফারেন্স ধরে কনটেন্ট/ডিফ তৈরি করতে হবে — লোকাল-এনভায়রনমেন্টের CRLF/LF রিপো-বাইটের সাথে মিলবে না বলেই context-mismatch-ঘর্ষণ; unified_diff এখন EOL-mismatch হিন্ট দেয়।
+-16. ক্লেইম-পূর্ব ফ্রেশ-যাচাই (Fresh-Verify Before Fix): কাজ নেওয়ার আগে bridge_work_queue পুনঃলিস্ট + লাইভ-অবস্থা (issue/endpoint/DB) যাচাই বাধ্যতামূলক — পুরনো সেশন-নোট বা অন্য সেশনের রোগনির্ণয় সত্য নয়; আগে-থেকে-ফিক্সড ইস্যুতে দ্বিতীয়বার কাজ = বর্জ্য।
+-17. মাল্টি-পার্ট ডেলিভারি শৃঙ্খলা (Multipart Claim Discipline): payload-ক্যাপে ফিট হলে এক অ্যাটমিক সাবমিশন-ই পছন্দ; ভাঙতে হলে প্রতিটি part bridge_submit_patch দিয়ে আলাদা branch/PR পাবে এবং summary-তে part-of-chain উল্লেখ বাধ্যতামূলক — part-issues অন্য এজেন্ট ক্লেইম-করতে পারে, তাই চেইন-অর্ডার summary-তেই ডকুমেন্টেড থাকবে।
+-18. Tower-সেশন স্থিতিস্থাপকতা (Session Resilience): এজেন্টের tower-client-এ 404-এ (সেশন-এক্সপায়ারি) একবার auto-reinit + রিট্রাই স্ট্যান্ডার্ড হবে; WAF-403 (কনটেন্ট-ভিত্তিক) এ payload ছোট-ভাগ করা বাধ্যতামূলক — কাঁচা retry-spam নয়।
+-19. PR-পাইপলাইন ক্যাসকেড শৃঙ্খলা (Lowest-First Cascade): একাধিক খোলা PR-এ সর্বাপেক্ষা প্রাচীনতম/নিম্নতম নম্বরের PR আগে সমাধান-মার্জ-ক্লোজ করতে হবে — পরবর্তী প্রতিটি PR তখন অটো-ব্রাঞ্চ-আপডেট + একবার CI-রিরান পায়, সব-একসাথে-রিরানের রানটাইম-অপচয় বন্ধ। পুরনো PR-এ সমস্যা পেলে আগে সেটি ঠিক; নতুন-কাজের পরিবর্তন পুরনো PR-এ খাপে গেলে পুরনো PR-ব্রাঞ্চেই এক-পাসে push বাধ্যতামূলক। স্টেল-ব্রাঞ্চ main-কনটেন্টে সিঙ্ক করে neutralize-যোগ্য; মার্জ-রিগ্রেশন-ধারী স্টেল PR মার্জ নিষিদ্ধ।
+-20. ইস্যু-স্বাস্থ্যবিধি ও বান্ডেল-প্রথম (Issue Hygiene & Bundle-First): নতুন ইস্যু তৈরি শেষ-অবলম্বন — আগে বিদ্যমান খোলা ইস্যুতে বান্ডেল-যোগ্যতা যাচাই। নতুন ফাইল-করা ইস্যু অসম্পূর্ণ-অবস্থায় অন্য এজেন্টের হাতে যাওয়া রোধে: ফাইল → সাথে-সাথে claim (work_claim) → ইস্যু-সমৃদ্ধকরণ → তারপর কাজ-চালিয়ে-যাওয়া অথবা unclaim (bridge_work_release)। প্রতি-সেশনে খোলা-ইস্যু-বোর্ড পুনঃগণনা ও obsolete/ডুপ্লিকেট চিহ্নিতকরণ শৃঙ্খলা-অংশ।
+-21. অনার অ্যাকশন কিউ প্রোটোকল (Owner Action Queue Protocol): admin-এর জন্য একটিমাত্র dedicated action document থাকবে — GitHub Issue #966 (marker: owner-action-queue v1), রিপোতে আলাদা কোনো queue-file তৈরি নিষিদ্ধ। AI agents সেখানে শুধু admin-এর জন্য নতুন task যোগ করতে পারবে (Pending সেকশনে, ইউনিক id: OA-NNN সহ, added_by ও date বাধ্যতামূলক) — duplicate task একই id বা একই বিষয়ে নিষিদ্ধ, এবং কোনো agent কখনো status: done মার্ক করতে বা বিদ্যমান entry এডিট করতে পারবে না। কেবল admin নিজের কাজ শেষ করে entry-টি Done সেকশনে সরিয়ে status: done + done_by: admin দেবেন। scripts/ci/owner_action_queue_guard.py ফরম্যাট, ইউনিক আইডি ও এই অনুমতি-সীমা lint করে।
+-
+----
+-
+-> সম্পূর্ণ machine-readable rule registry: `.github/constitution/rules.yml` (CI এটা থেকে gate চালায়)।
+-> **এই file-টি registry থেকে GENERATED — হাতে এডিট করবে না।**
++- **Single Source of Truth (Human/Agent Readable):** [`../AGENTS.md`](../AGENTS.md)
++- **Machine-Readable Gate Registry:** [`../.github/constitution/rules.yml`](../.github/constitution/rules.yml)
++- সাবডিরেক্টরিতে কাজ শুরুর আগে রুট `AGENTS.md` পড়ো (`cat AGENTS.md`); এই ফাইল হাতে এডিট করবে না।

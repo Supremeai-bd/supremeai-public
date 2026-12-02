@@ -6,6 +6,7 @@
 import {
   type PagesContext,
   applyCorsHeaders,
+  checkEdgeSlidingRateLimit,
   extractNonGuestBearer,
   handleCorsPreflight,
   isRestrictedEdgeHost,
@@ -18,6 +19,14 @@ import {
 const DEFAULT_SUPABASE_URL = 'https://xtvkltzmberxekoamala.supabase.co';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NODE_ID_RE = /^[a-zA-Z0-9._-]{3,64}$/;
+const ALLOWED_RELAY_PORTS = new Set(['', '80', '443']);
+const RELAY_RATE_WINDOW_MS = 60_000;
+const MAX_RELAY_ENQUEUE_PER_MIN = 30;
+const relayEnqueueBuckets = new Map<string, number[]>();
+
+export function resetHomeRelayRateLimitForTests(): void {
+  relayEnqueueBuckets.clear();
+}
 
 interface RelayJobRow {
   id: string;
@@ -194,8 +203,9 @@ export async function onRequest(
 
   if (action === 'worker_complete') {
     const jobId = String(body.jobId || '').trim();
-    if (!UUID_RE.test(jobId)) {
-      return jsonEdgeResponse({ error: 'Invalid jobId.' }, 400, request, undefined, env);
+    const rawNodeId = String(body.nodeId || 'exe-default').trim();
+    if (!UUID_RE.test(jobId) || !NODE_ID_RE.test(rawNodeId)) {
+      return jsonEdgeResponse({ error: 'Invalid jobId or nodeId.' }, 400, request, undefined, env);
     }
     const resObj =
       body.result && typeof body.result === 'object'
@@ -221,8 +231,9 @@ export async function onRequest(
           updated_at: new Date().toISOString(),
         };
 
+    // বাংলা মন্তব্য: রিপ্লে অ্যাটাক ও ভিন্ন ডিভাইস ওভাররাইট রোধে কেবল claimed এবং একই node_id-এর জব আপডেট করা যাবে (#377)
     await fetchImpl(
-      `${supabaseUrl}/rest/v1/home_ip_relay_jobs?id=eq.${encodeURIComponent(jobId)}&user_id=eq.${encodeURIComponent(userId)}`,
+      `${supabaseUrl}/rest/v1/home_ip_relay_jobs?id=eq.${encodeURIComponent(jobId)}&user_id=eq.${encodeURIComponent(userId)}&status=eq.claimed&node_id=eq.${encodeURIComponent(rawNodeId)}`,
       {
         method: 'PATCH',
         headers: sbHeaders({ Prefer: 'return=minimal' }),
@@ -233,6 +244,23 @@ export async function onRequest(
   }
 
   if (action === 'enqueue_and_wait') {
+    const rateVerdict = checkEdgeSlidingRateLimit(
+      relayEnqueueBuckets,
+      userId,
+      MAX_RELAY_ENQUEUE_PER_MIN,
+      RELAY_RATE_WINDOW_MS,
+      2048
+    );
+    if (!rateVerdict.allowed) {
+      return jsonEdgeResponse(
+        { error: 'Home-IP Tunnel rate limit exceeded. Please retry shortly.', code: 'relay_rate_limited' },
+        429,
+        request,
+        { 'Retry-After': String(rateVerdict.retryAfterSec) },
+        env
+      );
+    }
+
     const rawUrl = String(body.url || '').trim();
     let parsedUrl: URL;
     try {
@@ -244,6 +272,24 @@ export async function onRequest(
       return jsonEdgeResponse(
         { error: 'Only HTTP/HTTPS URLs are supported.' },
         400,
+        request,
+        undefined,
+        env
+      );
+    }
+    if (parsedUrl.username || parsedUrl.password) {
+      return jsonEdgeResponse(
+        { error: 'URLs containing embedded credentials are not permitted.' },
+        400,
+        request,
+        undefined,
+        env
+      );
+    }
+    if (!ALLOWED_RELAY_PORTS.has(parsedUrl.port)) {
+      return jsonEdgeResponse(
+        { error: 'Only standard web ports (80 and 443) are permitted over Home-IP Tunnel.' },
+        403,
         request,
         undefined,
         env

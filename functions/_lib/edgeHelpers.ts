@@ -1273,3 +1273,31 @@ export async function authorizeAdminRequest(
   const actor = session.valid ? session.email || session.user_id || undefined : undefined;
   return { hasToken: true, isAdmin, actor };
 }
+
+/**
+ * বাংলা মন্তব্য: সমস্ত এজ এন্ডপয়েন্টের জন্য অভিন্ন স্লাইডিং-উইন্ডো রেট-লিমিটার (SSOT — #377)।
+ */
+export function checkEdgeSlidingRateLimit(
+  buckets: Map<string, number[]>,
+  bucketKey: string,
+  maxRequests: number,
+  windowMs: number = 60_000,
+  maxBuckets: number = 4096
+): { allowed: true } | { allowed: false; retryAfterSec: number } {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const recent = (buckets.get(bucketKey) || []).filter((ts) => ts > cutoff);
+  if (recent.length >= maxRequests) {
+    const oldest = recent[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    buckets.set(bucketKey, recent);
+    return { allowed: false, retryAfterSec };
+  }
+  recent.push(now);
+  if (!buckets.has(bucketKey) && buckets.size >= maxBuckets) {
+    const firstKey = buckets.keys().next().value;
+    if (firstKey !== undefined) buckets.delete(firstKey);
+  }
+  buckets.set(bucketKey, recent);
+  return { allowed: true };
+}

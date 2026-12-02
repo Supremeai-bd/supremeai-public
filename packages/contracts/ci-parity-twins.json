@@ -31,8 +31,8 @@
       "required_symbols": [
         "def main"
       ],
-      "sha256": "e5f553fe9223aafdb40254517a6ce1ab9124719d184376523ed568bf20ea7a23",
-      "normalized_lf_sha256": "e5f553fe9223aafdb40254517a6ce1ab9124719d184376523ed568bf20ea7a23"
+      "sha256": "b7fa1ea492c020a808657fe355d2d41c54c5e58ca62f9b5581c6f902091ea66c",
+      "normalized_lf_sha256": "b7fa1ea492c020a808657fe355d2d41c54c5e58ca62f9b5581c6f902091ea66c"
     },
     {
       "path": "scripts/ci/test_apply_cross_repo_patch.py",

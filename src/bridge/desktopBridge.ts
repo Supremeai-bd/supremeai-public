@@ -310,11 +310,37 @@ export async function sendDesktopChat(req: DesktopChatRequest): Promise<DesktopC
     { role: 'user', content: req.prompt },
   ];
 
+  // বাংলা মন্তব্য: আক্ষরিক 'guest' প্লেসহোল্ডার আর পাঠানো হয় না — ইউজারের সেশন টোকেন অথবা সাইনড গেস্ট টোকেন ব্যবহৃত হয়
+  let gatewayBearer = safeStorage.getItem('supremeai_access_token') || '';
+  if (!gatewayBearer) {
+    try {
+      const guestRes = await fetch(`${base}/api/v1/auth/guest`, {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+        signal: req.signal,
+      });
+      if (guestRes.ok) {
+        const guestData = (await guestRes.json().catch(() => null)) as {
+          access_token?: string;
+          token?: string;
+        } | null;
+        gatewayBearer = (guestData?.access_token || guestData?.token || '').trim();
+        if (gatewayBearer) {
+          safeStorage.setItem('supremeai_access_token', gatewayBearer);
+        }
+      }
+    } catch {
+      // অফলাইন বা লোকাল প্রিভিউ মোডে নিচের এরর হ্যান্ডলার কাজ করবে
+    }
+  }
+
   const response = await fetch(`${base}/v1/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-SupremeAI-Key': 'guest',
+      ...(gatewayBearer
+        ? { Authorization: `Bearer ${gatewayBearer}`, 'X-SupremeAI-Key': gatewayBearer }
+        : {}),
     },
     body: JSON.stringify({
       model: req.model,

@@ -149,14 +149,26 @@ const TARGET = 'server.ts';
 //         (src/api/routes/{feedback,research}.ts) and removing src/server/routes/feedback.ts.
 const BUDGET = 646;
 
+// বাংলা মন্তব্য: server.ts-এর পাশাপাশি বড় মনোলিথ ফ্রন্টএন্ড ফাইলগুলোর পুনঃবৃদ্ধি রোধে স্ট্রাকচারাল লাইন-বাজেট র‍্যাচেট (#377)
+const FRONTEND_BUDGETS = [
+  { target: 'src/App.tsx', budget: 910 },
+  { target: 'src/components/admin/AdminGitHubPipelineView.tsx', budget: 1350 },
+];
+
+function countNewlineLines(filePath) {
+  const raw = fs.readFileSync(filePath, 'utf8');
+  return raw.split('\n').length - (raw.endsWith('\n') ? 1 : 0);
+}
+
 const file = path.join(ROOT, TARGET);
-const text = fs.readFileSync(file, 'utf8');
-// wc -l semantics: count newline-terminated lines, not the empty tail element.
-const lines = text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+const lines = countNewlineLines(file);
 const args = new Set(process.argv.slice(2));
 
 if (args.has('--lower')) {
   console.log(`${TARGET} budget → ${lines}`);
+  for (const item of FRONTEND_BUDGETS) {
+    console.log(`${item.target} budget → ${countNewlineLines(path.join(ROOT, item.target))}`);
+  }
   process.exit(0);
 }
 
@@ -171,4 +183,15 @@ if (lines > BUDGET) {
       'group map and scripts/server-scope-deps.mjs for the closure-dependency check.\n',
   );
   process.exit(2);
+}
+
+for (const item of FRONTEND_BUDGETS) {
+  const itemLines = countNewlineLines(path.join(ROOT, item.target));
+  console.log(`${item.target}: ${itemLines} lines (budget ${item.budget})`);
+  if (itemLines > item.budget) {
+    console.error(
+      `\n::error::${item.target} grew to ${itemLines} lines (budget ${item.budget}). Extract sub-components or hooks instead of expanding the monolith.\n`,
+    );
+    process.exit(2);
+  }
 }
