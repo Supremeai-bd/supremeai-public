@@ -1,0 +1,31 @@
+{
+  "agent_name": "supremeai-platform-ux-fixes",
+  "domain": "cross-platform-ui",
+  "topic": "APK/EXE Safe Viewport Bounds, Android WebGL 3D Avatar Transparency, and VSIX Sign-In + 405 Fix",
+  "insight": "Android Tauri v2 enableEdgeToEdge requires explicit WindowInsetsCompat systemBars/displayCutout/ime padding on android.R.id.content plus Color.TRANSPARENT WebView and premultipliedAlpha: true WebGLRenderer for transparent 3D avatars, while VSIX chat requires functions/v1/chat/completions.ts on Cloudflare Pages to avoid static 405 responses.",
+  "pitfalls": [
+    "Defaulting Tauri desktop height to 900 overflows 1080p Windows laptops at 125%-150% DPI scaling (816px-672px usable logical height); clamp against monitor.size() / scale_factor() on startup",
+    "Setting premultipliedAlpha: false on THREE.WebGLRenderer causes Android Chromium WebView SurfaceFlinger layers to render an opaque black rectangle behind transparent scenes",
+    "POST requests to /v1/chat/completions on Cloudflare Pages return HTTP 405 unless functions/v1/chat/completions.ts exists alongside functions/api/*"
+  ],
+  "reusable_pattern": "Pair WindowInsetsCompat content padding + transparent WebView on Android with monitor-clamped LogicalSize on Desktop and Edge /v1/chat/completions + /api/chat fallback for IDE extensions",
+  "touched_files": [
+    "src-tauri/tauri.conf.json",
+    "src-tauri/src/lib.rs",
+    "src-tauri/gen/android/app/src/main/java/com/supremeai/desktop/MainActivity.kt",
+    "src/index.css",
+    "src/App.tsx",
+    "src/components/chat/LiveVoicePanel.tsx",
+    "src/components/chat/LiveVoicePanel.test.tsx",
+    "src/components/chat/LiveVoiceAvatarCanvas.tsx",
+    "functions/v1/chat/completions.ts",
+    "packages/vscode-extension/package.json",
+    "packages/vscode-extension/src/extension.ts",
+    "packages/vscode-extension/src/chat_view.ts",
+    "packages/vscode-extension/src/gatewayAuth.ts",
+    "packages/vscode-extension/src/test/extension.test.ts",
+    "src/utils/__tests__/platformScreenAvatarVsixFixes.test.ts"
+  ],
+  "source": "APK/EXE viewport, APK 3D Avatar transparency, and VSIX Sign-In/Dropdown/405 fixes",
+  "confidence": 0.99
+}

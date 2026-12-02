@@ -1,0 +1,26 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "reliability-and-silent-error-remediation",
+  "topic": "Eliminating cross-platform contract verifier failures, silent edge/VSIX catch blocks, unguarded JSON.parse, and uninspected Promise.allSettled rejections in supremeai-public",
+  "insight": "Silent failure anti-patterns fall into two distinct classes: (1) meta-gate blind spots where Windows CRLF line endings break SHA-256 contract checks (generate-contracts.mjs --check), hardcoded python3 breaks Windows contract verification (verify-cross-repo-contracts.mjs), or non-coordinate tsc errors / high npm-audit CVEs bypass quality_summary.py; and (2) runtime silent swallows where catch blocks omit unavailable:true (turning 503 outages into false 401 logouts in relayUuidSessionViaEdgeGateway), unguarded JSON.parse crashes MCP/PostgREST readers, or Promise.allSettled results are discarded without inspecting rejected entries.",
+  "pitfalls": [
+    "Computing SHA-256 over raw readFileSync(path, 'utf8') without .replace(/\\r\\n/g, '\\n') produces false contract drift on Windows checkouts with core.autocrlf=true",
+    "Catching deps.verify(request) into { valid: false, isGuest: false } without unavailable: true converts transient upstream timeouts into 401 responses that sign active users out",
+    "Replacing the last 2 base64url characters of an HMAC signature with a fixed 'AA' suffix in unit tests collides 1-in-1024 times when the real signature already ends in 'AA'"
+  ],
+  "reusable_pattern": "Normalize LF before hashing or byte-comparing generated contracts, resolve Python launchers across python3/python/py -3, funnel Promise.allSettled arrays through a shared rejection-reporting helper (logSettledRejections / reportSettledRejections), and always preserve unavailable:true on session-verifier catch fallbacks",
+  "touched_files": [
+    "scripts/generate-contracts.mjs",
+    "scripts/verify-cross-repo-contracts.mjs",
+    "scripts/ci/quality_summary.py",
+    "functions/_lib/edgeHelpers.ts",
+    "functions/_lib/turnstile.ts",
+    "functions/_lib/loginSessionStamp.ts",
+    "packages/vscode-extension/src/diagLog.ts",
+    "packages/vscode-extension/src/sync_client.ts",
+    "src/utils/settledDiagnostics.ts",
+    "src/components/admin/AdminSystemAuditView.tsx"
+  ],
+  "source": "SupremeAI Hidden & Silent Errors Report (Part B: supremeai-public) audit and remediation",
+  "confidence": 0.99
+}

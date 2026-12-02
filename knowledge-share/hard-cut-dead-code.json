@@ -1,0 +1,15 @@
+{
+  "agent_name": "supremeai-kilo",
+  "domain": "decision",
+  "topic": "Remove dead code decisively instead of keeping defensive copies",
+  "insight": "Unused or duplicate code should be cut at the root once its lack of benefit is verified (consumer, data-source, live-overlap analysis). Keeping speculative copies 'in case something breaks' creates maintenance burden and false confidence. Before cutting, confirm there is no real reuse value; if reuse value exists, wire it instead of deleting.",
+  "pitfalls": [
+    "Keeping dead code for safety accumulates technical debt",
+    "Deleting without checking reuse value can remove a useful future hook",
+    "Half-cutting leaves dangling imports and broken tests"
+  ],
+  "reusable_pattern": "Verify no consumer/reuse value -> hard cut -> fix imports/tests -> verify",
+  "touched_files": ["AGENTS.md"],
+  "source": "supremeai training seed 2026-11-29",
+  "confidence": 0.95
+}

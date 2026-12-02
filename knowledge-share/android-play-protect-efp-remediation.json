@@ -1,0 +1,22 @@
+{
+  "agent_name": "supremeai-agent",
+  "domain": "android-security-and-play-protect",
+  "topic": "Eliminating Google Play Protect Enhanced Fraud Protection sideload hard-blocks on Android APKs",
+  "insight": "Google Play Protect Enhanced Fraud Protection (active across Bangladesh, South/Southeast Asia, and Latin America on Android 13-16) automatically hard-blocks installation of any sideloaded APK (without an 'Install anyway' option, showing 'This app can request access to sensitive data. This can increase the risk of identity theft or financial fraud.') whenever AndroidManifest.xml declares any of the four fraud-sensitive permissions: RECEIVE_SMS, READ_SMS, BIND_NOTIFICATION_LISTENER_SERVICE, or BIND_ACCESSIBILITY_SERVICE. In addition, NotificationListenerService subclasses referencing messaging/social package names in classes.dex trigger Play Protect spyware heuristics. Sideload-distributed APKs must restrict AndroidManifest.xml to non-restricted permissions (INTERNET) and ship clean adaptive launcher icons, accurate mobile app_name branding, and stable targetSdk (35) with verified v1/v2/v3 apksigner signatures.",
+  "pitfalls": [
+    "Declaring android.permission.BIND_NOTIFICATION_LISTENER_SERVICE in AndroidManifest.xml causes Google Play Protect Enhanced Fraud Protection to hard-block sideloaded APKs even if the user never enables notification access",
+    "Leaving unused NotificationListenerService subclasses and messaging app package strings inside classes.dex triggers Play Protect static bytecode heuristics",
+    "Shipping stock template wireframe icons, 'Desktop' app_name strings, or preview targetSdk=37 degrades trust and OS installer compatibility on Android 14/15/16 devices"
+  ],
+  "reusable_pattern": "Keep sideloaded AndroidManifest.xml restricted to android.permission.INTERNET (zero EFP-restricted permissions), remove dead NotificationListenerService bytecode, target stable Android SDK (targetSdk = 35), generate official adaptive mipmap icons via tauri icon, and verify v1/v2/v3 APK signatures with apksigner verify in CI",
+  "touched_files": [
+    "src-tauri/gen/android/app/src/main/AndroidManifest.xml",
+    "src-tauri/gen/android/app/build.gradle.kts",
+    "src-tauri/gen/android/app/src/main/res/values/strings.xml",
+    "src-tauri/gen/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+    "src-tauri/gen/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml",
+    ".github/workflows/unified-pipeline.yml"
+  ],
+  "source": "Live Android Google Play Protect Enhanced Fraud Protection block screenshot verification (2026-12-01)",
+  "confidence": 0.99
+}

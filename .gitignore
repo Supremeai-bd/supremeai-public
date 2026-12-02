@@ -1,0 +1,67 @@
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-debug.log*
+
+# Build outputs
+dist/
+dev-dist/
+dist-ssr/
+*.local
+
+# Tauri / Rust
+# বাংলা মন্তব্য: Node রানার থেকে sync-versions.mjs ভার্সন সিঙ্ক করায় স্টেল Cargo.lock যেন নেটিভ Tauri --ci বিল্ড না ভাঙে
+src-tauri/target/
+src-tauri/Cargo.lock
+
+# Environment
+.env
+.env*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Tauri v2 Android generated project & build artifacts
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/build/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/local.properties
+src-tauri/gen/android/*.keystore
+src-tauri/gen/android/*.jks
+
+
+# Generated GitHub release asset
+/latest-desktop.json
+/latest-release.json
+
+# VS Code extension build & packaged vsix artifacts
+packages/vscode-extension/out/
+*.vsix
+
+# Test coverage output
+coverage/
+
+# Local Graphify AST cache
+graphify-out/
+
+# বাংলা মন্তব্য: wrangler pages dev-এর লোকাল miniflare state
+.wrangler/
+
+# বাংলা মন্তব্য: রানটাইম পারসিস্টেন্স ভল্ট ও পাইথন বাইটকোড ক্যাশ ট্র্যাকিং থেকে বাদ
+.supremeai-*-*.json
+.studio-data/
+__pycache__/
+*.py[cod]
+*$py.class
+

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SupremeAI" />
+    <title>SupremeAI Studio</title>
+    <meta
+      name="description"
+      content="Bilingual AI workspace and developer studio built with React 19, Tauri v2, Three.js, and xterm.js — synced across Web, Desktop, Android, and VS Code."
+    />
+    <meta property="og:title" content="SupremeAI Studio" />
+    <meta
+      property="og:description"
+      content="Bilingual AI workspace and developer studio built with React 19, Tauri v2, Three.js, and xterm.js — synced across Web, Desktop, Android, and VS Code."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://supremeai-studio.pages.dev/assets/aistudio/image_b5b290a6.png" />
+    <meta property="og:url" content="https://supremeai-studio.pages.dev/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="SupremeAI Studio" />
+    <meta
+      name="twitter:description"
+      content="Bilingual AI workspace and developer studio built with React 19, Tauri v2, Three.js, and xterm.js — synced across Web, Desktop, Android, and VS Code."
+    />
+    <meta name="twitter:image" content="/assets/aistudio/image_b5b290a6.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "SupremeAI Studio",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web, Windows, macOS, Linux, Android",
+        "url": "https://supremeai-studio.pages.dev/",
+        "inLanguage": ["en", "bn"],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Audit F9 (2026-11-25): the manual /manifest.json link was a duplicate —
+         vite-plugin-pwa generates /manifest.webmanifest and injects its own
+         <link rel="manifest"> at build time (both shipped in the deployed HTML).
+         Keep only the generated manifest; public/manifest.json stays for
+         anything that still fetches it directly. -->
+    <link rel="canonical" href="https://supremeai-studio.pages.dev/" />
+    <link rel="alternate" hreflang="en" href="https://supremeai-studio.pages.dev/" />
+    <link rel="alternate" hreflang="bn" href="https://supremeai-studio.pages.dev/?lang=bn" />
+    <link rel="alternate" hreflang="x-default" href="https://supremeai-studio.pages.dev/" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

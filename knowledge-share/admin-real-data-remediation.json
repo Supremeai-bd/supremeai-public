@@ -1,0 +1,24 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "admin-observability-and-real-data",
+  "topic": "Eliminating silent mock fallbacks, dev seed contamination, and unmeasured provider latency illusions across Admin & Control Plane",
+  "insight": "Hardcoded dev seeds (customers, blocked IPs, extra vault keys, 12 in-memory controlPlaneRouter stores, and client FALLBACK_* arrays) mask broken or unconfigured upstream integrations and fabricate 100% success rates when sampleCount is 0. Gating demo seeds strictly behind ENABLE_DEMO_SEED=true and wiring routes directly to verified Supabase tables (ai_verified_memories, learned_facts, mcp_model_registry, hitl_approvals, agent_leases, operational_tasks, audit_logs) plus live GitHub API and workspace AST scanning ensures every Admin & Control Plane tab reflects honest runtime truth.",
+  "pitfalls": [
+    "Returning non-empty dev seeds whenever NODE_ENV !== 'production' pollutes local preview and self-hosted deployments with fake customers, fake OOM stacktraces, and fake HTTP 200 vault keys",
+    "Checking non-existent table names (chat_sessions, vector_embeddings) in schemaParityTables fabricates permanent schema drift against production Supabase (conversations, memory_vectors)",
+    "Rendering green 100.0% success badges in ProviderRadar when provenance === 'unmeasured' and sampleCount === 0 misleads operators on unprobed routes"
+  ],
+  "reusable_pattern": "Enforce zero-seed defaults (opt-in only via ENABLE_DEMO_SEED=true), surface explicit provenance ('live-supabase' | 'live-github' | 'unmeasured' | 'unconfigured'), share resolveSupabaseAdminCredentials() across Express routes, and attach optional localFallback handlers to createAdminPagesRelay() for new Edge endpoints",
+  "touched_files": [
+    "src/server/controlPlaneRouter.ts",
+    "src/server/controlPlaneLiveData.ts",
+    "src/server/routes/admin/system.ts",
+    "src/server/routes/admin/swarmQueue.ts",
+    "src/server/routes/admin/security.ts",
+    "src/services/adminService.ts",
+    "src/stores/useControlCenterStore.ts",
+    "src/components/admin/ProviderRadar.tsx"
+  ],
+  "source": "End-to-end real-data audit across Express, Cloudflare Pages Edge, Zustand stores, and live Supabase xtvkltzmberxekoamala",
+  "confidence": 0.98
+}

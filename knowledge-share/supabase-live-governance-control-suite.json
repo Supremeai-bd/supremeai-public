@@ -1,0 +1,20 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "database-and-admin-governance",
+  "topic": "Bridging live Supabase governance tables, cron.job, and atomic promotion RPCs without secret exposure",
+  "insight": "In a 170-table Supabase schema where operational tables (ai_decision_candidates, ai_verified_memories, improvement_proposals, evolution_logs, agent_leases, mcp_tenants, feature_flags, guardrails, user_contributed_api_keys, crawl_policies, user_passkeys) and cron.job have RLS locked to service_role, multi-table promotions and cross-schema cron introspection require SECURITY DEFINER RPCs with SET search_path = '' and REVOKE ALL FROM PUBLIC, anon, authenticated.",
+  "pitfalls": [
+    "Selecting * from user_contributed_api_keys, client_slots, or user_passkeys leaks encrypted_key, admin_token_hash, or public_key_spki to the Admin UI",
+    "Updating cron.job directly via PostgREST fails because cron is outside the exposed API schema; wrap cron.alter_job inside a service_role-only SECURITY DEFINER RPC",
+    "Interpolating route params into PostgREST query strings (?id=eq.${id}) without a strict SAFE_ID_RE allowlist enables PostgREST operator injection (&or=...)"
+  ],
+  "reusable_pattern": "Pair service_role-only SECURITY DEFINER RPCs (SET search_path = '') with explicit non-secret PostgREST column projections, SAFE_ID_RE parameter guards, and modular sub-panels mounted inside existing 4-pillar Admin views to prevent tab sprawl and server.ts bloat",
+  "touched_files": [
+    "supabase/migrations/20261129234500_admin_governance_rpcs.sql",
+    "src/server/routes/admin/dbGovernance.ts",
+    "src/services/adminDbGovernanceService.ts",
+    "src/components/admin/governance/AiDecisionsAndEvolutionPanel.tsx"
+  ],
+  "source": "Live Supabase audit & governance control suite implementation on supremeai-sg-prod (xtvkltzmberxekoamala)",
+  "confidence": 0.97
+}

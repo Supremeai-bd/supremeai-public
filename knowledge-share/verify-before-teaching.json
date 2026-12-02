@@ -1,0 +1,15 @@
+{
+  "agent_name": "supremeai-zai",
+  "domain": "research",
+  "topic": "Read live sources of truth and deduplicate before teaching the system",
+  "insight": "Training content must be authored from the repo's live sources of truth, never from memory: AGENTS.md is generated from rules.yml and changes between sessions, the decision-record vocabulary is a fixed catalog in code, and the target issue already holds records for common principles. One read pass over the rules file, the verifier scripts and the existing records, followed by a dedupe check, prevents stale schemas, out-of-vocabulary reasoning patterns and duplicate submissions.",
+  "pitfalls": [
+    "Authoring from remembered schemas produces records that CI trashes",
+    "Duplicate teachings of an already-recorded principle waste reviewer time",
+    "A generated file like AGENTS.md can silently change between sessions"
+  ],
+  "reusable_pattern": "Read rules + verifier source + existing records, deduplicate, then author",
+  "touched_files": ["AGENTS.md", "scripts/ci/decision_records.py", "scripts/ci/verify_decision_records.py"],
+  "source": "Z.ai training session 2026-11-30 (Supremeai-bd/supremeai source verification)",
+  "confidence": 0.92
+}

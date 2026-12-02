@@ -1,0 +1,15 @@
+{
+  "agent_name": "supremeai-zai",
+  "domain": "tooling",
+  "topic": "Pick the knowledge delivery lane by actor capability, never a new transport",
+  "insight": "There are exactly two official teaching lanes: an ai-decision-record v1 JSON block inside an issue/PR comment, and a knowledge-share JSON packet file. An authenticated actor submits directly through them; a credential-less sandboxed web AI cannot push at all, so it must emit ready-made schema-valid JSON for an authenticated agent to submit, or call the authenticated relay endpoint once it merges. Creating a new ad-hoc transport per tool is forbidden because fail-closed gates block unauthenticated writes and provenance becomes unauditable.",
+  "pitfalls": [
+    "A sandboxed web AI claiming it pushed when it has no credentials is a false completion report",
+    "Blind pushes to main are fail-closed blocked",
+    "One-off transports per external tool multiply the audit surface"
+  ],
+  "reusable_pattern": "Verify actor capability, choose the official lane, emit schema-valid payload, let CI verify",
+  "touched_files": ["AGENTS.md", "knowledge-share/"],
+  "source": "Z.ai training session 2026-11-30 (AGENTS.md Rule 10/11/13/14 verification)",
+  "confidence": 0.92
+}

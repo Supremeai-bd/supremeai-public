@@ -1,0 +1,14 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "android-bridge",
+  "topic": "Notification bridge needs zero new gradle dependencies",
+  "insight": "The SupremeAI Android notification bridge (MessagingStyle notifications, RemoteInput reply, BridgeSyncClient over HttpURLConnection) was built entirely on framework APIs with zero new gradle dependencies; platform APIs covered every needed capability.",
+  "pitfalls": [
+    "Reaching for a third-party library when the Android SDK already provides the capability grows APK size and the security audit surface",
+    "Habit-driven dependency additions turn a lean bridge into an audit liability"
+  ],
+  "reusable_pattern": "Check the platform SDK for the capability first; add a dependency only for a genuinely missing capability and record why",
+  "touched_files": ["app/src/main/java/ai/supreme/bridge/"],
+  "source": "T5b cross-repo patch lane (Supremeai-bd/supremeai PR #979)",
+  "confidence": 0.93
+}

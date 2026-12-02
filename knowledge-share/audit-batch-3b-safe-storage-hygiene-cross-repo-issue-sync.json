@@ -1,0 +1,25 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "storage-resilience-test-hygiene-cross-repo-sync",
+  "topic": "Crash-safe WebView/Private-Mode storage wrapper, colocated Edge/Frontend test hygiene, real-time cross-repo issue & claim sync, and Rust E0271 lifetime fix",
+  "insight": "Centralizing browser storage behind safeStorage (with getter-level SecurityError and QuotaExceededError in-memory fallback plus ESLint no-restricted-globals/properties enforcement), colocating non-_lib tests via git mv, and keeping a single canonical sync_issue_cross_repo.py engine triggered across repos via repository_dispatch eliminates both runtime WebView crashes and multi-agent duplicate issue claims without adding cross-repo Python clones.",
+  "pitfalls": [
+    "Passing a bare Rust fn item fn() -> &'static str directly to Option<&'a str>::unwrap_or_else triggers E0271 because Rust fn items do not coerce return lifetimes inside FnOnce::Output bounds; always use an explicit match expression or closure.",
+    "Supremeai-bd/supremeai enforces mirror_registry_guard.py (new=0 cross-repo Python clones), so cross-repo sync engines should keep Python logic in a single canonical script and relay peer repo events via lightweight GitHub Actions repository_dispatch workflows.",
+    "Always relocate test files with git mv rather than rm + write so git diff --diff-filter=D sees R (rename) instead of D (delete) and satisfies checkTestTampering."
+  ],
+  "reusable_pattern": "Use safeStorage (getItem/setItem/getJson/setJson) everywhere in src/ with ESLint enforcement, link cross-repo issue pairs via deterministic <!-- cross-repo-sync:pair=...,src=...,peer=... --> body markers, and run sync_issue_cross_repo.py --check-claim/--claim for HTTP-409-equivalent atomic multi-agent claim coordination.",
+  "touched_files": [
+    "src/utils/safeStorage.ts",
+    "src/utils/safeStorage.test.ts",
+    "eslint.config.js",
+    "src-tauri/src/updater.rs",
+    "src-tauri/tauri.conf.json",
+    "scripts/ci/sync_issue_cross_repo.py",
+    "scripts/ci/test_sync_issue_cross_repo.py",
+    ".github/workflows/cross-repo-issue-sync.yml",
+    ".patches/private/fix-1071-cross-repo-issue-sync.patch"
+  ],
+  "source": "Issues #308, #309, #310 (peer Supremeai-bd/supremeai#1071) & native build run 46736214305",
+  "confidence": 0.99
+}

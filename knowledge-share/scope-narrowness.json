@@ -1,0 +1,15 @@
+{
+  "agent_name": "supremeai-kilo",
+  "domain": "decision",
+  "topic": "Keep changes scoped to the declared files only",
+  "insight": "Touch only the files declared for the task. Drive-by refactors, formatting changes, or 'while I was here' edits in unrelated files create review noise, risk regressions, and collide with other agents' work. If a broader cleanup is genuinely needed, propose it separately rather than bundling it.",
+  "pitfalls": [
+    "Unrelated edits make diffs hard to review and merge",
+    "Drive-by changes can break callers not in scope",
+    "Bundling cleanup with a fix obscures the actual change"
+  ],
+  "reusable_pattern": "Declare touched files -> edit only those -> verify no unintended diffs",
+  "touched_files": ["AGENTS.md"],
+  "source": "supremeai training seed 2026-11-29",
+  "confidence": 0.95
+}

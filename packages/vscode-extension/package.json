@@ -1,0 +1,282 @@
+{
+  "name": "supremeai-vscode",
+  "displayName": "SupremeAI Federation IDE Bridge",
+  "description": "Developer workflow bridge, AI coding chat, and live cross-platform synced models & options across Web, Desktop, Mobile, and VS Code",
+  "version": "2.5.0",
+  "publisher": "supremeai",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Supremeai-bd/supremeai-public.git",
+    "directory": "packages/vscode-extension"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "AI",
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "supremeai",
+    "mcp",
+    "agents",
+    "runway",
+    "telemetry",
+    "sync"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "supremeai.dispatchTask",
+        "title": "Dispatch Task to Federation",
+        "category": "SupremeAI"
+      },
+      {
+        "command": "supremeai.viewRunway",
+        "title": "View Active PR Runway",
+        "category": "SupremeAI"
+      },
+      {
+        "command": "supremeai.emergencyStop",
+        "title": "Trigger Emergency Autonomy Kill-Switch",
+        "category": "SupremeAI"
+      },
+      {
+        "command": "supremeai.askSelection",
+        "title": "Ask SupremeAI about Selection",
+        "category": "SupremeAI"
+      },
+      {
+        "command": "supremeai.applyCodeBlocks",
+        "title": "Apply Multi-File Code Blocks from Clipboard",
+        "category": "SupremeAI"
+      },
+      {
+        "command": "supremeai.fixDiagnostics",
+        "title": "Auto-Fix Active File Errors & Diagnostics",
+        "category": "SupremeAI"
+      },
+      {
+        "command": "supremeai.openChat",
+        "title": "Open SupremeAI Chat",
+        "category": "SupremeAI"
+      },
+      {
+        "command": "supremeai.signIn",
+        "title": "Sign In via SupremeAI Web Studio",
+        "category": "SupremeAI"
+      },
+      {
+        "command": "supremeai.selectModel",
+        "title": "Select SupremeAI Model (Synced Across Devices)",
+        "category": "SupremeAI"
+      },
+      {
+        "command": "supremeai.selectRole",
+        "title": "Select Persona / System Role (Synced Across Devices)",
+        "category": "SupremeAI"
+      },
+      {
+        "command": "supremeai.syncNow",
+        "title": "Sync Models, Options & Chats Across Platforms Now",
+        "category": "SupremeAI"
+      },
+      {
+        "command": "supremeai.checkUpdates",
+        "title": "Check for SupremeAI Updates & Platform Installers",
+        "category": "SupremeAI"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "supremeai",
+          "title": "SupremeAI",
+          "icon": "media/chat.svg"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "supremeai.askSelection",
+        "key": "ctrl+shift+i",
+        "mac": "cmd+shift+i",
+        "when": "editorHasSelection"
+      }
+    ],
+    "views": {
+      "supremeai": [
+        {
+          "id": "supremeai.chat",
+          "name": "Chat",
+          "type": "webview"
+        }
+      ]
+    },
+    "configuration": {
+      "type": "object",
+      "title": "SupremeAI Configuration",
+      "properties": {
+        "supremeai.towerUrl": {
+          "type": "string",
+          "default": "https://supremeai-mcp-tower-live.onrender.com/mcp",
+          "description": "MCP Control Tower URL for task dispatch and telemetry"
+        },
+        "supremeai.autoRefreshSeconds": {
+          "type": "number",
+          "default": 30,
+          "description": "Telemetry poll cadence in seconds"
+        },
+        "supremeai.enableNotifications": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show notification when an agent completes a task, CI gate fails, or an update is available"
+        },
+        "supremeai.gatewayUrl": {
+          "type": "string",
+          "default": "https://supremeai-studio.pages.dev",
+          "description": "SupremeAI Gateway base URL for chat completions"
+        },
+        "supremeai.syncUrl": {
+          "type": "string",
+          "default": "https://supremeai-studio.pages.dev",
+          "description": "SupremeAI Studio Cloud Sync endpoint shared with Web, Desktop, and Mobile"
+        },
+        "supremeai.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "SupremeAI API Key or Account Access Token for gateway & cross-platform sync"
+        },
+        "supremeai.model": {
+          "type": "string",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "supreme-spark",
+            "supreme-core",
+            "supreme-reason",
+            "supreme-deep",
+            "supremeai-web",
+            "supremeai-api"
+          ],
+          "enumDescriptions": [
+            "SupremeAI Auto — Smart Intent Routing across all foundation models",
+            "SupremeAI Spark — Ultra-Low Latency sub-second completions",
+            "SupremeAI Core — Flagship multimodal foundation intelligence",
+            "SupremeAI Reason — Deep analytical & architectural reasoning",
+            "SupremeAI Deep — Autonomous multi-file agentic orchestration",
+            "SupremeAI Web — Live search grounded web synthesis",
+            "SupremeAI API — High-availability multi-provider API pool"
+          ],
+          "description": "Active SupremeAI model synchronized with Web, Desktop, and Mobile"
+        },
+        "supremeai.autoModelRouting": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically route prompts across Spark, Core, Reason, Deep, and Web"
+        },
+        "supremeai.role": {
+          "type": "string",
+          "default": "supreme-general",
+          "enum": [
+            "supreme-general",
+            "supreme-architect",
+            "supreme-fullstack",
+            "supreme-fast-dev",
+            "supreme-security"
+          ],
+          "description": "Active System Persona synchronized across Web, Desktop, Mobile, and VS Code"
+        },
+        "supremeai.customInstructions": {
+          "type": "string",
+          "default": "",
+          "description": "Custom system instructions synced across all SupremeAI apps"
+        },
+        "supremeai.language": {
+          "type": "string",
+          "default": "en",
+          "enum": [
+            "en",
+            "bn"
+          ],
+          "description": "Interface & response language preference (en = English, bn = বাংলা)"
+        },
+        "supremeai.thinkingLevel": {
+          "type": "string",
+          "default": "MEDIUM",
+          "enum": [
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "XHIGH"
+          ],
+          "description": "Reasoning depth / thinking effort synced across all platforms"
+        },
+        "supremeai.temperature": {
+          "type": "number",
+          "default": 0.7,
+          "description": "Sampling temperature (0.0 to 1.5) synced across all platforms"
+        },
+        "supremeai.maxTokens": {
+          "type": "number",
+          "default": 8192,
+          "description": "Maximum output tokens synced across all platforms"
+        },
+        "supremeai.enableSearchGrounding": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable live web search grounding & citations"
+        },
+        "supremeai.themeMode": {
+          "type": "string",
+          "default": "system",
+          "enum": [
+            "system",
+            "dark",
+            "light"
+          ],
+          "description": "Theme mode synchronized across Web, Desktop, Mobile, and VS Code"
+        },
+        "supremeai.liveTheme": {
+          "type": "string",
+          "default": "alpine-dunes",
+          "description": "Active Studio visual theme preset synchronized across devices"
+        },
+        "supremeai.syncEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable real-time cross-platform synchronization (Web, Desktop, Mobile, VS Code)"
+        },
+        "supremeai.autoCheckUpdates": {
+          "type": "boolean",
+          "default": true,
+          "description": "Silently check latest-release.json on startup for VSIX/Desktop/Android updates"
+        },
+        "supremeai.enableInlineCompletions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable sub-second SupremeAI Spark ghost-text inline code completions"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "tsx src/test/extension.test.ts",
+    "package": "vsce package --no-git-tag-version"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/vscode": "^1.80.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

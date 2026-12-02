@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "include": ["/api/*", "/v1/*"],
+  "exclude": [
+    "/assets/*",
+    "/.well-known/*",
+    "/*.png",
+    "/*.html",
+    "/favicon.ico",
+    "/favicon.svg",
+    "/manifest.json",
+    "/manifest.webmanifest",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/version.json"
+  ]
+}

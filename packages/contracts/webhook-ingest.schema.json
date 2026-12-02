@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://supremeai.ai/schemas/webhook-ingest.schema.json",
+  "title": "Inbound Event Envelope (Stealth Webhook Ingest, Issue #996 P1.3 + Unified-Key Plan K2.1)",
+  "description": "Standard payload ACCEPTED by SupremeAI's inbound event ingest (edge gateway /v1/webhooks/ingest). This is the receiving twin of webhook-notification.schema.json: the same six-field envelope shape, the same HMAC-SHA256 signature convention (X-SupremeAI-Signature: 'sha256=<hex digest>' over the RAW request bytes), and the same fail-closed verification rules — but with two deliberate relaxations for producers. (1) event is a PATTERN, not the fixed four-value enum: any third-party or internal service may declare its own event kind (ci.failure, deploy.completed, invoice.paid, my-tool.finished …); events prefixed 'supremeai.' are reserved for the platform itself. (2) link and context are optional, because many producers have nothing to deep-link. STEALTH CONSUMPTION CONTRACT: accepted events are never relayed as direct pings. They are persisted (alert_events, deduplicated via dedupeKey inside the server-side window) and quietly folded into the SupremeAI assistant's chat context — the agent sees a compact summary when relevant; admins can audit every event. TRANSPORT: POST application/json to the gateway ingest endpoint with 'Authorization: Bearer SUPREMEAI_API_KEY' (the single unified key every SupremeAI-integrated environment already holds). Rate-limited per key; replay-safe via dedupeKey; oversized or malformed bodies are rejected fail-closed. Reference verifier: examples/webhook-verification/verify.py (zero-dependency, identical to the outbound verifier).",
+  "type": "object",
+  "required": ["event", "service", "severity", "message", "timestamp"],
+  "additionalProperties": false,
+  "properties": {
+    "event": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9._-]{2,63}$",
+      "description": "Free-form event kind in dot/kebab style. The 'supremeai.' prefix is reserved for platform-emitted events; third parties must use their own namespace (e.g. 'mytool.build.finished'). Keep it stable — dedupe and chat-context routing key off it."
+    },
+    "service": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,63}$",
+      "description": "Kebab-case identifier of the emitting service (e.g. 'supremeai-gateway', 'acme-deploy-bot'). Enables consumers to route or filter by source."
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["info", "success", "warning", "error"],
+      "description": "Same severity vocabulary as the outbound notification schema; maps to consumer presentation color and to chat-context priority (error/warning surface sooner)."
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "Human-readable one-line summary. This exact string is what the stealth chat-context injector will condense — write it so a human reading the chat later understands the event without opening the link."
+    },
+    "link": {
+      "type": "string",
+      "format": "uri",
+      "maxLength": 2048,
+      "description": "Optional absolute HTTPS deep-link to the triggering artifact (run, PR, dashboard, document). Rendered as the action link when the event surfaces."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 / ISO 8601 UTC timestamp at which the event occurred (e.g. 2026-11-30T12:00:00Z). Server-side ingest time is recorded separately; use this for producer-truth ordering."
+    },
+    "dedupeKey": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Optional producer-chosen idempotency key. The ingest endpoint drops duplicates of the same (service, event, dedupeKey) inside its dedupe window instead of storing them twice — safe retries for at-least-once senders."
+    },
+    "context": {
+      "type": "object",
+      "maxProperties": 24,
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "string", "maxLength": 500 },
+          { "type": "number" },
+          { "type": "boolean" }
+        ]
+      },
+      "description": "Optional flat scalar bag (strings/numbers/booleans only — no nested objects, no secrets) that the chat-context injector may quote when summarizing the event. Keep values short and classifier-safe."
+    }
+  },
+  "examples": [
+    {
+      "event": "ci.failure",
+      "service": "supremeai-mcp-tower",
+      "severity": "error",
+      "message": "tower-verify job failed on main at commit 3832c85 (typecheck: 2 errors)",
+      "link": "https://github.com/Supremeai-bd/supremeai/actions/runs/987654321",
+      "timestamp": "2026-11-30T12:00:00Z",
+      "dedupeKey": "tower-verify-3832c85",
+      "context": { "branch": "main", "failed_step": "typecheck", "errors": 2 }
+    },
+    {
+      "event": "mytool.build.finished",
+      "service": "acme-deploy-bot",
+      "severity": "success",
+      "message": "Nightly build finished in 4m12s, 0 warnings",
+      "timestamp": "2026-11-30T03:14:00Z",
+      "dedupeKey": "acme-nightly-2026-11-30"
+    }
+  ]
+}

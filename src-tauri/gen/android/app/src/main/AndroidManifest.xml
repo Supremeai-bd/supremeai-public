@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- AndroidTV ও মাইকবিহীন ডিভাইসেও ইনস্টল সচল রাখতে মাইক্রোফোন ঐচ্ছিক -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- AndroidTV support -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+
+    <!-- বাংলা মন্তব্য: সরাসরি GitHub Release / ব্রাউজার থেকে সাইডলোড করা APK-তে Google Play Protect
+         Enhanced Fraud Protection যেন সংবেদনশীল ফ্রড-পারমিশনের (SMS, Accessibility, NotificationListener)
+         কারণে ইনস্টল ব্লক না করে, তাই শুধুমাত্র নিরাপদ নেটওয়ার্ক ও ভয়েস মেসেজ/মাইক্রোফোন পারমিশন রাখা হয়েছে। -->
+    <application
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.supremeai_desktop"
+        android:usesCleartextTraffic="${usesCleartextTraffic}">
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:launchMode="singleTask"
+            android:label="@string/main_activity_title"
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <!-- AndroidTV support -->
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <!-- বাংলা মন্তব্য: কোনো ঝুঁকিপূর্ণ পারমিশন ছাড়াই (Play-Protect-safe) যেকোনো AI অ্যাপ বা মেসেঞ্জার থেকে
+                 Share Sheet ও Text Selection মেনুর মাধ্যমে সরাসরি SupremeAI Chat ও AI Memory-তে টেক্সট আনার ব্রিজ -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <provider
+          android:name="androidx.core.content.FileProvider"
+          android:authorities="${applicationId}.fileprovider"
+          android:exported="false"
+          android:grantUriPermissions="true">
+          <meta-data
+            android:name="android.support.FILE_PROVIDER_PATHS"
+            android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>
