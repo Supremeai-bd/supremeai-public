@@ -34,6 +34,86 @@ function setDictionaryStatus(lang: string, status: DictionaryStatus) {
   listeners.forEach((cb) => cb());
 }
 
+interface DictionaryResponse {
+  lang?: string;
+  source?: string;
+  translations?: unknown;
+  complete?: boolean;
+  persisted?: boolean;
+  sourceVersion?: unknown;
+  missingKeys?: unknown;
+  error?: unknown;
+}
+interface DictionaryBackfill {
+  credential: string;
+  requests: number;
+  noProgress: number;
+  sourceVersion: string;
+  missing: number;
+  startedAt: number;
+  timer?: ReturnType<typeof setTimeout>;
+}
+const backfills = new Map<string, DictionaryBackfill>();
+const BATCH_DELAY_MS = 2000;
+const MAX_BATCH_REQUESTS = 64;
+const MAX_IDLE_BATCHES = 10;
+const MAX_BACKFILL_MS = 12 * 60 * 1000;
+
+function stopBackfill(code: string) {
+  const current = backfills.get(code);
+  if (current?.timer !== undefined) clearTimeout(current.timer);
+  backfills.delete(code);
+}
+
+function isActiveDictionary(code: string, credential: string): boolean {
+  return (
+    getSyncAuthToken() === credential &&
+    useAppPreferencesStore.getState().language?.trim().toLowerCase() === code &&
+    (typeof document === 'undefined' || document.visibilityState !== 'hidden') &&
+    (typeof navigator === 'undefined' || navigator.onLine !== false)
+  );
+}
+
+function queueNextBatch(code: string, credential: string | null, data: DictionaryResponse) {
+  // বাংলা মন্তব্য: legacy/unsaved/error ফল দিয়ে paid backfill loop নয়; private explicit metadata চাই।
+  if (
+    !credential || !isActiveDictionary(code, credential) || data.persisted !== true ||
+    data.complete !== false || data.error !== undefined ||
+    typeof data.sourceVersion !== 'string' || !data.sourceVersion.trim() ||
+    !Array.isArray(data.missingKeys) || !data.missingKeys.length ||
+    data.missingKeys.some((key) => typeof key !== 'string' || !key)
+  ) {
+    stopBackfill(code);
+    return;
+  }
+  const current = backfills.get(code) ?? {
+    credential, requests: 1, noProgress: 0, sourceVersion: data.sourceVersion,
+    missing: data.missingKeys.length, startedAt: Date.now(),
+  };
+  if (backfills.has(code)) {
+    current.noProgress = current.sourceVersion !== data.sourceVersion ||
+      data.missingKeys.length < current.missing ? 0 : current.noProgress + 1;
+  }
+  current.sourceVersion = data.sourceVersion;
+  current.missing = data.missingKeys.length;
+  // বাংলা মন্তব্য: DB lease/cooldown সম্মান; source বদলালেও request/time budget reset নয়।
+  if (current.requests >= MAX_BATCH_REQUESTS || current.noProgress >= MAX_IDLE_BATCHES ||
+      Date.now() - current.startedAt >= MAX_BACKFILL_MS) {
+    stopBackfill(code);
+    return;
+  }
+  backfills.set(code, current);
+  current.timer = setTimeout(() => {
+    current.timer = undefined;
+    if (backfills.get(code) !== current || !isActiveDictionary(code, credential) ||
+        Date.now() - current.startedAt >= MAX_BACKFILL_MS) {
+      stopBackfill(code);
+      return;
+    }
+    void loadLanguageDictionary(code);
+  }, BATCH_DELAY_MS);
+}
+
 let catalogLoaded = false;
 let catalogLoad: Promise<void> | null = null;
 
@@ -84,6 +164,14 @@ export async function loadLanguageDictionary(lang: string): Promise<void> {
   if (code === 'en' || refreshedLanguages.has(code)) return;
   if (inflightLoads.has(code)) return inflightLoads.get(code);
 
+  const token = getSyncAuthToken();
+  const continuation = backfills.get(code);
+  if (continuation) {
+    if (continuation.timer !== undefined) clearTimeout(continuation.timer);
+    continuation.timer = undefined;
+    if (continuation.credential !== token) stopBackfill(code);
+    else continuation.requests++;
+  }
   const localCached = readCachedDict(code);
   if (localCached && !DYNAMIC_TRANSLATIONS[code]) {
     loadedTranslations.set(code, localCached);
@@ -94,9 +182,9 @@ export async function loadLanguageDictionary(lang: string): Promise<void> {
   const job = (async () => {
     setDictionaryStatus(code, 'loading');
     let status: DictionaryStatus = 'unavailable';
+    let nextBatch: DictionaryResponse | null = null;
     try {
       // বাংলা মন্তব্য: backfill-এর জন্য existing account token; guest credential তৈরি নয়।
-      const token = getSyncAuthToken();
       const res = await fetch(resolveApiUrl(`/api/i18n/${encodeURIComponent(code)}`), {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         credentials: 'same-origin',
@@ -104,13 +192,9 @@ export async function loadLanguageDictionary(lang: string): Promise<void> {
         signal: AbortSignal.timeout(60000),
       });
       if (!res.ok) return;
-      const data = (await res.json()) as {
-        lang?: string;
-        source?: string;
-        translations?: unknown;
-        complete?: boolean;
-        persisted?: boolean;
-      } | null;
+      const data = (await res.json()) as DictionaryResponse | null;
+      // বাংলা মন্তব্য: logout/credential rotation চলাকালে পুরোনো request-এর ফল cache/continue নয়।
+      if (getSyncAuthToken() !== token) return;
       // বাংলা মন্তব্য: fallback-en সফল অনুবাদ নয়; পুরোনো local text রেখে পরের switch-এ retry।
       if (data?.lang !== code || (data.source !== 'database' && data.source !== 'auto-translated'))
         return;
@@ -133,11 +217,14 @@ export async function loadLanguageDictionary(lang: string): Promise<void> {
         const durable = { ...readCachedDict(code), ...dictionary };
         safeStorage.setItem(`supremeai_i18n_cache_${code}`, JSON.stringify(durable));
       }
+      if (status === 'partial') nextBatch = data;
     } catch {
       // বাংলা মন্তব্য: offline-এ cached ভাষা থাকবে; সফল refresh না হলে retry বন্ধ নয়।
     } finally {
       inflightLoads.delete(code);
       setDictionaryStatus(code, status);
+      if (nextBatch) queueNextBatch(code, token, nextBatch);
+      else stopBackfill(code);
     }
   })();
 
@@ -173,8 +260,18 @@ export function useI18n() {
     if (language && language !== 'en') {
       void loadLanguageDictionary(language);
     }
+    // বাংলা মন্তব্য: hidden/offline pause-এর পর সক্রিয় locale-ই resume; concurrent hooks single-flight থাকে।
+    const resume = () => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        void loadLanguageDictionary(language);
+      }
+    };
+    window.addEventListener('online', resume);
+    document.addEventListener('visibilitychange', resume);
     return () => {
       listeners.delete(onUpdate);
+      window.removeEventListener('online', resume);
+      document.removeEventListener('visibilitychange', resume);
     };
   }, [language]);
 

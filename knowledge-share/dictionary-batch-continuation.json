@@ -1,0 +1,21 @@
+{
+  "agent_name": "arena-695d9891",
+  "domain": "client-dictionary-loading",
+  "topic": "Continue a durable partial dictionary without creating an unbounded generation loop",
+  "insight": "A server that intentionally generates one bounded translation batch per request cannot finish a large locale if the UI only fetches on language selection. Continue from explicit persisted partial metadata while keeping the existing per-locale single-flight loader and publishing each partial result immediately.",
+  "pitfalls": [
+    "A partial legacy dictionary or unsaved preview is not permission to schedule repeated generation requests.",
+    "Recheck the captured credential after asynchronous body parsing and before the next request; logout or token rotation must stop the old operation.",
+    "Request count, elapsed time and no-progress limits must survive source-version changes and timer rescheduling.",
+    "A hidden or offline page should pause, and visibility/online return should resume only the currently selected locale.",
+    "Client continuation tests do not prove that the private translation route, source seed or database migration has been deployed."
+  ],
+  "reusable_pattern": "Use explicit durable partial source-version/missing-key metadata to schedule the next single-flight read after the server cooldown. Bind continuation to the selected visible locale and existing credential; stop on errors or finite request, elapsed-time and no-progress budgets. Keep dictionary rendering and durable-cache truth separate.",
+  "touched_files": [
+    "src/utils/i18n.ts",
+    "src/utils/i18n.test.ts",
+    ".patches/private/durable-account-preferences.patch"
+  ],
+  "source": "Public issue #512: regression RED 4 failures before implementation; focused dictionary tests GREEN 37, including bounded multi-batch completion, lifecycle cancellation, credential/body races and visibility resume.",
+  "confidence": 0.94
+}

@@ -1,14 +1,21 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
 import { EN_DICT } from '../locales/en';
 
 const storage = vi.hoisted(() => new Map<string, string>());
+const preferences = vi.hoisted(() => ({ language: 'fr', setLanguage: vi.fn() }));
 vi.mock('./safeStorage', () => ({
   safeStorage: {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => storage.set(key, value),
   },
 }));
-vi.mock('../stores/useAppPreferencesStore', () => ({ useAppPreferencesStore: vi.fn() }));
+vi.mock('../stores/useAppPreferencesStore', () => ({
+  useAppPreferencesStore: Object.assign(
+    vi.fn((selector: (state: typeof preferences) => unknown) => selector(preferences)),
+    { getState: () => preferences }
+  ),
+}));
 vi.mock('../config/env', () => ({ resolveApiUrl: (path: string) => path }));
 
 const cacheKey = 'supremeai_i18n_cache_fr';
@@ -263,4 +270,185 @@ describe('dictionary completeness and persistence truth', () => {
     expect(getDictionaryStatus('fr')).toBe('unavailable');
     expect(getTranslation('fr').newChat).toBe('Durable');
   });
+});
+
+
+// বাংলা মন্তব্য: real timers/provider নয়; bounded UI continuation, account/screen lifecycle যাচাই।
+describe('automatic dictionary batch continuation', () => {
+  const keys = Object.keys(EN_DICT);
+  const partial = (overrides: Record<string, unknown> = {}) => Response.json({
+    lang: 'fr', source: 'auto-translated', persisted: true, complete: false,
+    sourceVersion: 'source-v1', missingKeys: keys.slice(1),
+    translations: { [keys[0]]: 'Premier' }, ...overrides,
+  });
+  beforeEach(() => {
+    vi.resetModules();
+    vi.restoreAllMocks();
+    vi.useFakeTimers();
+    storage.clear();
+    preferences.language = 'fr';
+    storage.set('supremeai_access_token', 'test-only-account-token');
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  });
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('continues paced durable partial batches to a complete dictionary without another switch', async () => {
+    const { loadLanguageDictionary, getDictionaryStatus, getTranslation } = await import('./i18n');
+    const fetcher = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(partial())
+      .mockResolvedValueOnce(partial({ missingKeys: keys.slice(2), translations: { [keys[1]]: 'Deuxième' } }))
+      .mockResolvedValueOnce(partial({ complete: true, missingKeys: [], translations: { ...EN_DICT, newChat: 'Nouveau' } }));
+    await Promise.all([loadLanguageDictionary('fr'), loadLanguageDictionary('fr')]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(getDictionaryStatus('fr')).toBe('partial');
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(getDictionaryStatus('fr')).toBe('ready');
+    expect(getTranslation('fr').newChat).toBe('Nouveau');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['logout', 'token rotation', 'language switch', 'hidden page', 'offline'])(
+    'stops queued continuation after %s', async (reason) => {
+      const { loadLanguageDictionary } = await import('./i18n');
+      const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => partial());
+      await loadLanguageDictionary('fr');
+      if (reason === 'logout') storage.delete('supremeai_access_token');
+      if (reason === 'token rotation') storage.set('supremeai_access_token', 'another-test-token');
+      if (reason === 'language switch') preferences.language = 'es';
+      if (reason === 'hidden page') vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      if (reason === 'offline') vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  );
+
+  it.each([
+    { persisted: false }, { error: 'save-failed' }, { error: 'sign-in-required' },
+    { sourceVersion: undefined }, { missingKeys: undefined }, { missingKeys: [42] },
+  ])('does not automatically retry unsafe or legacy metadata: %j', async (metadata) => {
+    const { loadLanguageDictionary } = await import('./i18n');
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => partial(metadata));
+    await loadLanguageDictionary('fr');
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not auto-generate for an absent account credential', async () => {
+    storage.clear();
+    const { loadLanguageDictionary } = await import('./i18n');
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => partial());
+    await loadLanguageDictionary('fr');
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops on repeated no-progress snapshots rather than polling indefinitely', async () => {
+    const { loadLanguageDictionary, getDictionaryStatus } = await import('./i18n');
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => partial());
+    await loadLanguageDictionary('fr');
+    await vi.advanceTimersByTimeAsync(300000);
+    expect(fetcher).toHaveBeenCalledTimes(11);
+    expect(getDictionaryStatus('fr')).toBe('partial');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('bounds total requests even if the source changes every time', async () => {
+    const { loadLanguageDictionary } = await import('./i18n');
+    let version = 0;
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => partial({ sourceVersion: `v${version++}` }));
+    await loadLanguageDictionary('fr');
+    await vi.advanceTimersByTimeAsync(900000);
+    expect(fetcher).toHaveBeenCalledTimes(64);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not persist a delayed response after its account credential changed', async () => {
+    const { loadLanguageDictionary, getDictionaryStatus } = await import('./i18n');
+    let finish!: (value: Response) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const job = loadLanguageDictionary('fr');
+    storage.set('supremeai_access_token', 'different-test-account');
+    finish(partial());
+    await job;
+    expect(storage.has(cacheKey)).toBe(false);
+    expect(getDictionaryStatus('fr')).toBe('unavailable');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops before another request when a sleeping tab exceeds the wall-clock budget', async () => {
+    const { loadLanguageDictionary } = await import('./i18n');
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => partial());
+    await loadLanguageDictionary('fr');
+    vi.setSystemTime(Date.now() + 13 * 60 * 1000);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('shares an explicit refresh with a scheduled batch instead of issuing overlapping requests', async () => {
+    const { loadLanguageDictionary } = await import('./i18n');
+    let finish!: (value: Response) => void;
+    const fetcher = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(partial())
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await loadLanguageDictionary('fr');
+    const one = loadLanguageDictionary('fr');
+    const two = loadLanguageDictionary('fr');
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    finish(partial({ complete: true, missingKeys: [], translations: EN_DICT }));
+    await Promise.all([one, two]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rechecks credential ownership after asynchronous response body parsing', async () => {
+    const { loadLanguageDictionary } = await import('./i18n');
+    let finish!: (value: unknown) => void;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true, json: () => new Promise((resolve) => { finish = resolve; }),
+    } as Response);
+    const job = loadLanguageDictionary('fr');
+    await Promise.resolve();
+    storage.delete('supremeai_access_token');
+    finish({ lang: 'fr', source: 'database', persisted: true, translations: { newChat: 'Old' } });
+    await job;
+    expect(storage.has(cacheKey)).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('resumes the selected locale on visibility return and removes lifecycle listeners on unmount', async () => {
+    const { useI18n, getDictionaryStatus } = await import('./i18n');
+    let dictionaryRequests = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/languages')) return Response.json({ source: 'database', languages: ['fr'] });
+      dictionaryRequests++;
+      return dictionaryRequests === 1 ? partial() : partial({ complete: true, missingKeys: [], translations: EN_DICT });
+    });
+    const hook = renderHook(() => useI18n());
+    await act(async () => { await Promise.resolve(); });
+    expect(dictionaryRequests).toBe(1);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(dictionaryRequests).toBe(1);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(dictionaryRequests).toBe(2);
+    expect(getDictionaryStatus('fr')).toBe('ready');
+    hook.unmount();
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(dictionaryRequests).toBe(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
 });
