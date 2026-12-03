@@ -183,6 +183,21 @@ jobs:
           # বাংলা মন্তব্য: dependency ছাড়াই sync lifecycle regression বিদ্যমান gate-এ চলবে।
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
 
+      - name: Capture bounded lock evidence for bootstrap
+        if: github.event_name == 'workflow_dispatch' && inputs.verification_only && !inputs.build_native
+        shell: bash
+        run: |
+          cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
+          python - <<'PYLOCK'
+          import base64, hashlib, pathlib, zlib
+          raw = pathlib.Path('src-tauri/Cargo.lock').read_bytes()
+          encoded = base64.b64encode(zlib.compress(raw)).decode()
+          parts = [encoded[i:i+3000] for i in range(0, len(encoded), 3000)]
+          assert len(parts) <= 40
+          for i, part in enumerate(parts):
+              print(f"::notice title=Cargo lock {i+1}/{len(parts)}::{hashlib.sha256(raw).hexdigest()}:{part}")
+          PYLOCK
+
       - name: Anti-Duplication Regression Guard (Zero New Code Clones)
         # Issue #990 owner plan 2.1: supremeai-public-ও এখন একই fail-closed গার্ড চালাবে —
         # পাবলিক রিপোতেই নতুন clone ব্লক হবে; sync/patch PR আর বারবার ফেল করবে না।
