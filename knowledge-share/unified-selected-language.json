@@ -1,0 +1,32 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ui-localization",
+  "topic": "Preserve selected locale independently of voice capabilities and legacy bilingual adapters",
+  "insight": "A selected locale must survive account normalization, remote hydration, chat payloads and live-session instructions unchanged. Provider-specific voice selection is a separate mapping: a fallback English voice must not overwrite an Italian or regional Bengali account preference. Canonical account language wins over stale voice-only language during hydration; migrate voice-only legacy preferences into that same account field.",
+  "pitfalls": [
+    "A syntactically valid locale is not proof that a translation dictionary or provider voice exists; disclose unavailable configured TTS voices.",
+    "UI selectors can discover available dictionary codes from a read-only database index without adding per-language files; discovery does not implement missing dictionary generation.",
+    "Setting html lang without restoring dir on every selection leaves Arabic-to-LTR transitions incorrect.",
+    "Bilingual legacy notices/OCR adapters must not be reused to normalize actual chat or live-avatar response language.",
+    "Cross-repo preference-reader fixes remain pending integration until their generated patch lands; isolated sync/async client tests are not production database certification."
+  ],
+  "reusable_pattern": "Test exact locale identity through store persistence, remote bundle conflicts, outbound chat payload and actual WebSocket init-to-provider configuration. Separately test voice-family resolution, dictionary-backed visible/accessible labels, database locale discovery and RTL-to-LTR switching. Keep backend schema patches on the core delivery lane.",
+  "touched_files": [
+    "src/utils/appLanguage.ts",
+    "src/utils/i18n.ts",
+    "src/stores/useAppPreferencesStore.ts",
+    "src/stores/useChatStore.ts",
+    "src/stores/useCustomerStore.ts",
+    "src/services/chatService.ts",
+    "src/services/ttsService.ts",
+    "src/services/userPreferencesHydrator.ts",
+    "src/server/wsBridge.ts",
+    "src/components/user/settings/LanguageVoicePanel.tsx",
+    "src/components/chat/LiveVoicePanel.tsx",
+    "src/api/routes/i18n.ts",
+    "src/App.tsx",
+    ".patches/private/unified-language-preference-reader.patch"
+  ],
+  "source": "Public issue #512: failing locale, catalog and hydration regressions followed by passing implementations; core preference shape isolated pytest RED 7 / GREEN 9",
+  "confidence": 0.95
+}

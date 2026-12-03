@@ -12,7 +12,6 @@ import {
   VOICE_AVATAR_SYNC_EVENT,
 } from '../../utils/hologramAvatar';
 import { useI18n } from '../../utils/i18n';
-import { isBanglaAppLanguage } from '../../utils/appLanguage';
 
 interface LiveVoicePanelProps {
   isOpen: boolean;
@@ -46,7 +45,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
 }) => {
   const [avatarPref, setAvatarPref] = useState<AvatarPreference>(() => loadAvatarPreference());
   const panelRef = useRef<HTMLElement | null>(null);
-  const { lang, t } = useI18n();
+  const { t } = useI18n();
 
   const isStreaming = useChatStore((s) => s.isStreaming);
   const streamingContent = useChatStore((s) => s.streamingContent);
@@ -144,7 +143,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
     <aside
       ref={panelRef}
       data-testid="live-voice-panel"
-      aria-label="3D Real-time Voice Companion"
+      aria-label={t.voiceCompanionLabel}
       data-expression={expression}
       data-theme={isDark ? 'dark' : 'light'}
       className={`${expressionClass} fixed inset-y-0 right-0 z-40 w-[min(86vw,300px)] bg-transparent dark:bg-transparent backdrop-blur-none sm:static sm:z-auto sm:w-[230px] md:w-[300px] lg:w-[350px] xl:w-[390px] sm:bg-transparent dark:sm:bg-transparent sm:backdrop-blur-none shrink-0 h-full border-0 relative flex flex-col overflow-hidden select-none`}
@@ -199,7 +198,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
               <button
                 type="button"
                 onClick={onToggleMute}
-                aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+                aria-label={isMuted ? t.voiceUnmuteMic : t.voiceMuteMic}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold backdrop-blur-md transition-colors cursor-pointer ${
                   isMuted || status === 'muted'
                     ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-300'
@@ -211,15 +210,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
                 ) : (
                   <Mic className="w-3.5 h-3.5 text-cyan-500" />
                 )}
-                <span>
-                  {isMuted || status === 'muted'
-                    ? isBanglaAppLanguage(lang)
-                      ? 'মিউট করা'
-                      : 'Muted'
-                    : isBanglaAppLanguage(lang)
-                      ? 'শুনছে'
-                      : 'Mic Live'}
-                </span>
+                <span>{isMuted || status === 'muted' ? t.voiceMicMuted : t.voiceMicLive}</span>
               </button>
             )}
             {onToggleVision && (
@@ -228,7 +219,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
                   type="button"
                   data-testid="live-voice-screen-btn"
                   onClick={() => onToggleVision('screen')}
-                  aria-label="Share screen with 3D companion"
+                  aria-label={t.voiceShareScreen}
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border text-[11px] font-medium backdrop-blur-md transition-colors cursor-pointer ${
                     visionMode === 'screen'
                       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-600 dark:text-emerald-300'
@@ -236,13 +227,13 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
                   }`}
                 >
                   <Monitor className="w-3.5 h-3.5" />
-                  <span>{isBanglaAppLanguage(lang) ? 'স্ক্রিন' : 'Screen'}</span>
+                  <span>{t.voiceScreen}</span>
                 </button>
                 <button
                   type="button"
                   data-testid="live-voice-camera-btn"
                   onClick={() => onToggleVision('camera')}
-                  aria-label="Share camera with 3D companion"
+                  aria-label={t.voiceShareCamera}
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border text-[11px] font-medium backdrop-blur-md transition-colors cursor-pointer ${
                     visionMode === 'camera'
                       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-600 dark:text-emerald-300'
@@ -250,7 +241,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
                   }`}
                 >
                   <Camera className="w-3.5 h-3.5" />
-                  <span>{isBanglaAppLanguage(lang) ? 'ক্যামেরা' : 'Cam'}</span>
+                  <span>{t.voiceCamera}</span>
                 </button>
               </>
             )}
@@ -258,11 +249,11 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label={isBanglaAppLanguage(lang) ? 'জার্ভিস বন্ধ করুন' : 'Turn off JARVIS'}
+                aria-label={t.voiceTurnOff}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-slate-200/80 dark:border-slate-700 bg-white/80 dark:bg-slate-900/75 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-rose-500 hover:border-rose-400 backdrop-blur-md transition-colors cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>{isBanglaAppLanguage(lang) ? 'বন্ধ' : 'Off'}</span>
+                <span>{t.voiceOff}</span>
               </button>
             )}
           </div>

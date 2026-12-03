@@ -80,6 +80,7 @@ import {
 import { isAutoModelRoutingActive } from '../utils/modelRouting';
 import {
   dialectInstructionFor,
+  normalizeSupportedLanguage,
   isBanglaAppLanguage,
   toChatLanguage,
 } from '../utils/appLanguage';
@@ -114,7 +115,6 @@ The user has attached one or more images for analysis:
 4. Answer the user's question directly with clean, structured formatting in their preferred language (without generating unrelated boilerplate code projects unless explicitly requested).`;
 
 function loadSavedRunSettings(): WorkbenchRunSettings {
-  
   try {
     const raw = safeStorage.getItem(RUN_SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_WORKBENCH_RUN_SETTINGS;
@@ -830,7 +830,9 @@ export const useChatStore = create<ChatState>((set, get) => {
           : canUseManualRunOverrides && savedRunSettings.searchMode === 'manual'
             ? savedRunSettings.enableSearchGrounding
             : smartIntent.enableSearchGrounding;
-      const effectiveAgentLoopEnabled = canUseManualRunOverrides ? savedRunSettings.agentLoopEnabled : true;
+      const effectiveAgentLoopEnabled = canUseManualRunOverrides
+        ? savedRunSettings.agentLoopEnabled
+        : true;
       const effectiveRunSettings: WorkbenchRunSettings = {
         ...savedRunSettings,
         thinkingLevel: effectiveThinkingLevel,
@@ -945,10 +947,11 @@ export const useChatStore = create<ChatState>((set, get) => {
         void userMemoryService.saveAutoLearnedMemory(explicitMemory.content, explicitMemory.kind);
       }
 
-      // বাংলা মন্তব্য: সেটিংসে আঞ্চলিক বাংলা (bn-ctg …) থাকতে পারে; চ্যাট ব্যাকএন্ড শুধু
-      // en/bn বোঝে — তাই এখানে base ভাষা, আর ডায়ালেক্ট যায় system instruction-এ।
+      // বাংলা মন্তব্য: selected locale reply-তে থাকে; পুরোনো bilingual notices-এর code আলাদা।
       const savedLanguage = useCustomerStore.getState().userSettings.language || 'en';
-      const preferredLanguage = toChatLanguage(savedLanguage);
+      const selectedLanguage = normalizeSupportedLanguage(savedLanguage);
+      // বাংলা মন্তব্য: legacy tool notices-এর adapter reply locale-কে overwrite করবে না।
+      const preferredLanguage = toChatLanguage(selectedLanguage);
 
       if (effectiveDeepResearch) {
         set({
@@ -956,7 +959,7 @@ export const useChatStore = create<ChatState>((set, get) => {
             'Initializing Deep Research pipeline...\nSynthesizing multi-source empirical intelligence...\n',
         });
         try {
-          const res = await researchService.execute(text, 8, preferredLanguage as 'en' | 'bn');
+          const res = await researchService.execute(text, 8, selectedLanguage);
           const assistantMsg: ChatMessage = {
             id: `msg_${Date.now()}`,
             role: 'assistant',
@@ -1045,7 +1048,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         jarvisService.notifyStep(step, { language: toChatLanguage(preferredLanguage) });
       };
 
-      const tr = getTranslation(preferredLanguage);
+      const tr = getTranslation(selectedLanguage);
       const thinkingParams = resolveThinkingParams(effectiveThinkingLevel);
       const formatPoolLabel = (meta?: ChatRouteMeta | null): string => {
         if (!meta?.poolType) {
@@ -1107,7 +1110,10 @@ export const useChatStore = create<ChatState>((set, get) => {
             : 'Live Web Search Grounding',
           tool: 'google_search',
           status: 'done',
-          detail: canUseManualRunOverrides && savedRunSettings.searchMode === 'manual' ? 'Manual' : 'Auto',
+          detail:
+            canUseManualRunOverrides && savedRunSettings.searchMode === 'manual'
+              ? 'Manual'
+              : 'Auto',
         });
       }
 
@@ -1247,9 +1253,7 @@ export const useChatStore = create<ChatState>((set, get) => {
                 sessionId: current.id,
                 originalPrompt: text,
                 summary: agentRes.summary || 'Confirm pending actions',
-                language: toChatLanguage(
-                  precomputedIntent?.inferredLanguage || preferredLanguage
-                ),
+                language: toChatLanguage(precomputedIntent?.inferredLanguage || preferredLanguage),
                 steps: [...recordedAgentSteps],
                 actions,
                 draftAnswer: agentRes.answer || '',
@@ -1562,7 +1566,7 @@ When the user asks to create, build, design, or fix a project, app, website, das
         systemInstruction: effectiveSystemInstruction,
         groundingContext,
         deepResearch: effectiveDeepResearch,
-        language: preferredLanguage as 'en' | 'bn',
+        language: selectedLanguage,
         temperature: customerSettings.temperature,
         topP: customerSettings.topP,
         maxTokens: customerSettings.maxTokens,
@@ -1731,7 +1735,7 @@ When the user asks to create, build, design, or fix a project, app, website, das
             sessionId: current.id,
             systemInstruction: effectiveSystemInstruction,
             groundingContext,
-            language: preferredLanguage as 'en' | 'bn',
+            language: selectedLanguage,
             temperature: customerSettings.temperature,
             topP: customerSettings.topP,
             maxTokens: customerSettings.maxTokens,

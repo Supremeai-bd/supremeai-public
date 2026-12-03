@@ -1,7 +1,15 @@
 import http from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { attachWebSocketBridges, isAllowedWsOrigin, resolveWsClientIp } from './wsBridge';
+
+const liveConnect = vi.hoisted(() => vi.fn(async () => ({ close: vi.fn() })));
+vi.mock('@google/genai', () => ({
+  Modality: { AUDIO: 'AUDIO' },
+  GoogleGenAI: class {
+    live = { connect: liveConnect };
+  },
+}));
 
 // বাংলা মন্তব্য: WebSocket প্রক্সি IP নির্ণয়, Origin যাচাই এবং প্রোডাকশন tok_guest_* বাইপাস প্রতিরোধের টেস্ট
 async function withWsServer(
@@ -55,9 +63,13 @@ describe('WebSocket bridge security hardening (wsBridge)', () => {
     } as unknown as http.IncomingMessage;
 
     expect(resolveWsClientIp(fakeReq)).toBe('203.0.113.42');
-    expect(isAllowedWsOrigin('https://3000-sandbox.e2b.app', '3000-sandbox.e2b.app', true)).toBe(true);
+    expect(isAllowedWsOrigin('https://3000-sandbox.e2b.app', '3000-sandbox.e2b.app', true)).toBe(
+      true
+    );
     expect(isAllowedWsOrigin('https://tauri.localhost', '127.0.0.1:3000', true)).toBe(true);
-    expect(isAllowedWsOrigin('https://evil-attacker.example', 'supremeai.studio', true)).toBe(false);
+    expect(isAllowedWsOrigin('https://evil-attacker.example', 'supremeai.studio', true)).toBe(
+      false
+    );
   });
 
   it('blocks cross-site Origins, WAF-blocked X-Forwarded-For IPs, and production tok_guest_* tokens, while allowing authenticated /ws clients', async () => {
@@ -73,30 +85,23 @@ describe('WebSocket bridge security hardening (wsBridge)', () => {
       },
       async (port) => {
         // 1. Cross-site Origin is rejected with 403
-        const crossOriginStatus = await expectUpgradeRejected(
-          `ws://127.0.0.1:${port}/api/live`,
-          {
-            Origin: 'https://evil-attacker.example',
-            Authorization: 'Bearer valid-prod-token',
-          }
-        );
+        const crossOriginStatus = await expectUpgradeRejected(`ws://127.0.0.1:${port}/api/live`, {
+          Origin: 'https://evil-attacker.example',
+          Authorization: 'Bearer valid-prod-token',
+        });
         expect(crossOriginStatus).toBe(403);
 
         // 2. Blocked client IP behind proxy (X-Forwarded-For) is rejected with 403
-        const blockedIpStatus = await expectUpgradeRejected(
-          `ws://127.0.0.1:${port}/api/live`,
-          {
-            'X-Forwarded-For': '198.51.100.77',
-            Authorization: 'Bearer valid-prod-token',
-          }
-        );
+        const blockedIpStatus = await expectUpgradeRejected(`ws://127.0.0.1:${port}/api/live`, {
+          'X-Forwarded-For': '198.51.100.77',
+          Authorization: 'Bearer valid-prod-token',
+        });
         expect(blockedIpStatus).toBe(403);
 
         // 3. Synthetic tok_guest_* token (and query-string ?token= leak vector) is rejected with 401 in production
-        const guestBypassStatus = await expectUpgradeRejected(
-          `ws://127.0.0.1:${port}/api/live`,
-          { Authorization: 'Bearer tok_guest_spoofed' }
-        );
+        const guestBypassStatus = await expectUpgradeRejected(`ws://127.0.0.1:${port}/api/live`, {
+          Authorization: 'Bearer tok_guest_spoofed',
+        });
         expect(guestBypassStatus).toBe(401);
 
         const queryTokenLeakStatus = await expectUpgradeRejected(
@@ -128,4 +133,50 @@ describe('WebSocket bridge security hardening (wsBridge)', () => {
       }
     );
   });
+});
+
+// বাংলা মন্তব্য: বাস্তব WS init → provider config, live model network call নয়।
+describe('live avatar selected language', () => {
+  it.each(['es-mx', 'ar', 'it', 'bn-ctg'])(
+    'forwards %s into the provider instruction',
+    async (language) => {
+      const previousKey = process.env.GEMINI_API_KEY;
+      process.env.GEMINI_API_KEY = 'fixture-only-not-a-real-key';
+      liveConnect.mockClear();
+      try {
+        await withWsServer(
+          {
+            isProduction: false,
+            blockedIps: [],
+            platformConfig: { maintenanceMode: false },
+            verifyBearerIdentity: async () => ({ email: 'fixture@example.test', isAdmin: false }),
+          },
+          async (port) => {
+            const ws = new WebSocket(`ws://127.0.0.1:${port}/api/live`, {
+              headers: { Authorization: 'Bearer fixture-token' },
+            });
+            try {
+              await new Promise<void>((resolve, reject) => {
+                ws.once('open', resolve);
+                ws.once('error', reject);
+              });
+              ws.send(JSON.stringify({ type: 'init', language, voiceName: 'Kore' }));
+              await vi.waitFor(() => expect(liveConnect).toHaveBeenCalledOnce());
+              const [config] = liveConnect.mock.calls[0] as unknown as [
+                { config: { systemInstruction: string } },
+              ];
+              expect(config.config.systemInstruction).toContain(language);
+              expect(config.config.systemInstruction).toContain('explicitly');
+              expect(config.config.systemInstruction).not.toContain('Default to English');
+            } finally {
+              ws.close();
+            }
+          }
+        );
+      } finally {
+        if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = previousKey;
+      }
+    }
+  );
 });

@@ -32,7 +32,7 @@ import { PLAN_CATALOG } from '../config/plans';
 import { schedulePreferencesPatch } from '../services/userPreferencesSyncBus';
 import { logger } from '../utils/logger';
 import { logSettledRejections } from '../utils/settledDiagnostics';
-import { htmlLangFor, normalizeSupportedLanguage } from '../utils/appLanguage';
+import { htmlLangFor, textDirectionFor, normalizeSupportedLanguage } from '../utils/appLanguage';
 import { safeStorage } from '../utils/safeStorage';
 
 const API_KEYS_KEY = 'supremeai_studio_api_keys';
@@ -163,7 +163,8 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
   };
 
   if (typeof document !== 'undefined') {
-    document.documentElement.lang = initialLanguage;
+    document.documentElement.lang = htmlLangFor(initialLanguage);
+    document.documentElement.dir = textDirectionFor(initialLanguage);
     if (initialSettings.contentLayout) {
       document.documentElement.dataset.workspaceLayout = initialSettings.contentLayout;
     }
@@ -685,6 +686,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
             document.documentElement.dataset.workspaceLayout = updated.contentLayout;
           }
           document.documentElement.lang = htmlLangFor(normalizedLang);
+          document.documentElement.dir = textDirectionFor(normalizedLang);
         }
         return { userSettings: updated };
       });
@@ -727,6 +729,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
             document.documentElement.dataset.workspaceLayout = merged.contentLayout;
           }
           document.documentElement.lang = htmlLangFor(normalizedLang);
+          document.documentElement.dir = textDirectionFor(normalizedLang);
         }
         return { userSettings: merged };
       });

@@ -119,3 +119,35 @@ describe('database-first language dictionary cache', () => {
     expect(getTranslation('en')).toEqual(EN_DICT);
   });
 });
+
+// বাংলা মন্তব্য: DB-তে নতুন dictionary থাকলে নতুন locale file ছাড়াই menu discovery।
+describe('runtime language catalog', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+  it('adds a new database locale once and exposes it to the selector', async () => {
+    const { loadAvailableLanguages, APP_LANGUAGE_OPTIONS } = await import('./i18n');
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        source: 'database',
+        languages: ['it', 'sr-latn', '<script>'],
+      })
+    );
+    await Promise.all([loadAvailableLanguages(), loadAvailableLanguages()]);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(APP_LANGUAGE_OPTIONS.find((option) => option.id === 'it')?.nativeLabel).toBe('italiano');
+    expect(APP_LANGUAGE_OPTIONS.some((option) => option.id === '<script>')).toBe(false);
+  });
+  it('allows retry after catalog failure', async () => {
+    const { loadAvailableLanguages, APP_LANGUAGE_OPTIONS } = await import('./i18n');
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ source: 'database', languages: ['it'] }));
+    await loadAvailableLanguages();
+    await loadAvailableLanguages();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(APP_LANGUAGE_OPTIONS.some((option) => option.id === 'it')).toBe(true);
+  });
+});

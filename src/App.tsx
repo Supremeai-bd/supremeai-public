@@ -3,11 +3,7 @@ import { clearSavedMemoriesCache, userMemoryService } from './services/userMemor
 import { decodeArtifactSharePayload } from './utils/previewShare';
 import { Sidebar } from './components/Sidebar';
 import { useLiveVoiceSession } from './hooks/useLiveVoiceSession';
-import {
-  jarvisService,
-  isJarvisModeEnabled,
-  subscribeJarvisMode,
-} from './services/jarvisService';
+import { jarvisService, isJarvisModeEnabled, subscribeJarvisMode } from './services/jarvisService';
 import { shouldRouteToAutonomousAgent } from './shared/agentTypes';
 import { isAuthorizedAdminEmail } from './services/authService';
 import { useHitlApproval } from './hooks/useHitlApproval';
@@ -21,10 +17,7 @@ import {
   type DashboardActionType,
   type PendingClarification,
 } from './services/intentOrchestrator';
-import {
-  classifySpokenJarvisCommand,
-  computeJarvisToggleState,
-} from './utils/jarvisVoiceRouter';
+import { classifySpokenJarvisCommand, computeJarvisToggleState } from './utils/jarvisVoiceRouter';
 import { useAuthStore } from './stores/useAuthStore';
 import { useAppPreferencesStore } from './stores/useAppPreferencesStore';
 import { useChatStore } from './stores/useChatStore';
@@ -40,6 +33,8 @@ import {
   dialectVoiceInstructionFor,
   isBanglaAppLanguage,
   toChatLanguage,
+  htmlLangFor,
+  textDirectionFor,
 } from './utils/appLanguage';
 import { useOsThemeSync } from './hooks/useOsThemeSync';
 import { LiveScreenBackdrop } from './components/theme/LiveScreenBackdrop';
@@ -48,10 +43,7 @@ import { useI18n } from './utils/i18n';
 import { executeScheduledTaskOnce, loadScheduledTasks } from './services/browserVaultService';
 import { getCronMinuteKey, matchesCronAtDate } from './shared/cronMatcher';
 import { executeAppDashboardAction } from './components/app/executeAppDashboardAction';
-import {
-  AppMaintenanceOverlay,
-  AppSystemBanners,
-} from './components/app/AppSystemBannersAndLock';
+import { AppMaintenanceOverlay, AppSystemBanners } from './components/app/AppSystemBannersAndLock';
 import { AppChatWorkspace } from './components/app/AppChatWorkspace';
 import { AppSubviewRouter } from './components/app/AppSubviewRouter';
 import { AppGlobalModals } from './components/app/AppGlobalModals';
@@ -269,7 +261,8 @@ export default function App() {
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.workspaceLayout = contentLayout;
-      document.documentElement.lang = appLanguage;
+      document.documentElement.lang = htmlLangFor(appLanguage);
+      document.documentElement.dir = textDirectionFor(appLanguage);
     }
   }, [contentLayout, appLanguage]);
 
@@ -327,7 +320,10 @@ export default function App() {
       // Ignore history errors
     }
 
-    toast.success('VS Code Connected', 'Redirecting session back to SupremeAI VS Code Extension...');
+    toast.success(
+      'VS Code Connected',
+      'Redirecting session back to SupremeAI VS Code Extension...'
+    );
     const callbackHref = `vscode://supremeai.supremeai-vscode/auth-callback?token=${encodeURIComponent(token)}`;
     window.location.assign(callbackHref);
   }, [authUser]);
@@ -482,7 +478,10 @@ export default function App() {
     const sid = currentSession?.id || '';
     const count = currentSession?.messages?.length || 0;
     const prev = prevSessionMsgRef.current;
-    if ((sid === prev.sessionId && count > prev.count) || (!wasStreamingRef.current && isStreaming)) {
+    if (
+      (sid === prev.sessionId && count > prev.count) ||
+      (!wasStreamingRef.current && isStreaming)
+    ) {
       setSidebarOpen(false);
     }
     prevSessionMsgRef.current = { sessionId: sid, count };
@@ -577,7 +576,13 @@ export default function App() {
       : undefined;
 
     if (intent && intent.dashboardAction !== 'none') {
-      if (executeDashboardAction(intent.dashboardAction, intent.inferredLanguage, intent.actionPayload)) {
+      if (
+        executeDashboardAction(
+          intent.dashboardAction,
+          intent.inferredLanguage,
+          intent.actionPayload
+        )
+      ) {
         return;
       }
     }

@@ -54,7 +54,12 @@ function withRemoteSyncGuard(fn: () => void): void {
  * বাংলা মন্তব্য: যেকোনো প্ল্যাটফর্ম থেকে আগত `SyncEnvelope` লোকাল স্টোরগুলোতে নিরাপদে প্রয়োগ করে।
  */
 export function applyIncomingSyncEnvelope(envelope: SyncEnvelope): void {
-  if (!envelope || !envelope.domain || envelope.payload === undefined || envelope.payload === null) {
+  if (
+    !envelope ||
+    !envelope.domain ||
+    envelope.payload === undefined ||
+    envelope.payload === null
+  ) {
     return;
   }
 
@@ -116,7 +121,7 @@ export function applyIncomingSyncEnvelope(envelope: SyncEnvelope): void {
         const items = Array.isArray(envelope.payload)
           ? (envelope.payload as ChatSession[])
           : Array.isArray((envelope.payload as { items?: unknown[] })?.items)
-            ? ((envelope.payload as { items: ChatSession[] }).items)
+            ? (envelope.payload as { items: ChatSession[] }).items
             : null;
         if (items && items.length > 0) {
           useChatStore.getState().applyRemoteSyncedSessions(items);
@@ -128,7 +133,7 @@ export function applyIncomingSyncEnvelope(envelope: SyncEnvelope): void {
         const plugins = Array.isArray(envelope.payload)
           ? (envelope.payload as PluginItem[])
           : Array.isArray((envelope.payload as { items?: unknown[] })?.items)
-            ? ((envelope.payload as { items: PluginItem[] }).items)
+            ? (envelope.payload as { items: PluginItem[] }).items
             : null;
         if (plugins) {
           useCustomerStore.getState().applyRemotePlugins(plugins);
@@ -140,7 +145,7 @@ export function applyIncomingSyncEnvelope(envelope: SyncEnvelope): void {
         const docs = Array.isArray(envelope.payload)
           ? (envelope.payload as KnowledgeDoc[])
           : Array.isArray((envelope.payload as { items?: unknown[] })?.items)
-            ? ((envelope.payload as { items: KnowledgeDoc[] }).items)
+            ? (envelope.payload as { items: KnowledgeDoc[] }).items
             : null;
         if (docs) {
           useCustomerStore.setState({ knowledgeDocs: docs });
@@ -154,6 +159,12 @@ export function applyIncomingSyncEnvelope(envelope: SyncEnvelope): void {
           avatar?: AvatarPreference;
         };
         if (va?.voice && typeof va.voice === 'object') {
+          // বাংলা মন্তব্য: remote voice locale বদলালে account-ও একই preference রাখে; echo নয়।
+          if (isSupportedAppLanguage(va.voice.language)) {
+            useCustomerStore.getState().applyRemoteSettings({
+              language: normalizeSupportedLanguage(va.voice.language),
+            });
+          }
           // বাংলা মন্তব্য: আঞ্চলিক ডায়ালেক্ট ও আন্তর্জাতিক ভয়েস ভাষা সিঙ্ক সমর্থন (Issue #304)।
           ttsService.updateConfig(
             {
@@ -162,8 +173,9 @@ export function applyIncomingSyncEnvelope(envelope: SyncEnvelope): void {
                 : {}),
               ...(typeof va.voice.voicePersona === 'string'
                 ? {
-                    voicePersona:
-                      va.voice.voicePersona as ReturnType<typeof ttsService.getConfig>['voicePersona'],
+                    voicePersona: va.voice.voicePersona as ReturnType<
+                      typeof ttsService.getConfig
+                    >['voicePersona'],
                   }
                 : {}),
               ...(typeof va.voice.pitch === 'number' ? { pitch: va.voice.pitch } : {}),
@@ -275,8 +287,7 @@ export function startUnifiedPlatformSync(): () => void {
     const autoChanged =
       (state.userSettings.autoModelRouting !== false) !==
       (prev.userSettings.autoModelRouting !== false);
-    const defaultModelChanged =
-      state.userSettings.defaultModel !== prev.userSettings.defaultModel;
+    const defaultModelChanged = state.userSettings.defaultModel !== prev.userSettings.defaultModel;
 
     if (autoChanged || defaultModelChanged) {
       const chatState = useChatStore.getState();

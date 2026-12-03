@@ -131,4 +131,10 @@ describe('LanguageVoicePanel', () => {
     });
     expect(screen.getByTestId('settings-voice-trigger')).toHaveTextContent('Crisp & direct');
   });
+  it('discloses an unavailable configured TTS voice without resetting the selected locale', () => {
+    prefs.language = 'it';
+    render(<LanguageVoicePanel />);
+    expect(screen.getByRole('status')).toHaveTextContent('no configured TTS voice');
+    expect(prefs.setLanguage).not.toHaveBeenCalled();
+  });
 });

@@ -1,4 +1,5 @@
 import {
+  AppLanguage,
   ChatAttachment,
   ChatMessage,
   ChatRouteMeta,
@@ -12,7 +13,7 @@ import { env, resolveApiUrl } from '../config/env';
 import { DEFAULT_BACKEND_ORIGIN } from '../config/platformEndpoints';
 import { nativeOrBrowserFetch } from '../bridge/platform';
 import { apiClient } from './apiClient';
-import { dialectInstructionFor, isBanglaAppLanguage } from '../utils/appLanguage';
+import { responseLanguageInstructionFor, isBanglaAppLanguage } from '../utils/appLanguage';
 import { detectBengaliOrBanglish } from '../utils/speechUtils';
 import { authService } from './authService';
 import {
@@ -154,7 +155,7 @@ export interface ChatStreamOptions {
   groundingContext?: string;
   deepResearch?: boolean;
   stream?: boolean;
-  language?: 'en' | 'bn';
+  language?: AppLanguage;
   temperature?: number;
   topP?: number;
   maxTokens?: number;
@@ -237,7 +238,7 @@ export const chatService = {
       groundingContext,
       deepResearch = false,
       stream = true,
-      language = 'en',
+      language,
       temperature,
       topP,
       maxTokens,
@@ -312,15 +313,12 @@ export const chatService = {
         });
       }
       const lastUserText = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-      // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট (bn-raj, bn-ctg…) ইউজারদের জন্যও বাংলা ডিফল্ট নির্দেশ ও ডায়ালেক্ট ব্লক প্রয়োগ (Issue #307)।
-      const wantsBengali = isBanglaAppLanguage(language) || detectBengaliOrBanglish(lastUserText);
-      const extraDialectDirective =
-        systemInstruction?.includes('[DIALECT-VOICE') ? '' : dialectInstructionFor(language);
+      // বাংলা মন্তব্য: explicit selected locale-এ text detection দিয়ে English/Bangla চাপাব না।
       formattedMessages.push({
         role: 'system',
-        content: wantsBengali
-          ? `Always respond naturally, fluently, and authoritatively in Bengali (বাংলা script, NOT Romanized Banglish unless explicitly requested) by default, keeping code syntax, technical identifiers, and commands in English unless the user explicitly requests another language.${extraDialectDirective}`
-          : 'Always respond clearly, naturally, and authoritatively in English by default unless the user writes in Bengali (বাংলা) or Romanized Bengali (Banglish), or explicitly requests another language.',
+        content: responseLanguageInstructionFor(
+          language || (detectBengaliOrBanglish(lastUserText) ? 'bn' : 'en')
+        ),
       });
       const { preparedMessages, hasImageAttachment } =
         prepareConversationMessagesForGateway(messages);
@@ -584,7 +582,10 @@ export const chatService = {
           response.status === 500
             ? `Upstream API Gateway returned HTTP 500 (${extractedMsg || 'Internal Server Error'}).`
             : response.status === 429
-              ? (extractedMsg || (isBanglaAppLanguage(language) ? 'সার্ভার অতিরিক্ত অনুরোধ পেয়েছে (429 Rate Limit)। কিছুক্ষণ পর পুনরায় চেষ্টা করুন বা সাইন-ইন করুন।' : 'Server is temporarily rate-limited (429). Please retry shortly or sign in.'))
+              ? extractedMsg ||
+                (isBanglaAppLanguage(language)
+                  ? 'সার্ভার অতিরিক্ত অনুরোধ পেয়েছে (429 Rate Limit)। কিছুক্ষণ পর পুনরায় চেষ্টা করুন বা সাইন-ইন করুন।'
+                  : 'Server is temporarily rate-limited (429). Please retry shortly or sign in.')
               : extractedMsg || `Server error: ${response.status} ${response.statusText}`.trim();
 
         if (hasImageAttachment) {
@@ -927,30 +928,30 @@ export const chatService = {
         const list = Object.entries(res.models)
           .filter(([id]) => id !== 'auto')
           .map(([id, m]): ModelDetail => {
-          return {
-            id,
-            name: String(m.name || id),
-            alias: String(m.alias || m.category || 'Standard'),
-            badge: String(m.badge || 'Live'),
-            tagline: String(m.tagline || m.description || ''),
-            description: String(m.description || ''),
-            idealFor: String(m.idealFor || 'General reasoning & coding'),
-            latencyRating:
-              m.latencyRating === 'Deep-Compute' || m.latencyRating === 'Heavy Compute'
-                ? 'Deep-Compute'
-                : m.latencyRating === 'Balanced'
-                  ? 'Balanced'
-                  : 'Ultra-Fast',
-            contextTokens: String(m.contextTokens || '1,000,000+'),
-            reasoningCapability:
-              m.reasoningCapability === 'Extreme'
-                ? 'Extreme'
-                : m.reasoningCapability === 'Standard'
-                  ? 'Standard'
-                  : 'High',
-            tier: m.tier === 'advanced' ? 'advanced' : 'standard',
-          };
-        });
+            return {
+              id,
+              name: String(m.name || id),
+              alias: String(m.alias || m.category || 'Standard'),
+              badge: String(m.badge || 'Live'),
+              tagline: String(m.tagline || m.description || ''),
+              description: String(m.description || ''),
+              idealFor: String(m.idealFor || 'General reasoning & coding'),
+              latencyRating:
+                m.latencyRating === 'Deep-Compute' || m.latencyRating === 'Heavy Compute'
+                  ? 'Deep-Compute'
+                  : m.latencyRating === 'Balanced'
+                    ? 'Balanced'
+                    : 'Ultra-Fast',
+              contextTokens: String(m.contextTokens || '1,000,000+'),
+              reasoningCapability:
+                m.reasoningCapability === 'Extreme'
+                  ? 'Extreme'
+                  : m.reasoningCapability === 'Standard'
+                    ? 'Standard'
+                    : 'High',
+              tier: m.tier === 'advanced' ? 'advanced' : 'standard',
+            };
+          });
         if (list.length > 0) return list;
       }
       return SUPREMEAI_MODELS;

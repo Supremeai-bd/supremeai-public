@@ -114,13 +114,20 @@ export function applyRemotePreferencesBundle(remotePrefs: Record<string, unknown
   clearPendingPreferences();
   setPreferencesHydrating(true);
   try {
-    if (hasRemoteStudio) {
-      const studio = remotePrefs.studio_settings as Partial<UserAccountSettings>;
-      useCustomerStore.getState().applyRemoteSettings(studio);
-      // বাংলা মন্তব্য: সকল বৈধ ডায়ালেক্ট (bn-raj…) এবং আন্তর্জাতিক ভাষা (hi, ar, es…) হাইড্রেট করা হচ্ছে (Issue #304)।
-      if (isSupportedAppLanguage(studio.language)) {
-        useAppPreferencesStore.setState({ language: normalizeSupportedLanguage(studio.language) });
-      }
+    const studio = (remotePrefs.studio_settings || {}) as Partial<UserAccountSettings>;
+    const voice = (remotePrefs.voice_tts_config || {}) as Record<string, unknown>;
+    // বাংলা মন্তব্য: account locale authoritative; পুরোনো voice-only preference migrate করি।
+    const remoteLanguage = isSupportedAppLanguage(studio.language)
+      ? normalizeSupportedLanguage(studio.language)
+      : isSupportedAppLanguage(voice.language)
+        ? normalizeSupportedLanguage(voice.language)
+        : undefined;
+    if (hasRemoteStudio || remoteLanguage) {
+      useCustomerStore.getState().applyRemoteSettings({
+        ...studio,
+        ...(remoteLanguage ? { language: remoteLanguage } : {}),
+      });
+      if (remoteLanguage) useAppPreferencesStore.setState({ language: remoteLanguage });
     }
 
     if (hasRemotePlugins) {
@@ -137,11 +144,13 @@ export function applyRemotePreferencesBundle(remotePrefs: Record<string, unknown
       const v = remotePrefs.voice_tts_config as Record<string, unknown>;
       ttsService.updateConfig(
         {
-          ...(isSupportedAppLanguage(v.language)
-            ? { language: normalizeSupportedLanguage(v.language) }
-            : {}),
+          language: remoteLanguage || useCustomerStore.getState().userSettings.language || 'en',
           ...(typeof v.voicePersona === 'string'
-            ? { voicePersona: v.voicePersona as ReturnType<typeof ttsService.getConfig>['voicePersona'] }
+            ? {
+                voicePersona: v.voicePersona as ReturnType<
+                  typeof ttsService.getConfig
+                >['voicePersona'],
+              }
             : {}),
           ...(typeof v.pitch === 'number' ? { pitch: v.pitch } : {}),
           ...(v.banglaAccent === 'bn-bd' || v.banglaAccent === 'bn-in'

@@ -348,4 +348,37 @@ describe('chatService', () => {
     expect(latestMeta?.provider).toBe('stealth-webhook');
     expect(latestMeta?.reasoningEffort).toBe('medium');
   });
+  it.each(['es', 'ar', 'it', 'zh-hant-tw', 'bn-ctg'])(
+    'keeps selected %s in the request and response policy',
+    async (language) => {
+      const fetcher = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(
+          new Response(createSseStream(['data: [DONE]\n\n']), {
+            headers: { 'Content-Type': 'text/event-stream' },
+          })
+        );
+      await chatService.streamChat({
+        model: 'supreme-spark',
+        language,
+        messages: [{ id: 'locale', role: 'user', content: 'Hello', timestamp: 1 }],
+        onChunk: vi.fn(),
+        onDone: vi.fn(),
+        onError: (error) => {
+          throw error;
+        },
+      });
+      const body = JSON.parse(String(fetcher.mock.calls[0][1]?.body));
+      expect(body.language).toBe(language);
+      expect(body.language_pref).toBe(language);
+      const directives = body.messages
+        .filter((m: { role: string }) => m.role === 'system')
+        .map((m: { content: string }) => m.content)
+        .join('\n');
+      expect(directives).toContain(language);
+      expect(directives).not.toContain(
+        'Always respond clearly, naturally, and authoritatively in English'
+      );
+    }
+  );
 });

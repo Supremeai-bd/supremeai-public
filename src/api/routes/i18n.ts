@@ -2,8 +2,7 @@ import { Hono } from 'hono';
 import type { ApiDeps, ApiEnv } from '../app';
 import { readEnv } from '../app';
 import { EN_DICT } from '../../locales/en';
-
-const LANG_CODE_RE = /^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,4})?$/;
+import { isSupportedAppLanguage, normalizeSupportedLanguage } from '../../utils/appLanguage';
 
 async function fetchFromSupabase(
   supabaseUrl: string,
@@ -114,9 +113,44 @@ export function createI18nRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
   const router = new Hono<ApiEnv>();
   const fetchFn = deps.fetch ?? fetch;
 
+  // বাংলা মন্তব্য: private/read-only Supabase dictionary index-এর পাতলা relay; AI generation নয়।
+  router.get('/api/i18n/languages', async (c) => {
+    const url = readEnv(c, 'SUPABASE_URL') || readEnv(c, 'VITE_SUPABASE_URL');
+    const key =
+      readEnv(c, 'SUPABASE_ANON_KEY') ||
+      readEnv(c, 'VITE_SUPABASE_ANON_KEY') ||
+      readEnv(c, 'SUPABASE_SERVICE_ROLE_KEY');
+    if (!url || !key) return c.json({ error: 'Language catalog unavailable' }, 503);
+    try {
+      const res = await fetchFn(
+        `${url.replace(/\/+$/, '')}/rest/v1/ui_translations?select=lang_code&order=lang_code&limit=1000`,
+        {
+          headers: { apikey: key, Authorization: `Bearer ${key}` },
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      if (!res.ok) return c.json({ error: 'Language catalog unavailable' }, 503);
+      const rows: unknown = await res.json();
+      if (!Array.isArray(rows)) return c.json({ error: 'Language catalog unavailable' }, 503);
+      const languages = [
+        ...new Set(
+          rows
+            .map((row) => row?.lang_code)
+            .filter(isSupportedAppLanguage)
+            .map((code) => normalizeSupportedLanguage(code))
+        ),
+      ];
+      return c.json({ languages, source: 'database' }, 200, {
+        'Cache-Control': 'public, max-age=300',
+      });
+    } catch {
+      return c.json({ error: 'Language catalog unavailable' }, 503);
+    }
+  });
+
   router.get('/api/i18n/:lang', async (c) => {
     const lang = (c.req.param('lang') || 'en').trim().toLowerCase();
-    if (!LANG_CODE_RE.test(lang)) {
+    if (!isSupportedAppLanguage(lang)) {
       return c.json({ error: 'Invalid language code' }, 400);
     }
 

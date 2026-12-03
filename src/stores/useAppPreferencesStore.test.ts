@@ -73,8 +73,8 @@ describe('useAppPreferencesStore (centralized language & role state)', () => {
       expect(
         JSON.parse(localStorage.getItem('supremeai_studio_user_settings') || '{}').language
       ).toBe(dialect);
-      // TTS has only Bangla/English voices — every dialect speaks Bangla.
-      expect(ttsService.getConfig().language).toBe('bn');
+      // বাংলা মন্তব্য: selected dialect থাকে; voice-family resolution আলাদা।
+      expect(ttsService.getConfig().language).toBe(dialect);
     }
   });
 
@@ -82,11 +82,54 @@ describe('useAppPreferencesStore (centralized language & role state)', () => {
     useCustomerStore.getState().applyRemoteSettings({ language: 'bn-syl' });
     expect(useAppPreferencesStore.getState().language).toBe('bn-syl');
 
-    useCustomerStore.getState().applyRemoteSettings({ language: 'xx-unknown' });
+    useCustomerStore.getState().applyRemoteSettings({ language: 'xx/unknown' });
     expect(useAppPreferencesStore.getState().language).toBe('bn-syl');
 
     useCustomerStore.getState().applyRemoteSettings({ language: 'fr' });
     expect(useAppPreferencesStore.getState().language).toBe('fr');
+  });
+
+  it.each(['it', 'es-mx', 'zh-hant-tw'])(
+    'round-trips %s through account, voice and remote hydration',
+    (language) => {
+      useAppPreferencesStore.getState().setLanguage(language, { silent: true });
+      expect(useCustomerStore.getState().userSettings.language).toBe(language);
+      expect(ttsService.getConfig().language).toBe(language);
+      expect(
+        JSON.parse(localStorage.getItem('supremeai_studio_user_settings') || '{}').language
+      ).toBe(language);
+      useCustomerStore.getState().applyRemoteSettings({ language: 'en' });
+      useCustomerStore.getState().applyRemoteSettings({ language });
+      expect(useAppPreferencesStore.getState().language).toBe(language);
+      expect(ttsService.getConfig().language).toBe(language);
+    }
+  );
+
+  it('applies RTL and restores LTR when account language changes', () => {
+    useAppPreferencesStore.getState().setLanguage('ar', { silent: true });
+    expect(document.documentElement.lang).toBe('ar');
+    expect(document.documentElement.dir).toBe('rtl');
+    useAppPreferencesStore.getState().setLanguage('bn-ctg', { silent: true });
+    expect(document.documentElement.lang).toBe('bn');
+    expect(document.documentElement.dir).toBe('ltr');
+  });
+
+  it('does not let a stale remote voice preference overwrite the selected account language', async () => {
+    const { applyRemotePreferencesBundle } = await import('../services/userPreferencesHydrator');
+    applyRemotePreferencesBundle({
+      studio_settings: { language: 'es-mx' },
+      voice_tts_config: { language: 'en', pitch: 1.1 },
+    });
+    expect(useAppPreferencesStore.getState().language).toBe('es-mx');
+    expect(ttsService.getConfig().language).toBe('es-mx');
+  });
+
+  it('migrates a voice-only legacy language into the unified account preference', async () => {
+    const { applyRemotePreferencesBundle } = await import('../services/userPreferencesHydrator');
+    applyRemotePreferencesBundle({ voice_tts_config: { language: 'it' } });
+    expect(useAppPreferencesStore.getState().language).toBe('it');
+    expect(useCustomerStore.getState().userSettings.language).toBe('it');
+    expect(ttsService.getConfig().language).toBe('it');
   });
 
   it('enforces RBAC and 2FA trust when switching role via centralized store', () => {
