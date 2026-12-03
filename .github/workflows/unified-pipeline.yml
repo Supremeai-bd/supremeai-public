@@ -384,7 +384,14 @@ jobs:
         shell: bash
         env:
           SUPREMEAI_SUPABASE_ANON_KEY: ${{ secrets.SUPREMEAI_SUPABASE_ANON_KEY }}
-        run: npm run tauri -- build --config src-tauri/tauri.conf.json
+        # বাংলা মন্তব্য: ডাউনলোড-অযোগ্য log থাকলেও শেষ ত্রুটি annotation-এ থাকবে; ব্যর্থ exit code অক্ষুণ্ণ।
+        run: |
+          set -o pipefail
+          if npm run tauri -- build --config src-tauri/tauri.conf.json 2>&1 | tee "$RUNNER_TEMP/windows-installer-build.log"; then
+            exit 0
+          fi
+          node --input-type=module -e "import { readFileSync } from 'node:fs'; const text = readFileSync(process.env.RUNNER_TEMP + '/windows-installer-build.log', 'utf8').slice(-5000); const escaped = text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A'); console.log('::error title=Windows installer build::' + escaped);"
+          exit 1
 
       - name: Upload Desktop Artifacts
         uses: actions/upload-artifact@v6

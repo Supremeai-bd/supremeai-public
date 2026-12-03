@@ -1,5 +1,8 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
@@ -81,9 +84,32 @@ describe('Native verification-only workflow safety', () => {
     expect(windows).toContain(
       'cargo test --manifest-path src-tauri/Cargo.toml --lib polling_tests -- --nocapture'
     );
-    expect(windows.indexOf('cargo test')).toBeLessThan(
-      windows.indexOf('run: npm run tauri -- build')
-    );
+    expect(windows.indexOf('cargo test')).toBeLessThan(windows.indexOf('npm run tauri -- build'));
     expect(workflow).toContain('decision=OWNER_REVIEW');
+  });
+
+  it('surfaces failed packaging output and still returns a nonzero exit status', () => {
+    const windows = section('  build-desktop-windows:', '  build-android-tauri-apk:');
+    const packaging = windows.split('      - name: Build Tauri NSIS & MSI Installers')[1];
+    const script = packaging
+      .split('        run: |\n')[1]
+      .split('\n      - name:')[0]
+      .replace(/^ {10}/gm, '')
+      .replace(
+        'npm run tauri -- build --config src-tauri/tauri.conf.json',
+        `bash -c 'echo "simulated packaging failure"; exit 7'`
+      );
+    const temp = mkdtempSync(join(tmpdir(), 'native-build-test-'));
+    try {
+      const result = spawnSync('bash', ['-c', script], {
+        encoding: 'utf8',
+        env: { ...process.env, RUNNER_TEMP: temp },
+      });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('::error title=Windows installer build::');
+      expect(result.stdout).toContain('simulated packaging failure');
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 });
