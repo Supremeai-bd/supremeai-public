@@ -498,6 +498,19 @@ jobs:
         with:
           workspaces: 'src-tauri -> src-tauri/target'
 
+      # বাংলা মন্তব্য: bootstrap evidence; CI-generated lock-ই commit করব, হাতে resolution বানাব না।
+      - name: Resolve native dependency lock candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.verification_only
+        run: cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
+
+      - name: Upload native dependency lock candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.verification_only
+        uses: actions/upload-artifact@v6
+        with:
+          name: native-cargo-lock
+          path: src-tauri/Cargo.lock
+          if-no-files-found: error
+
       - name: Sync Version & Build Shared App Bundle
         shell: bash
         env:
