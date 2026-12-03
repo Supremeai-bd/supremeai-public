@@ -67,6 +67,9 @@ export const safeStorage: SafeStorage = {
   },
 
   getItem(key: string): string | null {
+    // বাংলা মন্তব্য: ব্যর্থ write-এর নতুন RAM value পুরোনো disk snapshot-এর চেয়ে অগ্রাধিকার পাবে।
+    const pendingValue = memoryFallback.get(key);
+    if (pendingValue !== undefined) return pendingValue;
     const native = resolveNativeLocalStorage();
     if (native) {
       try {
