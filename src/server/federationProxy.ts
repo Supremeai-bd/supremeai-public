@@ -1,5 +1,6 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import { Readable } from 'stream';
+import { normalizeClientIp } from './httpGuards';
 
 /**
  * Federation Living Proxy (fail-open) — the `/api/*` catch-all that forwards every
@@ -24,6 +25,11 @@ export const FEDERATION_PROXY_HOP_HEADERS = new Set([
   'cf-visitor',
   'x-forwarded-proto',
   'x-real-ip',
+  // বাংলা মন্তব্য: P0 #587 ফাইন্ডিং #4 — client-supplied XFF/Forwarded spoof করে upstream
+  // gateway-র rate-limit ও IP-ban বাইপাস বন্ধ। এই দুটি হেডার strip করে নিচে আমাদের
+  // যাচাইকৃত req.ip দিয়ে নতুন করে সেট করা হয়।
+  'x-forwarded-for',
+  'forwarded',
 ]);
 
 export function registerFederationProxy(app: Express, ctx: { gatewayBase: string }): void {
@@ -47,6 +53,13 @@ export function registerFederationProxy(app: Express, ctx: { gatewayBase: string
     if (!upstreamHeaders.accept || upstreamHeaders.accept === '*/*') {
       upstreamHeaders.accept = 'application/json';
     }
+
+    // বাংলা মন্তব্য: spoofable XFF strip হওয়ার পরে upstream-কে সত্য ক্লায়েন্ট-আইপি
+    // (trust-proxy-যাচাইকৃত, normalize-কৃত req.ip) পাঠাই — এতে upstream-এর rate-limit/
+    // IP-ban একই ভিত্তিতে কাজ করে এবং ক্লায়েন্ট নিজের IP বানাতে পারে না।
+    upstreamHeaders['x-forwarded-for'] = normalizeClientIp(
+      req.ip || req.socket?.remoteAddress || 'unknown'
+    );
 
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
     let body: string | undefined;
