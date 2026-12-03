@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -83,6 +84,26 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     applySafeSystemBarInsetsAndTransparentWebView()
     forwardShareIntentIfPresent(intent)
+    setupBackPressedHandling()
+  }
+
+  // বাংলা মন্তব্য: আগে ব্যাক বাটনে সরাসরি অ্যাপ বন্ধ হয়ে যেত; এখন WebView-এর নিজস্ব
+  // নেভিগেশন-হিস্টোরি থাকলে আগে পেছনে যায়, না থাকলে স্বাভাবিকভাবে অ্যাপ বন্ধ হয় (Issue #1320)।
+  private fun setupBackPressedHandling() {
+    onBackPressedDispatcher.addCallback(
+      this,
+      object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+          val webView = window?.decorView?.let { findWebView(it) }
+          if (webView?.canGoBack() == true) {
+            webView.goBack()
+            return
+          }
+          isEnabled = false
+          onBackPressedDispatcher.onBackPressed()
+        }
+      }
+    )
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -173,6 +194,11 @@ class MainActivity : TauriActivity() {
           SupremeAiAndroidVoiceBridge(this),
           "__SUPREMEAI_ANDROID_VOICE__"
         )
+        // বাংলা মন্তব্য: এই ইন্টারফেসটি WebView তৈরি হওয়ার কিছুক্ষণ পর (postDelayed পোলিং লুপে)
+        // যুক্ত হয় —ততক্ষণে প্রথম পেজ-লোড শুরু হয়ে গেলে window.__SUPREMEAI_ANDROID_VOICE__
+        // সেই পেজে undefined থেকে যেত। একবার reload() করলে ইন্টারফেসসহ পেজ আবার লোড হয়
+        // এবং ব্রিজটি নিশ্চিতভাবে উপলব্ধ থাকে (Issue #1320)।
+        webView.reload()
       }
       return
     }
