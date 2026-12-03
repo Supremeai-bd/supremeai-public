@@ -46,6 +46,21 @@ function allowed(
 }
 
 describe('Native verification-only workflow safety', () => {
+  it('pins the Rust and JavaScript Tauri runtime to the same release', () => {
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+    const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+    const version = pkg.dependencies['@tauri-apps/api'];
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pkg.devDependencies['@tauri-apps/cli']).toBe(version);
+    expect(lock.packages['node_modules/@tauri-apps/api'].version).toBe(version);
+    expect(lock.packages['node_modules/@tauri-apps/cli'].version).toBe(version);
+    const cargo = readFileSync('src-tauri/Cargo.toml', 'utf8');
+    const rustVersions = [...cargo.matchAll(/^tauri = \{ version = "([^"]+)"/gm)].map(
+      (match) => match[1]
+    );
+    expect(rustVersions).toEqual([`=${version}`, `=${version}`]);
+  });
+
   it('declares an explicit boolean dispatch input', () => {
     const input = section('      verification_only:', '      build_native:');
     expect(input).toContain('type: boolean');

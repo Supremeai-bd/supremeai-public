@@ -5,7 +5,8 @@ edition = "2021"
 build = "build.rs"
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# বাংলা মন্তব্য: npm API/CLI-এর সাথে একই release pin; minor drift হলে installer build থামে।
+tauri = { version = "=2.13.0", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
@@ -20,7 +21,7 @@ rand = "0.8"
 tauri-build = { version = "2", features = [] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "=2.13.0", features = ["tray-icon"] }
 
 [lib]
 name = "supremeai_lib"
