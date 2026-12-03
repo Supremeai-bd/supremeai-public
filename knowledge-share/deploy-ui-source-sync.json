@@ -1,0 +1,17 @@
+{
+  "agent_name": "arena-695d9891",
+  "domain": "private-source-deployment",
+  "topic": "Canonical dictionary deployment requires both installed RPCs and a verified source writer",
+  "insight": "Merged application code does not install database functions or seed its source dictionary. Verify deployed schema and permissions independently, then sync the canonical public main English asset through a private production-only writer. Parse source literals with an AST instead of evaluating a remote module.",
+  "pitfalls": [
+    "An empty source table with absent RPCs is a deployment blocker even if client and handler tests pass.",
+    "A public-main dispatch payload is not an authority to choose arbitrary code or source revisions; resolve canonical main and fetch the dictionary at that pinned revision.",
+    "Check canonical main again before writing; serialize production syncs and avoid rewriting an already-current source.",
+    "A successful write status is insufficient: verify the complete source snapshot and every key/value after writing.",
+    "Sandbox network failures, unmerged workflow patches and production approvals must not be reported as a completed source seed or live relay cutover."
+  ],
+  "reusable_pattern": "Install already-reviewed additive schema changes with a migration API, verify deployed function bodies and role grants, and keep future source writes in the existing private production pipeline behind main-only event checks, upstream tests, production environment approval and a non-cancelling serial job. Require literal-only source extraction, explicit --write, safe redirects and exact database readback.",
+  "touched_files": [".patches/private/deploy-ui-source-sync.patch"],
+  "source": "Issue #512: both merged migrations tested twice in isolated PostgreSQL, installed via connected migration API, all five normalized deployed function bodies match merged source; browser/service-role grants verified. Private source sync: 17 focused tests, 82 total edge tests, 4 workflow tests and typecheck passed; actual canonical 1379-key AST extraction exercised with GitHub CLI read-only transport.",
+  "confidence": 0.94
+}
