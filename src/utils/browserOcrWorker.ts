@@ -15,6 +15,7 @@ export async function createBrowserOcrWorker(
     workerPath: new URL(workerPath, window.location.href).href,
     corePath: new URL(corePath, window.location.href).href,
     workerBlobURL: false,
-    logger,
+    // বাংলা মন্তব্য: undefined পাঠালে Tesseract-এর default logger মুছে গিয়ে progress-এ TypeError হয়।
+    ...(logger ? { logger } : {}),
   });
 }

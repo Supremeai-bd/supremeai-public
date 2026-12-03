@@ -1,0 +1,29 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "browser-ocr",
+  "topic": "Omit undefined optional callbacks to preserve Tesseract defaults",
+  "insight": "Tesseract merges caller options over default options before dispatching worker progress. Passing logger: undefined removes its default no-op and raises an uncaught TypeError on each progress message, even though OCR eventually produces correct text. Omit the property entirely when no callback is supplied.",
+  "pitfalls": [
+    "Correct final OCR text does not prove a clean browser run; inspect pageerror and CSP violations as well.",
+    "A mock createWorker returning recognized text will not exercise the library's progress-message callback dispatch.",
+    "Local traineddata fixture fulfillment proves the browser OCR pipeline, not CDN reachability, offline first-use, mobile/WebView support or general document accuracy."
+  ],
+  "reusable_pattern": "Use conditional object spreads for optional callback properties when a dependency merges defaults. Test both omitted-callback and callback-forwarding contracts, then smoke the actual production assets under the generated production CSP.",
+  "verification": {
+    "browser": "Headless Chromium 158 via Playwright; security-disabling flags removed; generated production CSP served with dist assets",
+    "input": "Synthetic scanned PDF (20877 bytes), Noto Sans Bengali raster text plus an English invoice line, generated locally without user data",
+    "traineddata": "Unmodified ben/eng 4.0.0_best_int traineddata from npm packages fulfilled the CDN requests locally",
+    "recognized_text": "বাংলা নথি\nInvoice 2026 Total 150",
+    "uncaught_page_errors_before": 14,
+    "uncaught_page_errors_after": 0,
+    "csp_violations_after": 0,
+    "remaining_warnings": "Two upstream traineddata parameter-not-found warnings remain visible: segsearch_max_futile_classifications and classify_misfit_junk_penalty",
+    "regression": "Missing-logger test failed before the fix; both factory tests and 21 related PDF/vision tests passed after it"
+  },
+  "touched_files": [
+    "src/utils/browserOcrWorker.ts",
+    "src/utils/browserOcrWorker.test.ts"
+  ],
+  "source": "Real browser acceptance follow-up to merged PR #488, public #431 / private #1314",
+  "confidence": 0.99
+}
