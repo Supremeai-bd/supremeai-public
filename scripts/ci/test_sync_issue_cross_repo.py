@@ -451,6 +451,55 @@ class FullMirrorSyncTests(unittest.TestCase):
         self.assertTrue(all(r.get("action") == "noop" for r in again))
         self.assertEqual(len(api.comments[(sync_mod.SSOT_REPO, ssot_mirror)]), 1)
 
+    def test_orphan_pingpong_duplicate_cannot_hijack_or_reopen_closed_canonical_pair(self) -> None:
+        api = InMemoryGitHubApi()
+        pair_canon = sync_mod.compute_pair_id(
+            sync_mod.SSOT_REPO, 608, sync_mod.PUBLIC_REPO, 351
+        )
+        # Canonical closed pair: SSOT#608 <-> PUBLIC#351
+        api.add_issue(
+            sync_mod.SSOT_REPO,
+            608,
+            "Adaptive free-tier routing",
+            f"<!-- cross-repo-sync:pair={pair_canon},src={sync_mod.SSOT_REPO}#608,peer={sync_mod.PUBLIC_REPO}#351 -->\n\nBody",
+            labels=["P1-high"],
+            state="closed",
+        )
+        api.add_issue(
+            sync_mod.PUBLIC_REPO,
+            351,
+            "Adaptive free-tier routing",
+            (
+                f"<!-- cross-repo-sync:pair={pair_canon},src={sync_mod.SSOT_REPO}#608,peer={sync_mod.PUBLIC_REPO}#351 -->\n\n"
+                f"> 🔗 **Cross-Repo Synced Issue** — Peer: `{sync_mod.SSOT_REPO}#608`\n\nBody"
+            ),
+            labels=["P1-high", "cross-repo-mirror"],
+            state="closed",
+        )
+        # Open orphan ping-pong duplicate SSOT#1179 pointing at PUBLIC#351
+        pair_orphan = sync_mod.compute_pair_id(
+            sync_mod.PUBLIC_REPO, 351, sync_mod.SSOT_REPO, 1179
+        )
+        api.add_issue(
+            sync_mod.SSOT_REPO,
+            1179,
+            "Adaptive free-tier routing",
+            (
+                f"<!-- cross-repo-sync:pair={pair_orphan},src={sync_mod.PUBLIC_REPO}#351,peer={sync_mod.SSOT_REPO}#1179 -->\n\n"
+                f"> 🔗 **Cross-Repo Synced Issue** — Peer: `{sync_mod.PUBLIC_REPO}#351`\n\nBody"
+            ),
+            labels=["P1-high", "cross-repo-mirror"],
+            state="open",
+        )
+
+        results = sync_mod.reconcile_repos(api_fn=api)
+        self.assertEqual(api.issues[sync_mod.PUBLIC_REPO][351]["state"], "closed")
+        self.assertEqual(api.issues[sync_mod.SSOT_REPO][608]["state"], "closed")
+        self.assertEqual(len(api.issues[sync_mod.PUBLIC_REPO]), 1)
+        orphan_res = [r for r in results if r.get("source") == f"{sync_mod.SSOT_REPO}#1179"]
+        self.assertEqual(len(orphan_res), 1)
+        self.assertEqual(orphan_res[0]["action"], "skipped_unresolvable_mirror_origin")
+
 
 if __name__ == "__main__":
     unittest.main()

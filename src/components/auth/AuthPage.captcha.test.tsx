@@ -20,10 +20,11 @@ vi.mock('../theme/LiveScreenBackdrop', () => ({ LiveScreenBackdrop: () => null }
 vi.mock('../theme/ThemeControlPopover', () => ({ ThemeControlPopover: () => null }));
 
 const loginMock = vi.fn(async () => false);
+const signupMock = vi.fn(async () => false);
 vi.mock('../../stores/useAuthStore', () => {
   const state = {
     login: (...args: unknown[]) => loginMock(...(args as [])),
-    signup: vi.fn(async () => false),
+    signup: (...args: unknown[]) => signupMock(...(args as [])),
     clearAuthError: vi.fn(),
     authUser: null,
     authError: 'nope',
@@ -57,6 +58,7 @@ describe('AuthPage Turnstile wiring', () => {
   afterEach(() => {
     cleanup();
     loginMock.mockClear();
+    signupMock.mockClear();
   });
 
   it('does not render the widget and logs in normally when captcha is disabled', async () => {
@@ -79,5 +81,45 @@ describe('AuthPage Turnstile wiring', () => {
     fireEvent.click(widget);
     fillAndSubmit(container);
     await waitFor(() => expect(loginMock).toHaveBeenCalledWith('a@b.co', 'secret-pass', 'tok-123'));
+  });
+
+  it('enforces 12+ char lower/upper/digit/symbol password policy on signup (#424)', async () => {
+    siteKeyMock.mockResolvedValue('');
+    const { container } = render(<AuthPage onLoginSuccess={vi.fn()} />);
+    await waitFor(() => expect(siteKeyMock).toHaveBeenCalled());
+
+    const buttons = Array.from(container.querySelectorAll('button'));
+    const createTab = buttons.find((b) => b.textContent?.includes('Create'));
+    expect(createTab).toBeTruthy();
+    fireEvent.click(createTab!);
+
+    const textInputs = container.querySelectorAll('input[type="text"]');
+    fireEvent.change(textInputs[0] as HTMLInputElement, { target: { value: 'Alex Rahman' } });
+    fireEvent.change(container.querySelector('input[type="email"]') as HTMLInputElement, {
+      target: { value: 'alex@b.co' },
+    });
+
+    // Weak 8-char password rejected before hitting signup store
+    fireEvent.change(container.querySelector('input[type="password"]') as HTMLInputElement, {
+      target: { value: 'Abcdef1!' },
+    });
+    fireEvent.submit(container.querySelector('form') as HTMLFormElement);
+    expect(signupMock).not.toHaveBeenCalled();
+
+    // Strong 12+ char password passes client policy gate
+    fireEvent.change(container.querySelector('input[type="password"]') as HTMLInputElement, {
+      target: { value: 'Str0ng!Pass#2026' },
+    });
+    fireEvent.submit(container.querySelector('form') as HTMLFormElement);
+    await waitFor(() =>
+      expect(signupMock).toHaveBeenCalledWith(
+        'Alex Rahman',
+        'alex@b.co',
+        'Str0ng!Pass#2026',
+        'Free',
+        false,
+        null
+      )
+    );
   });
 });

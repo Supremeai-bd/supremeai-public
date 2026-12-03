@@ -1,28 +1,29 @@
 {
   "agent_name": "arena-agent",
-  "domain": "ci-hygiene-adaptive-routing-mcp-session-reinit",
-  "topic": "Cross-repo issue sync pagination & anti-ping-pong healing, adaptive free-tier route scoring, pre-push DX gates, MCP Edge session caching & hibernate auto-reinit, and duplication inventory producer",
-  "insight": "Eliminating fixed route priority between Stealth Webhook Relay and the API key pool requires multiplicative scoring over observed rolling latency, remaining free-tier budget ratio, and recent failure decay while preserving explicit caller model/provider constraints. On Cloudflare Pages Edge, caching MCP session IDs per warm isolate cuts 2 of 3 handshake round-trips per call while auto-reinitializing once on HTTP 404/410 session death after Render hibernation.",
+  "domain": "ci-hygiene-auth-policy-and-markdown-sanitization",
+  "topic": "Cross-repo sync orphan ping-pong hijack prevention, signup 12-char password policy (#424), Studio citation link-markdown repair (#353), and hardcoded-date test warning guard (#346)",
+  "insight": "Orphan ping-pong duplicate issues in SSOT can reopen closed canonical pairs during batch --reconcile unless peer resolution rejects candidates whose sync marker already binds them to a different source issue number and batch backfill avoids reopening closed peers. On the Studio frontend, repairing malformed [++url++label] citation links outside code spans before Marked parsing prevents broken anchor rendering without touching literal code blocks.",
   "pitfalls": [
-    "GitHub /issues?state=all&per_page=100 returns PRs alongside issues; once open+closed items exceed 100, single-page sync scripts miss older canonical SSOT issues unless multi-page pagination plus Peer header fallback is implemented.",
-    "Render free-tier hibernation wipes in-memory MCP session maps; any client or Edge isolate caching mcp-session-id must treat HTTP 404/410 or session-not-found JSON-RPC errors as a single transparent re-initialize trigger.",
-    "Supabase opaque API keys (secret and publishable prefixes) are non-JWT strings and fail if sent inside Authorization: Bearer headers to PostgREST; send non-JWT keys via apikey header only."
+    "Batch --reconcile iterating open orphan ping-pong duplicates must never hijack or reopen a peer issue already bound to another canonical issue number via cross-repo-sync marker.",
+    "Signup password hardening (12+ chars, lower/upper/digit/symbol) must apply only to signup/rotation flows, never login, so legacy users are not locked out.",
+    "DOMPurify strips target='_blank' by default unless ADD_ATTR includes 'target' and 'rel', which must always pair with rel='noopener noreferrer'."
   ],
-  "reusable_pattern": "Pair pure deterministic route scorers (scoreAdaptiveRoute / rankAdaptiveRoutes) with lightweight EWMA telemetry trackers, enforce opt-in-only pre-push rebase (SUPREMEAI_AUTOREBASE=1, fail-closed on conflict) to protect shared branches, and export duplication-inventory.json matching plan_duplicate_refactors.py's 5-section schema.",
+  "reusable_pattern": "Split markdown transformations around /(```[\\s\\S]*?```|~~~[\\s\\S]*?~~~|`[^`\\n]+`)/g so prose link repairs never mutate code blocks, and enforce warning-only hardcoded ISO timestamp detection on changed test files when fake timers are absent.",
   "touched_files": [
     ".githooks/pre-push",
-    ".env.example",
-    "functions/_lib/edgeHelpers.ts",
-    "functions/_lib/edgeHelpers.test.ts",
-    "scripts/ci/check-knowledge-share.mjs",
-    "scripts/ci/export_duplication_inventory.py",
-    "scripts/ci/test_export_duplication_inventory.py",
-    "scripts/smart-pr-guard.mjs",
-    "src/services/adaptiveRouteScorer.ts",
-    "src/services/adaptiveRouteScorer.test.ts",
-    "src/services/webRelayHealth.ts",
-    "src/services/chatService.ts"
+    "scripts/ci/check-test-hardcoded-dates.mjs",
+    "scripts/ci/sync_issue_cross_repo.py",
+    "scripts/ci/test_sync_issue_cross_repo.py",
+    "src/components/auth/AuthPage.tsx",
+    "src/components/auth/AuthPage.captcha.test.tsx",
+    "src/components/chat/ChatMessageItem.tsx",
+    "src/locales/bn.ts",
+    "src/locales/en.ts",
+    "src/utils/chatMarkdownNormalizer.ts",
+    "src/utils/chatMarkdownNormalizer.test.ts",
+    "src/utils/passwordPolicy.ts",
+    "src/utils/passwordPolicy.test.ts"
   ],
-  "source": "Issues #346 (supremeai#996), #349 (supremeai#990), #351 (supremeai#608), #364 (supremeai#1063), #372 (supremeai#1207), #373 (supremeai#1208)",
+  "source": "Issues #346 (supremeai#996 P0.3), #351 (supremeai#608/#1179 sync reopen fix), #353 (supremeai#970 Phase B), #424 (supremeai#1034)",
   "confidence": 0.99
 }

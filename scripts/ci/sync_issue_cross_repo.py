@@ -415,8 +415,41 @@ def _get_issue(repo: str, number: int, api_fn: ApiFn) -> dict[str, Any] | None:
     return payload
 
 
+def _is_peer_bound_to_other_issue(
+    candidate: dict[str, Any], source_repo: str, src_num: int
+) -> bool:
+    """বাংলা: পিয়ার ইস্যুর মার্কার যদি ইতিমধ্যে সোর্স রেপোর অন্য কোনো ইস্যু নম্বরের সাথে বাঁধা থাকে,
+    তবে পুরোনো পিং-পং ডুপ্লিকেট ইস্যু যেন সেই ক্যানোনিকাল পেয়ারটি হাইজ্যাক বা পুনরায় ওপেন না করে।"""
+    if not source_repo:
+        return False
+    body = str(candidate.get("body") or "")
+    if int(src_num) in extract_body_peer_numbers(body, source_repo):
+        return False
+    cand_marker = parse_sync_marker(body)
+    if not cand_marker:
+        return False
+    src_lower = source_repo.strip().lower()
+    if (
+        cand_marker.get("src_repo")
+        and cand_marker["src_repo"].strip().lower() == src_lower
+        and int(cand_marker["src_num"]) != int(src_num)
+    ):
+        return True
+    if (
+        cand_marker.get("peer_repo")
+        and cand_marker["peer_repo"].strip().lower() == src_lower
+        and cand_marker.get("peer_num") is not None
+        and int(cand_marker["peer_num"]) != int(src_num)
+    ):
+        return True
+    return False
+
+
 def lookup_peer_by_marker(
-    source_issue: dict[str, Any], peer_repo: str, api_fn: ApiFn
+    source_issue: dict[str, Any],
+    peer_repo: str,
+    api_fn: ApiFn,
+    source_repo: str = "",
 ) -> dict[str, Any] | None:
     """বাংলা: `Peer:` হেডার/মার্কারে ঘোষিত পিয়ার নম্বর সরাসরি GET — লিস্ট-সীমা ছাড়াই নিশ্চিত মিল।
 
@@ -427,7 +460,7 @@ def lookup_peer_by_marker(
         source_issue.get("body"), peer_repo
     ):
         return None
-    return find_peer_issue("", source_issue, peer_repo, [], api_fn=api_fn)
+    return find_peer_issue(source_repo, source_issue, peer_repo, [], api_fn=api_fn)
 
 
 def ensure_labels_exist(
@@ -506,7 +539,9 @@ def sync_comment(
     source_issue = _get_issue(source_repo, issue_number, api_fn)
     if source_issue is None:
         return {"action": "skipped", "reason": "not_an_issue"}
-    peer_issue = lookup_peer_by_marker(source_issue, resolved_peer, api_fn)
+    peer_issue = lookup_peer_by_marker(
+        source_issue, resolved_peer, api_fn, source_repo=source_repo
+    )
     if peer_issue is None:
         if action == "deleted":
             return {"action": "skipped", "reason": "unpaired"}
@@ -628,7 +663,7 @@ def find_peer_issue(
     resolved_candidates: list[dict[str, Any]] = []
     for num in declared_nums:
         cand = _fetch_or_lookup_peer(peer_repo, num, by_number, api_fn)
-        if cand is not None:
+        if cand is not None and not _is_peer_bound_to_other_issue(cand, source_repo, src_num):
             resolved_candidates.append(cand)
 
     if resolved_candidates:
@@ -639,6 +674,8 @@ def find_peer_issue(
         return resolved_candidates[0]
 
     for candidate in peer_issues:
+        if _is_peer_bound_to_other_issue(candidate, source_repo, src_num):
+            continue
         cand_marker = parse_sync_marker(candidate.get("body"))
         if not cand_marker:
             continue
@@ -900,7 +937,9 @@ def sync_single_issue(
     if "pull_request" in source_issue:
         return {"skipped": True, "reason": "pull_request"}
 
-    existing_peer = lookup_peer_by_marker(source_issue, resolved_peer, api_fn)
+    existing_peer = lookup_peer_by_marker(
+        source_issue, resolved_peer, api_fn, source_repo=source_repo
+    )
     if existing_peer is None or detect_duplicates:
         if peer_issues is None:
             peer_issues = list_repo_issues(resolved_peer, state="all", api_fn=api_fn)
@@ -925,12 +964,12 @@ def sync_single_issue(
                 "action": "skipped_closed_unmirrored",
                 "source": f"{source_repo}#{issue_number}",
             }
-        # বাংলা মন্তব্য: ইতিমধ্যে `cross-repo-mirror` লেবেলযুক্ত মিরর ইস্যু থেকে বিপরীত SSOT রিপোতে কখনোই
-        # নতুন পিং-পং ডুপ্লিকেট ইস্যু তৈরি করা যাবে না।
-        if (
-            MIRROR_LABEL in src_labels
-            and resolved_peer.lower() == SSOT_REPO.lower()
-            and extract_body_peer_numbers(str(source_issue.get("body") or ""), resolved_peer)
+        # বাংলা মন্তব্য: ইতিমধ্যে `cross-repo-mirror` লেবেলযুক্ত মিরর/অরফান পিং-পং ইস্যু (যেমন SSOT#1179 যা
+        # ইতিমধ্যে ক্যানোনিকাল পেয়ারে বাঁধা PUBLIC#351-কে নির্দেশ করে) থেকে কখনোই নতুন ডুপ্লিকেট তৈরি করা যাবে না।
+        src_body_raw = str(source_issue.get("body") or "")
+        if MIRROR_LABEL in src_labels and (
+            extract_body_peer_numbers(src_body_raw, resolved_peer)
+            or parse_sync_marker(src_body_raw) is not None
         ):
             return {
                 "action": "skipped_unresolvable_mirror_origin",
@@ -1068,7 +1107,10 @@ def sync_single_issue(
             patch_payload["labels"] = desired_labels
             if not dry_run:
                 ensure_labels_exist(resolved_peer, desired_labels, source_issue, api_fn, label_cache)
-        if str(existing_peer.get("state") or "open") != src_state:
+        peer_state = str(existing_peer.get("state") or "open")
+        # বাংলা: ব্যাচ ব্যাকফিলে (--reconcile) ইতিমধ্যে বন্ধ থাকা পিয়ারকে কখনোই পুনরায় ওপেন করা হবে না;
+        # কেবল রিয়েল-টাইম `reopened` ইভেন্টেই বন্ধ পিয়ার পুনরায় খোলা বৈধ।
+        if peer_state != src_state and not (backfill and peer_state == "closed" and src_state == "open"):
             patch_payload["state"] = src_state
             if src_state_reason:
                 patch_payload["state_reason"] = src_state_reason
