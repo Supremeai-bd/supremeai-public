@@ -771,7 +771,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
                   language: req.body?.language || req.body?.language_pref || 'en',
                 });
                 const criticRes = await clientAi.models.generateContent({
-                  model: 'gemini-4-hydrogen',
+                  model: 'gemini-2.5-pro',
                   contents: [
                     {
                       role: 'user',
