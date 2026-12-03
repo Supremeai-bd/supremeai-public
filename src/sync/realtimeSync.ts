@@ -15,6 +15,7 @@ import type {
   ThemeMode,
 } from '../stores/useThemeStore';
 import { safeStorage } from '../utils/safeStorage';
+import { secureRandomToken } from '../utils/secureRandom';
 
 /** বাংলা মন্তব্য: সব সারফেস (Web, Desktop, Mobile Android/iOS, এবং VS Code Extension) জুড়ে অভিন্ন লাইভ সিঙ্ক ইঞ্জিন */
 export type SyncPlatform = 'web' | 'desktop' | 'android' | 'ios' | 'vsix';
@@ -137,7 +138,7 @@ export function getSyncDeviceId(): string {
   try {
     const existing = safeStorage.getItem(SYNC_DEVICE_ID_KEY);
     if (existing) return existing;
-    const generated = `dev-${getSyncPlatform()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const generated = `dev-${getSyncPlatform()}-${Date.now().toString(36)}-${secureRandomToken(6)}`;
     safeStorage.setItem(SYNC_DEVICE_ID_KEY, generated);
     return generated;
   } catch {

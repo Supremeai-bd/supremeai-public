@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildGeminiPartsFromMessage,
+  buildGeminiGenerateConfig,
+  resolveUpstreamGeminiModel,
   buildOpenAiVisionMessages,
   collectGroundingSourcesAndUsage,
   countImagesInMessages,
@@ -141,5 +143,19 @@ describe('geminiVision helpers', () => {
       ])
     ).toBe('supreme-core');
     expect(resolveServerAutoModel('auto', [{ role: 'user', content: 'hi' }])).toBe('supreme-spark');
+  });
+});
+
+describe('Gemini 2.5 production defaults (#445)', () => {
+  it('selects an existing Gemini family and uses budgets instead of unsupported thinkingLevel', () => {
+    const model = resolveUpstreamGeminiModel('supreme-core');
+    expect(model).toBe('gemini-2.5-pro');
+    const config = buildGeminiGenerateConfig('system', 'supreme-core', { thinking_level: 'XHIGH' });
+    expect(config.thinkingConfig).toEqual({ thinkingBudget: 16384 });
+    expect(config.thinkingConfig).not.toHaveProperty('thinkingLevel');
+    expect(
+      buildGeminiGenerateConfig('system', 'supreme-core', undefined, { thinking_budget: 0 })
+        .thinkingConfig
+    ).toEqual({ thinkingBudget: 128 });
   });
 });

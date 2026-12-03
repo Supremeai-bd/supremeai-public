@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import { isRestrictedProxyTarget } from '../../../shared/serverSecurity';
 import { getCronMinuteKey, matchesCronAtDate } from '../../../shared/cronMatcher';
 import {
@@ -144,7 +144,7 @@ export function registerWorkspaceBrowserSchedulesRoutes(
         },
       });
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-2.5-pro',
         contents: buildScheduleEvaluationPrompt({
           title: params.record.title,
           targetUrl: params.record.targetUrl,
@@ -154,7 +154,7 @@ export function registerWorkspaceBrowserSchedulesRoutes(
           pageText,
         }),
         config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          thinkingConfig: { thinkingBudget: 128 },
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,

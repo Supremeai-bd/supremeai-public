@@ -172,20 +172,19 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   if (geminiKey && geminiKey !== 'MY_GEMINI_API_KEY') {
     try {
       const geminiRes = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(
-          geminiKey
-        )}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent`,
         {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'User-Agent': 'aistudio-build',
+            'x-goog-api-key': geminiKey,
           },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: INTENT_SYSTEM_INSTRUCTION }] },
             contents: [{ role: 'user', parts: [{ text: userContent }] }],
             generationConfig: {
-              thinkingConfig: { thinkingLevel: 'LOW' },
+              thinkingConfig: { thinkingBudget: 128 },
               responseMimeType: 'application/json',
               responseSchema: INTENT_RESPONSE_SCHEMA,
             },

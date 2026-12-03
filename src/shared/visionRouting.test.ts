@@ -66,7 +66,7 @@ describe('visionRouting', () => {
   it('builds free-only capability-filtered candidates respecting image count limits', () => {
     const envCfg = {
       geminiApiKey: 'real-gemini-key',
-      geminiVisionModel: 'gemini-4-hydrogen',
+
       geminiFallbackVisionModel: 'gemini-2.5-flash',
       groqApiKey: 'real-groq-key',
       openrouterApiKey: 'real-or-key',
@@ -77,7 +77,7 @@ describe('visionRouting', () => {
 
     const singleImg = buildFreeVisionCandidates(envCfg, 1);
     expect(singleImg.map((c) => c.id)).toEqual([
-      'gemini:gemini-4-hydrogen',
+      'gemini:gemini-2.5-pro',
       'gemini:gemini-2.5-flash',
       'groq:meta-llama/llama-4-scout-17b-16e-instruct',
       'openrouter:google/gemma-3-27b-it:free',

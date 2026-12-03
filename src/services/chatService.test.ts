@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { chatService } from './chatService';
+import { resolveApiUrl } from '../config/env';
 import type { ChatMessage } from '../types';
 
 function createSseStream(frames: string[]): ReadableStream<Uint8Array> {
@@ -94,6 +95,7 @@ describe('chatService', () => {
     });
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0][0]).toBe(resolveApiUrl('/api/v1/stream/chat'));
     expect(capturedBody.model).toBe('supreme-spark');
     expect(capturedBody.task_type).toBe('vision');
     expect(capturedBody.prompt).toBeUndefined();

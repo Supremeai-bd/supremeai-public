@@ -1,5 +1,5 @@
 import type { Express, Request, Response } from 'express';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import { routeRateLimit } from '../routeRateLimit';
 import { registerAgentExecuteRoutes } from './agentExecute';
 import {
@@ -22,7 +22,7 @@ import {
  *   - All 4 POST handlers are OWNED here (no other route reads their state).
  *   - `isIpBlocked` + `platformConfig` injected via ctx (closures over WAF +
  *     maintenance flag).
- *   - `GoogleGenAI`, `ThinkingLevel`, `Type` imported directly.
+ *   - `GoogleGenAI`, `Type` imported directly.
  */
 
 export interface MediaContext {
@@ -113,7 +113,7 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
     }
   });
 
-  // Intelligent Face Detection & Trait Extraction for Custom 3D Avatar Matching (gemini-4-hydrogen)
+  // Intelligent Face Detection & Trait Extraction for Custom 3D Avatar Matching (gemini-2.5-pro)
   app.post('/api/avatar/analyze-face', mediaRateLimit, async (req: Request, res: Response) => {
     try {
       if (ctx.isIpBlocked(req)) {
@@ -153,7 +153,7 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
       });
 
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-2.5-pro',
         contents: {
           parts: [
             {
@@ -168,7 +168,7 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
           ],
         },
         config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          thinkingConfig: { thinkingBudget: 128 },
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -222,7 +222,7 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
     }
   });
 
-  // Concise Automatic Chat Session Title Generator (gemini-4-hydrogen + deterministic fallback)
+  // Concise Automatic Chat Session Title Generator (gemini-2.5-pro + deterministic fallback)
   app.post('/api/chat/title', mediaRateLimit, async (req: Request, res: Response) => {
     try {
       if (ctx.isIpBlocked(req)) {
@@ -322,10 +322,10 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
         : `User message: "${promptSnippet}"`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-2.5-pro',
         contents: userPrompt,
         config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          thinkingConfig: { thinkingBudget: 128 },
           systemInstruction:
             'Generate a concise, relevant, scannable chat sidebar title (2 to 5 words, max 42 characters) capturing the core topic or task of the user message. Return ONLY the plain-text title in Title Case, with no quotation marks, no markdown, no emojis, and no trailing punctuation.',
         },
@@ -392,7 +392,7 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
       });
 
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-2.5-pro',
         contents: [
           memorySummary ? `User Profile Memory:\n${memorySummary}` : '',
           recentContext ? `Recent Conversation:\n${recentContext}` : '',
@@ -403,7 +403,7 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
           .filter(Boolean)
           .join('\n\n'),
         config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          thinkingConfig: { thinkingBudget: 128 },
           responseMimeType: 'application/json',
           systemInstruction: `You are SupremeAI's zero-friction Intent Orchestrator. Understand English, Bengali (বাংলা), and Banglish seamlessly.
 Decide what the user truly wants so they NEVER need to manually choose models, toggles, or dashboard tabs.

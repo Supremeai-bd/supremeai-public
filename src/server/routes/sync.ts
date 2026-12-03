@@ -7,6 +7,7 @@ import type { Express, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { routeRateLimit } from '../routeRateLimit';
+import { secureRandomToken } from '../../utils/secureRandom';
 import { SYNC_DOMAINS, SYNC_PLATFORMS } from '../../shared/platformCatalog';
 import { parseBody, syncEnvelopeBodySchema } from '../validation';
 
@@ -354,7 +355,7 @@ export function registerSyncRoutes(app: Express, ctx: SyncRoutesContext): SyncHu
       req.query?.platform || req.headers['x-sync-platform']
     );
     const subscriber: SseSubscriber = {
-      id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      id: `${Date.now()}_${secureRandomToken(6)}`,
       deviceId,
       platform,
       res,
