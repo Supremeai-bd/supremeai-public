@@ -3,11 +3,28 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Live Voice (JARVIS) ভিশন মোডের জন্য ক্যামেরা — Issue #1320 -->
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <!-- AndroidTV ও মাইকবিহীন ডিভাইসেও ইনস্টল সচল রাখতে মাইক্রোফোন ঐচ্ছিক -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- ক্যামেরাবিহীন ডিভাইসেও ইনস্টল সচল থাকুক -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
+
+    <!-- বাংলা মন্তব্য: Android 11+ প্যাকেজ-ভিজিবিলিটি রেস্ট্রিকশনের কারণে এই <queries> ছাড়া
+         RecognizerIntent.ACTION_RECOGNIZE_SPEECH resolveActivity()/startActivityForResult()
+         ডিভাইসে আসলে একটি স্পিচ-রিকগনাইজার থাকা সত্ত্বেও ActivityNotFoundException ছুড়তে
+         পারত, ফলে নেটিভ ভয়েস ফলব্যাক নীরবে সবসময় ব্যর্থ হতো (Issue #1320)। -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
 
     <!-- বাংলা মন্তব্য: সরাসরি GitHub Release / ব্রাউজার থেকে সাইডলোড করা APK-তে Google Play Protect
          Enhanced Fraud Protection যেন সংবেদনশীল ফ্রড-পারমিশনের (SMS, Accessibility, NotificationListener)

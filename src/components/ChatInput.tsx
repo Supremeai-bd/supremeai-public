@@ -36,9 +36,6 @@ import {
   type ActiveVoiceCaptureSession,
   buildVoiceMessageAttachment,
   formatVoiceDuration,
-  getAndroidNativeVoiceBridge,
-  resolveSpeechLocaleTag,
-  runAndroidOsVoiceRecognition,
   startCrossPlatformVoiceCapture,
   transcribeVoiceClip,
 } from '../utils/voiceMessageRecorder';
@@ -149,12 +146,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       const stt = await transcribeVoiceClip(clip, lang);
       if (stt.transcript.trim()) {
         resolvedText = stt.transcript.trim();
-      } else if (getAndroidNativeVoiceBridge()?.startOsVoiceRecognition) {
-        const osFallback = await runAndroidOsVoiceRecognition(resolveSpeechLocaleTag(lang));
-        if (osFallback.ok && osFallback.transcript.trim()) {
-          resolvedText = osFallback.transcript.trim();
-        }
       }
+      // বাংলা মন্তব্য: আগে /api/transcribe ব্যর্থ হলে startOsVoiceRecognition() কল হতো, যা
+      // ইতিমধ্যে রেকর্ড করা ক্লিপটি ট্রান্সক্রাইব করে না — বরং ব্যবহারকারীকে আবার নতুন করে কথা
+      // বলার জন্য একটি দ্বিতীয়, অপ্রত্যাশিত নেটিভ ভয়েস ডায়ালগ দেখাত (Issue #1320)। এখন STT
+      // ব্যর্থ হলে নিচের বিদ্যমান attachment-only/error ফলব্যাকে পড়ে, কোনো নতুন ডায়ালগ ছাড়াই।
 
       const voiceAttachment = buildVoiceMessageAttachment(clip, resolvedText);
 
