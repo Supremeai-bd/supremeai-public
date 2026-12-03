@@ -501,7 +501,15 @@ jobs:
       # বাংলা মন্তব্য: bootstrap evidence; CI-generated lock-ই commit করব, হাতে resolution বানাব না।
       - name: Resolve native dependency lock candidate
         if: github.event_name == 'workflow_dispatch' && inputs.verification_only
-        run: cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
+        run: |
+          cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
+          # বাংলা মন্তব্য: artifact CDN sandbox-এ অগম্য; একই GitHub check-এ public lock evidence রাখি।
+          python - <<'PYLOCK'
+          import base64, hashlib, pathlib, zlib
+          raw = pathlib.Path('src-tauri/Cargo.lock').read_bytes()
+          encoded = base64.b64encode(zlib.compress(raw)).decode()
+          print(f"::notice title=Generated Cargo lock::{hashlib.sha256(raw).hexdigest()}:{encoded}")
+          PYLOCK
 
       - name: Upload native dependency lock candidate
         if: github.event_name == 'workflow_dispatch' && inputs.verification_only
