@@ -62,6 +62,9 @@ MCP Tower-এ পূর্ণাঙ্গ GitHub Write/Push টুলস (`githu
 ### 14. Knowledge Teaching Duty (বিভিন্ন বিষয়ে সিস্টেমকে শেখানোর দায়িত্ব)
 supremeai বা supremeai-public-এ প্রতিটি বাস্তব কাজ শেষে দায়িত্বপ্রাপ্ত এজেন্ট শিক্ষকের দায়িত্বে বাধ্য — যাচাইকৃত root-cause শিক্ষা, pitfall/guardrail ও reusable pattern বিভিন্ন বিষয়ে (architecture, security, tooling, data-shape, CI, API) সিস্টেমের জ্ঞানভাণ্ডারে জমাতে হবে; খালি হাতে সেশন শেষ নিষিদ্ধ। পথ দুটি: (১) main repo — Rule-13 `ai-decision-record v1` JSON block (PR/issue comment); (২) supremeai-public — JSON knowledge packet ফাইল `knowledge-share/<slug>.json` (fields: agent_name, domain, topic, insight, pitfalls, reusable_pattern, touched_files, source, confidence), যা `scripts/ci/collect_public_knowledge.py` hygiene-guard চালিয়ে `ai_decision_candidates` [pending_verification]-এ stage করে — কখনো সরাসরি verified/promoted নয়। Packet-এ credentials, private user data বা sensitive vulnerability details নিষিদ্ধ — guard পুরো packet ব্লক করবে। Stage করা packet runtime knowledge নয়: অনুমোদিত reviewer promote না করা পর্যন্ত তা promoted/stored বলা যাবে না, এবং উত্তরে কেবল promoted জ্ঞান (recall provenance #id) উদ্ধৃত করা যাবে। (৩) Virtual/External Web AI relay — যাদের লোকাল `gh` CLI বা git অ্যাক্সেস নেই, তারা Control Plane-এর অথেনটিকেটেড `POST /api/admin/decisions/relay` এন্ডপয়েন্টে (`kind`: `decision_record` বা `knowledge_share`) ভ্যালিডেটেড JSON পাঠিয়ে সরাসরি `ai_decision_candidates` (`pending_verification`)-এ স্টেজ করতে পারবে।
 
+### 15. Right-Sized Issue Scope (সুষম আকারের ইস্যু তৈরির নীতি)
+নতুন ইস্যু তৈরির সময় খেয়াল রাখতে হবে যেন তা খুব ছোট/তুচ্ছ (১-২ লাইনের অপ্রয়োজনীয় মাইক্রো-টাস্ক) না হয়, আবার খুব বড় বা মাল্টি-সেশন EPIC-ও না হয়। প্রতিটি ইস্যু এমন সুষম (right-sized) হতে হবে যেন তা ১টি স্বয়ংসম্পূর্ণ, অর্থবহ PR-এ (৩-স্তর ভেরিফিকেশনসহ) নির্বিঘ্নে সম্পন্ন ও মার্জ করা যায়।
+
 ---
 
 ## Bootstrap Checklist (সেশন শুরু হলে ঠিক এই ক্রমে কাজ করো)
