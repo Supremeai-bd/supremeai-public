@@ -62,7 +62,8 @@ export function writeCargoPackageVersion(cargoRaw, nextVersion) {
 
   const updated = lines.map((line) => {
     const trimmed = line.trim();
-    const headerMatch = !trimmed.startsWith('#') && trimmed.match(/^\[([^\]]+)\]\s*(?:#.*)?$/);
+    const headerMatch =
+      !trimmed.startsWith('#') && trimmed.match(/^\[([^\]]+)\]\s*(?:#.*)?$/);
     if (headerMatch) {
       currentSection = headerMatch[1].trim();
       return line;
@@ -75,35 +76,6 @@ export function writeCargoPackageVersion(cargoRaw, nextVersion) {
   });
 
   return updated.join('\n');
-}
-
-// বাংলা মন্তব্য: কেবল source-বিহীন app entry বদলাব; dependency version/checksum কখনো নয়।
-function cargoLockAppBlocks(raw, packageName) {
-  return String(raw)
-    .split(/(?=^\[\[package\]\]\r?$)/m)
-    .map((block, index) => ({ block, index }))
-    .filter(
-      ({ block }) =>
-        /^\[\[package\]\]/.test(block) &&
-        block.match(/^name = "([^"]+)"/m)?.[1] === packageName &&
-        !/^source = /m.test(block)
-    );
-}
-
-export function readCargoLockPackageVersion(raw, packageName = 'supremeai-desktop') {
-  const entries = cargoLockAppBlocks(raw, packageName);
-  return entries.length === 1
-    ? (entries[0].block.match(/^version = "([^"]+)"/m)?.[1] ?? null)
-    : null;
-}
-
-export function writeCargoLockPackageVersion(raw, version, packageName = 'supremeai-desktop') {
-  const entries = cargoLockAppBlocks(raw, packageName);
-  if (entries.length !== 1 || !readCargoLockPackageVersion(raw, packageName)) {
-    throw new Error('Cargo.lock requires exactly one local app entry; regenerate with cargo');
-  }
-  const { block } = entries[0];
-  return raw.replace(block, block.replace(/^(version = )"[^"]+"/m, `$1"${version}"`));
 }
 
 export function runVersionSyncCli(argv = process.argv) {
@@ -120,9 +92,6 @@ export function runVersionSyncCli(argv = process.argv) {
   const contractFiles = ['models.json', 'roles.json', 'themes.json', 'sync-protocol.json'];
   const tauriConfPath = path.join(root, 'src-tauri', 'tauri.conf.json');
   const cargoPath = path.join(root, 'src-tauri', 'Cargo.toml');
-  const cargoLockPath = path.join(root, 'src-tauri', 'Cargo.lock');
-  const cargoLockRaw = readFileSync(cargoLockPath, 'utf8');
-  const cargoLockUpdated = writeCargoLockPackageVersion(cargoLockRaw, version);
   const vscodePkgPath = path.join(root, 'packages', 'vscode-extension', 'package.json');
   const contractsSrcDir = path.join(root, 'packages', 'contracts');
   const vscodeContractsDir = path.join(root, 'packages', 'vscode-extension', 'src', 'contracts');
@@ -140,17 +109,13 @@ export function runVersionSyncCli(argv = process.argv) {
     if (cargoVersion !== version) {
       drift.push(`src-tauri/Cargo.toml (${cargoVersion || 'missing'} !== ${version})`);
     }
-    if (readCargoLockPackageVersion(cargoLockRaw) !== version)
-      drift.push('src-tauri/Cargo.lock app version mismatch');
     const vscodePkg = JSON.parse(readFileSync(vscodePkgPath, 'utf8'));
     if (vscodePkg.version !== version) {
       drift.push(`packages/vscode-extension/package.json (${vscodePkg.version} !== ${version})`);
     }
     const versionJson = JSON.parse(readFileSync(versionJsonPath, 'utf8'));
     if (versionJson.version !== version || versionJson.releaseTag !== `v${version}`) {
-      drift.push(
-        `version.json (${versionJson.version} / ${versionJson.releaseTag} !== ${version})`
-      );
+      drift.push(`version.json (${versionJson.version} / ${versionJson.releaseTag} !== ${version})`);
     }
     if (!existsSync(publicVersionJsonPath)) {
       drift.push('public/version.json (missing)');
@@ -192,7 +157,6 @@ export function runVersionSyncCli(argv = process.argv) {
   const cargoRaw = readFileSync(cargoPath, 'utf8');
   const cargoUpdated = writeCargoPackageVersion(cargoRaw, version);
   writeFileSync(cargoPath, cargoUpdated);
-  writeFileSync(cargoLockPath, cargoLockUpdated);
 
   // 3. VS Code Extension (VSIX)
   const vscodePkg = JSON.parse(readFileSync(vscodePkgPath, 'utf8'));
@@ -236,7 +200,8 @@ export function runVersionSyncCli(argv = process.argv) {
 }
 
 const isDirectExecution =
-  Boolean(process.argv[1]) && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 
 if (isDirectExecution) {
   runVersionSyncCli(process.argv);

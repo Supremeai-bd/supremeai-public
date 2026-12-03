@@ -76,6 +76,7 @@ function deriveBookmarkLabel(url: string, explicitLabel?: string): string {
 }
 
 export function loadBrowserBookmarks(): BrowserBookmark[] {
+  
   try {
     const raw = safeStorage.getItem(BROWSER_BOOKMARKS_STORAGE_KEY);
     if (!raw) return [];
@@ -100,6 +101,7 @@ export function loadBrowserBookmarks(): BrowserBookmark[] {
 }
 
 export function saveBrowserBookmarks(bookmarks: BrowserBookmark[]): void {
+  
   try {
     safeStorage.setItem(BROWSER_BOOKMARKS_STORAGE_KEY, JSON.stringify(bookmarks));
   } catch {
@@ -209,7 +211,6 @@ export const WorkspaceBrowserTab: React.FC = () => {
   const [vaultStatusMsg, setVaultStatusMsg] = useState<string | null>(null);
   const [savingBrowserMemory, setSavingBrowserMemory] = useState(false);
   const [homeTunnelActive, setHomeTunnelActive] = useState(false);
-  const [homeTunnelReauthRequired, setHomeTunnelReauthRequired] = useState(false);
   const [homeTunnelSupported, setHomeTunnelSupported] = useState(false);
 
   useEffect(() => {
@@ -220,7 +221,6 @@ export const WorkspaceBrowserTab: React.FC = () => {
         if (!cancelled && st?.supported) {
           setHomeTunnelSupported(true);
           setHomeTunnelActive(st.enabled);
-          setHomeTunnelReauthRequired(Boolean(st.reauthRequired));
         }
         return;
       }
@@ -231,11 +231,8 @@ export const WorkspaceBrowserTab: React.FC = () => {
       }
     };
     void syncTunnel();
-    // বাংলা মন্তব্য: tray-তে auth expiry ঘটলে নতুন login প্রয়োজন—UI নিষ্ক্রিয় থাকলেও signal দেখা যাবে।
-    const interval = isDesktopTauri() ? setInterval(() => void syncTunnel(), 5000) : undefined;
     return () => {
       cancelled = true;
-      if (interval) clearInterval(interval);
     };
   }, []);
 
@@ -847,17 +844,11 @@ export const WorkspaceBrowserTab: React.FC = () => {
               onClick={() => void handleToggleHomeTunnel()}
               title={
                 isDesktopTauri()
-                  ? homeTunnelReauthRequired
-                    ? t.signInSignUp
-                    : 'Toggle Windows System Tray Home-IP Tunnel'
+                  ? 'Toggle Windows System Tray Home-IP Tunnel'
                   : 'Route Virtual Browser via your Home PC System Tray EXE'
               }
               className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                (
-                  isDesktopTauri()
-                    ? homeTunnelActive && !homeTunnelReauthRequired
-                    : useHomeTunnel && homeTunnelActive
-                )
+                (isDesktopTauri() ? homeTunnelActive : useHomeTunnel && homeTunnelActive)
                   ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
                   : 'bg-slate-100 dark:bg-slate-800/80 border-slate-300/70 dark:border-slate-700/80 text-slate-600 dark:text-slate-300'
               }`}
@@ -865,11 +856,9 @@ export const WorkspaceBrowserTab: React.FC = () => {
               <Home className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden md:inline">
                 {isDesktopTauri()
-                  ? homeTunnelReauthRequired
-                    ? t.signInSignUp
-                    : homeTunnelActive
-                      ? 'Tray Tunnel'
-                      : 'Tunnel Off'
+                  ? homeTunnelActive
+                    ? 'Tray Tunnel'
+                    : 'Tunnel Off'
                   : useHomeTunnel
                     ? 'Home IP'
                     : 'Edge IP'}
@@ -888,7 +877,9 @@ export const WorkspaceBrowserTab: React.FC = () => {
               className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 bg-violet-500/10 border-violet-500/35 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20"
             >
               <Brain className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline">{savingBrowserMemory ? 'Saving…' : 'Memory'}</span>
+              <span className="hidden md:inline">
+                {savingBrowserMemory ? 'Saving…' : 'Memory'}
+              </span>
             </button>
           )}
 

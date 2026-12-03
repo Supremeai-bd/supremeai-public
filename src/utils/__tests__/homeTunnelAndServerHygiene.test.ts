@@ -27,14 +27,6 @@ describe('EXE System Tray Home-IP Tunnel & Rule 10 Repo Hygiene', () => {
     expect(libRust).toContain('resolve_to_addrs');
     expect(libRust).toContain('get_home_tunnel_status');
     expect(libRust).toContain('set_home_tunnel_enabled');
-    // বাংলা মন্তব্য: native আচরণ Rust suite-এ; এখানে shared fetch-এর cap wiring হারানো ঠেকাই।
-    const browserFetch = libRust
-      .split('pub(crate) async fn execute_local_browser_fetch(')[1]
-      .split('async fn local_browser_fetch(')[0];
-    expect(browserFetch).toContain('bounded_response::read_capped_stream(');
-    expect(browserFetch).toContain('response.bytes_stream()');
-    expect(browserFetch).toContain('bounded_response::MAX_BROWSER_RESPONSE_BYTES');
-    expect(browserFetch).not.toMatch(/\.bytes\s*\(/);
 
     const trayTunnelRust = readFileSync(resolve(REPO_ROOT, 'src-tauri/src/tray_tunnel.rs'), 'utf8');
     expect(trayTunnelRust).toContain('enabled: AtomicBool::new(false)');
@@ -121,9 +113,7 @@ describe('EXE System Tray Home-IP Tunnel & Rule 10 Repo Hygiene', () => {
 
   it('relays /api/workspace/home-relay via supremeai-core-edge when SUPREMEAI_EDGE_GATEWAY_URL is set', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      expect(String(input)).toBe(
-        'https://edge.supremeai.test/api/workspace/home-relay?action=status'
-      );
+      expect(String(input)).toBe('https://edge.supremeai.test/api/workspace/home-relay?action=status');
       return Response.json({
         online: true,
         nodes: [{ nodeId: 'exe-home01', deviceName: 'SupremeAI Desktop EXE', os: 'windows' }],

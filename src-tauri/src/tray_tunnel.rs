@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
-use crate::auth::{active_bearer_token, refresh_native_session, RefreshOutcome, UserSessionState};
+use crate::auth::{active_bearer_token, UserSessionState};
 use crate::secure_vault::{read_encrypted_json_or_migrate, write_encrypted_json};
 
 const TUNNEL_CONFIG_FILE: &str = "home_tunnel_config.json";
@@ -23,7 +23,6 @@ pub struct HomeTunnelStatus {
     pub supported: bool,
     pub enabled: bool,
     pub connected: bool,
-    pub reauth_required: bool,
     pub relayed_requests: u64,
     pub node_id: String,
 }
@@ -31,7 +30,6 @@ pub struct HomeTunnelStatus {
 pub struct HomeTunnelState {
     pub enabled: AtomicBool,
     pub connected: AtomicBool,
-    pub reauth_required: AtomicBool,
     pub quitting: AtomicBool,
     pub relayed_requests: AtomicU64,
     pub node_id: std::sync::Mutex<String>,
@@ -43,7 +41,6 @@ impl Default for HomeTunnelState {
             // বাংলা মন্তব্য: ইউজারের স্পষ্ট অনুমতি (opt-in) ছাড়া ব্যাকগ্রাউন্ডে Home-IP Tunnel চালু হবে না (#377)
             enabled: AtomicBool::new(false),
             connected: AtomicBool::new(false),
-            reauth_required: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
             relayed_requests: AtomicU64::new(0),
             node_id: std::sync::Mutex::new(String::new()),
@@ -101,7 +98,6 @@ pub fn get_home_tunnel_status(state: State<'_, HomeTunnelState>) -> HomeTunnelSt
         supported,
         enabled: supported && state.enabled.load(Ordering::Relaxed),
         connected: supported && state.connected.load(Ordering::Relaxed),
-        reauth_required: supported && state.reauth_required.load(Ordering::Relaxed),
         relayed_requests: state.relayed_requests.load(Ordering::Relaxed),
         node_id,
     }
@@ -271,7 +267,6 @@ fn spawn_home_relay_worker(app: AppHandle) {
         // বাংলা মন্তব্য (Issue #1323): ধারাবাহিক idle/ব্যর্থ পোলের সংখ্যা — exponential
         // ব্যাক-অফের ভিত্তি। কাজ পাওয়া গেলেই ০-তে রিসেট হয় (দ্রুত বার্স্ট-ড্রেন বজায় থাকে)।
         let mut consecutive_idle: u32 = 0;
-        let mut blocked_token: Option<String> = None;
 
         loop {
             let tunnel_state = app.state::<HomeTunnelState>();
@@ -280,8 +275,6 @@ fn spawn_home_relay_worker(app: AppHandle) {
             }
             if !tunnel_state.enabled.load(Ordering::Relaxed) {
                 tunnel_state.connected.store(false, Ordering::Relaxed);
-                tunnel_state.reauth_required.store(false, Ordering::Relaxed);
-                blocked_token = None;
                 consecutive_idle = 0;
                 std::thread::sleep(Duration::from_millis(2500));
                 continue;
@@ -290,19 +283,10 @@ fn spawn_home_relay_worker(app: AppHandle) {
             let user_state = app.state::<UserSessionState>();
             let Some(token) = active_bearer_token(&app, &user_state) else {
                 tunnel_state.connected.store(false, Ordering::Relaxed);
-                tunnel_state.reauth_required.store(true, Ordering::Relaxed);
                 consecutive_idle = 0;
                 std::thread::sleep(Duration::from_millis(3000));
                 continue;
             };
-
-            // বাংলা মন্তব্য: terminal refresh rejection-এর পরে একই token দিয়ে poll/refresh spam নয়।
-            if blocked_token.as_deref() == Some(token.as_str()) {
-                std::thread::sleep(Duration::from_secs(30));
-                continue;
-            }
-            blocked_token = None;
-            tunnel_state.reauth_required.store(false, Ordering::Relaxed);
 
             let node_id = tunnel_state
                 .node_id
@@ -310,24 +294,13 @@ fn spawn_home_relay_worker(app: AppHandle) {
                 .map(|g| g.clone())
                 .unwrap_or_else(|_| "exe-default".to_string());
 
-            let mut outcome = tauri::async_runtime::block_on(poll_and_execute_once(
+            let outcome = tauri::async_runtime::block_on(poll_and_execute_once(
                 &http_client,
                 &endpoint,
                 &token,
                 &node_id,
                 &tunnel_state,
             ));
-
-            if matches!(outcome, PollOutcome::AuthFailed) {
-                match tauri::async_runtime::block_on(refresh_native_session(&app, &user_state, &token)) {
-                    RefreshOutcome::Recovered => { outcome = PollOutcome::DidWork; }
-                    RefreshOutcome::ReauthRequired => {
-                        blocked_token = Some(token);
-                        tunnel_state.reauth_required.store(true, Ordering::Relaxed);
-                    }
-                    RefreshOutcome::RetryLater => {}
-                }
-            }
 
             let delay_ms = next_poll_delay_ms(outcome, &mut consecutive_idle);
             std::thread::sleep(Duration::from_millis(delay_ms));

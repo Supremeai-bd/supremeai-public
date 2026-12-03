@@ -114,7 +114,6 @@ export interface LocalBrowserFetchOptions {
 }
 
 export interface HomeTunnelStatus {
-  reauthRequired?: boolean;
   supported: boolean;
   enabled: boolean;
   connected: boolean;

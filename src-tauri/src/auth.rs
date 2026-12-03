@@ -20,19 +20,11 @@ struct UserSession {
     access_token: String,
     refresh_token: String,
     email: String,
-    #[serde(default)]
-    refresh_via_supabase: bool,
-    #[serde(default)]
-    previous_refresh_token: String,
-    #[serde(default)]
-    refresh_origin: String,
 }
 
 #[derive(Default)]
 pub struct UserSessionState {
     session: Mutex<Option<UserSession>>,
-    refreshing: std::sync::atomic::AtomicBool,
-    refresh_reauth_required: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Serialize)]
@@ -181,7 +173,6 @@ fn sync_native_session_from_auth_response(
     app: &AppHandle,
     state: &UserSessionState,
     path: &str,
-    origin: &str,
     status: u16,
     body: &str,
 ) {
@@ -212,7 +203,7 @@ fn sync_native_session_from_auth_response(
     let Ok(data) = serde_json::from_str::<Value>(body) else {
         return;
     };
-    let _ = complete_login_from_payload(app, state, &data, "", false, origin);
+    let _ = complete_login_from_payload(app, state, &data, "");
 }
 
 #[tauri::command]
@@ -223,33 +214,6 @@ pub async fn proxy_api_request(
 ) -> Result<ProxyApiResponse, String> {
     let method = parse_http_method(request.method.as_deref().unwrap_or("GET"))?;
     let (path_and_query, origins) = resolve_proxy_targets(&request.endpoint)?;
-    // বাংলা মন্তব্য: WebView ও tray একই rotating session ব্যবহার করবে; পুরোনো refresh replay করে family revoke নয়।
-    let clean_path = path_and_query.split('?').next().unwrap_or("").trim_end_matches('/');
-    if method == reqwest::Method::POST && matches!(clean_path, "/api/v1/auth/refresh" | "/api/auth/refresh") {
-        let snapshot = state.session.lock().ok().and_then(|session| session.clone());
-        if let Some(snapshot) = snapshot {
-            let proof = request.body.as_ref().and_then(|body| serde_json::from_str::<Value>(body).ok())
-                .and_then(|data| data.get("refresh_token").and_then(Value::as_str).map(str::to_string)).unwrap_or_default();
-            if proof == snapshot.refresh_token && !proof.is_empty() {
-                if let Ok(mut current) = state.session.lock() {
-                    if let Some(session) = current.as_mut().filter(|s| s.access_token == snapshot.access_token && s.refresh_token == proof) {
-                        session.previous_refresh_token.clear();
-                        persist_user_session(&app, session);
-                    }
-                }
-            }
-            let outcome = if refresh_proof_matches(&snapshot, &proof) { refresh_native_session(&app, &state, &snapshot.access_token).await }
-                else { RefreshOutcome::ReauthRequired };
-            let payload = if outcome == RefreshOutcome::Recovered {
-                state.session.lock().ok().and_then(|session| session.as_ref().filter(|s| refresh_proof_matches(s, &proof))
-                    .map(|s| json!({"access_token": s.access_token, "refresh_token": s.refresh_token})))
-            } else { None };
-            let status = if payload.is_some() { 200 } else if outcome == RefreshOutcome::RetryLater { 503 } else { 401 };
-            return Ok(ProxyApiResponse { status, status_text: if status == 200 { "OK" } else { "Session refresh unavailable" }.into(),
-                headers: HashMap::from([("content-type".into(), "application/json".into())]),
-                body: payload.unwrap_or_else(|| json!({"error":"Session refresh unavailable"})).to_string() });
-        }
-    }
     let is_auth_route =
         path_and_query.starts_with("/api/v1/auth/") || path_and_query.starts_with("/api/auth/");
     let default_timeout = if is_auth_route { 45_000 } else { 25_000 };
@@ -326,7 +290,6 @@ pub async fn proxy_api_request(
                     &app,
                     &state,
                     &path_and_query,
-                    origin,
                     candidate_resp.status,
                     &candidate_resp.body,
                 );
@@ -405,7 +368,6 @@ fn persist_user_session(app: &AppHandle, session: &UserSession) {
 fn seed_user_session(state: &UserSessionState, session: UserSession) {
     if let Ok(mut current) = state.session.lock() {
         *current = Some(session);
-        state.refresh_reauth_required.store(false, std::sync::atomic::Ordering::Release);
     }
 }
 
@@ -432,8 +394,6 @@ fn complete_login_from_payload(
     state: &UserSessionState,
     data: &Value,
     fallback_email: &str,
-    refresh_via_supabase: bool,
-    refresh_origin: &str,
 ) -> Option<UserLoginResult> {
     let access_token = data
         .get("access_token")
@@ -457,9 +417,6 @@ fn complete_login_from_payload(
         access_token: access_token.to_string(),
         refresh_token,
         email: session_email.clone(),
-        refresh_via_supabase,
-        previous_refresh_token: String::new(),
-        refresh_origin: refresh_origin.to_string(),
     };
     seed_user_session(state, session.clone());
     persist_user_session(app, &session);
@@ -507,7 +464,7 @@ pub async fn user_login(
                 if let Ok(bytes) = resp.bytes().await {
                     if let Ok(data) = serde_json::from_slice::<Value>(&bytes) {
                         if let Some(done) =
-                            complete_login_from_payload(&app, &state, &data, &email, false, &origin)
+                            complete_login_from_payload(&app, &state, &data, &email)
                         {
                             return Ok(done);
                         }
@@ -544,7 +501,7 @@ pub async fn user_login(
     }
     let data: Value = serde_json::from_slice(&bytes)
         .map_err(|_| "The authentication service returned an unreadable response.".to_string())?;
-    complete_login_from_payload(&app, &state, &data, &email, true, "")
+    complete_login_from_payload(&app, &state, &data, &email)
         .ok_or_else(|| "The authentication service returned an invalid session.".to_string())
 }
 
@@ -626,169 +583,4 @@ pub fn secure_remove(app: AppHandle, key: String) -> Result<(), String> {
     let mut store = read_keystore(&app);
     store.remove(&key);
     write_keystore(&app, store)
-}
-
-#[derive(Debug, PartialEq)]
-pub(crate) enum RefreshOutcome { Recovered, ReauthRequired, RetryLater }
-
-struct RefreshGuard<'a>(&'a std::sync::atomic::AtomicBool);
-impl Drop for RefreshGuard<'_> {
-    fn drop(&mut self) { self.0.store(false, std::sync::atomic::Ordering::Release); }
-}
-
-fn refresh_proof_matches(session: &UserSession, proof: &str) -> bool {
-    !proof.is_empty() && (proof == session.refresh_token || proof == session.previous_refresh_token)
-}
-
-fn refreshed_session(data: &Value, previous: &UserSession) -> Option<UserSession> {
-    let access = data.get("access_token").or_else(|| data.get("token"))?.as_str()?.trim();
-    if access.is_empty() || access == previous.access_token || access.starts_with("tok_guest_") { return None; }
-    Some(UserSession {
-        access_token: access.to_string(),
-        refresh_token: data.get("refresh_token").or_else(|| data.get("refreshToken"))
-            .and_then(Value::as_str).filter(|s| !s.trim().is_empty())
-            .unwrap_or(&previous.refresh_token).to_string(),
-        email: previous.email.clone(),
-        refresh_via_supabase: previous.refresh_via_supabase,
-        refresh_origin: previous.refresh_origin.clone(),
-        // বাংলা মন্তব্য: UI বন্ধ থাকলে একাধিক rotation-এ তার শেষ জানা proof হারাব না; নতুন proof দেখালে anchor সরবে।
-        previous_refresh_token: if previous.previous_refresh_token.is_empty() { previous.refresh_token.clone() } else { previous.previous_refresh_token.clone() },
-    })
-}
-
-fn replace_if_current(current: &mut Option<UserSession>, previous: &UserSession, replacement: UserSession) -> bool {
-    // বাংলা মন্তব্য: logout/new login/frontend rotation-এর পরে পুরোনো refresh response session ফেরাতে পারবে না।
-    if current.as_ref().is_some_and(|session| session.access_token == previous.access_token
-        && session.refresh_token == previous.refresh_token) {
-        *current = Some(replacement);
-        true
-    } else { false }
-}
-
-fn require_reauth_for_current(state: &UserSessionState, previous: &UserSession) -> RefreshOutcome {
-    // বাংলা মন্তব্য: ambiguous rotation replay নয়; stale response নতুন login-কে block করবে না।
-    if let Ok(current) = state.session.lock() {
-        if current.as_ref().is_some_and(|s| s.access_token == previous.access_token && s.refresh_token == previous.refresh_token) {
-            state.refresh_reauth_required.store(true, std::sync::atomic::Ordering::Release);
-            return RefreshOutcome::ReauthRequired;
-        }
-        return RefreshOutcome::Recovered;
-    }
-    RefreshOutcome::RetryLater
-}
-
-pub(crate) async fn refresh_native_session(app: &AppHandle, state: &UserSessionState, failed_token: &str) -> RefreshOutcome {
-    use std::sync::atomic::Ordering;
-    if state.refresh_reauth_required.load(Ordering::Acquire) { return RefreshOutcome::ReauthRequired; }
-    if state.refreshing.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
-        return RefreshOutcome::RetryLater;
-    }
-    let _guard = RefreshGuard(&state.refreshing);
-    let previous = match state.session.lock().ok().and_then(|session| session.clone()) {
-        Some(session) if session.access_token != failed_token => return RefreshOutcome::Recovered,
-        Some(session) if !session.refresh_token.is_empty() => session,
-        _ => return RefreshOutcome::ReauthRequired,
-    };
-    let reauth = || require_reauth_for_current(state, &previous);
-    let Ok(client) = reqwest::Client::builder().https_only(true)
-        .redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(10)).build() else {
-        return RefreshOutcome::RetryLater;
-    };
-    let targets = if previous.refresh_via_supabase {
-        let (Ok(url), Ok(key)) = (supabase_auth_url(), supabase_anon_key()) else { return reauth() };
-        vec![(format!("{url}/token?grant_type=refresh_token"), Some(key))]
-    } else {
-        let origins = allowed_api_origins();
-        let origin = if previous.refresh_origin.is_empty() { origins.first().cloned() }
-            else { origins.into_iter().find(|origin| origin == &previous.refresh_origin) };
-        let Some(origin) = origin else { return reauth() };
-        vec![(format!("{origin}/api/v1/auth/refresh"), None)]
-    };
-    for (url, key) in targets {
-        let mut request = client.post(&url).json(&json!({"refresh_token": previous.refresh_token}));
-        if let Some(key) = key { request = request.header("apikey", key); }
-        if url.starts_with(DEFAULT_PAGES_PROXY_ORIGIN) { request = request.header("Origin", "http://tauri.localhost"); }
-        // বাংলা মন্তব্য: rotating refresh POST ambiguous হলে অন্য origin-এ replay নয়—token family revoke হতে পারে।
-        let response = match request.send().await {
-            Ok(response) => response,
-            Err(error) if error.is_connect() => return RefreshOutcome::RetryLater,
-            Err(_) => return reauth(),
-        };
-        if response.status().as_u16() == 429 { return RefreshOutcome::RetryLater; }
-        if matches!(response.status().as_u16(), 400 | 401 | 403) { return reauth(); }
-        if !response.status().is_success() { return reauth(); }
-        let Ok(bytes) = crate::bounded_response::read_capped_stream(response.bytes_stream(), 65_536).await else { return reauth() };
-        let Ok(data) = serde_json::from_slice::<Value>(&bytes) else { return reauth() };
-        let Some(next) = refreshed_session(&data, &previous) else { return reauth() };
-        if let Ok(mut current) = state.session.lock() {
-            if replace_if_current(&mut current, &previous, next.clone()) {
-                // বাংলা মন্তব্য: session lock-এর ভেতরে persist; পরের logout disk state-ও সরাবে।
-                persist_user_session(app, &next);
-            }
-        }
-        return RefreshOutcome::Recovered;
-    }
-    RefreshOutcome::RetryLater
-}
-
-#[cfg(test)]
-mod auth_recovery_tests {
-    use super::*;
-    fn session(access: &str) -> UserSession {
-        UserSession { access_token: access.into(), refresh_token: "refresh-fixture".into(), email: "fixture@example.invalid".into(), refresh_via_supabase: true, previous_refresh_token: String::new(), refresh_origin: String::new() }
-    }
-    #[test]
-    fn rotates_tokens_but_preserves_omitted_refresh_identity_and_provider() {
-        let old = session("old");
-        let next = refreshed_session(&json!({"access_token":"new"}), &old).unwrap();
-        assert_eq!(next.refresh_token, old.refresh_token);
-        assert_eq!(next.email, old.email);
-        assert!(next.refresh_via_supabase);
-        assert_eq!(refreshed_session(&json!({"access_token":"new", "refresh_token":"rotated"}), &old).unwrap().refresh_token, "rotated");
-        assert!(refreshed_session(&json!({"access_token":""}), &old).is_none());
-        assert!(refreshed_session(&json!({"access_token":"old"}), &old).is_none());
-        assert!(refreshed_session(&json!({"access_token":"tok_guest_fixture"}), &old).is_none());
-    }
-    #[test]
-    fn stale_refresh_never_resurrects_logout_or_overwrites_new_login() {
-        let old = session("old");
-        let mut logged_out = None;
-        assert!(!replace_if_current(&mut logged_out, &old, session("refresh-result")));
-        let mut signed_in = Some(session("new-login"));
-        assert!(!replace_if_current(&mut signed_in, &old, session("refresh-result")));
-        assert_eq!(signed_in.unwrap().access_token, "new-login");
-        let mut same = Some(old.clone());
-        assert!(replace_if_current(&mut same, &old, session("refresh-result")));
-    }
-    #[test]
-    fn idle_webview_refresh_proof_survives_background_rotations_without_server_replay() {
-        let old = session("old");
-        let next = refreshed_session(&json!({"access_token":"new", "refresh_token":"rotated"}), &old).unwrap();
-        assert!(refresh_proof_matches(&next, "refresh-fixture"));
-        assert!(refresh_proof_matches(&next, "rotated"));
-        assert!(!refresh_proof_matches(&next, ""));
-        assert!(!refresh_proof_matches(&next, "different-account"));
-        let second = refreshed_session(&json!({"access_token":"newer", "refresh_token":"rotated-again"}), &next).unwrap();
-        assert!(refresh_proof_matches(&second, "refresh-fixture"));
-        assert!(!refresh_proof_matches(&second, "rotated"));
-        assert!(refresh_proof_matches(&second, "rotated-again"));
-    }
-    #[test]
-    fn terminal_refresh_blocks_replay_but_never_blocks_a_new_login() {
-        let state = UserSessionState::default();
-        let old = session("old");
-        seed_user_session(&state, old.clone());
-        assert_eq!(require_reauth_for_current(&state, &old), RefreshOutcome::ReauthRequired);
-        assert!(state.refresh_reauth_required.load(std::sync::atomic::Ordering::Acquire));
-        seed_user_session(&state, session("new-login"));
-        assert!(!state.refresh_reauth_required.load(std::sync::atomic::Ordering::Acquire));
-        assert_eq!(require_reauth_for_current(&state, &old), RefreshOutcome::Recovered);
-        assert!(!state.refresh_reauth_required.load(std::sync::atomic::Ordering::Acquire));
-    }
-    #[test]
-    fn refresh_guard_releases_single_flight_lock() {
-        let active = std::sync::atomic::AtomicBool::new(true);
-        { let _guard = RefreshGuard(&active); }
-        assert!(!active.load(std::sync::atomic::Ordering::Acquire));
-    }
 }
