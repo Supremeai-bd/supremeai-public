@@ -72,13 +72,37 @@ export const safeFetchWithRedirectCheck = async (
   throw new Error('Redirect limit exceeded.');
 };
 
+// বাংলা মন্তব্য: trust-proxy হপ-সংখ্যার একক সোর্স (P0 #587 ফাইন্ডিং #4)।
+// Edge (Render/Cloudflare) মোট কতটা ingress proxy যোগ করে, ঠিক সেই সংখ্যা TRUST_PROXY_HOPS env-এ
+// দিতে হয়। Express হপ-কাউন্ট সকেট-পাশ (ডানদিক) থেকে গোনে, তাই সীমার ভেতরে থাকলে
+// attacker-সন্নিবেশিত বাম-পাশের XFF এন্ট্রি কখনো req.ip হতে পারে না (spoof-প্রতিরোধ)।
+// অবৈধ/অনুপস্থিত মানে নিরাপদ ডিফল্ট 1; সীমা 0–5 পূর্ণসংখ্যা — অতিরিক্ত বড় হপ মানেই spoof জানালা।
+export const resolveTrustProxyHops = (raw: string | undefined): number => {
+  const text = (raw ?? '').trim() || '1';
+  const parsed = Number(text);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 5 || Math.floor(parsed) !== parsed) {
+    return 1;
+  }
+  return parsed;
+};
+
+// বাংলা মন্তব্য: ক্লায়েন্ট-আইপি normalize-এর একক সোর্স — IPv6-mapped '::ffff:' প্রিফিক্স ছাঁটা
+// হয় যাতে rate-limit বাকেট, WAF ban-match ও federation proxy-র XFF সব জায়গায় একই রূপে
+// তুলনা হয় (P0 #587 ফাইন্ডিং #4)।
+export const normalizeClientIp = (raw: string | undefined): string => {
+  const ip = String(raw || '').trim();
+  return ip.startsWith('::ffff:') ? ip.slice(7) : ip;
+};
+
 // Zero-dependency in-memory sliding-window rate limiter (per client IP).
 // Each call owns its own bucket map, exactly like the inline version did.
 export function createRateLimiter() {
   const rateBuckets = new Map<string, number[]>();
   const makeRateLimit = (windowMs: number, max: number) => {
     return (req: Request, res: Response, next: NextFunction) => {
-      const ip = String(req.ip || req.socket?.remoteAddress || 'unknown').trim();
+      // বাংলা মন্তব্য: req.ip এখন trust-proxy-যাচাইকৃত; normalizeClientIp দিয়ে IPv6-mapped
+      // প্রিফিক্স ছাঁটা হয় যাতে ::ffff:1.2.3.4 ও 1.2.3.4 একই বাকেটে পড়ে।
+      const ip = normalizeClientIp(req.ip || req.socket?.remoteAddress || 'unknown');
       const bucketKey = `${req.baseUrl || req.path}:${ip}`;
       const now = Date.now();
       const hits = (rateBuckets.get(bucketKey) || []).filter((t) => now - t < windowMs);
