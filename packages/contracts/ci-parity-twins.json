@@ -11,8 +11,8 @@
         "def create_source_cleanup_pr",
         "def sync_branch_name"
       ],
-      "sha256": "7336795433df98ac1e374af4348a843b94c0cea46afc1b369b04c62dc70de852",
-      "normalized_lf_sha256": "7336795433df98ac1e374af4348a843b94c0cea46afc1b369b04c62dc70de852"
+      "sha256": "521bd49258ee0cbc5e9ba3a3b4932758504732d55f19aa1d1a499372a99e54df",
+      "normalized_lf_sha256": "521bd49258ee0cbc5e9ba3a3b4932758504732d55f19aa1d1a499372a99e54df"
     },
     {
       "path": "scripts/ci/create_cross_repo_patch.py",
@@ -41,8 +41,8 @@
       "required_symbols": [
         "unittest"
       ],
-      "sha256": "db673008c178223094a2571daf8a5301198833ced6cb3ab26a95f7ad1d872f90",
-      "normalized_lf_sha256": "db673008c178223094a2571daf8a5301198833ced6cb3ab26a95f7ad1d872f90"
+      "sha256": "a73022c087c3c009fd7fc2cce60494e8da1655057a32a08da2464ebe507bc607",
+      "normalized_lf_sha256": "a73022c087c3c009fd7fc2cce60494e8da1655057a32a08da2464ebe507bc607"
     },
     {
       "path": "scripts/ci/workflow_annotation_summary.py",
