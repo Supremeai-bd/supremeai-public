@@ -560,7 +560,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
     const mailto = `mailto:${encodeURIComponent(toAddr)}?subject=${encodeURIComponent(
       subject
     )}&body=${encodeURIComponent(replyDraft)}`;
-    window.open(mailto, '_blank', 'noopener,noreferrer');
+    window.location.href = mailto; // Issue #1324: window.open() is blocked in the Tauri/APK WebView; mailto: should be a direct navigation anyway, not a popup.
   };
 
   const handleSendBridgeReply = async () => {
