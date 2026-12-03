@@ -6,7 +6,8 @@
   "pitfalls": [
     "Search all production call sites, not only the issue's file list; avatar, intent and both schedule routes also referenced the invalid model.",
     "API keys belong in x-goog-api-key headers, not request URLs that may be logged.",
-    "Idle polling and authentication failures need separate outcomes; bound exponential growth and reset only on useful work or an explicit worker restart."
+    "Idle polling and authentication failures need separate outcomes; bound exponential growth and reset only on useful work or an explicit worker restart.",
+    "Manual native build dispatch previously also allowed Cloudflare deployment; use verification_only to block web/admin deployment and release publication, even if publish_release remains true."
   ],
   "reusable_pattern": "Reconcile incoming patches with merged fixes, mock outbound provider requests to assert URL/header/body contracts, and isolate polling cadence as a deterministic function with saturation tests.",
   "source": "Public work order #445 and PR #446; private peer issue #1323",
@@ -28,6 +29,8 @@
     "src/shared/visionRouting.test.ts",
     "src/shared/visionRouting.ts",
     "functions/api/geminiModelDefaults.test.ts",
-    "src/shared/audioTranscription.test.ts"
+    "src/shared/audioTranscription.test.ts",
+    ".github/workflows/unified-pipeline.yml",
+    "src/shared/nativeVerificationWorkflow.test.ts"
   ]
 }
