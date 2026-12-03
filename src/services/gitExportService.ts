@@ -1,3 +1,4 @@
+import { detectPlatform, nativeOrBrowserFetch, openExternalDownloadUrl } from '../bridge/platform';
 import { resolveApiUrl } from '../config/env';
 import { safeStorage } from '../utils/safeStorage';
 
@@ -183,7 +184,7 @@ export async function connectGitOAuthPopup(
     provider === 'gitlab' && gitlabHost?.trim()
       ? `?host=${encodeURIComponent(gitlabHost.trim().replace(/\/+$/, ''))}`
       : '';
-  const res = await fetch(resolveApiUrl(`/api/git/oauth/${provider}/url${query}`));
+  const res = await nativeOrBrowserFetch(resolveApiUrl(`/api/git/oauth/${provider}/url${query}`));
   const data = (await res.json().catch(() => ({}))) as {
     configured?: boolean;
     url?: string;
@@ -199,7 +200,11 @@ export async function connectGitOAuthPopup(
 
   const popup = window.open(data.url, `supremeai_${provider}_oauth`, 'width=600,height=700');
   if (!popup) {
-    throw new Error('Please allow popups for this site to connect your account.');
+    if (detectPlatform() === 'tauri') {
+      openExternalDownloadUrl(data.url);
+    } else {
+      throw new Error('Please allow popups for this site to connect your account.');
+    }
   }
 
   return await new Promise<{ provider: GitProvider; token: string; host?: string }>(
