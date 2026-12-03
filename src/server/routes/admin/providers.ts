@@ -277,7 +277,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
           httpOptions: { apiVersion: 'v1beta', headers: { 'User-Agent': 'aistudio-build' } },
         });
         await clientAi.models.generateContent({
-          model: 'gemini-4-hydrogen',
+          model: 'gemini-2.5-pro',
           contents: 'OK',
           config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
         });
@@ -343,7 +343,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
             httpOptions: { apiVersion: 'v1beta', headers: { 'User-Agent': 'aistudio-build' } },
           });
           await clientAi.models.generateContent({
-            model: 'gemini-4-hydrogen',
+            model: 'gemini-2.5-pro',
             contents: 'OK',
             config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
           });
