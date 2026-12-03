@@ -14,6 +14,23 @@ import export_duplication_inventory as inv
 
 
 class ExportDuplicationInventoryTests(unittest.TestCase):
+    def test_dot_directory_paths_are_not_relabelled_as_ordinary_paths(self) -> None:
+        # বাংলা মন্তব্য (#1495): ./ prefix বাদ যাবে, .github পরিচয় নয়।
+        root = Path("/repo")
+        report = {"duplicates": [{
+            "lines": 12, "tokens": 80,
+            "firstFile": {"name": "./.github/scripts/a.py"},
+            "secondFile": {"name": ".github/scripts/b.py"},
+        }]}
+        parsed = inv.parse_jscpd_report(report, root)
+        self.assertEqual(parsed[0]["file_a"], ".github/scripts/a.py")
+        self.assertEqual(parsed[0]["file_b"], ".github/scripts/b.py")
+
+    def test_hidden_git_directory_remains_excluded(self) -> None:
+        # বাংলা মন্তব্য: dot মুছে .git/ হঠাৎ eligible git/ হয়ে যাওয়া চলবে না।
+        self.assertFalse(inv.is_eligible_repo_file("./.git/config"))
+        self.assertFalse(inv.is_eligible_repo_file(".git/config"))
+
     def test_produces_exact_file_and_python_function_groups_matching_planner_schema(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
