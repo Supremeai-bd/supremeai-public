@@ -501,5 +501,88 @@ class FullMirrorSyncTests(unittest.TestCase):
         self.assertEqual(orphan_res[0]["action"], "skipped_unresolvable_mirror_origin")
 
 
+class ExclusiveStatusLabelTests(unittest.TestCase):
+    """বাংলা (#1383): active claim বাঁচিয়ে বিপরীত inactive label সরানো; delta-তে release বৈধ।"""
+
+    def test_full_union_cannot_resurrect_unclaimed_or_no_pr(self):
+        for active in ("status:claimed", "status:in-progress"):
+            for source, target in (([active, "has-pr"], ["status:unclaimed", "no-pr"]),
+                                   (["status:unclaimed", "no-pr"], [active, "has-pr"])):
+                with self.subTest(active=active, source=source):
+                    labels = sync_mod.compute_desired_labels(source, target + ["area:ci", "queue:rank-1"])
+                    self.assertIn(active, labels)
+                    self.assertIn("has-pr", labels)
+                    self.assertNotIn("status:unclaimed", labels)
+                    self.assertNotIn("no-pr", labels)
+                    self.assertIn("area:ci", labels)
+                    self.assertIn("queue:rank-1", labels)
+
+    def test_explicit_label_transition_and_repeat_are_idempotent(self):
+        cases = [("status:claimed", ["status:unclaimed"]),
+                 ("status:in-progress", ["status:unclaimed"]),
+                 ("status:unclaimed", ["status:claimed", "status:in-progress"]),
+                 ("has-pr", ["no-pr"]), ("no-pr", ["has-pr"])]
+        for label, opposites in cases:
+            with self.subTest(label=label):
+                delta = ("add", label)
+                labels = sync_mod.compute_desired_labels([label], opposites + ["bug"], label_delta=delta)
+                self.assertIn(label, labels)
+                self.assertIn("bug", labels)
+                self.assertFalse(set(opposites) & set(labels))
+                self.assertEqual(labels, sync_mod.compute_desired_labels([label], labels, label_delta=delta))
+
+    def test_ordinary_delta_heals_old_contradictions_without_dropping_active_labels(self):
+        labels = sync_mod.compute_desired_labels([], ["status:claimed", "status:in-progress", "status:unclaimed",
+                                                      "has-pr", "no-pr"], label_delta=("add", "bug"))
+        self.assertEqual(set(labels), {"status:claimed", "status:in-progress", "has-pr", "bug", "cross-repo-mirror"})
+
+    def test_remove_delta_does_not_invent_claim_or_pr_state(self):
+        for label in ("status:claimed", "status:unclaimed", "has-pr", "no-pr"):
+            with self.subTest(label=label):
+                self.assertEqual(sync_mod.compute_desired_labels([], [label], label_delta=("remove", label)),
+                                 ["cross-repo-mirror"])
+
+    def test_claim_then_release_round_trip_has_no_label_echo(self):
+        api = InMemoryGitHubApi()
+        api.add_issue(sync_mod.SSOT_REPO, 7, "Status transition", labels=["status:unclaimed", "area:ci"])
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 7, api_fn=api)
+        for label in ("status:claimed", "status:unclaimed"):
+            local = api.issues[sync_mod.SSOT_REPO][7]
+            local["labels"] = [{"name": name} for name in (label, "area:ci", "cross-repo-mirror")]
+            sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 7, api_fn=api, label_delta=("add", label))
+            peer = {row["name"] for row in api.issues[sync_mod.PUBLIC_REPO][1]["labels"]}
+            self.assertEqual(peer, {label, "area:ci", "cross-repo-mirror"})
+            before = api.patch_calls
+            result = sync_mod.sync_single_issue(sync_mod.PUBLIC_REPO, 1, api_fn=api, label_delta=("add", label))
+            self.assertEqual(result["action"], "noop")
+            self.assertEqual(api.patch_calls, before)
+
+    def test_stale_operational_events_cannot_reverse_live_label_state(self):
+        cases = [("status:unclaimed", "status:claimed"), ("status:claimed", "status:unclaimed"),
+                 ("has-pr", "no-pr"), ("no-pr", "has-pr")]
+        for current, stale in cases:
+            with self.subTest(current=current):
+                labels = sync_mod.compute_desired_labels([current], [current], label_delta=("add", stale))
+                self.assertIn(current, labels)
+                self.assertNotIn(stale, labels)
+                self.assertIn(current, sync_mod.compute_desired_labels([current], [current],
+                              label_delta=("remove", current)))
+        self.assertEqual(sync_mod.compute_desired_labels([], [], label_delta=("add", "status:claimed")),
+                         ["cross-repo-mirror"])
+
+    def test_reconcile_repairs_contradictions_on_both_sides(self):
+        api = InMemoryGitHubApi()
+        api.add_issue(sync_mod.SSOT_REPO, 7, "Old contradictory labels",
+                      labels=["status:claimed", "status:unclaimed", "has-pr", "no-pr"])
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 7, api_fn=api)
+        sync_mod.reconcile_repos(api_fn=api)
+        for repo, number in ((sync_mod.SSOT_REPO, 7), (sync_mod.PUBLIC_REPO, 1)):
+            labels = {row["name"] for row in api.issues[repo][number]["labels"]}
+            self.assertIn("status:claimed", labels)
+            self.assertIn("has-pr", labels)
+            self.assertNotIn("status:unclaimed", labels)
+            self.assertNotIn("no-pr", labels)
+
+
 if __name__ == "__main__":
     unittest.main()
