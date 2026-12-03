@@ -1,0 +1,24 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "voice-pipeline-and-cross-platform-csp",
+  "topic": "Stop sending audio/* as OpenAI image_url, bound upstream /api/transcribe timeout, strip base64 audio before localStorage, add wasm-unsafe-eval CSP, and route Tauri API calls via resolveApiUrl + nativeOrBrowserFetch (#438, #441)",
+  "insight": "When speech-to-text transcription is unavailable, placing audio/webm into OpenAI-compatible image_url content arrays causes immediate HTTP 400 rejections across OpenAI, Groq, OpenRouter, and DeepSeek; audio inlineData must be isolated to Gemini native parts while OpenAI-compatible content stays text-safe.",
+  "pitfalls": [
+    "Upstream Render cold starts (30-50s) exceed client 20s STT timeouts unless /api/transcribe bounds Tier-1 upstream fetch with AbortSignal.timeout(8000) so Tier-2 Edge Whisper/Gemini STT can take over in time.",
+    "Persisting raw base64 voice recordings into 5MB localStorage triggers silent QuotaExceeded fallback; strip >4KB audio/* data blobs during storage serialization while keeping in-memory Zustand state intact for playback.",
+    "Relative fetch('/api/workspace/...') inside Tauri APK/EXE resolves against tauri.localhost and 404s unless wrapped in resolveApiUrl() and nativeOrBrowserFetch()."
+  ],
+  "reusable_pattern": "Separate audioParts from imageParts in multimodal message formatting, cap Tier-1 gateway proxy calls with AbortSignal.timeout(8_000) ahead of Edge provider cascades, and include 'wasm-unsafe-eval' in script-src CSP for Pyodide/Tesseract WebAssembly.",
+  "touched_files": [
+    "functions/api/transcribe.ts",
+    "public/_headers",
+    "src/bridge/desktopBridge.ts",
+    "src/services/chatService.ts",
+    "src/services/gmailOAuthService.ts",
+    "src/services/voiceAndBridgeFixes.test.ts",
+    "src/stores/useChatStore.ts",
+    "src/utils/imageAttachmentUtils.ts"
+  ],
+  "source": "Issues #438 (supremeai#1321), #441 (supremeai#1324)",
+  "confidence": 0.99
+}

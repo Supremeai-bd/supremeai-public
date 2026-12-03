@@ -1,8 +1,9 @@
 import type { FirebaseApp } from 'firebase/app';
 import type { Auth, User } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { safeStorage } from '../utils/safeStorage';
+import { nativeOrBrowserFetch } from '../bridge/platform';
 import { resolveApiUrl } from '../config/env';
+import { safeStorage } from '../utils/safeStorage';
 
 export const GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly'] as const;
 
@@ -132,9 +133,7 @@ function getWorkspaceAuthHeaders(extra?: Record<string, string>): Record<string,
 
 async function persistGmailSessionToServer(accessToken: string, user: User): Promise<void> {
   try {
-    // Issue #1324: a raw relative fetch() resolves against tauri.localhost in the
-    // desktop/APK WebView (404); resolveApiUrl() routes to the canonical cloud proxy there.
-    await fetch(resolveApiUrl(GMAIL_SESSION_ENDPOINT), {
+    await nativeOrBrowserFetch(resolveApiUrl(GMAIL_SESSION_ENDPOINT), {
       method: 'POST',
       credentials: 'include',
       headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -154,7 +153,7 @@ async function restoreGmailSessionFromServer(
 ): Promise<RestoredGmailSession | null> {
   try {
     const query = user?.uid ? `?uid=${encodeURIComponent(user.uid)}` : '';
-    const res = await fetch(resolveApiUrl(`${GMAIL_SESSION_ENDPOINT}${query}`), {
+    const res = await nativeOrBrowserFetch(resolveApiUrl(`${GMAIL_SESSION_ENDPOINT}${query}`), {
       method: 'GET',
       credentials: 'include',
       headers: getWorkspaceAuthHeaders(),
@@ -184,7 +183,7 @@ async function restoreGmailSessionFromServer(
 
 async function clearGmailSessionFromServer(): Promise<void> {
   try {
-    await fetch(resolveApiUrl(GMAIL_SESSION_ENDPOINT), {
+    await nativeOrBrowserFetch(resolveApiUrl(GMAIL_SESSION_ENDPOINT), {
       method: 'DELETE',
       credentials: 'include',
       headers: getWorkspaceAuthHeaders(),

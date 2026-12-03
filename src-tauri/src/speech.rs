@@ -23,15 +23,36 @@ const DEFAULT_GATEWAY: &str = "https://supremeai-api-ulw0.onrender.com";
 const MAX_TEXT_CHARS: usize = 1_200;
 const MAX_AUDIO_BYTES: usize = 8 * 1024 * 1024;
 
-/// Allow-listed edge-tts voices — mirrors EDGE_VOICES in src/companion/speechUtils.ts.
+/// Allow-listed edge-tts voices — mirrors the voice set `resolveEdgeNeuralVoice()` in
+/// src/utils/speechUtils.ts can return (Bangla/English personas) plus every male/female
+/// pair in `TTS_INTL_VOICES` (src/shared/ttsLanguages.ts). Previously only the 6 Bangla/
+/// English voices were allow-listed here, so selecting any other app language on the
+/// Windows/Android Tauri build made `synthesize_speech` reject a perfectly valid voice
+/// with "Unsupported voice." (Issue #1322).
 /// Validating here keeps arbitrary provider strings out of the TTS bridge.
-const ALLOWED_VOICES: [&str; 6] = [
+const ALLOWED_VOICES: [&str; 22] = [
     "bn-BD-NabanitaNeural",
     "bn-BD-PradeepNeural",
     "bn-IN-TanishaaNeural",
     "bn-IN-BashkarNeural",
     "en-US-AvaMultilingualNeural",
     "en-US-AndrewMultilingualNeural",
+    "es-ES-AlvaroNeural",
+    "es-ES-ElviraNeural",
+    "fr-FR-HenriNeural",
+    "fr-FR-DeniseNeural",
+    "ar-SA-HamedNeural",
+    "ar-SA-ZariyahNeural",
+    "hi-IN-MadhurNeural",
+    "hi-IN-SwaraNeural",
+    "zh-CN-YunxiNeural",
+    "zh-CN-XiaoxiaoNeural",
+    "ja-JP-KeitaNeural",
+    "ja-JP-NanamiNeural",
+    "de-DE-ConradNeural",
+    "de-DE-KatjaNeural",
+    "pt-BR-AntonioNeural",
+    "pt-BR-FranciscaNeural",
 ];
 
 #[derive(Debug, Serialize)]
