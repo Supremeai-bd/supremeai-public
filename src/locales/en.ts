@@ -35,6 +35,7 @@ export const EN_DICT = {
   signInSignUp: 'Sign In / Sign Up',
   // Chat Empty State
   emptyGreetingPrefix: 'Where should we start,',
+  emptyGuestGreeting: 'What would you like to create?',
   // Chat Input
   askPlaceholder: 'Ask SupremeAI or type instructions...',
   voicePlaceholder: 'Type or speak — AI replies in voice...',

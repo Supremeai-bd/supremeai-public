@@ -43,7 +43,8 @@ const loadPersistedConfig = (): PersistedThemeConfig => {
     themeMode: 'system',
     liveTheme: 'alpine-dunes',
     liveMotion: true,
-    overrideReducedMotion: true,
+    // বাংলা মন্তব্য: OS motion preference অতিক্রম করতে স্পষ্ট user opt-in দরকার।
+    overrideReducedMotion: false,
     motionSpeed: 'normal',
     surfaceTone: 'adaptive',
     scrimIntensity: 'balanced',
@@ -65,7 +66,7 @@ const loadPersistedConfig = (): PersistedThemeConfig => {
         liveTheme: validThemes.includes(parsed.liveTheme) ? parsed.liveTheme : 'alpine-dunes',
         liveMotion: typeof parsed.liveMotion === 'boolean' ? parsed.liveMotion : true,
         overrideReducedMotion:
-          typeof parsed.overrideReducedMotion === 'boolean' ? parsed.overrideReducedMotion : true,
+          typeof parsed.overrideReducedMotion === 'boolean' ? parsed.overrideReducedMotion : false,
         motionSpeed: validSpeeds.includes(parsed.motionSpeed) ? parsed.motionSpeed : 'normal',
         surfaceTone: validTones.includes(parsed.surfaceTone) ? parsed.surfaceTone : 'adaptive',
         scrimIntensity: validScrims.includes(parsed.scrimIntensity)
@@ -312,6 +313,12 @@ const computeIsAnimating = (
   prefersReducedMotion: boolean,
   overrideReducedMotion: boolean
 ) => liveMotion && (!prefersReducedMotion || overrideReducedMotion);
+
+// বাংলা মন্তব্য: DOM, canvas ও hero একই effective-motion নীতি ব্যবহার করে।
+export const selectThemeMotionEnabled = (
+  state: Pick<ThemeStoreState, 'liveMotion' | 'prefersReducedMotion' | 'overrideReducedMotion'>
+): boolean =>
+  computeIsAnimating(state.liveMotion, state.prefersReducedMotion, state.overrideReducedMotion);
 
 export const useThemeStore = create<ThemeStoreState>((set, get) => ({
   themeMode: initialConfig.themeMode,
