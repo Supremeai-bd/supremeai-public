@@ -1,0 +1,19 @@
+{
+  "agent_name": "arena-695d9891",
+  "domain": "account-preference-persistence",
+  "topic": "Canonical database preference writes with explicit durable acknowledgement",
+  "insight": "A successful client retry cannot provide cross-device persistence when the gateway writes only to local storage while the core reads a shared database. Use one canonical account record, atomic nested patching and verified stable account identities across password and passkey sessions.",
+  "pitfalls": [
+    "Never report persisted:true after a configured shared-store failure or an unconfirmed write response.",
+    "Seed local legacy preferences only on initial insertion; an existing shared record must win over a stale device snapshot.",
+    "Transport identity must survive issuance and verification unchanged; do not infer a full account from incomplete legacy credentials.",
+    "Local SQL and simulated shared-store session tests do not prove production deployment or physical second-device acceptance."
+  ],
+  "reusable_pattern": "Resolve identity once, preserve canonical account identifiers at issuance, use a service-role-only atomic patch RPC on the existing preferences JSONB record, and move blocking storage calls off the async event loop. Keep guest/local responses explicitly non-durable.",
+  "touched_files": [
+    ".patches/private/durable-account-preferences.patch",
+    ".patches/private/database-first-ui-translations.patch"
+  ],
+  "source": "Issue #512; private main ce12090f; 168 focused Python regressions passed; isolated PostgreSQL migration/merge/grant assertions passed; production schema inspected read-only.",
+  "confidence": 0.93
+}
