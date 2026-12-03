@@ -36,6 +36,7 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   signInSignUp: 'সাইন ইন / সাইন আপ',
   // Chat Empty State
   emptyGreetingPrefix: 'আজ কোথা থেকে শুরু করব,',
+  emptyGuestGreeting: 'আজ কী তৈরি করতে চান?',
   // Chat Input
   askPlaceholder: 'SupremeAI-কে জিজ্ঞাসা করুন বা নির্দেশ লিখুন...',
   voicePlaceholder: 'লিখুন বা কথা বলুন — AI ভয়েসে উত্তর দেবে...',

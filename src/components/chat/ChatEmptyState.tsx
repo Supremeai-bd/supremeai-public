@@ -29,8 +29,7 @@ export const ChatEmptyState: React.FC<ChatEmptyStateProps> = ({
   const { t } = useI18n();
 
   const sanitizedName = userName.split(' ')[0].replace(/[^a-zA-Z0-9\u0980-\u09FF_-]/g, '');
-  const firstName =
-    !sanitizedName || sanitizedName.toLowerCase() === 'guest' ? t.guestFriendlyName : sanitizedName;
+  const isGuestName = !sanitizedName || sanitizedName.toLowerCase() === 'guest';
 
   // React subtly when user types on keyboard
   useEffect(() => {
@@ -102,9 +101,16 @@ export const ChatEmptyState: React.FC<ChatEmptyStateProps> = ({
         initial={motionEnabled ? { opacity: 0, y: 10 } : false}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: motionEnabled ? 0.45 : 0, ease: 'easeOut' }}
-        className="text-xl @[400px]/chat:text-2xl @[540px]/chat:text-3xl @[680px]/chat:text-4xl font-semibold tracking-tight leading-tight chat-theme-text"
+        className="text-xl @[400px]/chat:text-2xl @[540px]/chat:text-3xl @[680px]/chat:text-4xl font-semibold tracking-tight leading-snug text-balance chat-theme-text"
       >
-        {t.emptyGreetingPrefix} <span className="theme-accent-gradient-text">{firstName}?</span>
+        {isGuestName ? (
+          t.emptyGuestGreeting
+        ) : (
+          <>
+            {t.emptyGreetingPrefix}{' '}
+            <span className="theme-accent-gradient-text">{sanitizedName}?</span>
+          </>
+        )}
       </motion.h1>
 
       {/* Clean unboxed typographic metadata */}
@@ -112,7 +118,7 @@ export const ChatEmptyState: React.FC<ChatEmptyStateProps> = ({
         initial={motionEnabled ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
         transition={{ delay: motionEnabled ? 0.15 : 0, duration: motionEnabled ? 0.45 : 0 }}
-        className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] @[480px]/chat:text-xs mt-2 @[520px]/chat:mt-2.5 font-sans max-w-full chat-theme-text-muted"
+        className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs leading-relaxed mt-2 @[520px]/chat:mt-2.5 font-sans max-w-full chat-theme-text-muted"
       >
         <span>{autoModelRouting ? t.autoModelTitle : activeModel.name}</span>
         <span aria-hidden="true">·</span>

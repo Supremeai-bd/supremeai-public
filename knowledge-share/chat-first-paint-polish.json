@@ -1,0 +1,25 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ui-accessibility",
+  "topic": "Keep chat starters secondary and verify Bengali glyph rendering",
+  "insight": "Dismiss starter actions on nonblank composer input rather than global keydown: unrelated search typing must not hide them, while paste and IME must work. Compact secondary actions can retain 44px targets without an extra blurred card. Verify local Bengali fonts through actual browser platform-font inspection, not just a CSS family declaration.",
+  "pitfalls": [
+    "Dictionary-mocked component tests do not prove production translation availability: non-English dictionaries are API/cache loaded and missing keys fall back to English.",
+    "Motion pause must control initial, exit and transition props as well as repeating animations.",
+    "Viewport checks are browser emulation, not physical-device or native-APK certification."
+  ],
+  "reusable_pattern": "Test actions and dismissal separately; emulate mobile and desktop, inspect overflow and actual target bounds, test reduced motion, and inspect loaded platform fonts with a controlled localized dictionary. Keep API/cache translation checks distinct from rendering checks.",
+  "touched_files": [
+    "src/components/chat/ChatEmptyState.tsx",
+    "src/components/chat/ChatEmptyState.test.tsx",
+    "src/components/chat/GuestOnboardingCard.tsx",
+    "src/components/chat/GuestOnboardingCard.test.tsx",
+    "src/index.css",
+    "src/locales/en.ts",
+    "src/locales/bn.ts",
+    "package.json",
+    "package-lock.json"
+  ],
+  "source": "Public issue #512; focused component regressions and Chromium checks at 390x844 and 1440x900",
+  "confidence": 0.95
+}

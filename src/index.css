@@ -1,9 +1,14 @@
 @import 'tailwindcss';
+/* বাংলা মন্তব্য: Bengali glyph স্থানীয় bundle থেকেই আসবে; নতুন font-CDN নির্ভরতা নয়। */
+@import '@fontsource/noto-sans-bengali/bengali-400.css';
+@import '@fontsource/noto-sans-bengali/bengali-500.css';
+@import '@fontsource/noto-sans-bengali/bengali-600.css';
+@import '@fontsource/noto-sans-bengali/bengali-700.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 }
 
@@ -165,6 +170,12 @@ html.theme-transitioning *::after {
   html.theme-transitioning *::after {
     transition-duration: 0.01ms !important;
   }
+}
+
+/* বাংলা মন্তব্য: ছোট starter action-এ আরেকটি blur/shadow layer প্রয়োজন নেই। */
+.chat-starter-action {
+  background-color: var(--theme-surface-glass);
+  border-color: var(--theme-surface-border);
 }
 
 /* Dynamic Theme-Tinted Interactive Surfaces */

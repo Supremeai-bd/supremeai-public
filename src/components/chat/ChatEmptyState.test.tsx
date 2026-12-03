@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModelDetail, RolePersona } from '../../types';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { ChatEmptyState } from './ChatEmptyState';
+import { EN_DICT } from '../../locales/en';
+import { BN_DICT } from '../../locales/bn';
+
+const locale = vi.hoisted(() => ({ current: 'en' }));
 
 vi.mock('../../services/userPreferencesSyncBus', () => ({ schedulePreferencesPatch: vi.fn() }));
 vi.mock('../../utils/i18n', () => ({
-  useI18n: () => ({
-    t: { emptyGreetingPrefix: 'Start,', guestFriendlyName: 'there', autoModelTitle: 'Auto' },
-  }),
+  useI18n: () => ({ t: locale.current === 'bn' ? BN_DICT : EN_DICT }),
 }));
 
 // বাংলা মন্তব্য: Motion-এর timing নয়, component থেকে পাঠানো animation contract যাচাই।
@@ -82,5 +84,32 @@ describe('ChatEmptyState motion preference', () => {
     expect(emblem(container).getAttribute('data-animation')).toBe('{"scale":[1,1.04,1]}');
     act(() => useThemeStore.getState().setLiveMotion(false));
     expect(emblem(container).getAttribute('data-animation')).toBe('{"scale":1}');
+  });
+});
+
+describe('ChatEmptyState localized greeting', () => {
+  afterEach(() => {
+    cleanup();
+    locale.current = 'en';
+  });
+
+  it.each(['Guest', 'guest', '', '   ', '!!!'])(
+    'uses a complete guest sentence for %j',
+    (userName) => {
+      render(<ChatEmptyState activeRole={role} activeModel={model} userName={userName} />);
+      expect(screen.getByRole('heading')).toHaveTextContent('What would you like to create?');
+      expect(screen.getByRole('heading')).not.toHaveTextContent('there?');
+    }
+  );
+
+  it('retains a named-user greeting', () => {
+    render(<ChatEmptyState activeRole={role} activeModel={model} userName="Alex Morgan" />);
+    expect(screen.getByRole('heading')).toHaveTextContent('Where should we start, Alex?');
+  });
+
+  it('uses the complete Bengali guest greeting', () => {
+    locale.current = 'bn';
+    render(<ChatEmptyState activeRole={role} activeModel={model} />);
+    expect(screen.getByRole('heading')).toHaveTextContent('আজ কী তৈরি করতে চান?');
   });
 });
