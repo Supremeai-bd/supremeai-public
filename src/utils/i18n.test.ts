@@ -105,10 +105,34 @@ describe('database-first language dictionary cache', () => {
     const a = loadLanguageDictionary('fr');
     const b = loadLanguageDictionary('fr');
     expect(fetcher).toHaveBeenCalledOnce();
-    finish(response({ newChat: 'Nouveau' }, 'auto-translated'));
+    finish(
+      Response.json({
+        lang: 'fr',
+        source: 'auto-translated',
+        complete: true,
+        persisted: true,
+        translations: { ...EN_DICT, newChat: 'Nouveau' },
+      })
+    );
     await Promise.all([a, b]);
     await loadLanguageDictionary('fr');
     expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('forwards the existing account credential for protected missing-key backfill, never in the URL', async () => {
+    storage.set('supremeai_access_token', 'test-only-account-token');
+    const { loadLanguageDictionary } = await import('./i18n');
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(response({ newChat: 'Nouveau' }));
+    await loadLanguageDictionary('fr');
+    expect(fetcher).toHaveBeenCalledWith(
+      '/api/i18n/fr',
+      expect.objectContaining({
+        headers: { Authorization: 'Bearer test-only-account-token' },
+        cache: 'no-store',
+      })
+    );
   });
 
   it('never fetches for the built-in English dictionary', async () => {
@@ -149,5 +173,94 @@ describe('runtime language catalog', () => {
     await loadAvailableLanguages();
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(APP_LANGUAGE_OPTIONS.some((option) => option.id === 'it')).toBe(true);
+  });
+});
+
+// বাংলা মন্তব্য: অসম্পূর্ণ/অসংরক্ষিত response-কে session-complete বলা যাবে না।
+describe('dictionary completeness and persistence truth', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.restoreAllMocks();
+    storage.clear();
+  });
+
+  it('retries a partial database dictionary and merges durable partial progress', async () => {
+    const { loadLanguageDictionary, getTranslation, getDictionaryStatus } = await import('./i18n');
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        Response.json({
+          lang: 'fr',
+          source: 'database',
+          complete: false,
+          persisted: true,
+          translations: { newChat: 'Nouveau' },
+        })
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          lang: 'fr',
+          source: 'database',
+          complete: false,
+          persisted: true,
+          translations: { emptyGuestGreeting: 'Bonjour' },
+        })
+      );
+    await loadLanguageDictionary('fr');
+    expect(getDictionaryStatus('fr')).toBe('partial');
+    await loadLanguageDictionary('fr');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(getTranslation('fr').newChat).toBe('Nouveau');
+    expect(JSON.parse(storage.get(cacheKey)!)).toEqual({
+      newChat: 'Nouveau',
+      emptyGuestGreeting: 'Bonjour',
+    });
+  });
+
+  it('renders unsaved translations without replacing the durable disk cache or suppressing retries', async () => {
+    storage.set(cacheKey, JSON.stringify({ newChat: 'Durable' }));
+    const { loadLanguageDictionary, getTranslation, getDictionaryStatus } = await import('./i18n');
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        lang: 'fr',
+        source: 'auto-translated',
+        translations: { newChat: 'Temporary' },
+        complete: true,
+        persisted: false,
+      })
+    );
+    await loadLanguageDictionary('fr');
+    expect(getTranslation('fr').newChat).toBe('Temporary');
+    expect(getDictionaryStatus('fr')).toBe('unsaved');
+    expect(JSON.parse(storage.get(cacheKey)!)).toEqual({ newChat: 'Durable' });
+    await loadLanguageDictionary('fr');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not trust complete:true when keys are missing or blank', async () => {
+    const { loadLanguageDictionary, getDictionaryStatus } = await import('./i18n');
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        lang: 'fr',
+        source: 'database',
+        complete: true,
+        persisted: true,
+        translations: { newChat: '   ' },
+      })
+    );
+    await loadLanguageDictionary('fr');
+    expect(getDictionaryStatus('fr')).not.toBe('ready');
+    await loadLanguageDictionary('fr');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(storage.has(cacheKey)).toBe(false);
+  });
+
+  it('reports unavailable on a rejected HTTP response without losing cached text', async () => {
+    storage.set(cacheKey, JSON.stringify({ newChat: 'Durable' }));
+    const { loadLanguageDictionary, getDictionaryStatus, getTranslation } = await import('./i18n');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 503 }));
+    await loadLanguageDictionary('fr');
+    expect(getDictionaryStatus('fr')).toBe('unavailable');
+    expect(getTranslation('fr').newChat).toBe('Durable');
   });
 });

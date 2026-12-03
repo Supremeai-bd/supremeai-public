@@ -8,6 +8,11 @@
 import type { TranslationKeys } from './en';
 
 export const BN_DICT: Record<TranslationKeys, string> = {
+  dictionaryUnsaved: 'অনুবাদ সংরক্ষণ করা যায়নি। অন্য ডিভাইসে এটি নাও পাওয়া যেতে পারে।',
+  dictionaryIncomplete: 'ইন্টারফেসের কিছু লেখা এখনো অনূদিত নয়; প্রয়োজনে ইংরেজি দেখানো হচ্ছে।',
+  dictionaryUnavailable: 'অনুবাদ আপডেট করা যাচ্ছে না। সংরক্ষিত লেখা অথবা ইংরেজি দেখানো হচ্ছে।',
+  dictionaryRetry: 'অনুবাদ আপডেট আবার চেষ্টা করুন',
+
   // Sidebar
   newChat: 'নতুন চ্যাট',
   allConversations: 'সব কথোপকথন',

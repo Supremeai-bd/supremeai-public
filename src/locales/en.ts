@@ -7,6 +7,11 @@
  */
 
 export const EN_DICT = {
+  dictionaryUnsaved: 'Translation could not be saved. It may not be available on another device.',
+  dictionaryIncomplete: 'Some interface text is not translated yet; English is shown where needed.',
+  dictionaryUnavailable: 'Translation refresh is unavailable. Showing saved text or English.',
+  dictionaryRetry: 'Retry translation refresh',
+
   // Sidebar
   newChat: 'New chat',
   allConversations: 'All Conversations',
