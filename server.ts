@@ -159,16 +159,11 @@ async function startServer() {
     getPlatformConfig: () => ({ ...platformConfig, featureFlags: runtimeFeatureFlags }),
   });
   const makeRateLimit = createRateLimiter();
-  // বাংলা মন্তব্য: P1 #588 #7 — express.json (15mb) body-buffering-এর আগে write-method
-  // flood প্রতিরোধ: শুধু POST/PUT/PATCH/DELETE গণনা হয়, GET/SSE অক্ষত থাকে।
+  // বাংলা মন্তব্য: P1 #588 #7 — express.json-এর আগে write-method flood প্রতিরোধ (GET/SSE অক্ষত)।
   const bodyWriteLimiter = makeRateLimit(60_000, 60);
-  app.use('/api', (req, res, next) => {
-    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
-      next();
-      return;
-    }
-    bodyWriteLimiter(req, res, next);
-  });
+  app.use('/api', (req, res, next) =>
+    req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' ? next() : bodyWriteLimiter(req, res, next)
+  );
   app.use(express.json({ limit: '15mb' }));
   app.use(['/api/chat', '/api/v1/chat', '/api/v1/stream/chat'], makeRateLimit(60_000, 60));
   app.use(
@@ -231,12 +226,7 @@ async function startServer() {
     requireAuthMiddleware,
   } = identity;
 
-  const resolveAuditActor = createResolveAuditActor({
-    verifySessionToken: verifyLocalSessionToken,
-    activeAuthSessions,
-    activeAdminSessions,
-    getUsersDb: () => usersDb,
-  });
+  const resolveAuditActor = createResolveAuditActor({ verifySessionToken: verifyLocalSessionToken, activeAuthSessions, activeAdminSessions, getUsersDb: () => usersDb });
 
   const recordAudit = (
     actor: string,
@@ -624,12 +614,8 @@ async function startServer() {
     }
   };
 
-  // বাংলা মন্তব্য: P1 #588 #10 — uncaughtException-এ unknown stateে প্রসেস চালু
-  // না রেখে graceful shutdown (exit 1); hang করলে 3s পর force-exit।
-  fatalShutdown = (exitCode) => {
-    setTimeout(() => process.exit(exitCode), 3_000);
-    void shutdown(exitCode);
-  };
+  // বাংলা মন্তব্য: P1 #588 #10 — uncaughtException-এ graceful shutdown (exit 1; 3s পর force-exit)।
+  fatalShutdown = (exitCode) => { setTimeout(() => process.exit(exitCode), 3_000); void shutdown(exitCode); };
 
   process.once('SIGTERM', () => {
     void shutdown();
@@ -639,8 +625,7 @@ async function startServer() {
   });
 }
 
-// বাংলা মন্তব্য: P1 #588 #10 — startServer-এ বাঁধা graceful shutdown hook; না থাকলে
-// সরাসরি exit(1)। unhandledRejection আগের মতো log-only (নতুন crash-জন্ম দেবে না)।
+// বাংলা মন্তব্য: P1 #588 #10 — graceful shutdown hook; না থাকলে exit(1)।
 let fatalShutdown: ((exitCode: number) => void) | null = null;
 
 process.on('unhandledRejection', (reason) => {
@@ -650,11 +635,7 @@ process.on('unhandledRejection', (reason) => {
 process.on('uncaughtException', (error) => {
   console.error('[Process] Uncaught exception:', error);
   console.error('[Process] Graceful shutdown initiated after uncaught exception (exit code 1).');
-  if (fatalShutdown) {
-    fatalShutdown(1);
-  } else {
-    process.exit(1);
-  }
+  if (fatalShutdown) fatalShutdown(1); else process.exit(1);
 });
 
 startServer().catch((error) => {
