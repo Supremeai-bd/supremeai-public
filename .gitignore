@@ -13,9 +13,7 @@ dist-ssr/
 *.local
 
 # Tauri / Rust
-# বাংলা মন্তব্য: Node রানার থেকে sync-versions.mjs ভার্সন সিঙ্ক করায় স্টেল Cargo.lock যেন নেটিভ Tauri --ci বিল্ড না ভাঙে
 src-tauri/target/
-src-tauri/Cargo.lock
 
 # Environment
 .env
