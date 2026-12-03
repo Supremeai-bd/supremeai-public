@@ -34,6 +34,7 @@ DUPLICATE_SIMILARITY_THRESHOLD = 0.86
 # বাংলা: প্রতি-রেপো লোকাল লেবেল — কখনো অন্য রেপোতে ভ্রমণ করে না।
 LOCAL_ONLY_LABELS = frozenset({MIRROR_LABEL, DUPLICATE_LABEL})
 LOCAL_ONLY_LABEL_PREFIXES = ("queue:", "hold:")
+ACTIVE_CLAIM_LABELS = frozenset({"status:claimed", "status:in-progress"})
 LOCAL_COMMENT_MARKER = "<!-- cross-repo-local -->"
 MAX_PAGES = 50
 
@@ -197,13 +198,24 @@ def compute_desired_labels(
 
     * label_delta=("add"|"remove", name): রিয়েল-টাইম labeled/unlabeled — শুধু ঐ লেবেলটি যোগ/বাদ;
       ইকো-ইভেন্ট নো-অপ হয় বলে লুপ/রেস-জনিত লেবেল হারানো অসম্ভব।
-    * অন্যথায় ইউনিয়ন: টার্গেটের বিদ্যমান লেবেল অক্ষত + সোর্সের সব সিঙ্কযোগ্য লেবেল যোগ।
+    * অন্যথায় সাধারণ লেবেলের ইউনিয়ন; active/inactive ও has-pr/no-pr দ্বন্দ্ব রাখা হয় না।
     """
     combined = set(target_existing_labels) - {MIRROR_LABEL}
     if label_delta is not None:
         op, name = label_delta
-        if is_synced_plane_label(name):
+        # বাংলা: delayed operational event নয়, সদ্য-পড়া source snapshot সত্য; stale release/claim নয়।
+        stale_state_event = name in ACTIVE_CLAIM_LABELS | {"status:unclaimed", "has-pr", "no-pr"} and (
+            (op == "add" and name not in source_labels) or (op == "remove" and name in source_labels)
+        )
+        if is_synced_plane_label(name) and not stale_state_event:
             if op == "add":
+                # বাংলা (#1383): explicit transition-এ বিপরীত label একই payload-তে বাদ।
+                if name == "status:unclaimed":
+                    combined -= ACTIVE_CLAIM_LABELS
+                elif name in ACTIVE_CLAIM_LABELS:
+                    combined.discard("status:unclaimed")
+                elif name in {"has-pr", "no-pr"}:
+                    combined.discard("no-pr" if name == "has-pr" else "has-pr")
                 combined.add(name)
             elif op == "remove":
                 combined.discard(name)
@@ -214,6 +226,11 @@ def compute_desired_labels(
             if inferred:
                 synced_from_source.append(inferred)
         combined |= set(synced_from_source)
+    # বাংলা: full union/পুরোনো দ্বন্দ্বে active claim ও has-pr রাখি—stale mirror দিয়ে lock হারানো নয়।
+    if combined & ACTIVE_CLAIM_LABELS:
+        combined.discard("status:unclaimed")
+    if "has-pr" in combined:
+        combined.discard("no-pr")
     if add_mirror_label or MIRROR_LABEL in target_existing_labels:
         combined.add(MIRROR_LABEL)
     return sorted(combined)
