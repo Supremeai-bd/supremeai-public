@@ -583,6 +583,81 @@ class ExclusiveStatusLabelTests(unittest.TestCase):
             self.assertNotIn("status:unclaimed", labels)
             self.assertNotIn("no-pr", labels)
 
+    # ---- supremeai#1464: close↔reopen ping-pong, per-event peer listing, bridge WO duplicate spam ----
+
+    def _paired_closed_source(self) -> InMemoryGitHubApi:
+        api = InMemoryGitHubApi()
+        api.add_issue(sync_mod.SSOT_REPO, 1451, "🌉 Bridge Work Order — batch", labels=["bridge:queued"])
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 1451, api_fn=api)
+        # এজেন্ট private issue বন্ধ করল; public peer এখনো খোলা (close relay এখনো পৌঁছায়নি)
+        api.issues[sync_mod.SSOT_REPO][1451]["state"] = "closed"
+        return api
+
+    def test_stale_peer_label_event_never_reopens_freshly_closed_issue(self):
+        api = self._paired_closed_source()
+        sync_mod.sync_single_issue(sync_mod.PUBLIC_REPO, 1, api_fn=api, event_action="labeled",
+                                   label_delta=("add", "bridge:queued"))
+        self.assertEqual(api.issues[sync_mod.SSOT_REPO][1451]["state"], "closed")
+        for action in ("edited", "opened", "unlabeled", "assigned"):
+            with self.subTest(action=action):
+                sync_mod.sync_single_issue(sync_mod.PUBLIC_REPO, 1, api_fn=api, event_action=action)
+                self.assertEqual(api.issues[sync_mod.SSOT_REPO][1451]["state"], "closed")
+
+    def test_close_still_propagates_from_any_event_and_explicit_reopen_reopens(self):
+        api = self._paired_closed_source()
+        # close relay হারিয়ে গেলেও (concurrency coalescing) পরের যেকোনো ইভেন্ট peer বন্ধ করে
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 1451, api_fn=api, event_action="labeled",
+                                   label_delta=("add", "area:ci"))
+        self.assertEqual(api.issues[sync_mod.PUBLIC_REPO][1]["state"], "closed")
+        # স্পষ্ট reopened ইভেন্ট বৈধভাবে peer খোলে
+        api.issues[sync_mod.SSOT_REPO][1451]["state"] = "open"
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 1451, api_fn=api, event_action="reopened")
+        self.assertEqual(api.issues[sync_mod.PUBLIC_REPO][1]["state"], "open")
+
+    def test_state_patch_policy_matrix(self):
+        allowed = sync_mod.state_patch_allowed
+        self.assertFalse(allowed("open", "open", event_action="labeled"))
+        self.assertTrue(allowed("open", "closed", event_action="labeled"))
+        self.assertFalse(allowed("closed", "open", event_action="labeled"))
+        self.assertTrue(allowed("closed", "open", event_action="reopened"))
+        self.assertTrue(allowed("open", "closed", event_action="closed"))
+        self.assertTrue(allowed("closed", "open"))  # ম্যানুয়াল/লিগ্যাসি কলার: আগের আচরণ
+        self.assertFalse(allowed("closed", "open", backfill=True))
+        self.assertTrue(allowed("open", "closed", backfill=True))
+
+    def test_non_opened_events_skip_full_peer_listing(self):
+        api = InMemoryGitHubApi()
+        api.add_issue(sync_mod.SSOT_REPO, 7, "Paired issue", labels=["area:ci"])
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 7, api_fn=api)
+        calls: list[str] = []
+
+        def counting(url: str, method: str, data: Any) -> Any:
+            calls.append(f"{method} {url}")
+            return api(url, method, data)
+
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 7, api_fn=counting, event_action="labeled",
+                                   label_delta=("add", "area:ci"))
+        self.assertFalse([c for c in calls if c.startswith("GET") and "/issues?" in c], calls)
+        calls.clear()
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 7, api_fn=counting, event_action="opened")
+        self.assertTrue([c for c in calls if c.startswith("GET") and "/issues?" in c], calls)
+
+    def test_bridge_work_orders_are_never_flagged_as_duplicates(self):
+        title = "🌉 Bridge Work Order — Refs #1389 batch 3a: replace stale owner slug"
+        src = {"number": 1447, "title": title, "body": "same body", "labels": [{"name": "bridge:queued"}]}
+        peers = [{"number": 519 + i, "title": title, "body": "same body", "state": "open", "labels": []}
+                 for i in range(5)]
+        calls: list[str] = []
+        res = sync_mod.detect_and_flag_duplicates(sync_mod.SSOT_REPO, src, sync_mod.PUBLIC_REPO, peers,
+                                                  api_fn=lambda u, m, d: calls.append(m) or (200, {}))
+        self.assertEqual(res, [])
+        self.assertEqual(calls, [])
+        normal = {"number": 9, "title": "Login fails on Safari", "body": "steps", "labels": []}
+        res = sync_mod.detect_and_flag_duplicates(sync_mod.SSOT_REPO, normal, sync_mod.PUBLIC_REPO,
+                                                  peers + [dict(normal, number=77, state="open")],
+                                                  dry_run=True)
+        self.assertEqual([m["number"] for m in res], [77])  # সাধারণ ইস্যুর duplicate-চিহ্ন অক্ষত
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -62,9 +62,16 @@ jobs:
   sync-issues:
     name: 'Sync Issue, Labels & Comments Across Repos'
     # বাংলা: PR-এর কমেন্ট (issue_comment PR-এও ফায়ার হয়) এবং push ইভেন্ট এই জবে নয়।
+    # বাংলা (supremeai#1464): ইঞ্জিনে নিশ্চিত no-op ইভেন্ট (লোকাল-অনলি লেবেল, লোকাল/মিরর-ইকো কমেন্ট) রান-ই নয়।
     if: >-
       github.event_name != 'push' &&
-      (github.event_name != 'issue_comment' || !github.event.issue.pull_request)
+      (github.event_name != 'issue_comment' || !github.event.issue.pull_request) &&
+      !((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+        (github.event.label.name == 'cross-repo-mirror' || github.event.label.name == 'possible-duplicate' ||
+         startsWith(github.event.label.name, 'queue:') || startsWith(github.event.label.name, 'hold:'))) &&
+      !(github.event_name == 'issue_comment' &&
+        (contains(github.event.comment.body, '<!-- cross-repo-local -->') ||
+         contains(github.event.comment.body, '<!-- cross-repo-comment:src=')))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -107,6 +114,10 @@ jobs:
               args+=(--comment-id "$comment_id" --comment-action "$action")
             else
               args+=(--verify)
+              # বাংলা (supremeai#1464): action পাঠানো হয় — সাধারণ ইভেন্ট reopen করে না, duplicate-স্ক্যান শুধু opened-এ।
+              if [ -n "$action" ]; then
+                args+=(--event-action "$action")
+              fi
               if [ -n "$label" ] && { [ "$action" = "labeled" ] || [ "$action" = "unlabeled" ]; }; then
                 args+=(--label "$label" --label-action "$action")
               fi
