@@ -186,7 +186,7 @@ export function buildFreeVisionCandidates(
 
   const geminiKey = (envCfg.geminiApiKey || '').trim();
   if (geminiKey && geminiKey !== 'MY_GEMINI_API_KEY') {
-    const primaryGemini = (envCfg.geminiVisionModel || 'gemini-4-hydrogen').trim();
+    const primaryGemini = (envCfg.geminiVisionModel || 'gemini-2.5-pro').trim();
     const secondaryGemini = (envCfg.geminiFallbackVisionModel || 'gemini-2.5-flash').trim();
     candidates.push({
       id: `gemini:${primaryGemini}`,
