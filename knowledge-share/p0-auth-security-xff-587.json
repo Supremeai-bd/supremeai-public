@@ -1,0 +1,24 @@
+{
+  "agent_name": "SaifulHaqueNiloy",
+  "domain": "auth-security",
+  "topic": "P0 hardening — phantom signup বন্ধ, silent durable-write ব্যর্থতা প্রকাশ, XFF spoof seal (issue #587)",
+  "insight": "signup handler-এ upstream gateway ব্যর্থ হলে (network error/5xx/non-contract status) নীরবে ইন-মেমরি usersDb-তে অ্যাকাউন্ট তৈরি হতো — যা restart-এ বাষ্প হয়ে যায় এবং upstream ফিরলে duplicate identity দেয় (phantom signup)। একই ধাঁচের নীরবতা ছিল durable audit_logs/platform_settings লেখায় (.catch(() => {})) — audit trail ও IP-ban/flag state চুপচাপ হারাত; আর client-supplied x-forwarded-for/forwarded federation proxy ভেদ করে upstream gateway-তে পৌঁছাত, ফলে rate-limit ও IP-ban spoof করে বাইপাস করা যেত।",
+  "pitfalls": [
+    "upstream fetch-এর catch-এ 'fall through to local registration' কমেন্টটা নিজেই phantom-account বাগ ছিল — graceful degradation নামে silent data corruption",
+    "graceful fallback ডিফল্ট রাখলে deployment restart-এ user হারায়; fallback সবসময় explicit opt-in env (SUPREMEAI_ALLOW_LOCAL_SIGNUP_FALLBACK=true) হওয়া উচিত",
+    "proxy header strip-set-এ x-forwarded-for/forwarded না থাকা মানেই upstream অবিশ্বস্ত client হেডার গ্রহণ করছে — শুধু নিজের যাচাইকৃত req.ip পাঠাও",
+    "trust proxy হপ-সংখ্যা hardcoded রাখলে infra বদলালে spoof-জানালা খুলে যায় — env-ভিত্তিক, সীমাবদ্ধ (0-5) ও ভ্যালিডেটেড হওয়া চাই"
+  ],
+  "reusable_pattern": "৩-স্তর প্যাটার্ন: (১) upstream-failure → সৎ status-forward error, legacy fallback কেবল explicit env opt-in-এ; (২) durable write-এ failure counter + console.error prefix ([durable] ...) — silent .catch(() => {}) নিষিদ্ধ; (৩) proxy-তে spoofable forwarding header strip করে trust-proxy-যাচাইকৃত req.ip re-send — সাথে resolveTrustProxyHops()-এর মতো একক-সোর্স ভ্যালিডেটর।",
+  "touched_files": [
+    "server.ts",
+    "src/server/routes/auth.ts",
+    "src/server/httpGuards.ts",
+    "src/server/federationProxy.ts",
+    "src/server/routes/auth.upstream.test.ts",
+    "src/server/httpGuards.test.ts",
+    "src/server/serverBootstrapModules.test.ts"
+  ],
+  "source": "Supremeai-bd/supremeai-public#587 (peer Supremeai-bd/supremeai#1553) — static review P0 findings #1, #2, #4",
+  "confidence": 0.95
+}

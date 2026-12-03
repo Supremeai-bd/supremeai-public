@@ -324,6 +324,13 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
     }
 
     const remoteGatewayUrl = resolveBackendOrigin();
+    // বাংলা মন্তব্য: P0 #587 ফাইন্ডিং #1 — gateway কনফিগার থাকা অবস্থায় upstream ব্যর্থ হলে
+    // (network error / 5xx / non-contract status) আর নীরবে ইন-মেমরি usersDb-তে phantom
+    // signup তৈরি হবে না; login-এর মতোই সৎ error ফেরত যাবে। phantom অ্যাকাউন্ট restart-এ
+    // হারিয়ে যায় এবং upstream ফিরলে duplicate identity তৈরি করত। Legacy self-hosted
+    // লোকাল-রেজিস্ট্রেশন রাখতে হলে SUPREMEAI_ALLOW_LOCAL_SIGNUP_FALLBACK=true explicit opt-in।
+    const allowLocalSignupFallback = process.env.SUPREMEAI_ALLOW_LOCAL_SIGNUP_FALLBACK === 'true';
+    let signupUpstreamFailure: { status: number; message: string } | undefined;
     if (remoteGatewayUrl) {
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/register`, {
@@ -396,8 +403,33 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
           });
           return;
         }
-      } catch {
-        // Fall through to persisted local registration
+        // বাংলা মন্তব্য: বাকি non-ok status (5xx/401/403/429…) — পুরনো আচরণে এখান থেকে
+        // silent phantom signup হতো; এখন login-এর মতো সৎ ফরওয়ার্ড করা হয়।
+        signupUpstreamFailure = {
+          status: upstreamRes.status || 502,
+          message: String(
+            upstreamData?.detail ||
+              upstreamData?.error ||
+              upstreamData?.message ||
+              (upstreamRes.status >= 500
+                ? `Registration gateway returned HTTP ${upstreamRes.status}. Please retry in a few seconds.`
+                : 'Registration could not be completed right now.')
+          ),
+        };
+      } catch (err: unknown) {
+        const isAbort =
+          err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
+        signupUpstreamFailure = {
+          status: isAbort ? 504 : 502,
+          message: isAbort
+            ? 'Registration gateway timed out while waking up. Please try again shortly.'
+            : 'Unable to reach registration gateway. Please try again later.',
+        };
+      }
+      // বাংলা মন্তব্য: upstream ব্যর্থ + explicit opt-in না থাকলে সৎ error — phantom নয়।
+      if (signupUpstreamFailure && !allowLocalSignupFallback) {
+        res.status(signupUpstreamFailure.status).json({ error: signupUpstreamFailure.message });
+        return;
       }
     }
 
