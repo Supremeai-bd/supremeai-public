@@ -20,6 +20,7 @@ import { usePlatformStore } from '../../stores/usePlatformStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useI18n } from '../../utils/i18n';
 import { fetchTurnstileSiteKey } from '../../utils/turnstile';
+import { validateSignupPassword } from '../../utils/passwordPolicy';
 import { TurnstileWidget } from './TurnstileWidget';
 import { safeStorage } from '../../utils/safeStorage';
 
@@ -103,6 +104,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode === 'signup' && !validateSignupPassword(password).valid) {
+      setErrorMessage(t.authPasswordPolicyError);
+      return;
+    }
     if (captchaSiteKey && !captchaToken) {
       setErrorMessage(t.authCaptchaPending);
       return;
@@ -339,6 +344,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   )}
                 </button>
               </div>
+              {mode === 'signup' && (
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  {t.authPasswordPolicyHint}
+                </p>
+              )}
             </div>
 
             {mode === 'signup' && (

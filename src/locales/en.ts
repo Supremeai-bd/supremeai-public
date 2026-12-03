@@ -151,7 +151,8 @@ export const EN_DICT = {
   authMaintenanceNotice:
     'Scheduled maintenance is currently active. Only administrator accounts can access the workspace.',
   authSignupsPausedNotice: 'New workspace signups are currently paused by the administrator.',
-  authCfChallengeTip: 'Edge security challenge encountered. Please retry or open in an Incognito/Private browser window.',
+  authCfChallengeTip:
+    'Edge security challenge encountered. Please retry or open in an Incognito/Private browser window.',
   authFullNameLabel: 'Full Name',
   authWorkEmailLabel: 'Work Email Address',
   authPasswordLabel: 'Password',
@@ -164,6 +165,10 @@ export const EN_DICT = {
   authContinueGuestBtn: 'Continue as Guest (Chat & Voice)',
   authFooterVault: 'SupremeAI Zero-Trust Vault • TOTP & WebAuthn Biometric 2FA Enabled',
   authCaptchaPending: 'Running a quick security check. Please try again in a moment.',
+  authPasswordPolicyHint:
+    'Use at least 12 characters with uppercase, lowercase, number, and symbol.',
+  authPasswordPolicyError:
+    'Password must be at least 12 characters and include uppercase, lowercase, number, and symbol.',
   authLoginErrorFallback: 'Authentication failed. Please check your credentials.',
   authSignupErrorFallback: 'Registration failed. Please check your input.',
   // Tips & Micro Survey
@@ -1056,7 +1061,8 @@ export const EN_DICT = {
   optionPreviewLabel: 'Preview',
   tabLanguageVoice: 'Language & Voice',
   languageVoiceTitle: 'Language & Voice',
-  languageVoiceSubtitle: 'Interface, AI replies and the spoken voice all follow these choices. Changes save instantly.',
+  languageVoiceSubtitle:
+    'Interface, AI replies and the spoken voice all follow these choices. Changes save instantly.',
   languageSelectLabel: 'Language',
   banglaVariantLabel: 'Regional dialect / accent',
   voiceSelectLabel: 'Voice',
@@ -1082,7 +1088,8 @@ export const EN_DICT = {
   tabProfile: 'Profile',
   profilePreferencesTitle: 'Your preferences',
   customInstructionsLabel: 'How should SupremeAI reply to you?',
-  customInstructionsPlaceholder: 'Example: keep answers short, with clear bullet points and simple language.',
+  customInstructionsPlaceholder:
+    'Example: keep answers short, with clear bullet points and simple language.',
   settingsAutoSaveHint: 'Changes save automatically',
   settingsAutoSaved: 'Saved',
   avatarFaceMatchedTitle: 'Photo added',
@@ -1228,8 +1235,7 @@ export const EN_DICT = {
   // JARVIS mode — voice + autonomous task execution bridge
   jarvisBtn: 'JARVIS',
   jarvisOnBtn: 'JARVIS On',
-  jarvisEnableTooltip:
-    'Enable JARVIS mode — autonomous task execution narrated aloud (Ctrl+Alt+J)',
+  jarvisEnableTooltip: 'Enable JARVIS mode — autonomous task execution narrated aloud (Ctrl+Alt+J)',
   jarvisDisableTooltip: 'Disable JARVIS mode (Ctrl+Alt+J)',
   // Consolidated Sidebar Hubs & Auto Capabilities
   tabBoostLimit: '⚡ Boost Limit',
@@ -1297,7 +1303,8 @@ export const EN_DICT = {
   bkHealthFailing: 'Last run failed',
   bkHealthNever: 'No backup yet',
   bkHealthNotDeployed: 'Setting up',
-  bkHintNotDeployed: 'The backup job is being deployed; the first backup appears after tonight\'s run.',
+  bkHintNotDeployed:
+    "The backup job is being deployed; the first backup appears after tonight's run.",
   bkHintFailing: 'If it keeps failing, check that BACKUP_ENCRYPTION_KEY exists in Infisical.',
   bkHintStale: 'No new backup in over 36 hours — the nightly job may be stuck.',
   bkLastSuccess: 'Last successful backup',
@@ -1314,10 +1321,12 @@ export const EN_DICT = {
   bkViewRun: 'Open run',
   bkNever: 'Never',
   bkRestoreTitle: 'Restore',
-  bkRestoreBody: 'Restoring overwrites live data, so it is never automatic or one-click. Runbook: download the backup from its run page, decrypt it with BACKUP_ENCRYPTION_KEY, then pg_restore into the target database.',
+  bkRestoreBody:
+    'Restoring overwrites live data, so it is never automatic or one-click. Runbook: download the backup from its run page, decrypt it with BACKUP_ENCRYPTION_KEY, then pg_restore into the target database.',
   bkLoadError: 'Could not read backup status.',
   foTitle: 'Usage Limits',
-  foSubtitle: 'Real limits checked before every chat — stop runaway cost and abuse. Changes apply within a minute.',
+  foSubtitle:
+    'Real limits checked before every chat — stop runaway cost and abuse. Changes apply within a minute.',
   foEnforce: 'Enforce limits',
   foEnforceOnHint: 'On — users who hit a limit get a short wait message.',
   foEnforceOffHint: 'Off — nobody is limited; usage is still counted.',
@@ -1356,11 +1365,13 @@ export const EN_DICT = {
   ssClientUnknown: 'Unknown device',
   ssConfirmOneTitle: 'Sign out this session',
   ssConfirmAllTitle: 'Sign out every device',
-  ssConfirmBody: 'they will need to sign in again. An open tab may keep working for up to an hour until its login expires.',
+  ssConfirmBody:
+    'they will need to sign in again. An open tab may keep working for up to an hour until its login expires.',
   ssSignedOut: 'Signed out',
   ssRevokeError: 'Could not sign out.',
   ssLoadError: 'Could not read sessions.',
-  ssFootnote: 'Studio signs users in through the server, so device and IP are not known for those sessions.',
+  ssFootnote:
+    'Studio signs users in through the server, so device and IP are not known for those sessions.',
   memTitle: 'AI Memory',
   memEmpty: 'Nothing remembered yet — it learns as you chat.',
   memLanguage: 'Language',
@@ -1373,10 +1384,12 @@ export const EN_DICT = {
   memReset: 'Forget everything',
   memLocalNote: 'Stored only on this device.',
   alTitle: 'Alerts',
-  alSubtitle: 'Where SupremeAI sends problems (core down, backup failed, budget hit) and from which level.',
+  alSubtitle:
+    'Where SupremeAI sends problems (core down, backup failed, budget hit) and from which level.',
   alChannels: 'Alert channels',
   alAddChannel: 'Add channel',
-  alNoChannels: 'No channel connected — alerts are only kept in the history below. Add Telegram, Discord, Slack or a webhook to get notified.',
+  alNoChannels:
+    'No channel connected — alerts are only kept in the history below. Add Telegram, Discord, Slack or a webhook to get notified.',
   alKind: 'Type',
   alKindWebhook: 'Webhook',
   alName: 'Name',
@@ -1384,7 +1397,8 @@ export const EN_DICT = {
   alBotToken: 'Bot token',
   alChatId: 'Chat ID',
   alWebhookUrl: 'Webhook URL',
-  alTelegramHelp: 'Create a bot with @BotFather, add it to your group, then use the group chat ID. The token is stored encrypted and never shown again.',
+  alTelegramHelp:
+    'Create a bot with @BotFather, add it to your group, then use the group chat ID. The token is stored encrypted and never shown again.',
   alWebhookHelp: 'Paste the incoming-webhook URL. It is stored encrypted and never shown again.',
   alMinSeverity: 'Send from',
   alSevInfo: 'Info',

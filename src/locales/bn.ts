@@ -110,7 +110,8 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   activeVoiceLabel: 'সক্রিয় ভয়েস',
   launchVoiceCompanion: 'ভয়েস কম্প্যানিয়ন চালু করুন',
   hologramAvatarTitle: '৩ডি হলোগ্রাম অবতার',
-  hologramAvatarSubtitle: 'প্রিসেট ৩ডি অবতার বেছে নিন, অথবা নিজের ছবি দিন — সেটিই জীবন্ত ৩ডি পোর্ট্রেট হিসেবে দেখাবে।',
+  hologramAvatarSubtitle:
+    'প্রিসেট ৩ডি অবতার বেছে নিন, অথবা নিজের ছবি দিন — সেটিই জীবন্ত ৩ডি পোর্ট্রেট হিসেবে দেখাবে।',
   voicePersonaTitle: 'ভয়েস পারসোনা ও দ্বিভাষিক স্পিচ',
   voicePersonaSubtitle: 'আপনার পছন্দের ভয়েস পারসোনা ও ডিফল্ট ভাষা বেছে নিন।',
   // Quick Switcher & Chat UI Strings
@@ -150,7 +151,8 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   authMaintenanceNotice:
     'বর্তমানে রক্ষণাবেক্ষণের কাজ চলছে। শুধুমাত্র অ্যাডমিন অ্যাকাউন্ট এখন প্রবেশ করতে পারবে।',
   authSignupsPausedNotice: 'অ্যাডমিনিস্ট্রেটর সাময়িকভাবে নতুন সাইন-আপ বন্ধ রেখেছেন।',
-  authCfChallengeTip: 'নেটওয়ার্ক বা ব্রাউজার এক্সটেনশন সাময়িক ব্লক করেছে। পুনরায় চেষ্টা করুন বা ব্রাউজারের ইনকগনিটো/প্রাইভেট উইন্ডো ব্যবহার করুন।',
+  authCfChallengeTip:
+    'নেটওয়ার্ক বা ব্রাউজার এক্সটেনশন সাময়িক ব্লক করেছে। পুনরায় চেষ্টা করুন বা ব্রাউজারের ইনকগনিটো/প্রাইভেট উইন্ডো ব্যবহার করুন।',
   authFullNameLabel: 'পুরো নাম',
   authWorkEmailLabel: 'ইমেইল ঠিকানা',
   authPasswordLabel: 'পাসওয়ার্ড',
@@ -163,6 +165,9 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   authContinueGuestBtn: 'গেস্ট হিসেবে চালিয়ে যান (চ্যাট ও ভয়েস)',
   authFooterVault: 'SupremeAI জিরো-ট্রাস্ট ভল্ট • TOTP ও বায়োমেট্রিক 2FA সুরক্ষিত',
   authCaptchaPending: 'একটি ছোট নিরাপত্তা যাচাই চলছে। একটু পরে আবার চেষ্টা করুন।',
+  authPasswordPolicyHint: 'কমপক্ষে ১২ অক্ষর এবং বড় হাতের, ছোট হাতের অক্ষর, সংখ্যা ও প্রতীক ব্যবহার করুন।',
+  authPasswordPolicyError:
+    'পাসওয়ার্ডে কমপক্ষে ১২ অক্ষর এবং বড় হাতের, ছোট হাতের অক্ষর, সংখ্যা ও প্রতীক থাকতে হবে।',
   authLoginErrorFallback: 'সাইন ইন ব্যর্থ হয়েছে। আপনার ইমেইল ও পাসওয়ার্ড যাচাই করুন।',
   authSignupErrorFallback: 'অ্যাকাউন্ট তৈরি ব্যর্থ হয়েছে। তথ্যগুলো পুনরায় যাচাই করুন।',
   // Tips & Micro Survey
@@ -1040,7 +1045,8 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   optionPreviewLabel: 'প্রিভিউ',
   tabLanguageVoice: 'ভাষা ও ভয়েস',
   languageVoiceTitle: 'ভাষা ও ভয়েস',
-  languageVoiceSubtitle: 'ইন্টারফেস, AI-এর উত্তর আর কণ্ঠস্বর — সবই এই বাছাই মেনে চলে। বদলালেই সেভ হয়ে যায়।',
+  languageVoiceSubtitle:
+    'ইন্টারফেস, AI-এর উত্তর আর কণ্ঠস্বর — সবই এই বাছাই মেনে চলে। বদলালেই সেভ হয়ে যায়।',
   languageSelectLabel: 'ভাষা',
   banglaVariantLabel: 'আঞ্চলিক ভাষা / উচ্চারণ',
   voiceSelectLabel: 'ভয়েস',
@@ -1211,14 +1217,12 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   // JARVIS মোড — ভয়েস + অটোনমাস টাস্ক এক্সিকিউশনের সেতু
   jarvisBtn: 'JARVIS',
   jarvisOnBtn: 'JARVIS চালু',
-  jarvisEnableTooltip:
-    'জার্ভিস মোড চালু করুন — অটোনমাস টাস্ক এক্সিকিউশন ভয়েসে ঘোষিত হবে (Ctrl+Alt+J)',
+  jarvisEnableTooltip: 'জার্ভিস মোড চালু করুন — অটোনমাস টাস্ক এক্সিকিউশন ভয়েসে ঘোষিত হবে (Ctrl+Alt+J)',
   jarvisDisableTooltip: 'জার্ভিস মোড বন্ধ করুন (Ctrl+Alt+J)',
   // একীভূত সাইডবার হাব ও স্বয়ংক্রিয় অন-ডিমান্ড টুলস
   tabBoostLimit: '⚡ বুস্ট লিমিট',
   onboardingNewHere: 'নতুন এসেছেন?',
-  onboardingHint:
-    'শুধু টাইপ করুন বা বলুন — সঠিক মডেল ও টুল সুপ্রিম এআই নিজেই বেছে নেবে। লাইভ ডেমো দেখুন:',
+  onboardingHint: 'শুধু টাইপ করুন বা বলুন — সঠিক মডেল ও টুল সুপ্রিম এআই নিজেই বেছে নেবে। লাইভ ডেমো দেখুন:',
   onboardingVoiceCta: '৩D ভয়েস অ্যাসিস্ট্যান্টে কথা বলুন',
   onboardingCodeCta: 'ফুল-স্ট্যাক কোড জেনারেট করুন',
   navHistory: 'ইতিহাস',
@@ -1297,10 +1301,12 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   bkViewRun: 'রান দেখুন',
   bkNever: 'কখনো না',
   bkRestoreTitle: 'রিস্টোর',
-  bkRestoreBody: 'রিস্টোর লাইভ ডেটা মুছে লেখে, তাই এটা কখনো অটো বা এক-ক্লিক নয়। ধাপ: রান পেজ থেকে ব্যাকআপ নামান, BACKUP_ENCRYPTION_KEY দিয়ে ডিক্রিপ্ট করুন, তারপর টার্গেট ডাটাবেসে pg_restore চালান।',
+  bkRestoreBody:
+    'রিস্টোর লাইভ ডেটা মুছে লেখে, তাই এটা কখনো অটো বা এক-ক্লিক নয়। ধাপ: রান পেজ থেকে ব্যাকআপ নামান, BACKUP_ENCRYPTION_KEY দিয়ে ডিক্রিপ্ট করুন, তারপর টার্গেট ডাটাবেসে pg_restore চালান।',
   bkLoadError: 'ব্যাকআপ অবস্থা পড়া যায়নি।',
   foTitle: 'ব্যবহার সীমা',
-  foSubtitle: 'প্রতিটি চ্যাটের আগে আসল সীমা যাচাই হয় — অতিরিক্ত খরচ ও অপব্যবহার থামায়। বদল এক মিনিটের মধ্যে কার্যকর।',
+  foSubtitle:
+    'প্রতিটি চ্যাটের আগে আসল সীমা যাচাই হয় — অতিরিক্ত খরচ ও অপব্যবহার থামায়। বদল এক মিনিটের মধ্যে কার্যকর।',
   foEnforce: 'সীমা চালু রাখুন',
   foEnforceOnHint: 'চালু — সীমা ছুঁলে ইউজার একটু অপেক্ষার বার্তা পাবে।',
   foEnforceOffHint: 'বন্ধ — কাউকে থামানো হবে না; তবে ব্যবহার গোনা চলবে।',
@@ -1339,7 +1345,8 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   ssClientUnknown: 'অজানা ডিভাইস',
   ssConfirmOneTitle: 'এই সেশন সাইন-আউট করবেন',
   ssConfirmAllTitle: 'সব ডিভাইস থেকে সাইন-আউট করবেন',
-  ssConfirmBody: 'আবার সাইন-ইন করতে হবে। খোলা ট্যাব লগইনের মেয়াদ শেষ না হওয়া পর্যন্ত (সর্বোচ্চ এক ঘণ্টা) চলতে পারে।',
+  ssConfirmBody:
+    'আবার সাইন-ইন করতে হবে। খোলা ট্যাব লগইনের মেয়াদ শেষ না হওয়া পর্যন্ত (সর্বোচ্চ এক ঘণ্টা) চলতে পারে।',
   ssSignedOut: 'সাইন-আউট হয়েছে',
   ssRevokeError: 'সাইন-আউট করা যায়নি।',
   ssLoadError: 'সেশন পড়া যায়নি।',
@@ -1356,10 +1363,12 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   memReset: 'সব ভুলে যাও',
   memLocalNote: 'শুধু এই ডিভাইসে রাখা।',
   alTitle: 'অ্যালার্ট',
-  alSubtitle: 'সমস্যা হলে (core বন্ধ, ব্যাকআপ ব্যর্থ, বাজেট শেষ) SupremeAI কোথায় জানাবে, আর কোন মাত্রা থেকে।',
+  alSubtitle:
+    'সমস্যা হলে (core বন্ধ, ব্যাকআপ ব্যর্থ, বাজেট শেষ) SupremeAI কোথায় জানাবে, আর কোন মাত্রা থেকে।',
   alChannels: 'অ্যালার্ট চ্যানেল',
   alAddChannel: 'চ্যানেল যোগ করুন',
-  alNoChannels: 'কোনো চ্যানেল যুক্ত নেই — অ্যালার্ট শুধু নিচের ইতিহাসে থাকছে। নোটিফিকেশন পেতে Telegram, Discord, Slack বা webhook যোগ করুন।',
+  alNoChannels:
+    'কোনো চ্যানেল যুক্ত নেই — অ্যালার্ট শুধু নিচের ইতিহাসে থাকছে। নোটিফিকেশন পেতে Telegram, Discord, Slack বা webhook যোগ করুন।',
   alKind: 'ধরন',
   alKindWebhook: 'ওয়েবহুক',
   alName: 'নাম',
@@ -1367,7 +1376,8 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   alBotToken: 'বট টোকেন',
   alChatId: 'চ্যাট আইডি',
   alWebhookUrl: 'ওয়েবহুক URL',
-  alTelegramHelp: '@BotFather দিয়ে একটা বট বানান, গ্রুপে যোগ করুন, তারপর গ্রুপের চ্যাট আইডি দিন। টোকেন এনক্রিপ্ট করে রাখা হয়, আর কখনো দেখানো হয় না।',
+  alTelegramHelp:
+    '@BotFather দিয়ে একটা বট বানান, গ্রুপে যোগ করুন, তারপর গ্রুপের চ্যাট আইডি দিন। টোকেন এনক্রিপ্ট করে রাখা হয়, আর কখনো দেখানো হয় না।',
   alWebhookHelp: 'incoming-webhook URL পেস্ট করুন। এটা এনক্রিপ্ট করে রাখা হয়, আর কখনো দেখানো হয় না।',
   alMinSeverity: 'কোন মাত্রা থেকে',
   alSevInfo: 'তথ্য',

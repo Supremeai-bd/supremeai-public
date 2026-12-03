@@ -42,6 +42,12 @@ if printf '%s\n' "$CHANGED_FILES" | grep -qE '^functions/.*\.[jt]sx?$'; then
     fi
 fi
 
+if printf '%s\n' "$CHANGED_FILES" | grep -qE '\.test\.[jt]sx?$'; then
+    if command -v node >/dev/null 2>&1; then
+        node scripts/ci/check-test-hardcoded-dates.mjs
+    fi
+fi
+
 if printf '%s\n' "$CHANGED_FILES" | grep -qE '^scripts/ci/.*\.py$'; then
     if command -v python3 >/dev/null 2>&1; then
         echo "[pre-push] Python CI scripts changed; running scripts/ci unit tests..."

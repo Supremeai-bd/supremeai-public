@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
+import { normalizeAssistantMarkdownLinks } from '../../utils/chatMarkdownNormalizer';
 import { ChatMessage, RolePersona, ModelDetail } from '../../types';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import { ResearchReportViewer } from './ResearchReportViewer';
@@ -150,7 +151,11 @@ function createMarkdownProcessor(labels: {
       postprocess(html: string) {
         return html
           .replace(/<table>/g, '<div class="markdown-table-wrapper"><table>')
-          .replace(/<\/table>/g, '</table></div>');
+          .replace(/<\/table>/g, '</table></div>')
+          .replace(
+            /<a href="(https?:\/\/[^"]+)"(?![^>]*\btarget=)/gi,
+            '<a href="$1" target="_blank" rel="noopener noreferrer"'
+          );
       },
     },
   });
@@ -218,7 +223,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
         codeLabel: t.dockCode,
         copyLabel: t.copyBtn,
       });
-      const parsed = processor.parse(message.content);
+      const parsed = processor.parse(normalizeAssistantMarkdownLinks(message.content));
       return typeof parsed === 'string' ? parsed : '';
     } catch {
       return message.content;
@@ -287,9 +292,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
                         className="text-[10px] font-medium chat-theme-text-muted tabular-nums"
                       >
                         · {poolLabel}
-                        {message.routeMeta.servedModel
-                          ? ` (${message.routeMeta.servedModel})`
-                          : ''}
+                        {message.routeMeta.servedModel ? ` (${message.routeMeta.servedModel})` : ''}
                         {typeof message.routeMeta.firstTokenMs === 'number'
                           ? ` · ${message.routeMeta.firstTokenMs}ms`
                           : ''}
@@ -467,7 +470,9 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
             {message.researchReport && <ResearchReportViewer report={message.researchReport} />}
             <div
               className="markdown-body text-xs leading-relaxed chat-theme-text font-sans"
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(renderedContent) }}
+              dangerouslySetInnerHTML={{
+                __html: DOMPurify.sanitize(renderedContent, { ADD_ATTR: ['target', 'rel'] }),
+              }}
             />
             {inlineCharts.map((chart, cIdx) => {
               const maxVal = Math.max(1, ...chart.points.map((p) => Math.abs(p.value)));
@@ -596,7 +601,8 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
                         {extractedProject.title || t.wsProjectCardReady}
                       </div>
                       <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate">
-                        {t.wsProjectCardReady} · {String(extractedProject.runtime || 'app').toUpperCase()} ·{' '}
+                        {t.wsProjectCardReady} ·{' '}
+                        {String(extractedProject.runtime || 'app').toUpperCase()} ·{' '}
                         {extractedProject.files.length} files
                       </div>
                     </div>
