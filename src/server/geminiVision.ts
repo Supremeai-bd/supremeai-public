@@ -102,7 +102,7 @@ export function resolveThinkingLevel(
 ): ThinkingLevel {
   const normalized = String(rawLevel || '').toUpperCase();
   const isGemini25 = Boolean(targetUpstreamModel && targetUpstreamModel.startsWith('gemini-2.5-'));
-  const supportsXHigh = !targetUpstreamModel || targetUpstreamModel === 'gemini-4-hydrogen';
+  const supportsXHigh = !targetUpstreamModel || targetUpstreamModel === 'gemini-2.5-pro';
   if (normalized === 'LOW') return ThinkingLevel.LOW;
   if (normalized === 'MEDIUM') return ThinkingLevel.MEDIUM;
   if (normalized === 'HIGH') return ThinkingLevel.HIGH;
@@ -193,7 +193,7 @@ export function resolveUpstreamGeminiModel(
   _resolvedModel: string,
   _runConfig?: ChatRunConfigPayload
 ): string {
-  return 'gemini-4-hydrogen';
+  return 'gemini-2.5-pro';
 }
 
 export function extractTextFromMessageContent(content: unknown): string {
@@ -364,7 +364,7 @@ export function buildGeminiGenerateConfig(
     max_tokens?: number;
     thinking_budget?: number;
   },
-  upstreamModel: string = 'gemini-4-hydrogen'
+  upstreamModel: string = 'gemini-2.5-pro'
 ): GenerateContentConfig {
   const resolvedLevel = resolveThinkingLevel(runConfig?.thinking_level, reqModel, upstreamModel);
   const rawLevel = String(runConfig?.thinking_level || '').toUpperCase();
