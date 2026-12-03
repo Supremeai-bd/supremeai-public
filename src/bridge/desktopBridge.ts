@@ -174,7 +174,10 @@ export async function fetchRemoteHomeTunnelStatus(
     return { online: false, nodes: [] };
   }
   try {
-    const res = await fetch('/api/workspace/home-relay?action=status', {
+    // Issue #1324: a raw relative fetch() resolves against tauri.localhost in the
+    // desktop/APK WebView (404) instead of the real backend -- every other backend
+    // call in this file is already prefixed with getGatewayBase(); this one wasn't.
+    const res = await fetch(`${getGatewayBase()}/api/workspace/home-relay?action=status`, {
       headers: authHeaders,
     });
     if (!res.ok) return { online: false, nodes: [] };
@@ -196,7 +199,9 @@ export async function remoteHomeBrowserFetch(
 ): Promise<LocalBrowserFetchResult | null> {
   if (isDesktopTauri() || !authHeaders.Authorization) return null;
   try {
-    const res = await fetch('/api/workspace/home-relay', {
+    // Issue #1324: match the getGatewayBase() prefix convention used by every other
+    // backend call in this file instead of a raw relative path.
+    const res = await fetch(`${getGatewayBase()}/api/workspace/home-relay`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
