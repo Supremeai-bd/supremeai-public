@@ -1,0 +1,22 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ci-queue-branch-updates",
+  "topic": "Update only a freshly verified rank-one PR and surface API failures",
+  "insight": "Updating every open PR after a main push causes avoidable CI cascades. Select only queue:rank-1, re-read its state and labels, skip blocked/draft/closed/unknown or already-current candidates, and request a base merge only for BEHIND plus MERGEABLE. The REST update-branch endpoint accepts expected_head_sha and works even with gh versions lacking the pr update-branch subcommand.",
+  "pitfalls": [
+    "A blanket shell loop ending in || true can report success even when the CLI subcommand is unsupported or every API operation fails.",
+    "Multiple rank-one candidates are a queue inconsistency; fail closed rather than guessing which branch to mutate.",
+    "For conflicts, add queue:needs-fix before removing rank labels and use targeted label deltas so concurrent unrelated labels are not overwritten.",
+    "A successful REST response means an update was requested, not that the asynchronous branch update and its CI have completed.",
+    "Expected-head SHA guards branch movement, not atomic label ownership; a fresh label read and per-repository updater concurrency reduce races but cannot compare-and-swap GitHub labels."
+  ],
+  "reusable_pattern": "Keep queue automation narrow, state-aware and idempotent; use API preconditions, bounded subprocesses and dry-run support. Run the hermetic mutation-contract tests in the existing PR test gate as well as before the trusted main-push updater.",
+  "touched_files": [
+    ".github/workflows/unified-pipeline.yml",
+    "scripts/ci/update_rank_one_pr.py",
+    "scripts/ci/test_update_rank_one_pr.py",
+    "src/shared/prBranchUpdateWorkflow.test.ts"
+  ],
+  "source": "Public auto-update item in #499 / private #1407; private scripts/ops/_INDEX.md handling is outside this public-tree patch",
+  "confidence": 0.98
+}

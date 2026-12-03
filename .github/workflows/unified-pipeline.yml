@@ -105,22 +105,29 @@ jobs:
           gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || true
 
   auto-update-open-prs:
-    name: 'Auto-Update Open PRs on Main Push'
-    # Issue #996 P0.5 (পয়েন্ট ২): main-এ merge হলেই বাকি ওপেন PR স্বয়ংক্রিয় আপডেট।
+    name: 'Auto-Update Rank-1 PR on Main Push'
+    # বাংলা মন্তব্য: শুধু ranked head PR; সব branch ছুঁয়ে CI cascade নয় (Issue #499)।
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: rank-one-branch-update-${{ github.repository }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
       pull-requests: write
+      issues: write
     steps:
-      - name: Update open PR branches with latest main
+      - name: Checkout trusted main-push code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify rank-one updater
+        run: python3 -m unittest discover -s scripts/ci -p test_update_rank_one_pr.py
+      - name: Recheck rank-one PR and update only when behind
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          for pr in $(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json number --jq '.[].number'); do
-            gh pr update-branch "$pr" --repo "$GITHUB_REPOSITORY" || true
-          done
+        run: python3 scripts/ci/update_rank_one_pr.py
 
   warning-summary:
     name: 'Summarize Workflow Warnings'
