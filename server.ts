@@ -256,7 +256,7 @@ async function startServer() {
       (error: unknown) => {
         durableWriteFailures.auditLogs += 1;
         console.error(
-          `[durable] audit_logs write failed (#${durableWriteFailures.auditLogs}) — durable audit trail dropped an entry (actor=${entry.actor}, action=${entry.action}). ` +
+          `[durable] audit_logs write failed (#${durableWriteFailures.auditLogs}) — durable audit trail dropped an entry (actor=${String(entry.actor).replace(/[\r\n]/g, ' ')}, action=${String(entry.action).replace(/[\r\n]/g, ' ')}). ` +
             `Cause: ${error instanceof Error ? error.message : String(error)}`
         );
       }
