@@ -245,7 +245,8 @@ jobs:
   codeql:
     # Same check name as the old standalone codeql.yml so branch protection keeps matching.
     name: 'Analyze (javascript-typescript)'
-    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # বাংলা মন্তব্য: আলাদা CodeQL workflow নয়; main push-সহ সব security scan এই এক job-এ।
+    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

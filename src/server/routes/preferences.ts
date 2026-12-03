@@ -79,24 +79,6 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
 
   let userPreferencesVault: Record<string, UserPreferencesVaultEntry> = loadUserPrefsVault();
 
-  // বাংলা মন্তব্য: একই ইউজারের জন্য দুটি সমান্তরাল save-request (দুই ব্রাউজার ট্যাব, বা
-  // scheduler + ম্যানুয়াল এডিট) একই সময়ে loadUserPrefsVault() কল করলে দুজনেই পুরনো
-  // স্ন্যাপশট দেখত, আর যেটা শেষে লেখে সেটা আগেরটার পরিবর্তন মুছে দিত (lost-update race,
-  // Issue #1326)। প্রতি ইউজারের read-modify-write সিকোয়েন্স এখন সিরিয়ালাইজড — পরের
-  // রিকোয়েস্ট আগেরটার লেখা শেষ হওয়ার পরেই ডিস্ক থেকে আবার পড়ে।
-  const userPrefsWriteQueue = new Map<string, Promise<unknown>>();
-
-  const withUserPrefsLock = <T>(userKey: string, fn: () => Promise<T>): Promise<T> => {
-    const prior = userPrefsWriteQueue.get(userKey) || Promise.resolve();
-    const settledPrior = prior.catch(() => undefined);
-    const result = settledPrior.then(fn);
-    userPrefsWriteQueue.set(
-      userKey,
-      result.catch(() => undefined)
-    );
-    return result;
-  };
-
   const extractBearerOrKeyToken = (req: Request): string => {
     const authHeader = String(req.headers.authorization || '').trim();
     if (authHeader.startsWith('Bearer ')) {
@@ -240,7 +222,11 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
       let entry = userPreferencesVault[userEmail];
       if (!entry) {
         const durablePrefs = await syncHub.getMergedPreferences(userEmail);
-        if (durablePrefs) {
+        // বাংলা মন্তব্য: await চলাকালে POST/PUT নতুন পছন্দ লিখে থাকতে পারে—পুরোনো durable ফল দিয়ে সেটি মুছব না।
+        // null durable ফল এলেও সদ্য তৈরি local entry-ই GET-এর উত্তরে ফিরতে হবে।
+        userPreferencesVault = loadUserPrefsVault();
+        entry = userPreferencesVault[userEmail];
+        if (!entry && durablePrefs) {
           entry = {
             user_id: userEmail,
             preferences: durablePrefs,
@@ -344,27 +330,25 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
       return;
     }
 
-    const updatedEntry = await withUserPrefsLock(userEmail, async () => {
-      userPreferencesVault = loadUserPrefsVault();
-      const existing = userPreferencesVault[userEmail] || {
-        user_id: userEmail,
-        preferences: {},
-        updated_at: new Date().toISOString(),
-      };
+    // বাংলা মন্তব্য: এই read/merge/write-এ await নেই; এক process-এ আলাদা lock/অসীম user Map দরকার নেই।
+    userPreferencesVault = loadUserPrefsVault();
+    const existing = userPreferencesVault[userEmail] || {
+      user_id: userEmail,
+      preferences: {},
+      updated_at: new Date().toISOString(),
+    };
 
-      const mergedPreferences: Record<string, unknown> = {
-        ...existing.preferences,
-        ...sanitizedPatch,
-      };
-      const entry: UserPreferencesVaultEntry = {
-        user_id: userEmail,
-        preferences: mergedPreferences,
-        updated_at: new Date().toISOString(),
-      };
-      userPreferencesVault[userEmail] = entry;
-      saveUserPrefsVault(userPreferencesVault);
-      return entry;
-    });
+    const mergedPreferences: Record<string, unknown> = {
+      ...existing.preferences,
+      ...sanitizedPatch,
+    };
+    const updatedEntry: UserPreferencesVaultEntry = {
+      user_id: userEmail,
+      preferences: mergedPreferences,
+      updated_at: new Date().toISOString(),
+    };
+    userPreferencesVault[userEmail] = updatedEntry;
+    saveUserPrefsVault(userPreferencesVault);
 
     const sourceDevice = String(req.headers['x-device-id'] || 'preferences-api');
     const sourcePlatform = String(
@@ -372,7 +356,7 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
     ) as ServerSyncPlatform;
     await syncHub.publishPreferencesChange(
       userEmail,
-      updatedEntry.preferences,
+      mergedPreferences,
       sourceDevice,
       sourcePlatform
     );

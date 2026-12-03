@@ -1,0 +1,19 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "preferences-consistency",
+  "topic": "Preserve completed local preference writes across awaited durable hydration",
+  "insight": "The real local race crosses GET's await getMergedPreferences, not the synchronous POST read/merge/write block. Reloading the vault and rechecking the entry after the await prevents stale durable data from overwriting a completed POST and ensures even a null durable response returns newly saved local preferences.",
+  "pitfalls": [
+    "Earlier awaits cannot interleave a later synchronous disk read/merge/write block within one Node process.",
+    "A write-only mutex cannot prevent a GET hydration response from writing stale state.",
+    "A per-user Promise Map without cleanup retains user keys indefinitely and has no demonstrated benefit while its protected block contains no await.",
+    "This fix covers local GET hydration, not cross-process writes, upstream conflict resolution or client whole-array merge semantics."
+  ],
+  "reusable_pattern": "After any awaited hydration, re-read the current local state before persisting or returning a snapshot. Reproduce the interleaving deterministically with deferred provider responses and an isolated real temp vault.",
+  "touched_files": [
+    "src/server/routes/preferences.ts",
+    "src/server/routes/preferences.test.ts"
+  ],
+  "source": "Follow-up to merged PR #471, partial item in issue #443",
+  "confidence": 0.98
+}
