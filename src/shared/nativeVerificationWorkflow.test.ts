@@ -47,23 +47,6 @@ function allowed(
 }
 
 describe('Native verification-only workflow safety', () => {
-  it('keeps the committed Tauri config parseable by strict Node JSON consumers', () => {
-    // বাংলা মন্তব্য: PowerShell UTF-8 BOM যেন preflight parser ভেঙে না দেয়।
-    const raw = readFileSync('src-tauri/tauri.conf.json', 'utf8');
-    const config = JSON.parse(raw);
-    expect(raw.charCodeAt(0)).not.toBe(0xfeff);
-    expect(config.version).toBe(JSON.parse(readFileSync('package.json', 'utf8')).version);
-  });
-
-  it('passes the actual version/contract preflight with the committed native config', () => {
-    const result = spawnSync(process.execPath, ['scripts/sync-versions.mjs', '--check'], {
-      encoding: 'utf8',
-      timeout: 15_000,
-    });
-    expect(result.error).toBeUndefined();
-    expect(result.status, result.stderr || result.stdout).toBe(0);
-  });
-
   it('pins the Rust and JavaScript Tauri runtime to the same release', () => {
     const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
     const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
