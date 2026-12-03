@@ -304,6 +304,8 @@ jobs:
         shell: bash
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          # বাংলা মন্তব্য: Pages /api/live upgrade করে না; Web Voice-কে WS-capable backend-এ পাঠাও।
+          VITE_WS_BASE_URL: ${{ vars.SUPREMEAI_BACKEND_WS_URL || 'wss://supremeai-api-ulw0.onrender.com' }}
         run: |
           set -euo pipefail
           npm ci

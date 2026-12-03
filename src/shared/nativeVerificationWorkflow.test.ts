@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_BACKEND_ORIGIN } from '../config/platformEndpoints';
 
 const workflow = readFileSync('.github/workflows/unified-pipeline.yml', 'utf8');
 const section = (start: string, end: string) => workflow.split(start)[1].split(end)[0];
@@ -153,5 +154,20 @@ describe('Unified CodeQL workflow ownership', () => {
     }
     expect(allowed(expression, 'push', 'refs/heads/feature', false)).toBe(false);
     expect(allowed(expression, 'push', 'refs/tags/v2.5.1', false)).toBe(false);
+  });
+});
+
+// বাংলা মন্তব্য: Pages static origin-এ /api/live websocket নেই; deploy-তে explicit backend লাগবে।
+describe('Live Voice Web build wiring', () => {
+  it('injects the repository-configured WebSocket endpoint with the canonical backend fallback', () => {
+    const build = section(
+      '      - name: Sync Version, Test & Build Web Bundle',
+      '      - name: Deploy to Cloudflare Pages'
+    );
+    const configured = build.match(
+      /VITE_WS_BASE_URL:\s*\$\{\{\s*vars\.SUPREMEAI_BACKEND_WS_URL\s*\|\|\s*'([^']+)'\s*\}\}/
+    );
+    expect(configured).not.toBeNull();
+    expect(configured?.[1]).toBe(DEFAULT_BACKEND_ORIGIN.replace(/^http/i, 'ws'));
   });
 });

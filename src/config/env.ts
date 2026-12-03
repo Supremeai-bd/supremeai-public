@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+// বাংলা মন্তব্য: Edge-এর node-only typecheck-এও import.meta.env-এর প্রকৃত Vite type চাই; runtime import নয়।
 /**
  * SupremeAI Environment Configuration & Standardizer
  * Validates and provides typed access to environment variables,
@@ -5,10 +7,7 @@
  */
 
 import { version } from '../../package.json';
-import {
-  DEFAULT_BACKEND_ORIGIN,
-  DEFAULT_PUBLIC_API_PROXY_URL,
-} from './platformEndpoints';
+import { DEFAULT_BACKEND_ORIGIN, DEFAULT_PUBLIC_API_PROXY_URL } from './platformEndpoints';
 import { safeStorage } from '../utils/safeStorage';
 
 export interface AppEnvConfig {
@@ -25,7 +24,7 @@ export interface AppEnvConfig {
 // বাংলা মন্তব্য: Vite ও Edge (node types) উভয় পরিবেশেই import.meta.env নিরাপদে পড়ার হেল্পার।
 const getMetaEnv = (): Record<string, string | boolean | undefined> | undefined => {
   if (typeof import.meta === 'undefined') return undefined;
-  return (import.meta as unknown as { env?: Record<string, string | boolean | undefined> }).env;
+  return import.meta.env;
 };
 
 const isProdEnvironment = (): boolean => {
@@ -48,9 +47,7 @@ const getEnvBool = (key: string, defaultValue: boolean): boolean => {
 
 const getEnvString = (key: string, defaultValue: string): string => {
   const metaEnv = getMetaEnv();
-  const raw =
-    metaEnv?.[key] ??
-    (typeof process !== 'undefined' ? process.env?.[key] : undefined);
+  const raw = metaEnv?.[key] ?? (typeof process !== 'undefined' ? process.env?.[key] : undefined);
   return typeof raw === 'string' ? raw : defaultValue;
 };
 
@@ -58,16 +55,16 @@ const getEnvString = (key: string, defaultValue: string): string => {
 const getRuntimeMockOverride = (): boolean | null => {
   if (isProdEnvironment()) return false;
   try {
-    
-      const saved = safeStorage.getItem('supremeai_mock_override');
-      if (saved !== null) return saved === 'true';
-    
+    const saved = safeStorage.getItem('supremeai_mock_override');
+    if (saved !== null) return saved === 'true';
   } catch {}
   return null;
 };
 
 // বাংলা মন্তব্য: Desktop (Tauri), Mobile (Android APK/iOS), এবং VS Code Webview-এ লোকাল `/api` না থাকায় স্বয়ংক্রিয়ভাবে ক্যানোনিকাল ক্লাউড এন্ডপয়েন্ট ব্যবহৃত হবে
-export function isEmbeddedAppOrigin(loc?: { protocol?: string; hostname?: string } | null): boolean {
+export function isEmbeddedAppOrigin(
+  loc?: { protocol?: string; hostname?: string } | null
+): boolean {
   if (!loc && typeof window !== 'undefined') {
     const win = window as unknown as {
       __TAURI_INTERNALS__?: unknown;
@@ -78,8 +75,7 @@ export function isEmbeddedAppOrigin(loc?: { protocol?: string; hostname?: string
       return true;
     }
   }
-  const target =
-    loc ?? (typeof window !== 'undefined' && window.location ? window.location : null);
+  const target = loc ?? (typeof window !== 'undefined' && window.location ? window.location : null);
   if (!target) return false;
   const protocol = String(target.protocol || '').toLowerCase();
   const hostname = String(target.hostname || '').toLowerCase();
@@ -112,7 +108,8 @@ const resolveDefaultWsBaseUrl = (): string => {
   if (isEmbeddedAppOrigin()) {
     return DEFAULT_BACKEND_ORIGIN.replace(/^http/i, 'ws');
   }
-  return isProdEnvironment() ? '' : 'ws://localhost:3000';
+  // বাংলা মন্তব্য: Web dev/preview-তেও browser-এর আসল origin ব্যবহার; remote browser-এ localhost backend নয়।
+  return '';
 };
 
 export const env: AppEnvConfig = {
@@ -152,9 +149,7 @@ export function resolveApiUrl(endpoint: string, baseUrl?: string): string {
 export const setRuntimeMockMode = (enabled: boolean): void => {
   // বাংলা মন্তব্য: প্রাইভেসি মোড বা স্টোরেজ-ব্লকড ব্রাউজারে যাতে localStorage/window অ্যাক্সেস ক্র্যাশ না করে সেজন্য try-catch ব্যবহৃত
   try {
-    
-      safeStorage.setItem('supremeai_mock_override', String(enabled));
-    
+    safeStorage.setItem('supremeai_mock_override', String(enabled));
   } catch (err) {
     console.warn('[env] Failed to persist runtime mock override in localStorage:', err);
   }
