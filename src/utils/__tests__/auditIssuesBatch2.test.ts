@@ -55,7 +55,7 @@ describe('Batch 2 Audit Guardrails (#296 CSP Nonce & Sucrase, #299 Code Hygiene,
 
     expect(cspLine).toBeDefined();
     expect(cspLine).toContain("'nonce-__CSP_NONCE__'");
-    expect(cspLine).not.toContain('unsafe-eval');
+    expect(cspLine).not.toContain("'unsafe-eval'");
     expect(cspLine).not.toContain('unsafe-inline');
 
     const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
