@@ -219,4 +219,197 @@ describe('Cross-Device User Preferences Sync', () => {
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+  it('retains a failed preference update for a later flush', async () => {
+    localStorage.setItem('supremeai_access_token', 'tok_user_retry');
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 503 }))
+      .mockResolvedValueOnce(new Response('{"status":"ok"}', { status: 200 }));
+    globalThis.fetch = fetcher;
+    schedulePreferencesPatch({ studio_settings: { language: 'fr' } });
+    expect(await flushPendingPreferences()).toBe(false);
+    expect(await flushPendingPreferences()).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetcher.mock.calls[1][1].body))).toEqual({
+      studio_settings: { language: 'fr' },
+    });
+  });
+
+  it('serializes concurrent flushes and keeps newer updates after a failed older request', async () => {
+    localStorage.setItem('supremeai_access_token', 'tok_user_concurrent');
+    let finish!: (value: Response) => void;
+    const fetcher = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          })
+      )
+      .mockResolvedValue(new Response('{"status":"ok"}', { status: 200 }));
+    globalThis.fetch = fetcher;
+    schedulePreferencesPatch({
+      studio_settings: { language: 'fr' },
+      workspace_prefs: { liveArtifactSync: false },
+    });
+    const first = flushPendingPreferences();
+    schedulePreferencesPatch({ studio_settings: { language: 'it' } });
+    const joined = flushPendingPreferences();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    finish(new Response('{}', { status: 503 }));
+    expect(await first).toBe(false);
+    expect(await joined).toBe(false);
+    await flushPendingPreferences();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetcher.mock.calls[1][1].body))).toEqual({
+      studio_settings: { language: 'it' },
+      workspace_prefs: { liveArtifactSync: false },
+    });
+  });
+
+  it('does not restore an in-flight failed batch after logout/clear', async () => {
+    localStorage.setItem('supremeai_access_token', 'tok_user_logout');
+    let finish!: (value: Response) => void;
+    const fetcher = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    globalThis.fetch = fetcher;
+    schedulePreferencesPatch({ studio_settings: { language: 'fr' } });
+    const flight = flushPendingPreferences();
+    clearPendingPreferences();
+    localStorage.setItem('supremeai_access_token', 'tok_user_other');
+    finish(new Response('{}', { status: 503 }));
+    await flight;
+    await flushPendingPreferences();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('never sends a queued batch under a different account token', async () => {
+    localStorage.setItem('supremeai_access_token', 'tok_user_a');
+    const fetcher = vi.fn().mockResolvedValue(new Response('{"status":"ok"}', { status: 200 }));
+    globalThis.fetch = fetcher;
+    schedulePreferencesPatch({ studio_settings: { language: 'fr' } });
+    localStorage.setItem('supremeai_access_token', 'tok_user_b');
+    expect(await flushPendingPreferences()).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+    schedulePreferencesPatch({ studio_settings: { language: 'it' } });
+    await flushPendingPreferences();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetcher.mock.calls[0][1].body))).toEqual({
+      studio_settings: { language: 'it' },
+    });
+  });
+
+  it('reports failed first-account migration instead of returning success', async () => {
+    localStorage.setItem('supremeai_access_token', 'tok_user_first_failed');
+    globalThis.fetch = vi.fn(async (_url, init) =>
+      init?.method === 'POST'
+        ? new Response('{}', { status: 503 })
+        : Response.json({ preferences: {} })
+    );
+    expect(await hydrateUserPreferencesFromServer()).toBe(false);
+  });
+  it('retains an explicitly unsaved HTTP 200 result for retry on reconnect', async () => {
+    localStorage.setItem('supremeai_access_token', 'tok_user_online');
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ status: 'ok', persisted: false }))
+      .mockResolvedValueOnce(Response.json({ status: 'ok', persisted: true }));
+    globalThis.fetch = fetcher;
+    schedulePreferencesPatch({ studio_settings: { language: 'fr' } });
+    expect(await flushPendingPreferences()).toBe(false);
+    window.dispatchEvent(new Event('online'));
+    await flushPendingPreferences();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not hydrate old server preferences while a local save is still failing', async () => {
+    localStorage.setItem('supremeai_access_token', 'tok_user_hydrate_pending');
+    const fetcher = vi.fn().mockResolvedValue(new Response('{}', { status: 503 }));
+    globalThis.fetch = fetcher;
+    schedulePreferencesPatch({ studio_settings: { language: 'it' } });
+    expect(await hydrateUserPreferencesFromServer()).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][1].method).toBe('POST');
+  });
+
+  it('does not apply a delayed GET over a newer local language edit', async () => {
+    localStorage.setItem('supremeai_access_token', 'tok_user_edit_during_read');
+    let finish!: (value: Response) => void;
+    const fetcher = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    globalThis.fetch = fetcher;
+    const hydration = hydrateUserPreferencesFromServer();
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    useCustomerStore.getState().updateSettings({ language: 'it' });
+    finish(Response.json({ preferences: { studio_settings: { language: 'fr' } } }));
+    expect(await hydration).toBe(false);
+    expect(useCustomerStore.getState().userSettings.language).toBe('it');
+  });
+
+  it('does not apply a previous account GET after the credential changes', async () => {
+    localStorage.setItem('supremeai_access_token', 'tok_user_get_a');
+    let finish!: (value: Response) => void;
+    const fetcher = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    globalThis.fetch = fetcher;
+    const hydration = hydrateUserPreferencesFromServer();
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    localStorage.setItem('supremeai_access_token', 'tok_user_get_b');
+    finish(Response.json({ preferences: { studio_settings: { language: 'fr' } } }));
+    expect(await hydration).toBe(false);
+  });
+
+  it('sends a newer queued edit after a successful joined flight without parallel saves', async () => {
+    localStorage.setItem('supremeai_access_token', 'tok_user_followup');
+    let finish!: (value: Response) => void;
+    const fetcher = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          })
+      )
+      .mockResolvedValue(Response.json({ status: 'ok' }));
+    globalThis.fetch = fetcher;
+    schedulePreferencesPatch({ studio_settings: { language: 'fr' } });
+    const flight = flushPendingPreferences();
+    schedulePreferencesPatch({ studio_settings: { language: 'it' } });
+    const joined = flushPendingPreferences();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    finish(Response.json({ status: 'ok' }));
+    await Promise.all([flight, joined]);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetcher.mock.calls[1][1].body)).studio_settings.language).toBe('it');
+  });
+  it('also rechecks credential ownership after a delayed response body finishes', async () => {
+    localStorage.setItem('supremeai_access_token', 'tok_user_body_a');
+    let finish!: (value: unknown) => void;
+    const response = Response.json({});
+    const json = vi.spyOn(response, 'json').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    globalThis.fetch = vi.fn().mockResolvedValue(response);
+    const hydration = hydrateUserPreferencesFromServer();
+    await vi.waitFor(() => expect(json).toHaveBeenCalledOnce());
+    localStorage.setItem('supremeai_access_token', 'tok_user_body_b');
+    finish({ preferences: { studio_settings: { language: 'fr' } } });
+    expect(await hydration).toBe(false);
+  });
 });

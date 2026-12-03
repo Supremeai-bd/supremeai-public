@@ -2,6 +2,8 @@ import type { PluginItem, UserAccountSettings } from '../types';
 import {
   clearPendingPreferences,
   fetchRemotePreferences,
+  flushPendingPreferences,
+  getPreferencesRevision,
   pushPreferencesNow,
   setPreferencesHydrating,
 } from './userPreferencesSyncBus';
@@ -194,15 +196,18 @@ export async function hydrateUserPreferencesFromServer(): Promise<boolean> {
   }
 
   const run = (async (): Promise<boolean> => {
+    // বাংলা মন্তব্য: unsent edit আগে flush; offline হলে remote দিয়ে local পছন্দ মুছব না।
+    if (!(await flushPendingPreferences())) return false;
+    const revision = getPreferencesRevision();
     const remotePrefs = await fetchRemotePreferences();
-    if (!remotePrefs) return false;
+    if (!remotePrefs || revision !== getPreferencesRevision()) return false;
 
     const { hasRemoteStudio, hasRemoteTheme } = applyRemotePreferencesBundle(remotePrefs);
 
     // First-time migration: if account has no synced studio/theme prefs on server yet,
     // push current local snapshot once so other devices receive it immediately.
     if (!hasRemoteStudio && !hasRemoteTheme) {
-      await pushPreferencesNow(buildCurrentPreferencesSnapshot());
+      return pushPreferencesNow(buildCurrentPreferencesSnapshot());
     }
 
     return true;
