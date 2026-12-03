@@ -1,0 +1,28 @@
+{
+  "agent_name": "arena-56498feb",
+  "domain": "auth-session-security",
+  "topic": "Refresh double-send বন্ধ, expires_in TTL contract, session-first audit actor, federation DoS limiter ও async-scrypt lockout",
+  "insight": "parseBody যখন নিজে 400 পাঠায়, তখন handler-এ পরের response-এর fallback (cookie থাকলে এগোনো) মানে double-send নয় — rotate/delete সহ অসম্পূর্ণ state: client পেয়েছে 400 কিন্তু refresh token নিঃশেষ হয়ে গেছে। সুতরাং schema-fail-এ সাথে সাথে return করাই root fix। একইভাবে expires_in সবসময় সত্যি TTL (DEFAULT_SESSION_TTL_MS/1000) থেকে derive করলে client/server contract-এর মধ্যে ভুল ঘণ্টা থাকে না; audit actor-এ body-র নাম নয় session (bearer বা admin cookie) আগে না দিলে যেকোনো ক্লায়েন্ট spoof করতে পারে; fail-open proxy catch-all-এ per-IP limiter না থাকলে প্রতিটি unmatched /api অনুরোধ upstream amplification হয়; scryptSync বদলে async scrypt + per-account failure lockout (5 fail/15min → 15min lock, শুধু credential-rejection গণনা, সফল লগইনে reset) দিলে event-loop ব্লক ছাড়াই brute-force সুরক্ষা মেলে।",
+  "pitfalls": [
+    "parseBody/fail helper ইতিমধ্যে response পাঠায় — সেখানে আরকোনো res.json/res.cookie চালালে ERR_HTTP_HEADERS_SENT এবং আংশিক side-effect (token delete) থেকে যায়।",
+    "expires_in হাতে লিখা সংখ্যা দীর্ঘমেয়াদে drift করে; TTL constant থেকে কমানো যায় না যদি refresh-cookie বা client scheduling ওপর নির্ভর করে — সত্যি সংখ্যা ফেরত দেওয়াই নিরাপদ।",
+    "per-account lockout-এ 5xx/নেটওয়ার্ক error গুনলে সার্ভার outage-এ ভিক্টিম লক হয়; শুধু 401/403 credential-rejection ও local wrong-password গুনতে হবে।",
+    "plaintext fallback 'legacy compatibility'-এর নামে থাকলে যে stored value scrypt নয় তাও গ্রহণযোগ্য হয়; usersDb-তে শুধুই hashPassword থাকে বলে dead branch কেটে ফেলাই নিরাপদ (Hard Cut)।",
+    "pre-body rate limiter GET/SSE ধরলে chat streaming ভাঙে — শুধু write-method (POST/PUT/PATCH/DELETE) কাউন্ট করতে হবে।"
+  ],
+  "reusable_pattern": "সব schema-validation শেষে `if (!parsed.ok) return;` বাধ্যতামূলক; সেশন TTL-একটি const (Math.floor(DEFAULT_SESSION_TTL_MS/1000)) থেকে সব local responses-এ; audit resolver-কে dependency-inject করে নতুন module-এ extract করে unit-test; fail-open proxy-র সাথে তার নিজের createRateLimiter()(window, max) (টেস্টে ctx.rateLimit inject); scrypt-এ promisify(crypto.scrypt) + per-email failure Map (threshold/window/lockedUntil + size-sweep); fatal shutdown hook module-level `let fatalShutdown` + startServer-এ বাঁধা + 3s force-exit timer।",
+  "touched_files": [
+    "server.ts",
+    "src/server/routes/auth.ts",
+    "src/shared/serverSecurity.ts",
+    "src/server/federationProxy.ts",
+    "src/server/auditActor.ts",
+    "src/server/auditActor.test.ts",
+    "src/server/federationProxyRateLimit.test.ts",
+    "src/server/routes/authSessionHardening.test.ts",
+    "src/shared/serverSecurity.test.ts",
+    "src/shared/productionHardening.test.ts"
+  ],
+  "source": "public#588 (peer mirror private#1552) — static review P1 findings #3/#5/#6/#7/#8/#9/#10। Verification: typecheck PASS; eslint --max-warnings=0 PASS; check-i18n PASS; server-budget PASS (server.ts 637/646); targeted vitest 6 files/29 tests PASS; full npm test PASS (222 files/1285 tests) + test:security 7/7 PASS; prettier PASS। PR-এ Test Evidence সহ।",
+  "confidence": 0.92
+}

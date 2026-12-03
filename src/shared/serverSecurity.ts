@@ -2,7 +2,15 @@ import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { isPrivateOrReservedIpLiteral } from './ipClassifier';
+
+// বাংলা মন্তব্য: P1 #588 #8 — scrypt এখন async, তাই লগইন/সাইনআপ event-loop block করে না।
+const scryptAsync = promisify(crypto.scrypt) as (
+  password: string,
+  salt: string,
+  keylen: number
+) => Promise<Buffer>;
 
 export interface SignedSessionPayload {
   sub: string;
@@ -15,30 +23,30 @@ export interface SignedSessionPayload {
 export const DEFAULT_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
-export function hashPassword(plain: string): string {
+export async function hashPassword(plain: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
-  return `scrypt:${salt}:${derived}`;
+  const derived = await scryptAsync(plain, salt, 64);
+  return `scrypt:${salt}:${derived.toString('hex')}`;
 }
 
-export function verifyPassword(plain: string, stored: string): boolean {
-  if (!plain || !stored) return false;
-  if (stored.startsWith('scrypt:')) {
-    const parts = stored.split(':');
-    if (parts.length !== 3) return false;
-    const [, salt, hex] = parts;
-    if (!salt || !hex) return false;
-    try {
-      const expected = Buffer.from(hex, 'hex');
-      const derived = crypto.scryptSync(plain, salt, expected.length);
-      return expected.length === derived.length && crypto.timingSafeEqual(expected, derived);
-    } catch {
-      return false;
-    }
+/**
+ * বাংলা মন্তব্য: P1 #588 #9 — plaintext fallback কাটা হয়েছে (Rule-12 Hard Cut)।
+ * usersDb-তে কেবল `hashPassword`-এর `scrypt:` hash তৈরি হয়, তাই পুরনো
+ * plaintext-তুলনাটি dead + unsafe পাথ ছিল; এখন অ-scrypt stored মান সর্বদা false।
+ */
+export async function verifyPassword(plain: string, stored: string): Promise<boolean> {
+  if (!plain || !stored || !stored.startsWith('scrypt:')) return false;
+  const parts = stored.split(':');
+  if (parts.length !== 3) return false;
+  const [, salt, hex] = parts;
+  if (!salt || !hex) return false;
+  try {
+    const expected = Buffer.from(hex, 'hex');
+    const derived = await scryptAsync(plain, salt, expected.length);
+    return expected.length === derived.length && crypto.timingSafeEqual(expected, derived);
+  } catch {
+    return false;
   }
-  const a = Buffer.from(plain);
-  const b = Buffer.from(stored);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 export function signSessionToken(

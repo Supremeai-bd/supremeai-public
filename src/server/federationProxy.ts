@@ -1,5 +1,6 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import { Readable } from 'stream';
+import { createRateLimiter } from './httpGuards';
 
 /**
  * Federation Living Proxy (fail-open) — the `/api/*` catch-all that forwards every
@@ -26,9 +27,22 @@ export const FEDERATION_PROXY_HOP_HEADERS = new Set([
   'x-real-ip',
 ]);
 
-export function registerFederationProxy(app: Express, ctx: { gatewayBase: string }): void {
+export function registerFederationProxy(
+  app: Express,
+  ctx: {
+    gatewayBase: string;
+    /** বাংলা মন্তব্য: P1 #588 #7 — per-IP catch-all limiter; টেস্টে ছোট window/max inject করা যায়। */
+    rateLimit?: { windowMs?: number; max?: number };
+  }
+): void {
   const GATEWAY_BASE = ctx.gatewayBase;
-  app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
+  // বাংলা মন্তব্য: P1 #588 #7 — fail-open catch-all-এ per-IP rate limit ছাড়া
+  // অসীম অনুরোধ সরাসরি upstream gateway-তে amplification হত (DoS surface)।
+  const federationRateLimit = createRateLimiter()(
+    ctx.rateLimit?.windowMs ?? 60_000,
+    ctx.rateLimit?.max ?? 120
+  );
+  app.use('/api', federationRateLimit, async (req: Request, res: Response, next: NextFunction) => {
     if (req.path.startsWith('/mock')) {
       next();
       return;

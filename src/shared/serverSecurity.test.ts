@@ -10,15 +10,17 @@ import {
 } from './serverSecurity';
 
 describe('serverSecurity hardening helpers', () => {
-  it('hashes passwords with unique scrypt salts and rejects weak backdoors', () => {
-    const hash1 = hashPassword('StrongPass!2026');
-    const hash2 = hashPassword('StrongPass!2026');
+  it('hashes passwords with unique scrypt salts and rejects weak backdoors', async () => {
+    const hash1 = await hashPassword('StrongPass!2026');
+    const hash2 = await hashPassword('StrongPass!2026');
     expect(hash1.startsWith('scrypt:')).toBe(true);
     expect(hash1).not.toBe(hash2);
-    expect(verifyPassword('StrongPass!2026', hash1)).toBe(true);
-    expect(verifyPassword('password123', hash1)).toBe(false);
-    expect(verifyPassword('admin123', hash1)).toBe(false);
-    expect(verifyPassword('', hash1)).toBe(false);
+    expect(await verifyPassword('StrongPass!2026', hash1)).toBe(true);
+    expect(await verifyPassword('password123', hash1)).toBe(false);
+    expect(await verifyPassword('admin123', hash1)).toBe(false);
+    expect(await verifyPassword('', hash1)).toBe(false);
+    // P1 #588 #9 — plaintext fallback কাটা হয়েছে: অ-scrypt stored মান সর্বদা false।
+    expect(await verifyPassword('StrongPass!2026', 'StrongPass!2026')).toBe(false);
   });
 
   it('signs and verifies session tokens while enforcing expiration', () => {
