@@ -3,7 +3,16 @@
  * বাংলা মন্তব্য: package.json থেকে মূল ভার্সন এবং packages/contracts/* থেকে ক্যানোনিকাল কন্ট্রাক্টগুলো
  * Desktop, Android (Tauri v2), এবং VS Code Extension (.vsix)-এ স্বয়ংক্রিয়ভাবে সিঙ্ক করে।
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { brotliDecompressSync, brotliCompressSync, constants as zlibConstants } from 'node:zlib';
@@ -115,7 +124,7 @@ export function encodeCargoLockSnapshot(raw) {
   const bytes = Buffer.from(raw, 'utf8');
   const data = brotliCompressSync(bytes, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 } })
     .toString('base64')
-    .match(/.{1,120}/g);
+    .match(/.{1,1024}/g);
   return (
     JSON.stringify(
       {
@@ -154,6 +163,18 @@ export function decodeCargoLockSnapshot(text) {
   return raw;
 }
 
+// বাংলা মন্তব্য: check-then-write নয়; private temp inode + rename-এ readers কেবল সম্পূর্ণ bytes পাবে।
+function writeLockAtomically(file, content) {
+  const temp = mkdtempSync(path.join(path.dirname(file), '.cargo-lock-'));
+  try {
+    const staged = path.join(temp, 'lock');
+    writeFileSync(staged, content, { flag: 'wx', mode: 0o600 });
+    renameSync(staged, file);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
 export function syncNativeLock(
   root,
   version,
@@ -170,15 +191,20 @@ export function syncNativeLock(
   if (readCargoLockPackageVersion(next) !== version)
     throw new Error('Cargo lock app version mismatch');
   if (checkOnly) {
-    if (existsSync(lockPath) && readFileSync(lockPath, 'utf8') !== next) {
+    let current;
+    try {
+      current = readFileSync(lockPath, 'utf8');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (current !== undefined && current !== next) {
       throw new Error(
         'Materialized Cargo.lock differs from snapshot; capture a deliberate dependency update or restore with npm run native:lock'
       );
     }
   } else {
-    if (capture || next !== raw) writeFileSync(snapshotPath, encodeCargoLockSnapshot(next));
-    if (!existsSync(lockPath) || readFileSync(lockPath, 'utf8') !== next)
-      writeFileSync(lockPath, next);
+    if (capture || next !== raw) writeLockAtomically(snapshotPath, encodeCargoLockSnapshot(next));
+    writeLockAtomically(lockPath, next);
   }
   return next;
 }

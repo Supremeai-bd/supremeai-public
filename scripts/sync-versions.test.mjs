@@ -8,7 +8,7 @@ import {
   syncNativeLock,
 } from './sync-versions.mjs';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -62,7 +62,7 @@ describe('Cargo-generated snapshot storage', () => {
       const snapshot = file + '.snapshot.json';
       writeFileSync(snapshot, encodeCargoLockSnapshot(lock));
       syncNativeLock(root, '2.5.0', { checkOnly: true });
-      assert.equal(existsSync(file), false); // read-only check must not create files
+      assert.throws(() => readFileSync(file), { code: 'ENOENT' }); // read-only check creates nothing
       syncNativeLock(root, '2.5.0');
       assert.equal(readFileSync(file, 'utf8'), lock);
       const before = readFileSync(snapshot, 'utf8');
@@ -84,6 +84,16 @@ describe('Cargo-generated snapshot storage', () => {
       syncNativeLock(root, '2.6.0', { capture: true });
       assert.equal(decodeCargoLockSnapshot(readFileSync(snapshot, 'utf8')), dependencyUpdate);
       syncNativeLock(root, '2.6.0', { checkOnly: true });
+      rmSync(file);
+      mkdirSync(file);
+      assert.throws(() => syncNativeLock(root, '2.6.0'));
+      assert.deepEqual(readdirSync(join(root, 'src-tauri')).sort(), [
+        'Cargo.lock',
+        'Cargo.lock.snapshot.json',
+      ]);
+      rmSync(file, { recursive: true });
+      syncNativeLock(root, '2.6.0');
+      assert.equal(readFileSync(file, 'utf8'), dependencyUpdate);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
