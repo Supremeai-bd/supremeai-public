@@ -26,6 +26,7 @@ import { classifyCodeLanguage } from '../../utils/artifactStreamParser';
 import { downloadProjectZip } from '../../utils/projectZipExport';
 import { GitExportModal } from './GitExportModal';
 import { safeStorage } from '../../utils/safeStorage';
+import { WorkspaceSourceEditor, type WorkspaceSourceEditorHandle } from './WorkspaceSourceEditor';
 
 export interface LocalScratchpadFile {
   id: string;
@@ -112,7 +113,6 @@ export function inferLanguageFromFilename(fileName: string, fallback: string = '
 }
 
 function persistLocalScratchpadFiles(files: LocalScratchpadFile[]): void {
-  
   try {
     safeStorage.setItem(CODE_SCRATCHPAD_STORAGE_KEY, JSON.stringify(files));
   } catch {
@@ -121,7 +121,6 @@ function persistLocalScratchpadFiles(files: LocalScratchpadFile[]): void {
 }
 
 export function loadActiveScratchpadId(): string {
-  
   try {
     return safeStorage.getItem(CODE_SCRATCHPAD_ACTIVE_KEY) || '';
   } catch {
@@ -130,7 +129,6 @@ export function loadActiveScratchpadId(): string {
 }
 
 export function saveActiveScratchpadId(id: string): void {
-  
   try {
     if (id) {
       safeStorage.setItem(CODE_SCRATCHPAD_ACTIVE_KEY, id);
@@ -143,7 +141,6 @@ export function saveActiveScratchpadId(id: string): void {
 }
 
 export function loadLocalScratchpadFiles(): LocalScratchpadFile[] {
-  
   try {
     const raw = safeStorage.getItem(CODE_SCRATCHPAD_STORAGE_KEY);
     if (!raw) return [];
@@ -356,8 +353,7 @@ export const WorkspaceCodeTab: React.FC = () => {
   const [viewMode, setViewMode] = useState<'code' | 'diff'>('code');
   const [isGitModalOpen, setIsGitModalOpen] = useState(false);
 
-  const gutterRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<WorkspaceSourceEditorHandle>(null);
   const prevPreviewRef = useRef({ code: previewCode, lang: previewLang });
   const prevVprojRef = useRef({
     path: activeProjectFilePath,
@@ -582,7 +578,7 @@ export const WorkspaceCodeTab: React.FC = () => {
         createProjectFile(cleaned, '');
         setFileNameInput('');
         setPromptMode('none');
-        requestAnimationFrame(() => textareaRef.current?.focus());
+        requestAnimationFrame(() => editorRef.current?.focus());
         return;
       }
       const defaultName = `untitled-${localFiles.length + 1}.${LANG_EXTENSION_MAP[activeLang] || 'tsx'}`;
@@ -596,7 +592,7 @@ export const WorkspaceCodeTab: React.FC = () => {
       selectLocalFile(created);
       setFileNameInput('');
       setPromptMode('none');
-      requestAnimationFrame(() => textareaRef.current?.focus());
+      requestAnimationFrame(() => editorRef.current?.focus());
       return;
     }
 
@@ -690,33 +686,6 @@ export const WorkspaceCodeTab: React.FC = () => {
     navigator.clipboard.writeText(draft);
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
-  };
-
-  const handleEditorScroll = () => {
-    if (gutterRef.current && textareaRef.current) {
-      gutterRef.current.scrollTop = textareaRef.current.scrollTop;
-    }
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if ((e.metaKey || e.ctrlKey) && typeof e.key === 'string' && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      handleApplyAndPreview();
-      return;
-    }
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      const target = e.currentTarget;
-      const start = target.selectionStart;
-      const end = target.selectionEnd;
-      const next = draft.slice(0, start) + '  ' + draft.slice(end);
-      handleDraftChange(next);
-      requestAnimationFrame(() => {
-        if (textareaRef.current) {
-          textareaRef.current.selectionStart = textareaRef.current.selectionEnd = start + 2;
-        }
-      });
-    }
   };
 
   const lineCount = draft.split('\n').length;
@@ -1297,29 +1266,16 @@ export const WorkspaceCodeTab: React.FC = () => {
               )}
             </div>
           ) : (
-            /* Synchronized Line Gutter + Code Editor Textarea */
-            <div className="flex-1 flex overflow-hidden relative">
-              <div
-                ref={gutterRef}
-                aria-hidden="true"
-                className="w-12 py-3 bg-[#080c15] border-r border-slate-800/60 text-right pr-2.5 text-xs text-slate-600 select-none overflow-hidden leading-relaxed shrink-0"
-              >
-                {Array.from({ length: lineCount }, (_, i) => (
-                  <div key={i}>{i + 1}</div>
-                ))}
-              </div>
-              <textarea
-                ref={textareaRef}
-                value={draft}
-                onChange={(e) => handleDraftChange(e.target.value)}
-                onScroll={handleEditorScroll}
-                onKeyDown={handleKeyDown}
-                spellCheck={false}
-                wrap="off"
-                className="flex-1 p-3 bg-transparent text-xs leading-relaxed text-cyan-100 focus:outline-none resize-none overflow-auto whitespace-pre"
-                placeholder={t.wsCodePlaceholder}
-              />
-            </div>
+            /* বাংলা মন্তব্য: CodeMirror নিজেই gutter, highlighting, folding ও search/replace সামলায়। */
+            <WorkspaceSourceEditor
+              key={selectedSourceValue}
+              ref={editorRef}
+              value={draft}
+              language={activeLang}
+              onChange={handleDraftChange}
+              onSave={handleApplyAndPreview}
+              placeholder={t.wsCodePlaceholder}
+            />
           )}
         </div>
       </div>

@@ -1,0 +1,22 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "workspace-editor",
+  "topic": "Lazy language-aware CodeMirror editor while preserving scratchpad and preview contracts",
+  "insight": "Replace the textarea and hand-synchronized gutter with a real CodeMirror view. Refs keep autosave and preview callbacks fresh; annotated external updates avoid autosave feedback; language compartments load only the active parser and ignore stale async results after switching or unmounting.",
+  "pitfalls": [
+    "Changing editor language must not recreate the view or lose the user's selection/history.",
+    "A controlled-value echo must not overwrite the selection or fire onChange again.",
+    "Using runtime tfjs does not make @mediapipe/face_mesh removable: face-landmarks-detection's published ESM entry imports it at top level, and legacy-peer-deps prevents automatic peer installation. Keep it until the consumer/import graph is refactored and verified."
+  ],
+  "reusable_pattern": "Mount and destroy EditorView in one effect, use compartments for changing configuration, route user transactions only to state updates, and reset history with a file-identity key.",
+  "touched_files": [
+    "src/components/workspace/WorkspaceCodeTab.tsx",
+    "src/components/workspace/WorkspaceSourceEditor.tsx",
+    "src/components/workspace/WorkspaceSourceEditor.test.tsx",
+    "package.json",
+    "package-lock.json",
+    "metadata.json"
+  ],
+  "source": "Partial implementation of public #431 / private #1314; PDF/OCR and safe Face Mesh import refactor remain separate unfinished items",
+  "confidence": 0.97
+}
