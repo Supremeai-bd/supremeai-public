@@ -67,6 +67,7 @@ import {
   isImageAttachment,
   normalizeAttachmentPayload,
   pruneSessionsForStorage,
+  stripBulkyAudioAttachmentsForStorage,
 } from '../utils/imageAttachmentUtils';
 import { logger } from '../utils/logger';
 import { executeAutonomousTask } from '../services/agentExecutionService';
@@ -94,9 +95,11 @@ const STORAGE_KEY = 'supremeai_studio_sessions_v1';
 const RUN_SETTINGS_STORAGE_KEY = 'supremeai_workbench_run_settings_v1';
 
 function persistSessionsSafely(sessions: ChatSession[]): void {
-  // বাংলা মন্তব্য: কোটা সীমা অতিক্রম বা স্টোরেজ ব্লক হলে সংযুক্তি ছেঁটে safeStorage-এ সংরক্ষণ (Issue #309)।
-  if (!safeStorage.setItem(STORAGE_KEY, JSON.stringify(sessions))) {
-    const pruned = pruneSessionsForStorage(sessions);
+  // বাংলা মন্তব্য: বেস৬৪ অডিও ব্লব localStorage-এর ৫MB কোটা পূর্ণ করা এড়াতে স্টোরেজে লেখার আগে ছাঁটা হয় (#438),
+  // তবে ইন-মেমরি Zustand সেশনে প্লেব্যাকের জন্য অক্ষুণ্ণ থাকে।
+  const compactSessions = stripBulkyAudioAttachmentsForStorage(sessions);
+  if (!safeStorage.setItem(STORAGE_KEY, JSON.stringify(compactSessions))) {
+    const pruned = pruneSessionsForStorage(compactSessions);
     safeStorage.setItem(STORAGE_KEY, JSON.stringify(pruned));
   }
 }

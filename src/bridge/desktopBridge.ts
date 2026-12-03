@@ -1,6 +1,8 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { ENDPOINTS } from '../config/endpoints';
+import { resolveApiUrl } from '../config/env';
 import { safeStorage } from '../utils/safeStorage';
+import { nativeOrBrowserFetch } from './platform';
 
 export const DEFAULT_GATEWAY_URL = ENDPOINTS.gateway;
 const WEB_USER_SESSION_KEY = 'supremeai.desktop.web_user.v1';
@@ -174,9 +176,12 @@ export async function fetchRemoteHomeTunnelStatus(
     return { online: false, nodes: [] };
   }
   try {
-    const res = await fetch('/api/workspace/home-relay?action=status', {
-      headers: authHeaders,
-    });
+    const res = await nativeOrBrowserFetch(
+      resolveApiUrl('/api/workspace/home-relay?action=status'),
+      {
+        headers: authHeaders,
+      }
+    );
     if (!res.ok) return { online: false, nodes: [] };
     const data = (await res.json()) as Partial<RemoteHomeTunnelStatus>;
     return {
@@ -196,7 +201,7 @@ export async function remoteHomeBrowserFetch(
 ): Promise<LocalBrowserFetchResult | null> {
   if (isDesktopTauri() || !authHeaders.Authorization) return null;
   try {
-    const res = await fetch('/api/workspace/home-relay', {
+    const res = await nativeOrBrowserFetch(resolveApiUrl('/api/workspace/home-relay'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

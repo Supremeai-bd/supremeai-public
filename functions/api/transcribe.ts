@@ -68,6 +68,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const upstreamRes = await fetch(`${upstreamOrigin}/api/transcribe`, {
       method: 'POST',
       headers: forwardedHeaders,
+      signal: AbortSignal.timeout(8_000),
       body: JSON.stringify({
         audioData: normalized.value.base64Data,
         mimeType: normalized.value.mimeType,

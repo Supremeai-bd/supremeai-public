@@ -10,6 +10,7 @@ import {
 import { SUPREMEAI_MODELS } from '../data/models';
 import { env, resolveApiUrl } from '../config/env';
 import { DEFAULT_BACKEND_ORIGIN } from '../config/platformEndpoints';
+import { nativeOrBrowserFetch } from '../bridge/platform';
 import { apiClient } from './apiClient';
 import { dialectInstructionFor, isBanglaAppLanguage } from '../utils/appLanguage';
 import { detectBengaliOrBanglish } from '../utils/speechUtils';
@@ -328,6 +329,7 @@ export const chatService = {
         let messageContent = m.content || '';
         const msgAttachments = getMessageAttachments(m);
         const imageParts: Array<{ inlineData: { mimeType: string; data: string } }> = [];
+        const audioParts: Array<{ inlineData: { mimeType: string; data: string } }> = [];
         const imageNames: string[] = [];
 
         for (const att of msgAttachments) {
@@ -347,16 +349,17 @@ export const chatService = {
               },
             });
           } else if (isAudioAttachment(att) && !att.extractedText?.trim()) {
-            // বাংলা মন্তব্য: ট্রান্সক্রিপশন অনুপলব্ধ থাকলে মাল্টিমোডাল অডিও অংশ হিসেবে সরাসরি ইনলাইন ডেটা পাঠানো হয়
+            // বাংলা মন্তব্য: OpenAI/Groq/OpenRouter/DeepSeek-এ `audio/*` কখনোই `image_url` হিসেবে পাঠানো যাবে না (#438);
+            // কেবল Gemini নেটিভ `parts`-এর জন্য আলাদা `audioParts`-এ রাখা হয় এবং টেক্সট ফলব্যাক নোট যুক্ত করা হয়।
             const rawBase64 = att.data.includes(',') ? att.data.split(',')[1] : att.data;
             if (rawBase64) {
-              imageNames.push(att.name || 'voice-message');
-              imageParts.push({
+              audioParts.push({
                 inlineData: {
                   mimeType: (att.mimeType || 'audio/webm').split(';')[0].trim(),
                   data: rawBase64,
                 },
               });
+              messageContent = `${messageContent ? `${messageContent}\n\n` : ''}[Voice message attached: ${att.name || 'voice-message'} — transcription unavailable. If audio input is unsupported, ask the user to retry transcription or provide text; do not guess its contents.]`;
             }
           } else if (isTextReadableMimeOrFilename(att.mimeType, att.name)) {
             const decodedText = decodeBase64AttachmentText(att.data, 18000);
@@ -389,13 +392,16 @@ export const chatService = {
                 },
               })),
           ];
+        }
+        if (imageParts.length > 0 || audioParts.length > 0) {
           parts = [
             {
               text:
-                m.content?.trim() ||
-                'Please analyze the attached image(s) carefully, transcribing any visible text accurately and explaining key details.',
+                messageContent.trim() ||
+                'Please analyze the attached media carefully and respond accurately.',
             },
             ...imageParts,
+            ...audioParts,
           ];
         }
 
@@ -520,7 +526,7 @@ export const chatService = {
           if (directStreamRes.ok) {
             response = directStreamRes;
           } else {
-            const syncFallbackRes = await fetch(resolveApiUrl('/api/chat'), {
+            const syncFallbackRes = await nativeOrBrowserFetch(resolveApiUrl('/api/chat'), {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -787,7 +793,7 @@ export const chatService = {
         const probeCtrl = new AbortController();
         const probeTimer = setTimeout(() => probeCtrl.abort(), 2500);
         try {
-          const probeRes = await fetch(resolveApiUrl('/api/health'), {
+          const probeRes = await nativeOrBrowserFetch(resolveApiUrl('/api/health'), {
             method: 'GET',
             cache: 'no-store',
             signal: probeCtrl.signal,
@@ -814,7 +820,7 @@ export const chatService = {
             if (headers['X-SupremeAI-Key'])
               fallbackHeaders['X-SupremeAI-Key'] = headers['X-SupremeAI-Key'];
 
-            const fallbackRes = await fetch(resolveApiUrl('/api/chat'), {
+            const fallbackRes = await nativeOrBrowserFetch(resolveApiUrl('/api/chat'), {
               method: 'POST',
               headers: fallbackHeaders,
               credentials: 'same-origin',
