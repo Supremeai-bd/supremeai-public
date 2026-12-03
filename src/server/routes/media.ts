@@ -113,7 +113,7 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
     }
   });
 
-  // Intelligent Face Detection & Trait Extraction for Custom 3D Avatar Matching (gemini-4-hydrogen)
+  // Intelligent Face Detection & Trait Extraction for Custom 3D Avatar Matching (gemini-2.5-pro)
   app.post('/api/avatar/analyze-face', mediaRateLimit, async (req: Request, res: Response) => {
     try {
       if (ctx.isIpBlocked(req)) {
@@ -153,7 +153,7 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
       });
 
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-2.5-pro',
         contents: {
           parts: [
             {
@@ -222,7 +222,7 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
     }
   });
 
-  // Concise Automatic Chat Session Title Generator (gemini-4-hydrogen + deterministic fallback)
+  // Concise Automatic Chat Session Title Generator (gemini-2.5-pro + deterministic fallback)
   app.post('/api/chat/title', mediaRateLimit, async (req: Request, res: Response) => {
     try {
       if (ctx.isIpBlocked(req)) {
@@ -322,7 +322,7 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
         : `User message: "${promptSnippet}"`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-2.5-pro',
         contents: userPrompt,
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -392,7 +392,7 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
       });
 
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-2.5-pro',
         contents: [
           memorySummary ? `User Profile Memory:\n${memorySummary}` : '',
           recentContext ? `Recent Conversation:\n${recentContext}` : '',
