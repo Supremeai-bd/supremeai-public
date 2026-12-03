@@ -37,7 +37,10 @@ async function inflateBytes(
     const writer = ds.writable.getWriter();
     const copy = new Uint8Array(compressed.byteLength);
     copy.set(compressed);
-    void writer.write(copy).then(() => writer.close()).catch(() => {});
+    void writer
+      .write(copy)
+      .then(() => writer.close())
+      .catch(() => {});
     const reader = ds.readable.getReader();
     const chunks: Uint8Array[] = [];
     let total = 0;
@@ -192,7 +195,9 @@ export function parseDelimitedTableSummary(raw: string, delimiter: ',' | '\t'): 
       const min = Math.min(...nums);
       const max = Math.max(...nums);
       const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
-      colStats.push(`- ${colName}: numeric (count=${nums.length}, min=${min}, max=${max}, mean=${mean.toFixed(2)})`);
+      colStats.push(
+        `- ${colName}: numeric (count=${nums.length}, min=${min}, max=${max}, mean=${mean.toFixed(2)})`
+      );
     }
   }
 
@@ -276,82 +281,16 @@ function extractXlsxText(entries: ZipEntryData[]): string {
       }
     }
     if (tableRows.length > 0) {
-      sections.push(
-        `[${sheet.name}]\n` +
-          tableRows.map((r) => r.join(' | ')).join('\n')
-      );
+      sections.push(`[${sheet.name}]\n` + tableRows.map((r) => r.join(' | ')).join('\n'));
     }
   }
   return sections.join('\n\n').slice(0, MAX_EXTRACTED_DOC_CHARS);
 }
 
-function decodePdfLiteralString(raw: string): string {
-  return raw
-    .replace(/\\n/g, '\n')
-    .replace(/\\r/g, '\r')
-    .replace(/\\t/g, '\t')
-    .replace(/\\\(/g, '(')
-    .replace(/\\\)/g, ')')
-    .replace(/\\\\/g, '\\');
-}
-
-function extractTextOperatorsFromPdfContent(content: string): string[] {
-  const chunks: string[] = [];
-  const btBlocks = content.match(/BT[\s\S]*?ET/g) || [content];
-  for (const block of btBlocks) {
-    const literalMatches = block.matchAll(/\((?:\\.|[^\\()])*\)\s*Tj/g);
-    for (const m of literalMatches) {
-      const inner = m[0].replace(/\)\s*Tj$/, '').slice(1);
-      const clean = decodePdfLiteralString(inner).trim();
-      if (clean) chunks.push(clean);
-    }
-    const arrayMatches = block.matchAll(/\[([\s\S]*?)\]\s*TJ/g);
-    for (const m of arrayMatches) {
-      const subLiterals = m[1].match(/\((?:\\.|[^\\()])*\)/g) || [];
-      const joined = subLiterals
-        .map((lit) => decodePdfLiteralString(lit.slice(1, -1)))
-        .join('')
-        .trim();
-      if (joined) chunks.push(joined);
-    }
-  }
-  return chunks;
-}
-
-/**
- * বাংলা মন্তব্য: ব্রাউজারে PDF ফাইল থেকে আনকম্প্রেসড এবং FlateDecode কম্প্রেসড টেক্সট স্ট্রিম উদ্ধার করে।
- */
+/** বাংলা মন্তব্য: Unicode/ToUnicode ও scanned PDF-এর ভারী parser কেবল প্রয়োজনেই লোড। */
 export async function extractPdfText(bytes: Uint8Array): Promise<string> {
-  const latin = new TextDecoder('latin1').decode(bytes);
-  const collected: string[] = [...extractTextOperatorsFromPdfContent(latin)];
-
-  // Inspect up to 24 FlateDecode streams for compressed PDF text pages
-  const streamRegex = /<<[\s\S]{0,400}?\/FlateDecode[\s\S]{0,400}?>>\s*stream\r?\n/g;
-  let match: RegExpExecArray | null;
-  let count = 0;
-  while ((match = streamRegex.exec(latin)) !== null && count < 24) {
-    count += 1;
-    const startIdx = match.index + match[0].length;
-    const endIdx = latin.indexOf('endstream', startIdx);
-    if (endIdx <= startIdx) continue;
-    let sliceEnd = endIdx;
-    if (latin[sliceEnd - 1] === '\n') sliceEnd -= 1;
-    if (latin[sliceEnd - 1] === '\r') sliceEnd -= 1;
-    const streamBytes = bytes.subarray(startIdx, sliceEnd);
-    const inflated =
-      (await inflateBytes(streamBytes, 'deflate')) ||
-      (await inflateBytes(streamBytes, 'deflate-raw'));
-    if (inflated) {
-      const decoded = new TextDecoder('latin1').decode(inflated);
-      collected.push(...extractTextOperatorsFromPdfContent(decoded));
-    }
-  }
-
-  return collected
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, MAX_EXTRACTED_DOC_CHARS);
+  const { extractPdfDocumentText } = await import('./pdfTextExtractor');
+  return extractPdfDocumentText(bytes, MAX_EXTRACTED_DOC_CHARS);
 }
 
 /**
@@ -432,7 +371,9 @@ export async function extractDocumentTextFromFile(file: File): Promise<string | 
 
       // Generic ZIP codebase archive summary + readable source snippets
       const fileList = entries.map((e) => e.name);
-      const snippets: string[] = [`ZIP Archive Contents (${fileList.length} files): ${fileList.join(', ')}`];
+      const snippets: string[] = [
+        `ZIP Archive Contents (${fileList.length} files): ${fileList.join(', ')}`,
+      ];
       for (const entry of entries.slice(0, 12)) {
         if (TEXT_CODE_EXT_RE.test(entry.name) && entry.bytes.byteLength <= 64_000) {
           snippets.push(`--- ${entry.name} ---\n${decodeUtf8(entry.bytes).slice(0, 1600)}`);

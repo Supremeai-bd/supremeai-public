@@ -1,0 +1,28 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "browser-document-extraction",
+  "topic": "Unicode-aware PDF text extraction with bounded local OCR fallback",
+  "insight": "Latin1 regex over PDF streams cannot decode CID/Identity-H fonts or their ToUnicode mappings. Use lazy-loaded PDF.js and its matching bundled worker for text layers. Render only textless pages for local Bengali/English OCR, reusing the same Tesseract setup factory as image OCR instead of creating a parallel implementation.",
+  "pitfalls": [
+    "A string containing BT/Tj operators is not a valid PDF test fixture: include a real Catalog, Pages tree, xref and ToUnicode CMap.",
+    "PDF.js transfers input buffers; clone caller-owned bytes before passing them to its worker.",
+    "Keep PDF/OCR workers and canvases bounded and clean them in finally blocks, even when OCR fails or loading/rendering times out.",
+    "Tesseract's async factory exposes its worker only after initialization. Late success is terminated after a timeout, but an initialization that never settles cannot be forcibly terminated through this factory API.",
+    "Bundling worker/core JS avoids runtime script CDN drift, but first-use ben/eng traineddata still requires network access and is not proof of offline OCR capability."
+  ],
+  "reusable_pattern": "Parse text first; OCR only pages without readable text; cap input size, page count, OCR page count, render pixels, per-step time and output characters. Preserve already parsed text when the optional OCR path is unavailable.",
+  "touched_files": [
+    "src/utils/documentTextExtractor.ts",
+    "src/utils/pdfTextExtractor.ts",
+    "src/utils/pdfTextExtractor.test.ts",
+    "src/utils/pdfTextExtractor.integration.test.ts",
+    "src/utils/browserOcr.ts",
+    "src/utils/browserOcrWorker.ts",
+    "src/utils/frontierClientCapabilities.test.ts",
+    "src/test/pdfFixture.ts",
+    "package.json",
+    "package-lock.json"
+  ],
+  "source": "Public #431 / private #1314 PDF item; editor already merged in #476, Face Mesh import refactor still pending",
+  "confidence": 0.96
+}
