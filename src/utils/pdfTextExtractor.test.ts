@@ -10,8 +10,9 @@ vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
   GlobalWorkerOptions: mocks.options,
 }));
 vi.mock('tesseract.js', () => ({ createWorker: mocks.createWorker, OEM: { LSTM_ONLY: 1 } }));
-import { extractPdfText } from './documentTextExtractor';
-import { extractPdfDocumentText } from './pdfTextExtractor';
+let extractPdfText: typeof import('./documentTextExtractor').extractPdfText;
+let extractDocumentTextFromFile: typeof import('./documentTextExtractor').extractDocumentTextFromFile;
+let extractPdfDocumentText: typeof import('./pdfTextExtractor').extractPdfDocumentText;
 
 function page(text = '') {
   return {
@@ -35,7 +36,11 @@ function documentWith(pages: ReturnType<typeof page>[]) {
 }
 const bytes = new Uint8Array([1, 2, 3]);
 let worker: { recognize: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn> };
-beforeEach(() => {
+beforeEach(async () => {
+  // বাংলা মন্তব্য: cleanup rejection ইচ্ছাকৃতভাবে module gate বন্ধ রাখে; প্রতি test আলাদা module instance পাবে।
+  vi.resetModules();
+  ({ extractPdfText, extractDocumentTextFromFile } = await import('./documentTextExtractor'));
+  ({ extractPdfDocumentText } = await import('./pdfTextExtractor'));
   vi.clearAllMocks();
   worker = {
     recognize: vi.fn(async () => ({ data: { text: 'বাংলা OCR' } })),
@@ -126,7 +131,8 @@ describe('Bounded PDF extraction and OCR lifecycle', () => {
   it('destroys the PDF worker even if OCR termination rejects', async () => {
     worker.terminate.mockRejectedValue(new Error('termination failed'));
     const { task } = documentWith([page()]);
-    await expect(extractPdfText(bytes)).rejects.toThrow('termination failed');
+    await expect(extractPdfText(bytes)).rejects.toThrow('PDF resource cleanup failed');
+    await expect(extractPdfDocumentText(bytes, 100)).rejects.toThrow('already in progress');
     expect(task.destroy).toHaveBeenCalledOnce();
   });
 
@@ -156,10 +162,12 @@ describe('Bounded PDF extraction and OCR lifecycle', () => {
     const pending = extractPdfDocumentText(bytes, 100);
     await vi.dynamicImportSettled();
     await vi.advanceTimersByTimeAsync(30_001);
-    expect(await pending).toBe('');
+    const assertion = expect(pending).rejects.toThrow('timed out');
+    await vi.advanceTimersByTimeAsync(5_001);
+    await assertion;
+    await expect(extractPdfDocumentText(bytes, 100)).rejects.toThrow('already in progress');
     resolve(worker);
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(1);
     expect(worker.terminate).toHaveBeenCalledOnce();
   });
 
@@ -171,5 +179,110 @@ describe('Bounded PDF extraction and OCR lifecycle', () => {
     await vi.advanceTimersByTimeAsync(30_001);
     await assertion;
     expect(destroy).toHaveBeenCalledOnce();
+  });
+  it('rejects oversized File before reading its arrayBuffer', async () => {
+    const arrayBuffer = vi.fn();
+    const file = {
+      name: 'large.pdf',
+      type: 'application/pdf',
+      size: 21 * 1024 * 1024,
+      arrayBuffer,
+    } as unknown as File;
+    await expect(extractDocumentTextFromFile(file)).rejects.toThrow('20 MiB');
+    expect(arrayBuffer).not.toHaveBeenCalled();
+    expect(mocks.getDocument).not.toHaveBeenCalled();
+  });
+
+  it('aborts a stalled render and cleans all allocated resources', async () => {
+    const controller = new AbortController();
+    const first = page();
+    const cancel = vi.fn();
+    first.render.mockReturnValue({ promise: new Promise(() => {}), cancel });
+    const { task } = documentWith([first]);
+    const pending = extractPdfDocumentText(bytes, 100, controller.signal);
+    const assertion = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.dynamicImportSettled();
+    controller.abort();
+    await assertion;
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(first.cleanup).toHaveBeenCalledOnce();
+    expect(task.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('rejects concurrent extraction without allocating another worker', async () => {
+    const controller = new AbortController();
+    const destroy = vi.fn(async () => {});
+    mocks.getDocument.mockReturnValue({ promise: new Promise(() => {}), destroy });
+    const first = extractPdfDocumentText(bytes, 100, controller.signal);
+    const assertion = expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(extractPdfDocumentText(bytes, 100)).rejects.toThrow('already in progress');
+    expect(mocks.getDocument).toHaveBeenCalledOnce();
+    controller.abort();
+    await assertion;
+    documentWith([page('retry')]);
+    expect(await extractPdfDocumentText(bytes, 100)).toBe('retry');
+  });
+
+  it('enforces one overall deadline across otherwise successful slow pages', async () => {
+    vi.useFakeTimers();
+    const pages = Array.from({ length: 8 }, () => page('slow'));
+    for (const p of pages)
+      p.getTextContent.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve({ items: [{ str: 'slow', hasEOL: false }] }), 25_000);
+          })
+      );
+    const { task, getPage } = documentWith(pages);
+    const assertion = expect(extractPdfDocumentText(bytes, 1000)).rejects.toThrow('timed out');
+    await vi.advanceTimersByTimeAsync(90_001);
+    await assertion;
+    expect(getPage).toHaveBeenCalledTimes(4);
+    expect(task.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('bounds stalled cleanup and rejects an already cancelled request before allocation', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(extractPdfDocumentText(bytes, 100, controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(mocks.getDocument).not.toHaveBeenCalled();
+    const { task } = documentWith([page('text')]);
+    let releaseCleanup!: () => void;
+    task.destroy.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseCleanup = resolve;
+        })
+    );
+    const assertion = expect(extractPdfDocumentText(bytes, 100)).rejects.toThrow('timed out');
+    await vi.advanceTimersByTimeAsync(5_001);
+    await assertion;
+    expect(task.destroy).toHaveBeenCalledOnce();
+    await expect(extractPdfDocumentText(bytes, 100)).rejects.toThrow('already in progress');
+    expect(mocks.getDocument).toHaveBeenCalledOnce();
+    releaseCleanup();
+    await vi.advanceTimersByTimeAsync(1);
+    documentWith([page('retry after teardown')]);
+    expect(await extractPdfDocumentText(bytes, 100)).toBe('retry after teardown');
+  });
+  it('bounds extreme aspect ratios and refuses non-finite page dimensions', async () => {
+    const wide = page();
+    wide.getViewport.mockImplementation(({ scale }) => ({ width: 1e9 * scale, height: scale }));
+    documentWith([wide]);
+    await extractPdfDocumentText(bytes, 100);
+    const options = wide.render.mock.calls[0] as unknown as [
+      { viewport: { width: number; height: number } },
+    ];
+    expect(options[0].viewport.width).toBeLessThanOrEqual(4096);
+    expect(options[0].viewport.height).toBeLessThanOrEqual(4096);
+    const malformed = page();
+    malformed.getViewport.mockReturnValue({ width: Infinity, height: 100 });
+    const { task } = documentWith([malformed]);
+    await extractPdfDocumentText(bytes, 100);
+    expect(malformed.render).not.toHaveBeenCalled();
+    expect(task.destroy).toHaveBeenCalledOnce();
   });
 });

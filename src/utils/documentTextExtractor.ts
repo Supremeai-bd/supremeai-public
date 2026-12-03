@@ -4,6 +4,8 @@
  * পরিষ্কার টেক্সট ও স্ট্রাকচার্ড টেবিল বের করে যাতে সব মডেল বড় ডকুমেন্ট বুঝতে পারে।
  */
 
+import { MAX_PDF_BYTES } from './pdfExtractionLimits';
+
 export const MAX_EXTRACTED_DOC_CHARS = 16_000;
 const MAX_PRUNED_EXTRACTED_CHARS = 8_000;
 
@@ -288,17 +290,24 @@ function extractXlsxText(entries: ZipEntryData[]): string {
 }
 
 /** বাংলা মন্তব্য: Unicode/ToUnicode ও scanned PDF-এর ভারী parser কেবল প্রয়োজনেই লোড। */
-export async function extractPdfText(bytes: Uint8Array): Promise<string> {
+export async function extractPdfText(bytes: Uint8Array, signal?: AbortSignal): Promise<string> {
   const { extractPdfDocumentText } = await import('./pdfTextExtractor');
-  return extractPdfDocumentText(bytes, MAX_EXTRACTED_DOC_CHARS);
+  return extractPdfDocumentText(bytes, MAX_EXTRACTED_DOC_CHARS, signal);
 }
 
 /**
  * বাংলা মন্তব্য: আপলোড করা যেকোনো ডকুমেন্ট ফাইল থেকে নিরাপদ টেক্সট/টেবিল এক্সট্রাক্ট করে।
  */
-export async function extractDocumentTextFromFile(file: File): Promise<string | undefined> {
+export async function extractDocumentTextFromFile(
+  file: File,
+  signal?: AbortSignal
+): Promise<string | undefined> {
   const name = String(file.name || '').toLowerCase();
   const mime = String(file.type || '').toLowerCase();
+  if (signal?.aborted) throw new DOMException('PDF extraction cancelled', 'AbortError');
+  if ((name.endsWith('.pdf') || mime === 'application/pdf') && file.size > MAX_PDF_BYTES) {
+    throw new Error('PDF exceeds 20 MiB extraction limit');
+  }
 
   try {
     if (name.endsWith('.csv') || mime === 'text/csv') {
@@ -325,7 +334,7 @@ export async function extractDocumentTextFromFile(file: File): Promise<string | 
 
     if (name.endsWith('.pdf') || mime === 'application/pdf') {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const pdfText = await extractPdfText(bytes);
+      const pdfText = await extractPdfText(bytes, signal);
       return pdfText || undefined;
     }
 
@@ -381,7 +390,8 @@ export async function extractDocumentTextFromFile(file: File): Promise<string | 
       }
       return snippets.join('\n\n').slice(0, MAX_EXTRACTED_DOC_CHARS);
     }
-  } catch {
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
     return undefined;
   }
 

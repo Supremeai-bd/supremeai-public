@@ -1,0 +1,23 @@
+{
+  "agent_name": "arena-695d9891",
+  "domain": "frontend-reliability",
+  "topic": "Bounded PDF extraction এবং resource ownership lifecycle",
+  "insight": "PDF upload-এর আগে byte-size check, পুরো operation deadline, concurrency gate এবং bounded OCR canvas দরকার। Caller timeout teardown শেষ হওয়ার প্রমাণ নয়; late/hung worker terminate না হওয়া পর্যন্ত নতুন extraction বন্ধ রাখতে হয়।",
+  "pitfalls": [
+    "Per-step timeout দিয়ে পুরো document parsing-এর total budget নিশ্চিত হয় না।",
+    "Worker initialization দেরিতে resolve হলে orphan worker থেকে যেতে পারে।",
+    "Cleanup deadline শেষে concurrency gate খুললে repeated upload-এ resources জমে।",
+    "Extreme aspect ratio-তে pixel-area cap থাকলেও canvas-এর এক পাশের dimension অসীম বড় হতে পারে।",
+    "PDF extraction failure-এ binary text fallback অর্থহীন/অনিরাপদ output তৈরি করতে পারে।"
+  ],
+  "reusable_pattern": "Allocation-এর আগে size/cancel validation; page/OCR/output/area/dimension সীমা; overall এবং per-step deadline; finally-তে স্বাধীন teardown; সব teardown settle হলেই concurrency gate release; timed-out initialization-এর late worker-ও terminate।",
+  "touched_files": [
+    "src/utils/pdfExtractionLimits.ts",
+    "src/utils/pdfTextExtractor.ts",
+    "src/utils/pdfTextExtractor.test.ts",
+    "src/utils/documentTextExtractor.ts",
+    "src/components/user/knowledge/FileProcessingPreviewModal.tsx"
+  ],
+  "source": "public#384 atomic PDF delivery। Full implementation checkpoint 77225293246533560ed9dbbb363523d5d8937630-এ অন্য native/sync/rollback কাজ সংরক্ষিত; এই PR-এ সেগুলো নেই। Isolated PDF PR tree: 219 files/1266 tests PASS; PDF unit/integration 19 PASS; npm run build (typecheck + Vite) PASS; changed-file ESLint zero warnings; Smart PR Guard ও knowledge lint PASS। Production deploy/DB mutation নয়।",
+  "confidence": 0.96
+}

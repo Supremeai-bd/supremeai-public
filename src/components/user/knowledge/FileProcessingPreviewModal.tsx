@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { X, FileUp, CheckCircle2, AlertCircle, Sparkles, Eye } from 'lucide-react';
 import { KnowledgeDoc } from '../../../types';
 import { validateKnowledgeFile, FileValidationResult } from '../../../utils/validation';
@@ -26,9 +26,18 @@ export const FileProcessingPreviewModal: React.FC<FileProcessingPreviewModalProp
   const [isDragOver, setIsDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const extractionRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!isOpen) extractionRef.current?.abort();
+    return () => extractionRef.current?.abort();
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const handleProcessFile = async (file: File) => {
+    extractionRef.current?.abort();
+    const controller = new AbortController();
+    extractionRef.current = controller;
     setError(null);
     const validation = validateKnowledgeFile(file);
     setValidationInfo(validation);
@@ -42,7 +51,24 @@ export const FileProcessingPreviewModal: React.FC<FileProcessingPreviewModalProp
     const ext = '.' + (file.name.split('.').pop() || '').toLowerCase();
     if (ext === '.pdf' || ext === '.docx' || ext === '.pptx') setDocType('pdf');
     else if (
-      ['.ts', '.tsx', '.js', '.jsx', '.py', '.rs', '.go', '.sh', '.sql', '.json', '.jsonl', '.yaml', '.yml', '.html', '.css', '.zip'].includes(ext)
+      [
+        '.ts',
+        '.tsx',
+        '.js',
+        '.jsx',
+        '.py',
+        '.rs',
+        '.go',
+        '.sh',
+        '.sql',
+        '.json',
+        '.jsonl',
+        '.yaml',
+        '.yml',
+        '.html',
+        '.css',
+        '.zip',
+      ].includes(ext)
     )
       setDocType('code');
     else setDocType('markdown');
@@ -54,20 +80,26 @@ export const FileProcessingPreviewModal: React.FC<FileProcessingPreviewModalProp
     setIsReadingFile(true);
     try {
       // বাংলা মন্তব্য: শূন্য খরচে ক্লায়েন্ট-সাইড এক্সট্রাক্টর দিয়ে PDF, DOCX, XLSX, PPTX, CSV/TSV ও ZIP থেকে প্রকৃত টেক্সট ও টেবিল বের করা হচ্ছে।
-      const extracted = await extractDocumentTextFromFile(file);
+      const extracted = await extractDocumentTextFromFile(file, controller.signal);
+      if (controller.signal.aborted) return;
       if (extracted && extracted.trim()) {
         setFileContent(extracted);
       } else {
-        const textFallback = await file.text().catch(() => '');
+        // বাংলা মন্তব্য: ব্যর্থ PDF/OCR-কে binary text হিসেবে UI-তে ঢালব না।
+        const textFallback =
+          /\.pdf$/i.test(file.name) || file.type === 'application/pdf'
+            ? ''
+            : await file.text().catch(() => '');
+        if (controller.signal.aborted) return;
         setFileContent(
           textFallback.trim() ||
             `[${file.name}] (${validation.formattedSize}) — No selectable text stream detected; paste or edit summary below if scanned.`
         );
       }
     } catch {
-      setError('Failed to read or extract file content from disk.');
+      if (!controller.signal.aborted) setError('Failed to read or extract file content from disk.');
     } finally {
-      setIsReadingFile(false);
+      if (extractionRef.current === controller) setIsReadingFile(false);
     }
   };
 
