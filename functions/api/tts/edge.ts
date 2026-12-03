@@ -28,6 +28,24 @@ import {
   type PagesContext,
 } from '../../_lib/edgeHelpers';
 
+// বাংলা মন্তব্য: কিছু caller (যেমন Tauri desktop app-এর speech.rs) ইতিমধ্যে একটি
+// নির্দিষ্ট, রেজল্ভড edge-tts voice string পাঠায় (persona নয়) -- এই ম্যাপ সেই
+// ২২টি canonical voice string-কে তাদের BCP-47 lang-এ সরাসরি মেলায়, persona/ভাষা
+// অনুমান এড়িয়ে। speech.rs-এর ALLOWED_VOICES-এর সাথে এটি দলিলভাবে sync রাখা দরকার
+// (Issue #1322/#437): না মিললে caller-এর ইচ্ছাকৃত voice নীরবে উপেক্ষিত হতো।
+const CANONICAL_EDGE_VOICES: Record<string, string> = {
+  'bn-BD-NabanitaNeural': 'bn-BD',
+  'bn-BD-PradeepNeural': 'bn-BD',
+  'bn-IN-TanishaaNeural': 'bn-IN',
+  'bn-IN-BashkarNeural': 'bn-IN',
+  'en-US-AvaMultilingualNeural': 'en-US',
+  'en-US-AndrewMultilingualNeural': 'en-US',
+};
+for (const intlVoiceEntry of Object.values(TTS_INTL_VOICES)) {
+  CANONICAL_EDGE_VOICES[intlVoiceEntry.male] = intlVoiceEntry.lang;
+  CANONICAL_EDGE_VOICES[intlVoiceEntry.female] = intlVoiceEntry.lang;
+}
+
 // বাংলা মন্তব্য: ওপেন প্রক্সি ও কোটা অপব্যবহার রোধে প্রতি ক্লায়েন্ট IP-তে মিনিটে সর্বোচ্চ ৩০টি TTS রিকোয়েস্ট অনুমোদিত (Issue #306)।
 const edgeTtsRateLimit = createSlidingWindowRateLimiter({
   maxEvents: 30,
@@ -390,6 +408,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const body = (await request.json().catch(() => ({}))) as {
       text?: unknown;
       voiceName?: unknown;
+      /** Opt-in: a concrete, already-resolved edge-tts voice (bypasses persona/language guessing). */
+      voice?: unknown;
       language?: unknown;
       pitch?: unknown;
       accent?: unknown;
@@ -404,6 +424,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
     const truncatedText = rawText.slice(0, 1400);
     const voicePersona = typeof body.voiceName === 'string' ? body.voiceName.trim() : 'Zephyr';
+    const requestedVoice = typeof body.voice === 'string' ? body.voice.trim() : '';
+    const directVoice = requestedVoice && CANONICAL_EDGE_VOICES[requestedVoice] ? requestedVoice : '';
     // বাংলা মন্তব্য: hi/es/fr/… নিজস্ব ভয়েস; আঞ্চলিক বাংলা (bn-ctg …) → বাংলা ভয়েস।
     const language = normalizeTtsLanguage(body.language);
     const intlVoice = TTS_INTL_VOICES[language];
@@ -417,28 +439,32 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       voicePersona === 'Puck' || voicePersona === 'Charon' || voicePersona === 'Fenrir';
 
     const useIntl = Boolean(intlVoice) && !/[\u0980-\u09FF]/.test(truncatedText);
-    const edgeVoice = useIntl
-      ? preferMale
-        ? intlVoice.male
-        : intlVoice.female
-      : isBn
-        ? accent === 'bn-in'
-          ? preferMale
-            ? 'bn-IN-BashkarNeural'
-            : 'bn-IN-TanishaaNeural'
+    const edgeVoice = directVoice
+      ? directVoice
+      : useIntl
+        ? preferMale
+          ? intlVoice.male
+          : intlVoice.female
+        : isBn
+          ? accent === 'bn-in'
+            ? preferMale
+              ? 'bn-IN-BashkarNeural'
+              : 'bn-IN-TanishaaNeural'
+            : preferMale
+              ? 'bn-BD-PradeepNeural'
+              : 'bn-BD-NabanitaNeural'
           : preferMale
-            ? 'bn-BD-PradeepNeural'
-            : 'bn-BD-NabanitaNeural'
-        : preferMale
-          ? 'en-US-AndrewMultilingualNeural'
-          : 'en-US-AvaMultilingualNeural';
-    const edgeLang: string = useIntl
-      ? intlVoice.lang
-      : isBn
-        ? accent === 'bn-in'
-          ? 'bn-IN'
-          : 'bn-BD'
-        : 'en-US';
+            ? 'en-US-AndrewMultilingualNeural'
+            : 'en-US-AvaMultilingualNeural';
+    const edgeLang: string = directVoice
+      ? CANONICAL_EDGE_VOICES[directVoice]
+      : useIntl
+        ? intlVoice.lang
+        : isBn
+          ? accent === 'bn-in'
+            ? 'bn-IN'
+            : 'bn-BD'
+          : 'en-US';
 
     try {
       const wsAudio = await synthesizeViaEdgeWs(
