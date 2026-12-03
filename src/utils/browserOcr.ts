@@ -89,8 +89,7 @@ export async function extractTextFromImages(
     };
   }
 
-  const tesseract = await import('tesseract.js');
-  const createWorker = tesseract.createWorker;
+  const { createBrowserOcrWorker } = await import('./browserOcrWorker');
 
   let languageUsed: 'ben+eng' | 'eng' = 'ben+eng';
   let activeImageIdx = 0;
@@ -110,12 +109,12 @@ export async function extractTextFromImages(
     });
   };
 
-  let worker: Awaited<ReturnType<typeof createWorker>>;
+  let worker: Awaited<ReturnType<typeof createBrowserOcrWorker>>;
   try {
-    worker = await createWorker('ben+eng', 1, { logger: workerLogger });
+    worker = await createBrowserOcrWorker('ben+eng', workerLogger);
   } catch {
     languageUsed = 'eng';
-    worker = await createWorker('eng', 1, { logger: workerLogger });
+    worker = await createBrowserOcrWorker('eng', workerLogger);
   }
 
   try {

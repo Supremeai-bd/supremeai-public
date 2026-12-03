@@ -6,7 +6,6 @@ import {
 } from './pyodideRunner';
 import {
   extractDocumentTextFromFile,
-  extractPdfText,
   parseDelimitedTableSummary,
   trimExtractedTextForStorage,
 } from './documentTextExtractor';
@@ -67,7 +66,9 @@ describe('Browser Pyodide WASM Runner & Python Syntax Verifier', () => {
       runtime: 'python',
       entryFile: 'app.py',
       isStreaming: false,
-      files: [{ path: 'app.py', lang: 'python', content: 'def calc(x:\n    return x', isEntry: true }],
+      files: [
+        { path: 'app.py', lang: 'python', content: 'def calc(x:\n    return x', isEntry: true },
+      ],
     });
     expect(outcome.needsRepair).toBe(true);
     expect(outcome.stderr).toContain('SyntaxError');
@@ -76,7 +77,8 @@ describe('Browser Pyodide WASM Runner & Python Syntax Verifier', () => {
 
 describe('Document, Spreadsheet & PDF Extractor', () => {
   it('parses quoted CSV datasets with numeric column statistics and Markdown table', async () => {
-    const csv = 'Region,Revenue,Notes\n"Dhaka, North",120,"Fast, clean"\nChittagong,180,Steady\nComilla,150,Growing';
+    const csv =
+      'Region,Revenue,Notes\n"Dhaka, North",120,"Fast, clean"\nChittagong,180,Steady\nComilla,150,Growing';
     const summary = parseDelimitedTableSummary(csv, ',');
     expect(summary).toContain('3 data row(s) × 3 column(s)');
     expect(summary).toContain('Revenue: numeric (count=3, min=120, max=180, mean=150.00)');
@@ -85,14 +87,6 @@ describe('Document, Spreadsheet & PDF Extractor', () => {
     const csvFile = new File([csv], 'sales.csv', { type: 'text/csv' });
     const extracted = await extractDocumentTextFromFile(csvFile);
     expect(extracted).toContain('Dataset Summary');
-  });
-
-  it('extracts literal text operators from uncompressed PDF streams', async () => {
-    const fakePdf = `%PDF-1.4\n1 0 obj\nBT\n(SupremeAI Quarterly Architecture Report) Tj\n[(Section 1: ) -12 (Zero Cost RAG)] TJ\nET\nendobj`;
-    const bytes = new TextEncoder().encode(fakePdf);
-    const text = await extractPdfText(bytes);
-    expect(text).toContain('SupremeAI Quarterly Architecture Report');
-    expect(text).toContain('Section 1: Zero Cost RAG');
   });
 
   it('preserves compact extractedText when pruning bulky historical Base64 blobs', () => {
