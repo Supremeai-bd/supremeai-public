@@ -467,22 +467,36 @@ export async function startCrossPlatformVoiceCapture(
             });
           };
 
-          if (recorder.state === 'inactive') {
-            void finalize();
-            return;
-          }
-          recorder.onstop = () => {
-            void finalize();
+          const finishStopping = () => {
+            if (recorder.state === 'inactive') {
+              void finalize();
+              return;
+            }
+            recorder.onstop = () => {
+              void finalize();
+            };
+            try {
+              recorder.requestData?.();
+            } catch {
+              // Some WebViews do not implement requestData
+            }
+            try {
+              recorder.stop();
+            } catch {
+              void finalize();
+            }
           };
-          try {
-            recorder.requestData?.();
-          } catch {
-            // Some WebViews do not implement requestData
-          }
-          try {
-            recorder.stop();
-          } catch {
-            void finalize();
+
+          // বাংলা মন্তব্য: কিছু WebView (Android System WebView, পুরনো Chromium)-এ খুব দ্রুত
+          // tap-and-release করে stop() ডাকলে একটিও dataavailable ইভেন্ট আসার আগেই রেকর্ডিং
+          // বন্ধ হয়ে যেত (chunks.length === 0, ফলে খালি অডিও পাঠানো হতো) (Issue #1322)।
+          // অন্তত একটি পূর্ণ timeslice (250ms) পার না হলে stop() সামান্য পিছিয়ে দেওয়া হচ্ছে।
+          const MIN_RECORD_MS = 320;
+          const elapsedMs = Date.now() - startedAt;
+          if (elapsedMs < MIN_RECORD_MS) {
+            setTimeout(finishStopping, MIN_RECORD_MS - elapsedMs);
+          } else {
+            finishStopping();
           }
         }),
     };
