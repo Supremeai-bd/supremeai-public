@@ -33,6 +33,7 @@ import { TTS_INTL_VOICES, isIntlTtsLanguage, normalizeTtsLanguage } from '../sha
 import type { AppLanguage } from '../types';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { safeStorage } from '../utils/safeStorage';
+import { secureRandomToken } from '../utils/secureRandom';
 
 export type LiveVoiceName = 'Zephyr' | 'Puck' | 'Kore' | 'Charon' | 'Fenrir';
 
@@ -333,7 +334,7 @@ export function useLiveVoiceSession({
     const additions: LiveTranscriptItem[] = [];
     if (uText) {
       additions.push({
-        id: `live_u_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        id: `live_u_${now}_${secureRandomToken(4)}`,
         role: 'user',
         text: uText,
         timestamp: now,
@@ -341,7 +342,7 @@ export function useLiveVoiceSession({
     }
     if (mText) {
       additions.push({
-        id: `live_m_${now + 1}_${Math.random().toString(36).slice(2, 6)}`,
+        id: `live_m_${now + 1}_${secureRandomToken(4)}`,
         role: 'assistant',
         text: mText,
         timestamp: now + 1,

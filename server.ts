@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import dotenv from 'dotenv';
+import { secureRandomToken } from './src/utils/secureRandom';
 import { attachWebSocketBridges } from './src/server/wsBridge';
 import { registerControlPlaneRoutes } from './src/server/controlPlaneRouter';
 import { registerMcpTowerRoutes } from './src/server/routes/mcpTowerRoutes';
@@ -231,7 +232,7 @@ async function startServer() {
     req?: Request
   ) => {
     const entry = {
-      id: `audit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `audit_${Date.now()}_${secureRandomToken(4)}`,
       timestamp: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
       actor: actor || resolveAuditActor(req),
       action,

@@ -2,9 +2,10 @@
  * অভিন্ন স্পিচ-টু-টেক্সট (STT) ক্যাসকেড ইঞ্জিন (Cloudflare Edge + Express Server)।
  *
  * বাংলা মন্তব্য: ভয়েস মেসেজ ট্রান্সক্রিপশনের জন্য Groq Whisper (`whisper-large-v3-turbo`),
- * OpenAI Whisper (`whisper-1`), এবং Google Gemini Flash (`gemini-2.5-flash` -> `gemini-2.0-flash`)
+ * OpenAI Whisper (`whisper-1`), এবং Google Gemini (`gemini-2.5-flash` -> `gemini-2.5-pro`)
  * ডায়নামিক ক্যাসকেড চালায়। পূর্বের অকার্যকর `gemini-3.5-transcribe` মডেল রেফারেন্স সরিয়ে
- * আসল মাল্টিমোডাল মডেল ব্যবহার করা হয়েছে।
+ * আসল মাল্টিমোডাল মডেল ব্যবহার করা হয়েছে; `gemini-2.0-flash` ফলব্যাক deprecated হওয়ায়
+ * সরিয়ে `gemini-2.5-pro` দিয়ে প্রতিস্থাপন করা হয়েছে (Issue #1323)।
  */
 
 export const MAX_AUDIO_BASE64_CHARS = 16_000_000; // ~12 MB decoded audio budget
@@ -217,7 +218,7 @@ async function transcribeViaWhisperCompatible(
     : { ok: false, transcript: '', error: 'Empty Whisper transcript.' };
 }
 
-const GEMINI_STT_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'] as const;
+const GEMINI_STT_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro'] as const; // Issue #1323: gemini-2.0-flash deprecated, replaced with a Gemini 2.5 fallback
 
 async function transcribeViaGeminiFlash(
   apiKey: string,

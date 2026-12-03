@@ -264,6 +264,9 @@ fn spawn_home_relay_worker(app: AppHandle) {
             return;
         };
         let endpoint = relay_endpoint_url();
+        // বাংলা মন্তব্য (Issue #1323): ধারাবাহিক idle/ব্যর্থ পোলের সংখ্যা — exponential
+        // ব্যাক-অফের ভিত্তি। কাজ পাওয়া গেলেই ০-তে রিসেট হয় (দ্রুত বার্স্ট-ড্রেন বজায় থাকে)।
+        let mut consecutive_idle: u32 = 0;
 
         loop {
             let tunnel_state = app.state::<HomeTunnelState>();
@@ -272,6 +275,7 @@ fn spawn_home_relay_worker(app: AppHandle) {
             }
             if !tunnel_state.enabled.load(Ordering::Relaxed) {
                 tunnel_state.connected.store(false, Ordering::Relaxed);
+                consecutive_idle = 0;
                 std::thread::sleep(Duration::from_millis(2500));
                 continue;
             }
@@ -279,6 +283,7 @@ fn spawn_home_relay_worker(app: AppHandle) {
             let user_state = app.state::<UserSessionState>();
             let Some(token) = active_bearer_token(&app, &user_state) else {
                 tunnel_state.connected.store(false, Ordering::Relaxed);
+                consecutive_idle = 0;
                 std::thread::sleep(Duration::from_millis(3000));
                 continue;
             };
@@ -289,7 +294,7 @@ fn spawn_home_relay_worker(app: AppHandle) {
                 .map(|g| g.clone())
                 .unwrap_or_else(|_| "exe-default".to_string());
 
-            let did_work = tauri::async_runtime::block_on(poll_and_execute_once(
+            let outcome = tauri::async_runtime::block_on(poll_and_execute_once(
                 &http_client,
                 &endpoint,
                 &token,
@@ -297,10 +302,66 @@ fn spawn_home_relay_worker(app: AppHandle) {
                 &tunnel_state,
             ));
 
-            let delay_ms = if did_work { 200 } else { 1800 };
+            let delay_ms = next_poll_delay_ms(outcome, &mut consecutive_idle);
             std::thread::sleep(Duration::from_millis(delay_ms));
         }
     });
+}
+
+// বাংলা মন্তব্য: সুস্থ idle, auth ব্যর্থতা ও নেটওয়ার্ক ব্যর্থতা আলাদা করে ব্যাক-অফ করা হয়।
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+enum PollOutcome {
+    DidWork,
+    Idle,
+    AuthFailed,
+    RequestFailed,
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn next_poll_delay_ms(outcome: PollOutcome, consecutive_idle: &mut u32) -> u64 {
+    match outcome {
+        PollOutcome::DidWork => {
+            *consecutive_idle = 0;
+            200
+        }
+        PollOutcome::AuthFailed => {
+            // বাংলা মন্তব্য: একই অবৈধ টোকেন দিয়ে দ্রুত পুনরায় অনুরোধ নয়।
+            *consecutive_idle = (*consecutive_idle).saturating_add(1).max(6);
+            30_000
+        }
+        PollOutcome::Idle | PollOutcome::RequestFailed => {
+            *consecutive_idle = (*consecutive_idle).saturating_add(1);
+            1800u64
+                .saturating_mul(1u64 << (*consecutive_idle).saturating_sub(1).min(5))
+                .min(30_000)
+        }
+    }
+}
+
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+mod polling_tests {
+    use super::{next_poll_delay_ms, PollOutcome};
+
+    #[test]
+    fn idle_ramps_to_cap_and_work_resets() {
+        let mut count = 0;
+        for expected in [1800, 3600, 7200, 14_400, 28_800, 30_000, 30_000] {
+            assert_eq!(next_poll_delay_ms(PollOutcome::Idle, &mut count), expected);
+        }
+        assert_eq!(next_poll_delay_ms(PollOutcome::DidWork, &mut count), 200);
+        assert_eq!(count, 0);
+        assert_eq!(next_poll_delay_ms(PollOutcome::RequestFailed, &mut count), 1800);
+    }
+
+    #[test]
+    fn auth_failures_stay_slow_and_counters_saturate() {
+        let mut count = 0;
+        assert_eq!(next_poll_delay_ms(PollOutcome::AuthFailed, &mut count), 30_000);
+        assert_eq!(next_poll_delay_ms(PollOutcome::Idle, &mut count), 30_000);
+        count = u32::MAX;
+        assert_eq!(next_poll_delay_ms(PollOutcome::RequestFailed, &mut count), 30_000);
+        assert_eq!(count, u32::MAX);
+    }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -310,7 +371,7 @@ async fn poll_and_execute_once(
     token: &str,
     node_id: &str,
     tunnel_state: &HomeTunnelState,
-) -> bool {
+) -> PollOutcome {
     let poll_res = client
         .post(endpoint)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
@@ -325,24 +386,32 @@ async fn poll_and_execute_once(
 
     let Ok(resp) = poll_res else {
         tunnel_state.connected.store(false, Ordering::Relaxed);
-        return false;
+        return PollOutcome::RequestFailed;
     };
 
     if !resp.status().is_success() {
         tunnel_state.connected.store(false, Ordering::Relaxed);
-        return false;
+        let is_auth_failure = matches!(
+            resp.status(),
+            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+        );
+        return if is_auth_failure {
+            PollOutcome::AuthFailed
+        } else {
+            PollOutcome::RequestFailed
+        };
     }
 
     tunnel_state.connected.store(true, Ordering::Relaxed);
 
     let Ok(payload) = resp.json::<Value>().await else {
-        return false;
+        return PollOutcome::Idle;
     };
     let Some(job) = payload.get("job").filter(|v| v.is_object()) else {
-        return false;
+        return PollOutcome::Idle;
     };
     let Some(job_id) = job.get("id").and_then(Value::as_str) else {
-        return false;
+        return PollOutcome::Idle;
     };
     let target_url = job
         .get("targetUrl")
@@ -402,5 +471,5 @@ async fn poll_and_execute_once(
         .send()
         .await;
 
-    true
+    PollOutcome::DidWork
 }
