@@ -11,10 +11,12 @@
 
 ### Operator Creed (admin — non-negotiable)
 
-- Fastest, lightest, secure, zero-cost — and actually used. Every feature must earn its place.
-- Single source of logic: the same job always follows the same code path. A justified exception ships with a comment explaining why it exists.
-- Find a problem → fix it at the root. No over-engineering.
-- Never hoard defensive copies 'in case something breaks'. Fixing it a hundred times beats creating one layer of speculative waste.
+- Free-Tier, Dynamic & High Performance: পরিবর্তনশীল quota/config live API বা dynamic policy থেকে নিতে হবে (API unavailable হলে অনুমান নয়—UNKNOWN/safe fallback); প্রয়োজনীয় protocol constants-এর কারণ ও source স্পষ্ট থাকবে।
+- Lightweight, DRY & Compatible: কোডবেস অযথা বড় না করা, ডুপ্লিকেট না করা, একই কাজের জন্য এক নিয়ম (ব্যতিক্রমে # বাংলা মন্তব্য:); compatible, supported ও security-patched stable সংস্করণ ব্যবহার।
+- Beneficial-First Cleanup & Practical Resilience: ডিলিট করার আগে beneficial কি না যাচাই করে reuse করা; বাস্তব failure-risk অনুযায়ী বিদ্যমান fallback ও backup-ready থাকা।
+- Root-Cause, Bounded Autonomy & No Infinite Stalls: ভবিষ্যতে যাতে আর না ঘটে সেজন্য রুট থেকে (guard/test সহ) ফিক্স; ঘোষিত scope-এ idempotent recovery এবং lease expiry ও ownership যাচাই করে recover করা।
+- 5-Layer Defense-in-Depth: (১) Rules → (২) Deterministic Hard Guards (authoritative) → (৩) LLM Intelligence → (৪) Tiny AI Gatekeeper (hard denial override নয়) → (৫) Multi-Step Verified Admin।
+- Maximize Existing & Post-Deploy Smoke Check: যা আছে তা আরও ভালোভাবে ব্যবহার, যা নেই তা যুক্ত করে কাজে লাগানো এবং deploy-এর পর আসল লাইভ ফ্লো যাচাই করা।
 
 ---
 
