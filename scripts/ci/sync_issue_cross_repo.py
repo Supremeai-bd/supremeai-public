@@ -209,11 +209,12 @@ def compute_desired_labels(
     combined = set(target_existing_labels) - {MIRROR_LABEL}
     if label_delta is not None:
         op, name = label_delta
-        # বাংলা: delayed operational event নয়, সদ্য-পড়া source snapshot সত্য; stale release/claim নয়।
-        stale_state_event = name in ACTIVE_CLAIM_LABELS | {"status:unclaimed", "has-pr", "no-pr"} and (
-            (op == "add" and name not in source_labels) or (op == "remove" and name in source_labels)
-        )
-        if is_synced_plane_label(name) and not stale_state_event:
+        # বাংলা: delayed event নয়, সদ্য-পড়া source snapshot সত্য — **সব** লেবেলের জন্য (supremeai#1472)।
+        # আগে শুধু claim/has-pr-এ এই চেক ছিল; অন্য লেবেলের (যেমন `bridge:queued`) বিলম্বিত add/remove
+        # দুই repo-র মধ্যে একে অপরকে কেটে অনন্ত labeled/unlabeled দোল তৈরি করত (৭২ মিনিটে ২০৩ ইভেন্ট)।
+        # source এখনও যে অবস্থায় আছে শুধু সেদিকেই ডেল্টা প্রয়োগ → দুই পাশ একই অবস্থায় মিলিত হয়।
+        stale_event = (op == "add" and name not in source_labels) or (op == "remove" and name in source_labels)
+        if is_synced_plane_label(name) and not stale_event:
             if op == "add":
                 # বাংলা (#1383): explicit transition-এ বিপরীত label একই payload-তে বাদ।
                 if name == "status:unclaimed":
