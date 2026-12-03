@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import { routeRateLimit } from '../routeRateLimit';
+import { secureRandomToken } from '../../utils/secureRandom';
 import {
   buildGitHubForkUrl,
   createForkedProjectPayload,
@@ -286,7 +287,7 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     const forkPayload = createForkedProjectPayload(sourceProject, customerRec?.githubHandle);
 
     const forkedProject = {
-      id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `proj_${Date.now()}_${secureRandomToken(4)}`,
       name: remoteForked && remoteForkName ? remoteForkName : forkPayload.name,
       description: forkPayload.description,
       repoUrl: remoteForked && remoteForkHtmlUrl ? remoteForkHtmlUrl : forkPayload.repoUrl,
