@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AudioLines, Globe, RotateCcw, Volume2 } from 'lucide-react';
 import type { AppLanguage } from '../../../types';
-import { useI18n } from '../../../utils/i18n';
+import { loadLanguageDictionary, useI18n } from '../../../utils/i18n';
 import { useAppPreferencesStore } from '../../../stores/useAppPreferencesStore';
 import { ttsService } from '../../../services/ttsService';
 import { saveVoicePreference } from '../../../utils/hologramAvatar';
@@ -38,7 +38,7 @@ interface LanguageVoicePanelProps {
  * সব বদল সঙ্গে সঙ্গে সেভ হয়; কোনো Save বাটন নেই।
  */
 export const LanguageVoicePanel: React.FC<LanguageVoicePanelProps> = ({ onPreview, onChanged }) => {
-  const { t } = useI18n();
+  const { t, dictionaryStatus } = useI18n();
   const language = useAppPreferencesStore((s) => s.language);
   const setLanguage = useAppPreferencesStore((s) => s.setLanguage);
   const [cfg, setCfg] = useState(() => ttsService.getConfig());
@@ -92,6 +92,25 @@ export const LanguageVoicePanel: React.FC<LanguageVoicePanelProps> = ({ onPrevie
           {t.languageVoiceSubtitle}
         </p>
       </div>
+
+      {['partial', 'unsaved', 'unavailable'].includes(dictionaryStatus) && (
+        <div role="status" className="text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+          <p>
+            {dictionaryStatus === 'unsaved'
+              ? t.dictionaryUnsaved
+              : dictionaryStatus === 'partial'
+                ? t.dictionaryIncomplete
+                : t.dictionaryUnavailable}
+          </p>
+          <button
+            type="button"
+            className="underline cursor-pointer mt-1"
+            onClick={() => void loadLanguageDictionary(language)}
+          >
+            {t.dictionaryRetry}
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <OptionSelect

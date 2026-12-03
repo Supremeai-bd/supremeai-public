@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 type Cfg = { voicePersona: string; pitch: number; banglaAccent: 'bn-bd' | 'bn-in' };
 
@@ -136,5 +136,29 @@ describe('LanguageVoicePanel', () => {
     render(<LanguageVoicePanel />);
     expect(screen.getByRole('status')).toHaveTextContent('no configured TTS voice');
     expect(prefs.setLanguage).not.toHaveBeenCalled();
+  });
+  it('shows a failed translation-save warning and lets the user retry without changing locale', async () => {
+    prefs.language = 'fr';
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/languages'))
+        return Response.json({ source: 'database', languages: ['fr'] });
+      return Response.json({
+        lang: 'fr',
+        source: 'auto-translated',
+        complete: false,
+        persisted: false,
+        translations: { newChat: 'Nouveau' },
+      });
+    });
+    try {
+      render(<LanguageVoicePanel />);
+      await waitFor(() => expect(screen.getByText(/Translation could not be saved/)).toBeVisible());
+      const before = fetcher.mock.calls.length;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry translation refresh' }));
+      await waitFor(() => expect(fetcher.mock.calls.length).toBeGreaterThan(before));
+      expect(prefs.setLanguage).not.toHaveBeenCalled();
+    } finally {
+      fetcher.mockRestore();
+    }
   });
 });
