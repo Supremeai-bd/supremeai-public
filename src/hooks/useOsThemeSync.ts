@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useThemeStore, applyThemeToDom, selectThemeMotionEnabled } from '../stores/useThemeStore';
+import { useThemeStore, applyThemeToDom } from '../stores/useThemeStore';
 import { toast } from '../stores/useToastStore';
 
 /**
@@ -14,10 +14,13 @@ export function useOsThemeSync() {
   const liveTheme = useThemeStore((s) => s.liveTheme);
   const surfaceTone = useThemeStore((s) => s.surfaceTone);
   const motionSpeed = useThemeStore((s) => s.motionSpeed);
+  const liveMotion = useThemeStore((s) => s.liveMotion);
+  const overrideReducedMotion = useThemeStore((s) => s.overrideReducedMotion);
+  const prefersReducedMotion = useThemeStore((s) => s.prefersReducedMotion);
   const setOsPrefersDark = useThemeStore((s) => s.setOsPrefersDark);
   const setPrefersReducedMotion = useThemeStore((s) => s.setPrefersReducedMotion);
 
-  const isAnimating = useThemeStore(selectThemeMotionEnabled);
+  const isAnimating = liveMotion && (!prefersReducedMotion || overrideReducedMotion);
 
   // Keep DOM classes, backdrop variables & animation speeds synchronized
   useEffect(() => {

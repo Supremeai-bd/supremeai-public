@@ -1,7 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   useThemeStore,
-  selectThemeMotionEnabled,
   LIVE_THEMES,
   LiveThemeId,
   ScrimIntensity,
@@ -1615,6 +1614,9 @@ export const LiveScreenBackdrop: React.FC<LiveScreenBackdropProps> = ({
 }) => {
   const liveTheme = useThemeStore((s) => s.liveTheme);
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
+  const liveMotion = useThemeStore((s) => s.liveMotion);
+  const overrideReducedMotion = useThemeStore((s) => s.overrideReducedMotion);
+  const prefersReducedMotion = useThemeStore((s) => s.prefersReducedMotion);
   const motionSpeed = useThemeStore((s) => s.motionSpeed);
   const scrimIntensity = useThemeStore((s) => s.scrimIntensity);
   const themeOptions = useThemeStore((s) => s.themeOptions);
@@ -1630,9 +1632,12 @@ export const LiveScreenBackdrop: React.FC<LiveScreenBackdropProps> = ({
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, []);
 
-  const motionEnabled = useThemeStore(selectThemeMotionEnabled);
   const isFullyObscured = !isChatView && scrimIntensity === 'focus';
-  const shouldAnimate = motionEnabled && isPageVisible && !isFullyObscured;
+  const shouldAnimate =
+    liveMotion &&
+    isPageVisible &&
+    !isFullyObscured &&
+    (!prefersReducedMotion || overrideReducedMotion);
   const isDark = resolvedScheme === 'dark';
   const activeThemeDef = LIVE_THEMES.find((t) => t.id === liveTheme);
   const backdropConfig = getThemeBackdropConfig(liveTheme);

@@ -3,7 +3,6 @@ import { Check, ChevronDown, Moon, RotateCcw, Sun } from 'lucide-react';
 import { useI18n } from '../../utils/i18n';
 import {
   useThemeStore,
-  selectThemeMotionEnabled,
   LIVE_THEMES,
   isThemeConfigEqual,
   resolveSmartScheme,
@@ -104,6 +103,7 @@ export const ThemeAppearanceControls: React.FC<{ variant?: 'full' | 'compact' }>
 
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const liveTheme = useThemeStore((s) => s.liveTheme);
+  const liveMotion = useThemeStore((s) => s.liveMotion);
   const overrideReducedMotion = useThemeStore((s) => s.overrideReducedMotion);
   const prefersReducedMotion = useThemeStore((s) => s.prefersReducedMotion);
   const motionSpeed = useThemeStore((s) => s.motionSpeed);
@@ -125,7 +125,7 @@ export const ThemeAppearanceControls: React.FC<{ variant?: 'full' | 'compact' }>
   const updateThemeOptions = useThemeStore((s) => s.updateThemeOptions);
 
   const isDark = resolvedScheme === 'dark';
-  const isAnimating = useThemeStore(selectThemeMotionEnabled);
+  const isAnimating = liveMotion && (!prefersReducedMotion || overrideReducedMotion);
   const activeTheme = LIVE_THEMES.find((th) => th.id === liveTheme) || LIVE_THEMES[0];
   const placement = compact ? 'inline' : 'overlay';
 
