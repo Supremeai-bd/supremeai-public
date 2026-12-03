@@ -36,6 +36,12 @@ LOCAL_ONLY_LABELS = frozenset({MIRROR_LABEL, DUPLICATE_LABEL})
 LOCAL_ONLY_LABEL_PREFIXES = ("queue:", "hold:")
 ACTIVE_CLAIM_LABELS = frozenset({"status:claimed", "status:in-progress"})
 LOCAL_COMMENT_MARKER = "<!-- cross-repo-local -->"
+# বাংলা (supremeai#1464): রিয়েল-টাইমে শুধু এই action-গুলোই issue state (open/closed) বহন করে।
+STATE_EVENT_ACTIONS = frozenset({"closed", "reopened"})
+# বাংলা (supremeai#1464): Tower bridge-এর ক্ষণস্থায়ী work order — একই batch-এর sibling-রা পরস্পরের
+# "duplicate" নয়; duplicate-তুলনায় এদের ধরা হয় না।
+BRIDGE_WORK_ORDER_PREFIX = "🌉 Bridge Work Order"
+BRIDGE_QUEUE_LABEL = "bridge:queued"
 MAX_PAGES = 50
 
 PRIORITY_LABELS = frozenset(
@@ -874,6 +880,31 @@ def _build_mirrored_body(
     return f"{marker}\n\n{header_note}\n{sanitized_core_body}".rstrip()
 
 
+def is_bridge_work_order(title: str | None, labels: list[str] | None = None) -> bool:
+    """বাংলা: Tower bridge work order (শিরোনাম-প্রিফিক্স বা `bridge:queued` লেবেল)।"""
+    return str(title or "").strip().startswith(BRIDGE_WORK_ORDER_PREFIX) or BRIDGE_QUEUE_LABEL in set(labels or [])
+
+
+def state_patch_allowed(
+    peer_state: str, src_state: str, *, backfill: bool = False, event_action: str | None = None
+) -> bool:
+    """বাংলা (supremeai#1464): peer-এর state source-এ মেলানো যাবে কি না।
+
+    * backfill (--reconcile): বন্ধ peer কখনো পুনরায় খোলা নয় (আগের নীতি)।
+    * event_action অজানা (ম্যানুয়াল/লিগ্যাসি কলার) বা `closed`/`reopened`: source-এর তাজা state-ই সত্য।
+    * অন্য রিয়েল-টাইম ইভেন্ট (labeled/edited/opened/comment ইত্যাদি): শুধু বন্ধ করা যায়, **কখনো reopen নয়** —
+      নইলে peer-এর পুরনো queued ইভেন্ট সদ্য-বন্ধ issue আবার খুলে দেয় (close↔reopen ping-pong;
+      ২০২৬-১২-০৩-এ supremeai#1451 ছয় মিনিটে পাঁচবার)।
+    """
+    if peer_state == src_state:
+        return False
+    if backfill:
+        return not (peer_state == "closed" and src_state == "open")
+    if not event_action or event_action in STATE_EVENT_ACTIONS:
+        return True
+    return src_state == "closed"
+
+
 def detect_and_flag_duplicates(
     source_repo: str,
     source_issue: dict[str, Any],
@@ -890,6 +921,8 @@ def detect_and_flag_duplicates(
     src_prio = extract_priority_bucket(src_title, src_labels)
 
     matches: list[dict[str, Any]] = []
+    if is_bridge_work_order(src_title, src_labels):
+        return matches  # বাংলা (#1464): work order-এর duplicate-তুলনা নয় — sibling spam বন্ধ
     for cand in peer_issues:
         cand_num = int(cand["number"])
         if exclude_peer_num is not None and cand_num == exclude_peer_num:
@@ -899,6 +932,8 @@ def detect_and_flag_duplicates(
         cand_title = str(cand.get("title") or "")
         cand_body = str(cand.get("body") or "")
         cand_labels = _extract_label_names(cand)
+        if is_bridge_work_order(cand_title, cand_labels):
+            continue
         cand_prio = extract_priority_bucket(cand_title, cand_labels)
         if (
             src_prio != "UNSPECIFIED"
@@ -941,8 +976,13 @@ def sync_single_issue(
     peer_issues: list[dict[str, Any]] | None = None,
     label_cache: dict[str, set[str]] | None = None,
     backfill: bool = False,
+    event_action: str | None = None,
 ) -> dict[str, Any]:
     resolved_peer = peer_repo or resolve_peer_repo(source_repo)
+    # বাংলা (supremeai#1464): duplicate-স্ক্যান (পুরো peer ইস্যু-তালিকা) শুধু নতুন ইস্যু `opened`-এ;
+    # label/edit/close ইভেন্টে প্রতি রানে শত শত ইস্যু টানা shared PAT-এর API কোটা খেয়ে ফেলত।
+    if event_action and event_action != "opened":
+        detect_duplicates = False
     label_cache = label_cache if label_cache is not None else {}
     status, source_issue = api_fn(
         f"https://api.github.com/repos/{source_repo}/issues/{issue_number}", "GET", None
@@ -1127,7 +1167,7 @@ def sync_single_issue(
         peer_state = str(existing_peer.get("state") or "open")
         # বাংলা: ব্যাচ ব্যাকফিলে (--reconcile) ইতিমধ্যে বন্ধ থাকা পিয়ারকে কখনোই পুনরায় ওপেন করা হবে না;
         # কেবল রিয়েল-টাইম `reopened` ইভেন্টেই বন্ধ পিয়ার পুনরায় খোলা বৈধ।
-        if peer_state != src_state and not (backfill and peer_state == "closed" and src_state == "open"):
+        if state_patch_allowed(peer_state, src_state, backfill=backfill, event_action=event_action):
             patch_payload["state"] = src_state
             if src_state_reason:
                 patch_payload["state_reason"] = src_state_reason
@@ -1230,6 +1270,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=0, help="0 = সব ওপেন ইস্যু (১০০%% ইউনিয়ন)")
     parser.add_argument("--label", default="", help="labeled/unlabeled ইভেন্টের লেবেল নাম")
     parser.add_argument("--label-action", choices=["", "labeled", "unlabeled"], default="")
+    parser.add_argument("--event-action", default="",
+                        help="রিয়েল-টাইম issues ইভেন্টের action (opened/closed/reopened/labeled …) — state ও duplicate নীতি")
     parser.add_argument("--comment-id", type=int, default=0)
     parser.add_argument("--comment-action", choices=["", "created", "edited", "deleted"], default="")
     parser.add_argument("--dry-run", action="store_true")
@@ -1288,6 +1330,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.label and args.label_action
             else None
         ),
+        event_action=args.event_action or None,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
