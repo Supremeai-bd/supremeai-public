@@ -64,6 +64,8 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
   const scrollEndRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const isUserScrolledUpRef = useRef(false);
+  const lastSeenUserMsgIdRef = useRef<string | undefined>(undefined);
 
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -113,27 +115,62 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
     }
   }, [isSearchOpen]);
 
-  // Auto-scroll internal message container only (never scroll ancestor/window/iframe)
+  // Smart auto-scroll (#430): follow streaming output only while the user hasn't scrolled up,
+  // and snap back to bottom whenever the user sends a new message.
   useEffect(() => {
     const el = containerRef.current;
-    if (!searchQuery.trim() && el) {
+    if (!el || searchQuery.trim()) return;
+
+    const latestUserId = [...messages].reverse().find((m) => m.role === 'user')?.id;
+    if (latestUserId && latestUserId !== lastSeenUserMsgIdRef.current) {
+      lastSeenUserMsgIdRef.current = latestUserId;
+      isUserScrolledUpRef.current = false;
+      setShowScrollBottom(false);
+    }
+
+    if (!isUserScrolledUpRef.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages.length, streamingContent, searchQuery]);
+  }, [messages, streamingContent, searchQuery]);
 
-  // Scroll detection for "Scroll to bottom" button
+  // Scroll detection for "New messages below" button (#430)
   const handleScroll = () => {
     if (!containerRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = containerRef.current;
-    setShowScrollBottom(scrollHeight - scrollTop - clientHeight > 160);
+    const scrolledUp = scrollHeight - scrollTop - clientHeight > 120;
+    isUserScrolledUpRef.current = scrolledUp;
+    setShowScrollBottom(scrolledUp);
   };
 
   const scrollToBottom = () => {
     const el = containerRef.current;
+    isUserScrolledUpRef.current = false;
+    setShowScrollBottom(false);
     if (el) {
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     }
   };
+
+  const handleRegenerateMessage = useCallback(
+    (msgId: string) => {
+      void regenerateMessage(msgId);
+    },
+    [regenerateMessage]
+  );
+
+  const handleEditMessage = useCallback(
+    (msgId: string, nextText: string) => {
+      void editAndResendMessage(msgId, nextText);
+    },
+    [editAndResendMessage]
+  );
+
+  const handleBranchFromMessage = useCallback(
+    (msgId: string) => {
+      branchSession(activeSessionId, msgId);
+    },
+    [branchSession, activeSessionId]
+  );
 
   // Event delegation for code block copy, open-in-editor and schedule buttons inside markdown.
   // বাংলা মন্তব্য: Run/Preview/Terminal বাটন সরানো হয়েছে — কোড নিজে থেকেই চলে।
@@ -288,11 +325,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
 
   const handleSendOcrToTextAi = () => {
     if (!ocrDraft.trim()) return;
-    const prompt = buildOcrExplanationPrompt(
-      ocrDraft,
-      lastUserMsg?.content,
-      toChatLanguage(lang)
-    );
+    const prompt = buildOcrExplanationPrompt(ocrDraft, lastUserMsg?.content, toChatLanguage(lang));
     clearInferenceError();
     onSendPrompt(prompt);
   };
@@ -355,9 +388,9 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
                 searchQuery={searchQuery}
                 onSpeakText={onSpeakText}
                 isStreaming={isStreaming}
-                onRegenerateMessage={(msgId) => void regenerateMessage(msgId)}
-                onEditMessage={(msgId, nextText) => void editAndResendMessage(msgId, nextText)}
-                onBranchFromMessage={(msgId) => branchSession(activeSessionId, msgId)}
+                onRegenerateMessage={handleRegenerateMessage}
+                onEditMessage={handleEditMessage}
+                onBranchFromMessage={handleBranchFromMessage}
               />
             ))}
 
@@ -608,14 +641,17 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
         )}
       </div>
 
-      {/* Floating Scroll to Bottom Button */}
+      {/* Floating "New messages below" / Scroll to Bottom Pill (#430) */}
       {showScrollBottom && (
         <button
+          type="button"
+          data-testid="new-messages-below-btn"
           onClick={scrollToBottom}
-          className="absolute bottom-4 right-6 p-2 rounded-full bg-slate-900 dark:bg-cyan-500 text-white dark:text-slate-950 shadow-lg hover:scale-105 transition-all cursor-pointer z-20"
-          title="Scroll to latest message"
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-900 dark:bg-cyan-500 text-white dark:text-slate-950 text-xs font-semibold shadow-lg hover:scale-105 transition-all cursor-pointer z-20"
+          title={t.chatNewMessagesBelow}
         >
-          <ArrowDown className="w-4 h-4" />
+          <span>{t.chatNewMessagesBelow}</span>
+          <ArrowDown className="w-3.5 h-3.5" />
         </button>
       )}
     </div>
