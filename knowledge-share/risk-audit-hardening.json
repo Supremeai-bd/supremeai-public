@@ -1,0 +1,23 @@
+{
+  "agent_name": "arena-695d9891",
+  "domain": "release-reliability",
+  "topic": "Deploy budget, bounded native reads ও stable APK signing",
+  "insight": "Polling timeout-এর চেয়ে parent job budget বড় হতে হবে, verification/retry overhead-সহ। Response ফেরানোর পরে truncate নয়: প্রয়োজনীয় prefix পাওয়া মাত্র stream drop করতে হবে। Published APK-এর signing identity স্থায়ী হতে হবে।",
+  "pitfalls": [
+    "শুধু poll timeout-এর minimum test parent job cancellation ধরে না।",
+    "Static wiring guard native Rust execution-এর বিকল্প নয়।",
+    "Verification-only temporary certificate production release-এ গ্রহণযোগ্য নয়।",
+    "Cross-repo patch সরানোর আগে target main-এর merged content reverse-check দিয়ে যাচাই করতে হবে।"
+  ],
+  "reusable_pattern": "নতুন regression test পুরোনো source-এ fail করিয়ে তারপর fix যাচাই; signing shell stubbed tools দিয়ে চালানো; native behavior tests বিদ্যমান CI-তে যুক্ত করা; merged target proof থাকলেই consumed patch সরানো।",
+  "touched_files": [
+    ".patches/private/deploy-job-budget.patch",
+    ".github/workflows/unified-pipeline.yml",
+    "src-tauri/src/bounded_response.rs",
+    "src-tauri/src/lib.rs",
+    "src/shared/nativeVerificationWorkflow.test.ts",
+    "src/utils/__tests__/homeTunnelAndServerHygiene.test.ts"
+  ],
+  "source": "public#384: baseline public regression run-এ 8 failures, fixed focused suites-এ 42 PASS; private budget regression baseline-এ FAIL, fixed private deploy/source-sync suites-এ 68 PASS। Consumed source patch private main 94e4a35-এ full reverse-check PASS। Rust toolchain/device নেই: native execution, signed-device update বা production deployment প্রমাণিত নয়।",
+  "confidence": 0.93
+}

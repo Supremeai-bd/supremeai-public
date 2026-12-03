@@ -1,0 +1,41 @@
+diff --git a/.github/workflows/unified-pipeline.yml b/.github/workflows/unified-pipeline.yml
+--- a/.github/workflows/unified-pipeline.yml
++++ b/.github/workflows/unified-pipeline.yml
+@@ -1386,7 +1386,8 @@
+     # for one approval per service leg. Cutting that needs a single-job loop
+     # (tracked as a follow-up) or removing the required reviewers.
+     environment: production
+-    timeout-minutes: 5
++    # বাংলা মন্তব্য: ১৫ মিনিট polling + trigger retry/attestation/canary; parent job আগে বন্ধ নয়।
++    timeout-minutes: 30
+     strategy:
+       fail-fast: false
+       matrix: ${{ fromJSON(needs.deploy-and-verify.outputs.matrix) }}
+diff --git a/tests/ci/test_deploy_selfheal_wiring.py b/tests/ci/test_deploy_selfheal_wiring.py
+--- a/tests/ci/test_deploy_selfheal_wiring.py
++++ b/tests/ci/test_deploy_selfheal_wiring.py
+@@ -153,3 +153,24 @@
+                  "deploy-cloudflare", "deploy-vercel", "sync-deployment-config-check",
+                  "cleanup-pipeline-logs", "public-mirror-sync"):
+         assert "inputs.rollback_service == 'none'" in str(jobs[name].get("if", "")), name
++
++
++def test_job_budget_covers_polling_and_release_verification() -> None:
++    # বাংলা মন্তব্য: শুধু polling budget বাড়ালে লাভ নেই; parent job আগে বন্ধ হতে পারবে না।
++    # ১০ মিনিটে provider lookup/trigger retry, poll overrun, attestation, canary ও checkout/report ধরি।
++    jobs = _load(PIPELINE)["jobs"]
++    verification_margin_seconds = 600
++    for name in ("deploy-render-services", "rollback"):
++        job = jobs[name]
++        polling_seconds = sum(
++            int(step["env"]["RENDER_WAIT_TIMEOUT_SECONDS"])
++            for step in job["steps"]
++            if "RENDER_WAIT_TIMEOUT_SECONDS" in (step.get("env") or {})
++        )
++        assert polling_seconds > 0, f"{name}: explicit deploy polling budget required"
++        job_seconds = int(job["timeout-minutes"]) * 60
++        required_seconds = polling_seconds + verification_margin_seconds
++        assert job_seconds >= required_seconds, (
++            f"{name}: job {job_seconds}s cannot cover polling {polling_seconds}s "
++            f"plus release-verification margin {verification_margin_seconds}s"
++        )

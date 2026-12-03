@@ -390,6 +390,10 @@ jobs:
         shell: bash
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib polling_tests -- --nocapture
 
+      - name: Test native browser response streaming cap
+        shell: bash
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib bounded_response_tests -- --nocapture
+
       - name: Build Tauri NSIS & MSI Installers
         shell: bash
         env:
@@ -525,6 +529,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERIFICATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.verification_only == true && 'true' || 'false' }}
         run: |
           set -euo pipefail
           mkdir -p release-apks
@@ -536,7 +541,12 @@ jobs:
 
           KEYSTORE_PATH="$RUNNER_TEMP/supremeai-release.keystore"
           if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
-            echo "::warning::Android release signing secrets not set — generating ephemeral keystore for direct APK release."
+            # বাংলা মন্তব্য: release-এ নতুন key নিলে installed APK update ভাঙে; শুধু non-publishing verification-এ অনুমতি।
+            if [ "${VERIFICATION_ONLY:-false}" != "true" ]; then
+              echo "::error::Stable Android signing secrets are required for release; refusing an ephemeral certificate."
+              exit 1
+            fi
+            echo "::warning::Verification-only APK uses an ephemeral certificate; never publish or use it to update a release."
             KS_PASS="supremeai-ephemeral-pass"
             KEY_ALIAS="supremeai"
             KEY_PASS="supremeai-ephemeral-pass"
