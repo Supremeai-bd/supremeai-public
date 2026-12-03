@@ -359,9 +359,7 @@ export const chatService = {
                   data: rawBase64,
                 },
               });
-              if (!messageContent.trim()) {
-                messageContent = `[Voice message attached: ${att.name || 'voice-message'} — live transcription unavailable; please respond helpfully.]`;
-              }
+              messageContent = `${messageContent ? `${messageContent}\n\n` : ''}[Voice message attached: ${att.name || 'voice-message'} — transcription unavailable. If audio input is unsupported, ask the user to retry transcription or provide text; do not guess its contents.]`;
             }
           } else if (isTextReadableMimeOrFilename(att.mimeType, att.name)) {
             const decodedText = decodeBase64AttachmentText(att.data, 18000);

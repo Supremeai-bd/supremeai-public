@@ -283,13 +283,7 @@ export function stripBulkyAudioAttachmentsForStorage(sessions: ChatSession[]): C
     if (!isAudioAttachment(att) || !att.data || att.data.length <= 4096) {
       return att;
     }
-    const preservedText = trimExtractedTextForStorage(att.extractedText);
-    return {
-      name: att.name,
-      mimeType: att.mimeType,
-      data: '',
-      ...(preservedText ? { extractedText: preservedText } : {}),
-    };
+    return { ...att, data: '' };
   };
 
   return sessions.map((session) => ({

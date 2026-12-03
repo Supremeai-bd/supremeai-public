@@ -552,20 +552,15 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
 
   const handleOpenMailtoReply = () => {
     if (!selectedExternalItem || !replyDraft.trim()) return;
-    const emailMatch = /<([^>]+@[^>]+)>|([^\s]+@([^\s]+))/.exec(selectedExternalItem.sender);
-    const toAddr = emailMatch?.[1] || emailMatch?.[0] || '';
+    const emailMatch = /<([^>]+@[^>]+)>|([^\s]+@[^\s]+)/.exec(selectedExternalItem.sender);
+    const toAddr = emailMatch?.[1] || emailMatch?.[2] || '';
     const subject = selectedExternalItem.subject.startsWith('Re:')
       ? selectedExternalItem.subject
       : `Re: ${selectedExternalItem.subject}`;
     const mailto = `mailto:${encodeURIComponent(toAddr)}?subject=${encodeURIComponent(
       subject
     )}&body=${encodeURIComponent(replyDraft)}`;
-    const link = document.createElement('a');
-    link.href = mailto;
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    window.open(mailto, '_blank', 'noopener,noreferrer');
   };
 
   const handleSendBridgeReply = async () => {
