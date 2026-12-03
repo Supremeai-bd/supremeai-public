@@ -38,20 +38,22 @@ import { secureRandomToken } from '../utils/secureRandom';
 export type LiveVoiceName = 'Zephyr' | 'Puck' | 'Kore' | 'Charon' | 'Fenrir';
 
 /**
- * বাংলা মন্তব্য: Web-এ same-origin `/api/live` এবং Android APK / Windows Desktop EXE
+ * বাংলা মন্তব্য: Web-এ configured backend (না থাকলে same-origin) এবং Android APK / Windows Desktop EXE
  * (`tauri.localhost`)-তে ক্যানোনিকাল গেটওয়ে WebSocket এন্ডপয়েন্ট নির্ধারণ করে।
  */
 export function resolveLiveVoiceWebSocketUrl(
   loc?: { protocol?: string; host?: string; hostname?: string } | null
 ): string {
-  const configuredWs = String(env.wsBaseUrl || '').trim().replace(/\/+$/, '');
+  const configuredWs = String(env.wsBaseUrl || '')
+    .trim()
+    .replace(/\/+$/, '');
   if (isEmbeddedAppOrigin(loc)) {
     const base = configuredWs || DEFAULT_BACKEND_ORIGIN.replace(/^http/i, 'ws').replace(/\/+$/, '');
     return `${base}/api/live`;
   }
-  const target =
-    loc ?? (typeof window !== 'undefined' && window.location ? window.location : null);
-  if (configuredWs && (!target?.host || target.hostname === 'localhost')) {
+  const target = loc ?? (typeof window !== 'undefined' && window.location ? window.location : null);
+  // বাংলা মন্তব্য: Pages production host-এও explicit backend মানতে হবে; সেখানে WS handler নেই।
+  if (configuredWs) {
     return `${configuredWs}/api/live`;
   }
   const wsProtocol = target?.protocol === 'https:' ? 'wss:' : 'ws:';

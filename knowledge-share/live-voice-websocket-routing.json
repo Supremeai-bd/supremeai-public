@@ -1,0 +1,24 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "live-voice-client-routing",
+  "topic": "Wire an explicit WebSocket backend and actually honor it on production static hosts",
+  "insight": "Adding a build environment variable alone does not fix a Pages-hosted WebSocket client if the resolver ignores configured endpoints on non-localhost web origins. Inject the repository-configurable WS backend in the Web build and use it on production/custom hosts, while keeping unconfigured web development and self-hosted deployments same-origin.",
+  "pitfalls": [
+    "Cloudflare Pages' static app origin has no /api/live WebSocket upgrade handler in this repository.",
+    "A default ws://localhost:3000 inside env.wsBaseUrl becomes dangerous when removing a localhost-only endpoint restriction: remote preview browsers would connect to their own machines. Use same-origin as the unconfigured web default.",
+    "CI tests must cover both a configured deployed backend and an unset environment; once the workflow injects a backend, a same-origin-only test expectation is no longer valid.",
+    "URL resolution and local authenticated handshake tests do not prove a deployed provider's cold-start behavior, end-to-end voice availability or native speech contract compatibility.",
+    "Read import.meta.env through its standard property access rather than a cast around import.meta; run environment-override regressions with the build variable already set in the parent process as well as unset."
+  ],
+  "reusable_pattern": "Verify the full build-variable-to-runtime-consumer chain. Test real deployment hostnames, custom prefixes, native origins and unconfigured dev/preview hosts before changing endpoint precedence.",
+  "touched_files": [
+    ".github/workflows/unified-pipeline.yml",
+    "src/config/env.ts",
+    "src/hooks/useLiveVoiceSession.ts",
+    "src/hooks/useLiveVoiceSession.test.ts",
+    "src/shared/nativeVerificationWorkflow.test.ts",
+    "src/utils/__tests__/crossPlatformVoice.test.ts"
+  ],
+  "source": "Partial Web Live Voice item in public #437 / private #1322; native speech/failover items remain open",
+  "confidence": 0.98
+}
