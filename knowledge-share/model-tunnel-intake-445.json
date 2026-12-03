@@ -1,0 +1,40 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "provider-transport-and-desktop-polling",
+  "topic": "Correct bridge intake for Gemini defaults, header authentication and relay polling (#445)",
+  "insight": "A model-name substitution alone can preserve invalid provider parameters: Gemini 2.5 callers must use thinkingBudget, not thinkingLevel. An incoming bridge patch must also be checked against current main: PR #446 repeated an already merged AbortSignal property.",
+  "pitfalls": [
+    "Search all production call sites, not only the issue's file list; avatar, intent and both schedule routes also referenced the invalid model.",
+    "API keys belong in x-goog-api-key headers, not request URLs that may be logged.",
+    "Idle polling and authentication failures need separate outcomes; bound exponential growth and reset only on useful work or an explicit worker restart.",
+    "Manual native build dispatch previously also allowed Cloudflare deployment; use verification_only to block web/admin deployment and release publication, even if publish_release remains true.",
+    "Native verification exposed Rust tauri 2.13.0 versus locked npm API 2.12.5. Pin both Rust runtime declarations plus npm API/CLI to 2.13.0 and check lockfile consistency; do not bypass Tauri version checks."
+  ],
+  "reusable_pattern": "Reconcile incoming patches with merged fixes, mock outbound provider requests to assert URL/header/body contracts, and isolate polling cadence as a deterministic function with saturation tests.",
+  "source": "Public work order #445 and PR #446; private peer issue #1323",
+  "confidence": 0.9,
+  "touched_files": [
+    "functions/api/avatar/analyze-face.ts",
+    "functions/api/intent/analyze.ts",
+    "functions/api/workspace/browser-schedules.ts",
+    "src-tauri/src/tray_tunnel.rs",
+    "src/server/geminiVision.test.ts",
+    "src/server/geminiVision.ts",
+    "src/server/routes/admin/providers.ts",
+    "src/server/routes/media.ts",
+    "src/server/routes/stream.ts",
+    "src/server/routes/workspace/browserSchedules.ts",
+    "src/services/chatService.test.ts",
+    "src/services/chatService.ts",
+    "src/shared/audioTranscription.ts",
+    "src/shared/visionRouting.test.ts",
+    "src/shared/visionRouting.ts",
+    "functions/api/geminiModelDefaults.test.ts",
+    "src/shared/audioTranscription.test.ts",
+    ".github/workflows/unified-pipeline.yml",
+    "src/shared/nativeVerificationWorkflow.test.ts",
+    "package.json",
+    "package-lock.json",
+    "src-tauri/Cargo.toml"
+  ]
+}

@@ -39,7 +39,7 @@
     "@hono/node-server": "^2.1.11",
     "@mediapipe/face_mesh": "^0.4.1633559619",
     "@tailwindcss/vite": "^4.3.5",
-    "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/api": "2.13.0",
     "@tensorflow-models/face-landmarks-detection": "^1.0.6",
     "@tensorflow/tfjs-backend-cpu": "^4.22.0",
     "@tensorflow/tfjs-backend-webgl": "^4.22.0",
@@ -72,7 +72,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@tauri-apps/cli": "^2.0.0",
+    "@tauri-apps/cli": "2.13.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",

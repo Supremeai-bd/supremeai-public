@@ -14,14 +14,38 @@ import {
   FlaskConical,
 } from 'lucide-react';
 import { useWorkspaceStore, WorkspaceTab } from '../../stores/useWorkspaceStore';
-import { WorkspacePreviewTab } from './WorkspacePreviewTab';
-import { WorkspaceSandboxTab } from './WorkspaceSandboxTab';
-import { WorkspaceTerminalTab } from './WorkspaceTerminalTab';
-import { WorkspaceBrowserTab } from './WorkspaceBrowserTab';
-import { WorkspaceScheduleTab } from './WorkspaceScheduleTab';
-import { WorkspaceCodeTab } from './WorkspaceCodeTab';
-import { WorkspaceGraphTab } from './WorkspaceGraphTab';
 import { useI18n } from '../../utils/i18n';
+
+// বাংলা মন্তব্য: আগে ৭টি ট্যাবই eager static import হতো (অ্যাক্টিভ না থাকলেও মূল বান্ডেলে
+// ঢুকে যেত) — React.lazy() দিয়ে প্রতিটি ট্যাব আলাদা chunk-এ ভাগ হয়ে শুধু প্রথমবার সিলেক্ট
+// করার সময় লোড হবে (Issue #1314)। নামড এক্সপোর্ট তাই default-এ ম্যাপ করা হয়েছে।
+const WorkspacePreviewTab = React.lazy(() =>
+  import('./WorkspacePreviewTab').then((m) => ({ default: m.WorkspacePreviewTab }))
+);
+const WorkspaceSandboxTab = React.lazy(() =>
+  import('./WorkspaceSandboxTab').then((m) => ({ default: m.WorkspaceSandboxTab }))
+);
+const WorkspaceTerminalTab = React.lazy(() =>
+  import('./WorkspaceTerminalTab').then((m) => ({ default: m.WorkspaceTerminalTab }))
+);
+const WorkspaceBrowserTab = React.lazy(() =>
+  import('./WorkspaceBrowserTab').then((m) => ({ default: m.WorkspaceBrowserTab }))
+);
+const WorkspaceScheduleTab = React.lazy(() =>
+  import('./WorkspaceScheduleTab').then((m) => ({ default: m.WorkspaceScheduleTab }))
+);
+const WorkspaceCodeTab = React.lazy(() =>
+  import('./WorkspaceCodeTab').then((m) => ({ default: m.WorkspaceCodeTab }))
+);
+const WorkspaceGraphTab = React.lazy(() =>
+  import('./WorkspaceGraphTab').then((m) => ({ default: m.WorkspaceGraphTab }))
+);
+
+const WorkspaceDockTabFallback: React.FC = () => (
+  <div className="flex items-center justify-center h-full w-full">
+    <div className="w-6 h-6 rounded-full border-2 border-slate-300 dark:border-slate-700 border-t-indigo-500 animate-spin" />
+  </div>
+);
 
 interface WorkspaceDockProps {
   isGuest?: boolean;
@@ -310,13 +334,15 @@ export const WorkspaceDock: React.FC<WorkspaceDockProps> = ({ isGuest = false })
 
       {/* Active Workspace Tab Content */}
       <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
-        {effectiveTab === 'preview' && <WorkspacePreviewTab />}
-        {effectiveTab === 'code' && <WorkspaceCodeTab />}
-        {effectiveTab === 'browser' && !isGuest && <WorkspaceBrowserTab />}
-        {effectiveTab === 'schedule' && !isGuest && <WorkspaceScheduleTab />}
-        {effectiveTab === 'sandbox' && !isGuest && <WorkspaceSandboxTab />}
-        {effectiveTab === 'terminal' && !isGuest && <WorkspaceTerminalTab />}
-        {effectiveTab === 'graph' && !isGuest && <WorkspaceGraphTab />}
+        <React.Suspense fallback={<WorkspaceDockTabFallback />}>
+          {effectiveTab === 'preview' && <WorkspacePreviewTab />}
+          {effectiveTab === 'code' && <WorkspaceCodeTab />}
+          {effectiveTab === 'browser' && !isGuest && <WorkspaceBrowserTab />}
+          {effectiveTab === 'schedule' && !isGuest && <WorkspaceScheduleTab />}
+          {effectiveTab === 'sandbox' && !isGuest && <WorkspaceSandboxTab />}
+          {effectiveTab === 'terminal' && !isGuest && <WorkspaceTerminalTab />}
+          {effectiveTab === 'graph' && !isGuest && <WorkspaceGraphTab />}
+        </React.Suspense>
       </div>
     </aside>
   );

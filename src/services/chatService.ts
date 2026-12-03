@@ -436,7 +436,7 @@ export const chatService = {
           }
         : undefined;
 
-      const streamEndpoint = `${env.apiBaseUrl}/api/v1/stream/chat`;
+      const streamEndpoint = resolveApiUrl('/api/v1/stream/chat');
 
       const payloadBody = JSON.stringify({
         session_id: sessionId,

@@ -1,5 +1,5 @@
 import type { Express, Request, Response } from 'express';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import type { InfisicalVaultKeyEntry, ProviderMeshEntry } from '../../providerRegistry';
 
 /**
@@ -277,9 +277,9 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
           httpOptions: { apiVersion: 'v1beta', headers: { 'User-Agent': 'aistudio-build' } },
         });
         await clientAi.models.generateContent({
-          model: 'gemini-4-hydrogen',
+          model: 'gemini-2.5-pro',
           contents: 'OK',
-          config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+          config: { thinkingConfig: { thinkingBudget: 128 } },
         });
         probeStatus = 'healthy';
         message = 'Live Gemini gateway handshake succeeded.';
@@ -343,9 +343,9 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
             httpOptions: { apiVersion: 'v1beta', headers: { 'User-Agent': 'aistudio-build' } },
           });
           await clientAi.models.generateContent({
-            model: 'gemini-4-hydrogen',
+            model: 'gemini-2.5-pro',
             contents: 'OK',
-            config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+            config: { thinkingConfig: { thinkingBudget: 128 } },
           });
           target.status = 'healthy';
           target.latencyMs = Math.max(1, Date.now() - startedAt);
