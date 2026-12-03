@@ -1,5 +1,13 @@
 // @vitest-environment node
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -98,9 +106,22 @@ describe('Native verification-only workflow safety', () => {
     }
     const windows = section('  build-desktop-windows:', '  build-android-tauri-apk:');
     expect(windows).toContain(
-      'cargo test --manifest-path src-tauri/Cargo.toml --lib polling_tests -- --nocapture'
+      'cargo test --locked --manifest-path src-tauri/Cargo.toml --lib polling_tests -- --nocapture'
     );
     expect(windows.indexOf('cargo test')).toBeLessThan(windows.indexOf('npm run tauri -- build'));
+    expect(windows).toContain(
+      'cargo test --locked --manifest-path src-tauri/Cargo.toml --lib bounded_response_tests -- --nocapture'
+    );
+    expect(windows).toContain('--lib auth_recovery_tests -- --nocapture');
+    expect(windows).toContain('src-tauri/tauri.conf.json -- --locked');
+    expect(workflow).toContain('android build --apk --target aarch64 --ci -- --locked');
+    expect(workflow).not.toContain('cargo generate-lockfile');
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+    expect(pkg.scripts.tauri).toContain('native:lock');
+    expect(pkg.scripts['build:app']).toContain('native:lock');
+    expect(pkg.scripts['tauri:build']).toContain('-- --locked');
+    expect(pkg.scripts['tauri:android:build']).toContain('-- --locked');
+    expect(workflow).toContain('node --test scripts/sync-versions.test.mjs');
     expect(workflow).toContain('decision=OWNER_REVIEW');
   });
 
@@ -127,6 +148,90 @@ describe('Native verification-only workflow safety', () => {
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
+  });
+});
+
+// বাংলা মন্তব্য: আসল signing shell mocked tools দিয়ে চালাই; কোনো private key বা Android SDK লাগে না।
+describe('Android release certificate policy', () => {
+  const signing = section('      - name: Sign Android APK', '      - name: Upload Android APK');
+  const script = signing.split('        run: |\n')[1].replace(/^ {10}/gm, '');
+  const keys = [
+    'ANDROID_KEYSTORE_BASE64',
+    'ANDROID_KEYSTORE_PASSWORD',
+    'ANDROID_KEY_ALIAS',
+    'ANDROID_KEY_PASSWORD',
+  ];
+
+  function sign(verificationOnly: string, missing?: string) {
+    const temp = mkdtempSync(join(tmpdir(), 'android-signing-test-'));
+    try {
+      const tools = join(temp, 'sdk/build-tools/35');
+      mkdirSync(tools, { recursive: true });
+      mkdirSync(join(temp, 'bin'));
+      mkdirSync(join(temp, 'src-tauri/gen/android/app/build/outputs/apk'), { recursive: true });
+      writeFileSync(
+        join(temp, 'src-tauri/gen/android/app/build/outputs/apk/app-unsigned.apk'),
+        'fixture'
+      );
+      for (const [file, source] of [
+        [join(tools, 'zipalign'), '#!/bin/bash\ncp "$4" "$5"\n'],
+        [
+          join(tools, 'apksigner'),
+          '#!/bin/bash\nif [ "$1" = sign ]; then while [ "$1" != --out ]; do shift; done; cp "$3" "$2"; fi\n',
+        ],
+        [join(temp, 'bin/keytool'), '#!/bin/bash\necho mock-keytool-called\n'],
+      ]) {
+        writeFileSync(file, source);
+        chmodSync(file, 0o755);
+      }
+      const secrets = Object.fromEntries(
+        keys.map((key) => [key, key === 'ANDROID_KEYSTORE_BASE64' ? 'Zml4dHVyZQ==' : 'fixture'])
+      );
+      if (missing) secrets[missing] = '';
+      return spawnSync('bash', ['-c', script], {
+        cwd: temp,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ...secrets,
+          VERIFICATION_ONLY: verificationOnly,
+          ANDROID_HOME: join(temp, 'sdk'),
+          RUNNER_TEMP: temp,
+          PATH: `${join(temp, 'bin')}:${process.env.PATH}`,
+        },
+      });
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  }
+
+  it.each(keys)('fails closed before generating a release key when %s is missing', (missing) => {
+    const result = sign('false', missing);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('Stable Android signing secrets are required');
+    expect(result.stdout).not.toContain('mock-keytool-called');
+  });
+
+  it('rejects a missing or non-boolean verification opt-in', () => {
+    for (const value of ['', '1', 'TRUE']) {
+      expect(sign(value, keys[0]).status).toBe(1);
+    }
+    expect(signing).toContain(
+      "github.event_name == 'workflow_dispatch' && inputs.verification_only == true"
+    );
+  });
+
+  it('allows ephemeral signing only in the already non-publishing verification lane', () => {
+    const result = sign('true', keys[0]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('mock-keytool-called');
+    expect(result.stdout).toContain('Verification-only APK uses an ephemeral certificate');
+  });
+
+  it('uses configured stable credentials without generating a new key', () => {
+    const result = sign('false');
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain('mock-keytool-called');
   });
 });
 
