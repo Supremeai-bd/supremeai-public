@@ -1,0 +1,19 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ci-security-workflow-ownership",
+  "topic": "Keep one CodeQL implementation without losing main-push security scans",
+  "insight": "Restoring a standalone CodeQL workflow beside the existing unified job duplicates scans and identical check names. Remove the duplicate implementation, retain the stronger existing v4 security-extended scanner, and move the missing main-push eligibility into that job.",
+  "pitfalls": [
+    "Deleting the duplicate alone would remove main-push analysis because the original unified job was limited to PR, schedule and manual events.",
+    "Identical Analyze (javascript-typescript) check names can make ownership and branch protection results ambiguous.",
+    "A workflow ownership regression test must inspect every active workflow, not only assert that one historical filename is absent."
+  ],
+  "reusable_pattern": "Enforce exactly one workflow owning scanner init/analyze actions; test the actual job event condition against PR, main push, schedule, manual and excluded branch/tag events.",
+  "touched_files": [
+    ".github/workflows/codeql.yml",
+    ".github/workflows/unified-pipeline.yml",
+    "src/shared/nativeVerificationWorkflow.test.ts"
+  ],
+  "source": "Follow-up verification of merged PR #461",
+  "confidence": 0.98
+}

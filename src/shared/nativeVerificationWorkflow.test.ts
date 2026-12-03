@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -126,5 +126,32 @@ describe('Native verification-only workflow safety', () => {
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
+  });
+});
+
+// বাংলা মন্তব্য: CodeQL-এর নিরাপত্তা পরীক্ষা এক pipeline-এর মালিকানায় থাকবে; ট্রিগার বাদ যাবে না।
+describe('Unified CodeQL workflow ownership', () => {
+  it('has exactly one workflow performing CodeQL initialization and analysis', () => {
+    const owners = readdirSync('.github/workflows').filter((file) => {
+      if (!/\.ya?ml$/.test(file)) return false;
+      return /uses:\s*github\/codeql-action\/(?:init|analyze)@/.test(
+        readFileSync(`.github/workflows/${file}`, 'utf8')
+      );
+    });
+    expect(owners).toEqual(['unified-pipeline.yml']);
+    const codeql = section('  codeql:', '  build-web:');
+    expect(codeql).toContain('github/codeql-action/init@v4');
+    expect(codeql).toContain('github/codeql-action/analyze@v4');
+    expect(codeql).toContain('queries: security-extended');
+    expect(codeql).toContain("name: 'Analyze (javascript-typescript)'");
+  });
+
+  it('keeps PR, main-push, scheduled and manual scans but excludes non-main pushes', () => {
+    const expression = condition(section('  codeql:', '  build-web:'));
+    for (const event of ['pull_request', 'schedule', 'workflow_dispatch', 'push']) {
+      expect(allowed(expression, event, 'refs/heads/main', false)).toBe(true);
+    }
+    expect(allowed(expression, 'push', 'refs/heads/feature', false)).toBe(false);
+    expect(allowed(expression, 'push', 'refs/tags/v2.5.1', false)).toBe(false);
   });
 });
