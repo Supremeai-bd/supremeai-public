@@ -55,7 +55,7 @@ EXCLUDED_SUFFIXES = (
 
 
 def is_eligible_repo_file(rel_path: str) -> bool:
-    norm = rel_path.replace("\\", "/").lstrip("./")
+    norm = rel_path.replace("\\", "/").removeprefix("./")
     if not norm or norm.endswith("package-lock.json"):
         return False
     if any(norm.startswith(seg) or f"/{seg}" in norm for seg in EXCLUDED_SEGMENTS):
@@ -236,8 +236,8 @@ def parse_jscpd_report(report_json: dict[str, Any], repo_root: Path) -> list[dic
                 name_a = name_a.replace("\\", "/")[len(prefix) :]
             if name_b.replace("\\", "/").startswith(prefix):
                 name_b = name_b.replace("\\", "/")[len(prefix) :]
-        name_a = name_a.replace("\\", "/").lstrip("./")
-        name_b = name_b.replace("\\", "/").lstrip("./")
+        name_a = name_a.replace("\\", "/").removeprefix("./")
+        name_b = name_b.replace("\\", "/").removeprefix("./")
         if not (is_eligible_repo_file(name_a) and is_eligible_repo_file(name_b)):
             continue
         records.append(
