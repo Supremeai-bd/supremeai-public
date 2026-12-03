@@ -58,6 +58,7 @@ import { createResolveAuditActor } from './src/server/auditActor';
 import {
   createRateLimiter,
   isHttpsRequest,
+  resolveTrustProxyHops,
   routeRateLimit,
   safeFetchWithRedirectCheck,
 } from './src/server/httpGuards';
@@ -125,7 +126,10 @@ const apiKey = process.env.GEMINI_API_KEY || '';
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  // বাংলা মন্তব্য: P0 #587 ফাইন্ডিং #4 — trust proxy এখন TRUST_PROXY_HOPS env দিয়ে explicit
+  // ও সীমাবদ্ধ (ডিফল্ট 1)। Express হপ-কাউন্ট সকেট-পাশ থেকে গোনে, তাই edge যত ingress proxy
+  // যোগ করে ঠিক সেই সংখ্যা দিলে attacker-সন্নিবেশিত XFF এন্ট্রি কখনো req.ip হতে পারে না।
+  app.set('trust proxy', resolveTrustProxyHops(process.env.TRUST_PROXY_HOPS));
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -191,6 +195,11 @@ async function startServer() {
   let usersDb: ServerUser[] = [];
   let customerDirectory: ServerCustomerRecord[] = createCustomerDirectorySeed(isProduction);
 
+  // বাংলা মন্তব্য: P0 #587 ফাইন্ডিং #2 — durable write ব্যর্থতা আর নীরবে চাপা পড়বে না।
+  // কাউন্টার + লগ রাখা হলো যাতে audit_logs/platform_settings লেখা পড়ে যাওয়া অবিলম্বে
+  // ধরা পড়ে (startup-এ verifyGatewaySchema কেবল স্কিমা-ড্রিফট ধরে, runtime ড্রপ নয়)।
+  const durableWriteFailures = { auditLogs: 0, platformSettings: 0 };
+
   const isIpBlocked = (req: Request): boolean => {
     const clientIp = getClientIp(req);
     return blockedIps.some((entry) => entry.ip === clientIp);
@@ -247,7 +256,16 @@ async function startServer() {
     };
     auditRecords.unshift(entry);
     if (auditRecords.length > 200) auditRecords.length = 200;
-    void supabaseRestRequest('audit_logs', 'POST', [buildDurableAuditRow(entry)]).catch(() => {});
+    // বাংলা মন্তব্য: durable audit write ব্যর্থ হলে কাউন্টার বাড়ে + লগ হয় — silent drop নয়।
+    void supabaseRestRequest('audit_logs', 'POST', [buildDurableAuditRow(entry)]).catch(
+      (error: unknown) => {
+        durableWriteFailures.auditLogs += 1;
+        console.error(
+          `[durable] audit_logs write failed (#${durableWriteFailures.auditLogs}) — durable audit trail dropped an entry (actor=${String(entry.actor).replace(/[\r\n]/g, ' ')}, action=${String(entry.action).replace(/[\r\n]/g, ' ')}). ` +
+            `Cause: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+    );
   };
 
   registerMcpTowerRoutes(app, {
@@ -269,7 +287,15 @@ async function startServer() {
         },
       ],
       'resolution=merge-duplicates,return=minimal'
-    ).catch(() => {});
+    ).catch((error: unknown) => {
+      // বাংলা মন্তব্য: platform_settings লেখা ব্যর্থ হলে IP-ban/ফ্ল্যাগ/কনফিগ restart-এ হারায় —
+      // তাই কাউন্টার + লগ বাধ্যতামূলক (P0 #587 ফাইন্ডিং #2)।
+      durableWriteFailures.platformSettings += 1;
+      console.error(
+        `[durable] platform_settings write failed (#${durableWriteFailures.platformSettings}) — blocked-IP/feature-flag/platform-config drift may be lost on restart. ` +
+          `Cause: ${error instanceof Error ? error.message : String(error)}`
+      );
+    });
   };
   await loadDurablePlatformState({
     blockedIps,

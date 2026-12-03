@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
-import { createRateLimiter, isHttpsRequest, safeFetchWithRedirectCheck } from './httpGuards';
+import {
+  createRateLimiter,
+  isHttpsRequest,
+  resolveTrustProxyHops,
+  safeFetchWithRedirectCheck,
+} from './httpGuards';
 import { createMcpClusterServices } from './mcpClusterServices';
 
 const req = (headers: Record<string, string> = {}, extra: Partial<Request> = {}) =>
@@ -34,6 +39,29 @@ describe('isHttpsRequest', () => {
     expect(isHttpsRequest(req({ 'x-forwarded-proto': 'https' }))).toBe(true);
     expect(isHttpsRequest(req({ forwarded: 'for=1.1.1.1;proto=https' }))).toBe(true);
     expect(isHttpsRequest(req({ origin: 'https://studio.test' }))).toBe(true);
+  });
+});
+
+// #587 ফাইন্ডিং #4 — trust-proxy হপ-সংখ্যা explicit ও সীমাবদ্ধ; অবৈধ মানে নিরাপদ ডিফল্ট 1।
+describe('resolveTrustProxyHops', () => {
+  it('defaults to 1 hop and keeps valid integer hops', () => {
+    expect(resolveTrustProxyHops(undefined)).toBe(1);
+    expect(resolveTrustProxyHops('')).toBe(1);
+    expect(resolveTrustProxyHops('  ')).toBe(1);
+    expect(resolveTrustProxyHops('0')).toBe(0);
+    expect(resolveTrustProxyHops('1')).toBe(1);
+    expect(resolveTrustProxyHops('2')).toBe(2);
+    expect(resolveTrustProxyHops('5')).toBe(5);
+  });
+
+  it('rejects spoof-window values (out of range, non-numeric, fractional) with the safe default', () => {
+    expect(resolveTrustProxyHops('6')).toBe(1);
+    expect(resolveTrustProxyHops('50')).toBe(1);
+    expect(resolveTrustProxyHops('-1')).toBe(1);
+    expect(resolveTrustProxyHops('abc')).toBe(1);
+    expect(resolveTrustProxyHops('1.5')).toBe(1);
+    expect(resolveTrustProxyHops('NaN')).toBe(1);
+    expect(resolveTrustProxyHops('Infinity')).toBe(1);
   });
 });
 
