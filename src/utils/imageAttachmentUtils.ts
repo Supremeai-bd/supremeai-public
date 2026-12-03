@@ -277,13 +277,45 @@ export async function processSelectedFiles(
   return { attachments, errors };
 }
 
+export function stripBulkyAudioAttachmentsForStorage(sessions: ChatSession[]): ChatSession[] {
+  const stripAudioBlob = (att?: ChatAttachment): ChatAttachment | undefined => {
+    if (!att) return undefined;
+    if (!isAudioAttachment(att) || !att.data || att.data.length <= 4096) {
+      return att;
+    }
+    return { ...att, data: '' };
+  };
+
+  return sessions.map((session) => ({
+    ...session,
+    messages: session.messages.map((msg) => {
+      const hasAudio =
+        isAudioAttachment(msg.attachment) ||
+        (Array.isArray(msg.attachments) && msg.attachments.some((a) => isAudioAttachment(a)));
+      if (!hasAudio) return msg;
+      return {
+        ...msg,
+        ...(msg.attachment ? { attachment: stripAudioBlob(msg.attachment) } : {}),
+        ...(Array.isArray(msg.attachments)
+          ? {
+              attachments: msg.attachments
+                .map((a) => stripAudioBlob(a))
+                .filter((a): a is ChatAttachment => Boolean(a)),
+            }
+          : {}),
+      };
+    }),
+  }));
+}
+
 /**
  * Fallback serializer used only when localStorage hits QuotaExceededError.
  * Preserves all conversation text and recent attachments while stripping bulky
  * base64 blobs from older historical messages.
  */
 export function pruneSessionsForStorage(sessions: ChatSession[]): ChatSession[] {
-  return sessions.map((session) => {
+  const audioStripped = stripBulkyAudioAttachmentsForStorage(sessions);
+  return audioStripped.map((session) => {
     const total = session.messages.length;
     return {
       ...session,
