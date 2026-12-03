@@ -213,7 +213,7 @@ class SyncIssueCrossRepoTests(unittest.TestCase):
         )
         self.assertEqual(
             desired,
-            ["P1-high", "area:ci", "cross-repo-mirror", "enhancement", "status:unclaimed"],
+            ["P1-high", "area:ci", "cross-repo-mirror", "status:unclaimed", "type:feature"],
         )
 
     def test_label_delta_add_remove_and_local_labels_never_travel(self) -> None:
@@ -685,6 +685,59 @@ class ExclusiveStatusLabelTests(unittest.TestCase):
                                                   peers + [dict(normal, number=77, state="open")],
                                                   dry_run=True)
         self.assertEqual([m["number"] for m in res], [77])  # সাধারণ ইস্যুর duplicate-চিহ্ন অক্ষত
+
+
+class CanonicalLabelCompatibilityTests(unittest.TestCase):
+    def test_alias_events_converge_and_stale_alias_remove_cannot_erase_canonical(self):
+        for alias, canonical in sync_mod.LABEL_POLICY['aliases'].items():
+            with self.subTest(alias=alias):
+                wanted = sync_mod.compute_desired_labels([alias], [], label_delta=('add', alias))
+                self.assertIn(canonical, wanted)
+                self.assertNotIn(alias, wanted)
+                repeated = sync_mod.compute_desired_labels([canonical], wanted, label_delta=('remove', alias))
+                self.assertEqual(wanted, repeated)
+                removed = sync_mod.compute_desired_labels([], wanted, label_delta=('remove', alias))
+                self.assertNotIn(canonical, removed)
+
+    def test_unrelated_delta_and_protected_items_do_not_change_human_metadata(self):
+        for marker in ['status:claimed', 'status:in-progress', 'type:ledger', 'type:platform-alert']:
+            self.assertEqual(sync_mod.compute_desired_labels(['documentation'], [marker]),
+                             sorted(['documentation', marker, 'cross-repo-mirror']))
+        self.assertEqual(sync_mod.compute_desired_labels(['documentation'], [], normalize_aliases=False),
+                         ['cross-repo-mirror', 'documentation'])
+        self.assertEqual(sync_mod.compute_desired_labels(['P1-high'], ['bug'], label_delta=('add', 'P1-high')),
+                         ['P1-high', 'bug', 'cross-repo-mirror'])
+
+    def test_priority_risk_and_local_queue_semantics_unchanged(self):
+        actual = sync_mod.compute_desired_labels(['bug', 'medium', 'risk:major', 'area:memory', 'queue:rank-1'],
+                                                ['queue:rank-2', 'hold:needs-fix'])
+        self.assertEqual(set(actual), {'type:bug', 'medium', 'risk:major', 'area:memory',
+                                      'queue:rank-2', 'hold:needs-fix', 'cross-repo-mirror'})
+
+    def test_unknown_new_definition_and_invalid_422_are_not_success(self):
+        writes = []
+        def api(url, method, payload):
+            if method == 'GET':
+                return 200, []
+            writes.append(payload)
+            return 422, {'message': 'validation failed'}
+        with self.assertRaises(ValueError):
+            sync_mod.ensure_labels_exist(sync_mod.PUBLIC_REPO, ['area:typo'], {}, api)
+        self.assertEqual(writes, [])
+        with self.assertRaises(RuntimeError):
+            sync_mod.ensure_labels_exist(sync_mod.PUBLIC_REPO, ['type:bug'], {}, api)
+        self.assertEqual(writes[0]['name'], 'type:bug')
+
+    def test_legacy_source_contract_is_mirrored_but_alias_definition_is_not_recreated(self):
+        writes = []
+        def api(url, method, payload):
+            if method == 'GET':
+                return 200, []
+            writes.append(payload['name'])
+            return 201, payload
+        sync_mod.ensure_labels_exist(sync_mod.PUBLIC_REPO, ['bug', 'legacy-machine-contract'],
+                                     {'labels': [{'name': 'bug'}, {'name': 'legacy-machine-contract'}]}, api)
+        self.assertEqual(writes, ['type:bug', 'legacy-machine-contract'])
 
 
 if __name__ == "__main__":

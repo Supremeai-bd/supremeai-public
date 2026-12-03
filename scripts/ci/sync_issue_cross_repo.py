@@ -26,6 +26,8 @@ import urllib.request
 from collections import Counter
 from typing import Any, Callable
 
+from issue_label_policy import POLICY as LABEL_POLICY, normalize_labels, validate_new_labels
+
 SSOT_REPO = "Supremeai-bd/supremeai"
 PUBLIC_REPO = "Supremeai-bd/supremeai-public"
 MIRROR_LABEL = "cross-repo-mirror"
@@ -199,6 +201,7 @@ def compute_desired_labels(
     title: str | None = None,
     add_mirror_label: bool = True,
     label_delta: tuple[str, str] | None = None,
+    normalize_aliases: bool = True,
 ) -> list[str]:
     """বাংলা: লেবেল মিরর নীতি।
 
@@ -206,6 +209,22 @@ def compute_desired_labels(
       ইকো-ইভেন্ট নো-অপ হয় বলে লুপ/রেস-জনিত লেবেল হারানো অসম্ভব।
     * অন্যথায় সাধারণ লেবেলের ইউনিয়ন; active/inactive ও has-pr/no-pr দ্বন্দ্ব রাখা হয় না।
     """
+    # বাংলা: known aliases semantic নামে তুলনা হয়; alias-unlabeled event যেন
+    # এখনও source-এ থাকা canonical type মুছে না দেয়। Queue/risk/priority untouched।
+    # বাংলা: status/priority delta-তে অপ্রাসঙ্গিক human migration নয়; replay
+    # একই ফল দেয়, release event দ্বিতীয়বার এসে classification বদলায় না।
+    type_event = label_delta is None or label_delta[1].strip().lower() in (
+        set(LABEL_POLICY['aliases']) | set(LABEL_POLICY['human']['type'])
+    )
+    normalize_aliases = normalize_aliases and type_event and not bool(
+        (set(source_labels) | set(target_existing_labels)) & set(LABEL_POLICY['protected_labels'])
+    )
+    if normalize_aliases:
+        source_labels = normalize_labels(source_labels)
+        target_existing_labels = normalize_labels(target_existing_labels)
+        if label_delta is not None:
+            op, name = label_delta
+            label_delta = (op, normalize_labels([name])[0]) if name.strip() else None
     combined = set(target_existing_labels) - {MIRROR_LABEL}
     if label_delta is not None:
         op, name = label_delta
@@ -493,6 +512,7 @@ def ensure_labels_exist(
     source_issue: dict[str, Any],
     api_fn: ApiFn = gh_api_request,
     cache: dict[str, set[str]] | None = None,
+    normalize_aliases: bool = True,
 ) -> list[str]:
     """বাংলা: টার্গেট রেপোতে না থাকা লেবেল আগে সোর্সের রং/বিবরণসহ তৈরি করে; তৈরি হওয়া নাম ফেরত দেয়।"""
     store = cache if cache is not None else {}
@@ -505,16 +525,26 @@ def ensure_labels_exist(
         for x in source_issue.get("labels") or []
         if isinstance(x, dict) and x.get("name")
     }
+    # বাংলা: fresh source-এ থাকা legacy machine contracts grandfathered।
+    # Known aliases কখনো target definition হিসেবে আবার তৈরি হয় না।
+    if normalize_aliases:
+        wanted = validate_new_labels(wanted, set(store[target_repo]) | set(meta))
     created: list[str] = []
     for name in wanted:
         if name.lower() in existing_lower:
             continue
         info = meta.get(name, {})
-        payload = {"name": name, "color": str(info.get("color") or "ededed")}
+        default_color = LABEL_POLICY['canonical_color'] if name in {n for values in LABEL_POLICY['human'].values() for n in values} else "ededed"
+        payload = {"name": name, "color": str(info.get("color") or default_color)}
         if info.get("description"):
             payload["description"] = str(info["description"])[:100]
         status, _ = api_fn(f"https://api.github.com/repos/{target_repo}/labels", "POST", payload)
-        if status in (200, 201, 422):  # 422 = ইতিমধ্যে আছে (রেস)
+        if status == 422:
+            # বাংলা: invalid definition-ও 422; verified duplicate ছাড়া সফলতা নয়।
+            actual = paginate(f"https://api.github.com/repos/{target_repo}/labels", api_fn)
+            if name.lower() not in {str(row.get("name", "")).lower() for row in actual if isinstance(row, dict)}:
+                raise RuntimeError(f"Unverified label-creation race for {name!r} in {target_repo}")
+        if status in (200, 201, 422):
             store[target_repo].add(name)
             existing_lower.add(name.lower())
             created.append(name)
@@ -1012,6 +1042,13 @@ def sync_single_issue(
     raw_core_body = strip_sync_marker(str(source_issue.get("body") or ""))
     sanitized_core_body = sanitize_cross_repo_text(raw_core_body)
     src_labels = _extract_label_names(source_issue)
+    # বাংলা: owner queue/auto-ledger/alert-এর type metadata migration নয়।
+    protected_labels = {"type:ledger", "type:platform-alert"} | set(ACTIVE_CLAIM_LABELS)
+    normalize_aliases = not (
+        (source_repo.lower(), issue_number) in {(SSOT_REPO.lower(), 966), (PUBLIC_REPO.lower(), 425)}
+        or bool(set(src_labels) & protected_labels)
+        or bool(set(_extract_label_names(existing_peer or {})) & protected_labels)
+    )
     src_state = str(source_issue.get("state") or "open")
     src_state_reason = source_issue.get("state_reason")
 
@@ -1034,7 +1071,7 @@ def sync_single_issue(
                 "source": f"{source_repo}#{issue_number}",
             }
         provisional_labels = compute_desired_labels(
-            src_labels, [], title=src_title, add_mirror_label=True
+            src_labels, [], title=src_title, add_mirror_label=True, normalize_aliases=normalize_aliases
         )
         if dry_run:
             return {
@@ -1043,7 +1080,7 @@ def sync_single_issue(
                 "peer_repo": resolved_peer,
                 "labels": provisional_labels,
             }
-        ensure_labels_exist(resolved_peer, provisional_labels, source_issue, api_fn, label_cache)
+        ensure_labels_exist(resolved_peer, provisional_labels, source_issue, api_fn, label_cache, normalize_aliases=normalize_aliases)
         placeholder_pair = hashlib.sha256(
             f"{source_repo.lower()}#{issue_number}".encode("utf-8")
         ).hexdigest()[:12]
@@ -1107,6 +1144,7 @@ def sync_single_issue(
         desired_labels = compute_desired_labels(
             src_labels,
             peer_existing_labels,
+            normalize_aliases=normalize_aliases,
             title=src_title,
             add_mirror_label=True,
             label_delta=label_delta,
@@ -1164,7 +1202,7 @@ def sync_single_issue(
         if sorted(peer_existing_labels) != desired_labels:
             patch_payload["labels"] = desired_labels
             if not dry_run:
-                ensure_labels_exist(resolved_peer, desired_labels, source_issue, api_fn, label_cache)
+                ensure_labels_exist(resolved_peer, desired_labels, source_issue, api_fn, label_cache, normalize_aliases=normalize_aliases)
         peer_state = str(existing_peer.get("state") or "open")
         # বাংলা: ব্যাচ ব্যাকফিলে (--reconcile) ইতিমধ্যে বন্ধ থাকা পিয়ারকে কখনোই পুনরায় ওপেন করা হবে না;
         # কেবল রিয়েল-টাইম `reopened` ইভেন্টেই বন্ধ পিয়ার পুনরায় খোলা বৈধ।
