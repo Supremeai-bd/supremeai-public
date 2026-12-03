@@ -360,7 +360,10 @@ diff --git a/.patches/public/issue-1387-canonical-labels.patch b/.patches/public
 deleted file mode 100644
 --- a/.patches/public/issue-1387-canonical-labels.patch
 +++ /dev/null
-@@ -1,328 +0,0 @@
+@@ -1,331 +0,0 @@
+-# RETIRED (bridge lane cannot delete files — see Issue #1340):
+-# 2026-12-03, paykaribazaronline: fully consumed — 211/211 added-lines present on supremeai-public main (946a173); raw apply + strict reverse-check both fail on post-landing context drift; run 47174393165 fail-closed. Retired per Rule #10 loop-stop / #1340.
+-
 -diff --git a/scripts/ci/issue_label_policy.json b/scripts/ci/issue_label_policy.json
 -new file mode 100644
 -index 0000000..1ec0b97
@@ -693,7 +696,10 @@ diff --git a/.patches/public/issue-1464-sync-pingpong-api-burn.patch b/.patches/
 deleted file mode 100644
 --- a/.patches/public/issue-1464-sync-pingpong-api-burn.patch
 +++ /dev/null
-@@ -1,226 +0,0 @@
+@@ -1,229 +0,0 @@
+-# RETIRED (bridge lane cannot delete files — see Issue #1340):
+-# 2026-12-03, paykaribazaronline: fully consumed — 131/131 added-lines present on supremeai-public main (946a173); raw apply + strict reverse-check both fail on post-landing context drift; run 47174393165 fail-closed. Retired per Rule #10 loop-stop / #1340.
+-
 -diff --git a/.github/workflows/cross-repo-issue-sync.yml b/.github/workflows/cross-repo-issue-sync.yml
 -index d027e05..245b037 100644
 ---- a/.github/workflows/cross-repo-issue-sync.yml
@@ -924,7 +930,10 @@ diff --git a/.patches/public/issue-1472-label-echo-loop.patch b/.patches/public/
 deleted file mode 100644
 --- a/.patches/public/issue-1472-label-echo-loop.patch
 +++ /dev/null
-@@ -1,81 +0,0 @@
+@@ -1,84 +0,0 @@
+-# RETIRED (bridge lane cannot delete files — see Issue #1340):
+-# 2026-12-03, paykaribazaronline: fully consumed — 37/37 added-lines present on supremeai-public main (946a173); raw apply + strict reverse-check both fail on post-landing context drift; run 47174393165 fail-closed. Retired per Rule #10 loop-stop / #1340.
+-
 -diff --git a/scripts/ci/sync_issue_cross_repo.py b/scripts/ci/sync_issue_cross_repo.py
 -index 06e8a1a..74fb415 100644
 ---- a/scripts/ci/sync_issue_cross_repo.py

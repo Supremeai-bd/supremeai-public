@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager};
 
 mod admin;
 mod auth;
+mod bounded_response;
 mod feedback;
 mod secure_vault;
 mod speech;
@@ -523,12 +524,12 @@ pub(crate) async fn execute_local_browser_fetch(
     }
     let captured_cookie_header = cookie_pairs.join("; ");
 
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| format!("Failed to read response body: {e}"))?;
-    let capped = if bytes.len() > 2_000_000 { &bytes[..2_000_000] } else { &bytes[..] };
-    let body_text = String::from_utf8_lossy(capped).to_string();
+    let bytes = bounded_response::read_capped_stream(
+        response.bytes_stream(),
+        bounded_response::MAX_BROWSER_RESPONSE_BYTES,
+    )
+    .await?;
+    let body_text = String::from_utf8_lossy(&bytes).to_string();
 
     Ok(LocalBrowserFetchResult {
         status,
