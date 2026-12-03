@@ -1,0 +1,20 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "client-preference-sync",
+  "topic": "Retry failed account preference writes without replaying them across accounts",
+  "insight": "Removing a debounced batch before its request succeeds loses the selected locale on transient failure. Keep the failed domain snapshots for the next flush, join concurrent saves, and let newer queued domain snapshots override older failed ones. Bind queued work to its credential and clear generation so a late response cannot restore a logged-out account's data.",
+  "pitfalls": [
+    "HTTP 200 with persisted:false is an explicit unsuccessful save, not a durable-write acknowledgement.",
+    "Clearing the pending map is insufficient at logout: a failed in-flight request can repopulate it unless its captured generation and credential are checked.",
+    "A delayed hydration GET must not overwrite edits made after the read began or be applied after the account credential changes.",
+    "Client retry retention is in-session transport resilience, not a durable backend storage migration or proof of second-device persistence."
+  ],
+  "reusable_pattern": "Serialize preference saves, merge a failed snapshot before newer pending snapshots, retry on the next explicit flush or online/visibility event without an unbounded failure loop, and decline stale hydration by revision and credential identity. Return first-account migration failure instead of reporting successful hydration.",
+  "touched_files": [
+    "src/services/userPreferencesSyncBus.ts",
+    "src/services/userPreferencesSync.test.ts",
+    "src/services/userPreferencesHydrator.ts"
+  ],
+  "source": "Public issue #512: regression RED 4 then GREEN focused preference sync tests covering failed saves, concurrent flushes, logout, token changes and delayed hydration",
+  "confidence": 0.94
+}
