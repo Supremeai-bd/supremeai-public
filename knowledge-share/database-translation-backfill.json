@@ -7,7 +7,8 @@
     "A successful model response is not a successful database write; verify the atomic commit result and read back the dictionary before declaring completeness.",
     "A whole English-merged dictionary hides missing keys. Return actual translated keys plus explicit complete and persisted metadata instead.",
     "A lease token alone is insufficient: reject expired leases and source changes during generation, and retain a cooldown after invalid output.",
-    "Isolated PostgreSQL and gateway tests validate the patch, not production deployment. A source asset sync tool is not automatically wired deployment automation."
+    "Isolated PostgreSQL and gateway tests validate the patch, not production deployment. A source asset sync tool is not automatically wired deployment automation.",
+    "Python importing a submodule also executes actual parent __init__.py files. Reachability must follow those initializers and their imports without marking dead siblings live; do not weaken a baseline to hide this false positive."
   ],
   "reusable_pattern": "Keep generation in the private core using the existing authenticated model pool. Validate exact keys and placeholder multisets, commit only the leased batch, and expose partial/unsaved/unavailable states with a user retry. Sync the canonical English UI asset through an explicit deployment tool with readback, not new per-language files.",
   "touched_files": [
@@ -17,8 +18,10 @@
     "src/components/user/settings/LanguageVoicePanel.test.tsx",
     "scripts/sync-ui-source.ts",
     "scripts/sync-ui-source.test.ts",
-    ".patches/private/database-first-ui-translations.patch"
+    ".patches/private/database-first-ui-translations.patch",
+    "scripts/ci/architecture_gap_guardian.py (private patch target)",
+    "tests/test_architecture_gap_guardian.py (private patch target)"
   ],
-  "source": "Public issue #512: client regressions RED 4 to GREEN, authenticated private gateway tests and isolated PostgreSQL migration assertions; production audit was read-only",
+  "source": "Public issue #512: client regressions RED 4 to GREEN, authenticated private gateway tests and isolated PostgreSQL migration assertions; production audit was read-only; private PR #1473 governance failure reproduced on base and head, regression RED 2 / GREEN 60, corrected fast roster 109/109 exit zero (network-dependent honest skips remain)",
   "confidence": 0.95
 }
