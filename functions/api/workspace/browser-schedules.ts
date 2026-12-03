@@ -111,14 +111,16 @@ async function evaluateEdgeScheduleWithAi(params: {
   if (geminiKey && geminiKey !== 'MY_GEMINI_API_KEY') {
     try {
       const geminiRes = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(
-          geminiKey
-        )}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent`,
         {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'User-Agent': 'aistudio-build',
+            // Issue #1323: the API key leaked via ?key= in the URL (logs, proxies,
+            // Referer headers); every other Gemini call site in this repo already
+            // authenticates via this header.
+            'x-goog-api-key': geminiKey,
           },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: evalPrompt }] }],
