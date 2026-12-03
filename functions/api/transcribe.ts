@@ -61,6 +61,10 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       if (v) forwardedHeaders.set(k, v);
     }
 
+    // Issue #1321: this had no timeout at all, so a sleeping Render instance's
+    // 30-50s cold start blew through the client's entire 20s AbortSignal.timeout()
+    // before Tier 2 (Groq/OpenAI/Gemini direct cascade) ever got a chance to run.
+    // Fail fast here and fall through to Tier 2 well inside the client budget.
     const upstreamRes = await fetch(`${upstreamOrigin}/api/transcribe`, {
       method: 'POST',
       headers: forwardedHeaders,
@@ -70,6 +74,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         mimeType: normalized.value.mimeType,
         ...(language ? { language } : {}),
       }),
+      signal: AbortSignal.timeout(8000),
     });
 
     if (upstreamRes.ok) {

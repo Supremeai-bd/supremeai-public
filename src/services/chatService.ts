@@ -377,12 +377,20 @@ export const chatService = {
             'Please analyze the attached image(s) carefully, transcribing any visible text accurately and explaining key details.';
           formattedContent = [
             { type: 'text', text: promptText },
-            ...imageParts.map((ip) => ({
-              type: 'image_url' as const,
-              image_url: {
-                url: `data:${ip.inlineData.mimeType};base64,${ip.inlineData.data}`,
-              },
-            })),
+            // Issue #1321: imageParts also carries un-transcribed voice audio
+            // (inlineData with an audio/* mimeType, valid in Gemini's native
+            // `parts` below) -- OpenAI/Groq/OpenRouter/DeepSeek's image_url
+            // content part only accepts actual images and reject audio data
+            // URIs with HTTP 400. Filter audio out of this OpenAI-compatible
+            // branch; it still reaches Gemini unchanged via `parts`.
+            ...imageParts
+              .filter((ip) => !ip.inlineData.mimeType.startsWith('audio/'))
+              .map((ip) => ({
+                type: 'image_url' as const,
+                image_url: {
+                  url: `data:${ip.inlineData.mimeType};base64,${ip.inlineData.data}`,
+                },
+              })),
           ];
         }
         if (imageParts.length > 0 || audioParts.length > 0) {
@@ -436,7 +444,12 @@ export const chatService = {
           }
         : undefined;
 
-      const streamEndpoint = `${env.apiBaseUrl}/api/v1/stream/chat`;
+      // Issue #1321 (nativeOrBrowserFetch bypass): this previously concatenated
+      // env.apiBaseUrl directly, skipping resolveApiUrl()'s resolveDefaultApiBaseUrl()
+      // fallback -- in a Tauri/APK build with no VITE_API_BASE_URL baked in,
+      // env.apiBaseUrl is '' and this became a bare relative path that 404s against
+      // the tauri.localhost WebView origin instead of the canonical cloud proxy.
+      const streamEndpoint = resolveApiUrl('/api/v1/stream/chat');
 
       const payloadBody = JSON.stringify({
         session_id: sessionId,
