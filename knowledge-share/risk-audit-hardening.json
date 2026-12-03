@@ -27,6 +27,6 @@
     "src/shared/nativeVerificationWorkflow.test.ts",
     "src/utils/__tests__/homeTunnelAndServerHygiene.test.ts"
   ],
-  "source": "public#384 native atomic delivery। Original Cargo-generated graph SHA256 3eabe85eb8ddf678f6bf0060674c223827fcc7d6f933aec05794e33d49b64ff6 (461 packages/117440 bytes, original run47170855611); lossless Brotli/base64 snapshot decodes to identical bytes। Snapshot/version5 Node tests PASS; focused Vitest25 PASS; tsc/scoped ESLint PASS। Prior checkpoint nativeCI47172977927 PASS; current snapshot/auth persistence follow-up native CI এবং full regression pending—পুরোনো result নতুন proof নয়। No production deploy/DB mutation।",
-  "confidence": 0.92
+  "source": "public#384 native atomic delivery। Original Cargo-generated SHA256 3eabe85eb8ddf678f6bf0060674c223827fcc7d6f933aec05794e33d49b64ff6 (461packages/117440bytes); Brotli/base64 snapshot decodes byte-for-byte। Node5 PASS; focusedVitest25 PASS; full219files/1273 PASS; build:app/typecheck/scoped ESLint PASS। Fresh native verification-only run47183474491 on e214582 SUCCESS: locked Windows polling/stream/auth suites + NSIS/MSI, locked Android APK, web/VSIX/guards; deployment/release skipped। এরপর কেবল এই evidence metadata বদলেছে। No production rollback/DB mutation।",
+  "confidence": 0.97
 }
