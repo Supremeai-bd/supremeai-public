@@ -12,6 +12,7 @@ import {
   transcribeVoiceClip,
 } from '../voiceMessageRecorder';
 import { isAudioAttachment } from '../imageAttachmentUtils';
+import { env } from '../../config/env';
 import { resolveLiveVoiceWebSocketUrl } from '../../hooks/useLiveVoiceSession';
 import {
   collectSttProviderKeys,
@@ -72,9 +73,8 @@ describe('Cross-platform voice message & STT architecture', () => {
 
     const webHeaders = fs.readFileSync(path.join(repoRoot, 'public/_headers'), 'utf8');
     const cspLine =
-      webHeaders
-        .split('\n')
-        .find((line) => line.trim().startsWith('Content-Security-Policy:')) || '';
+      webHeaders.split('\n').find((line) => line.trim().startsWith('Content-Security-Policy:')) ||
+      '';
     expect(cspLine).toContain("media-src 'self' data: blob: https:");
   });
 
@@ -100,7 +100,10 @@ describe('Cross-platform voice message & STT architecture', () => {
       host: 'supremeai-studio.pages.dev',
       hostname: 'supremeai-studio.pages.dev',
     });
-    expect(webWs).toBe('wss://supremeai-studio.pages.dev/api/live');
+    // বাংলা মন্তব্য: deploy env দেওয়া থাকলে explicit WS backend, না থাকলে same-origin।
+    expect(webWs).toBe(
+      `${env.wsBaseUrl.replace(/\/+$/, '') || 'wss://supremeai-studio.pages.dev'}/api/live`
+    );
   });
 
   it('coordinates Android runtime mic permission and native OS speech recognition bridge', async () => {
@@ -172,10 +175,7 @@ describe('Cross-platform voice message & STT architecture', () => {
 
   it('eliminates defunct gemini-3.5-transcribe and cascades Groq Whisper -> OpenAI -> Gemini Flash', async () => {
     const edgeSrc = fs.readFileSync(path.join(repoRoot, 'functions/api/transcribe.ts'), 'utf8');
-    const expressSrc = fs.readFileSync(
-      path.join(repoRoot, 'src/server/routes/media.ts'),
-      'utf8'
-    );
+    const expressSrc = fs.readFileSync(path.join(repoRoot, 'src/server/routes/media.ts'), 'utf8');
     expect(edgeSrc).not.toContain('gemini-3.5-transcribe');
     expect(expressSrc).not.toContain('gemini-3.5-transcribe');
 
@@ -296,7 +296,9 @@ describe('Cross-platform voice message & STT architecture', () => {
       onstop: (() => void) | null = null;
       start() {
         this.state = 'recording';
-        this.ondataavailable?.({ data: new Blob([new Uint8Array([9, 8, 7])], { type: 'audio/webm' }) });
+        this.ondataavailable?.({
+          data: new Blob([new Uint8Array([9, 8, 7])], { type: 'audio/webm' }),
+        });
       }
       requestData() {}
       stop() {
