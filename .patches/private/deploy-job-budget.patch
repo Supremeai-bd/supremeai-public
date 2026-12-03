@@ -1,7 +1,26 @@
 diff --git a/.github/workflows/unified-pipeline.yml b/.github/workflows/unified-pipeline.yml
 --- a/.github/workflows/unified-pipeline.yml
 +++ b/.github/workflows/unified-pipeline.yml
-@@ -1386,7 +1386,8 @@
+@@ -546,6 +546,8 @@
+       - name: Critical Security & Architecture Guards Suite
+         run: |
+           pytest -q core/tests/unit_light/test_source_discovery.py gateway/tests/test_source_discovery_proxy.py tests/test_bridge_landing_watchdog.py tests/test_ai_semantic_pr_verifier.py tests/ci/test_workflow_annotation_summary.py tests/unit/test_telemetry_event_bus_guard.py tests/security/test_code_review_remediation_guards.py tests/test_satellite_workflow_triggers.py tests/test_tiny_brain_guard.py tests/ci/test_owner_approval.py tests/test_tiny_brain_service.py tests/ci/test_render_deploy_attestation.py tests/ci/test_deploy_environment_split.py tests/test_web_engine_providers.py tests/test_web_engine_health.py tests/test_free_route_policy_tool.py browser/tests/test_relay_session_state.py browser/tests/test_relay_streaming.py browser/tests/test_relay_kill_switch.py gateway/tests/test_web_engine_stream.py gateway/tests/test_injury_hysteresis.py tests/test_web_surfaces_controls.py core/tests/agents/test_agents_unified.py tests/test_observability_telemetry_endpoint.py tests/test_apply_cross_repo_patch.py tests/ci/test_deploy_selfheal_wiring.py tests/ci/test_pr_priority_queue.py tests/ci/test_pr_queue_rank_sync.py tests/ci/test_script_index_auto_regen.py tests/ci/test_scripts_import_bootstrap.py tests/ci/test_pr_pipeline_efficiency.py
++          # বাংলা মন্তব্য: একই basename-এর test modules আলাদা pytest process-এ চালাই।
++          pytest -q scripts/ci/test_apply_cross_repo_patch.py tests/test_render_trigger_deploy_contract.py
+           python scripts/ops/wiring_atlas.py --check
+ 
+       # Core and Gateway changes can break satellite contracts without touching
+@@ -643,6 +645,9 @@
+         shell: powershell
+         run: |
+           pytest -q tests/test_ai_semantic_pr_verifier.py tests/unit/test_telemetry_event_bus_guard.py tests/security/test_code_review_remediation_guards.py tests/test_satellite_workflow_triggers.py tests/test_tiny_brain_guard.py tests/test_tiny_brain_service.py tests/ci/test_render_deploy_attestation.py tests/ci/test_deploy_environment_split.py tests/test_web_engine_providers.py tests/test_web_engine_health.py tests/test_free_route_policy_tool.py browser/tests/test_relay_session_state.py browser/tests/test_relay_streaming.py browser/tests/test_relay_kill_switch.py gateway/tests/test_web_engine_stream.py gateway/tests/test_injury_hysteresis.py tests/test_web_surfaces_controls.py core/tests/agents/test_agents_unified.py tests/test_observability_telemetry_endpoint.py tests/test_apply_cross_repo_patch.py tests/ci/test_deploy_selfheal_wiring.py tests/ci/test_pr_priority_queue.py tests/ci/test_pr_queue_rank_sync.py tests/ci/test_script_index_auto_regen.py tests/ci/test_scripts_import_bootstrap.py tests/ci/test_pr_pipeline_efficiency.py
++          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
++          # বাংলা মন্তব্য: একই basename-এর test modules আলাদা pytest process-এ চালাই।
++          pytest -q scripts/ci/test_apply_cross_repo_patch.py tests/test_render_trigger_deploy_contract.py
+           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+           python scripts/ops/wiring_atlas.py --check
+           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+@@ -1386,7 +1391,8 @@
      # for one approval per service leg. Cutting that needs a single-job loop
      # (tracked as a follow-up) or removing the required reviewers.
      environment: production
@@ -11,7 +30,7 @@ diff --git a/.github/workflows/unified-pipeline.yml b/.github/workflows/unified-
      strategy:
        fail-fast: false
        matrix: ${{ fromJSON(needs.deploy-and-verify.outputs.matrix) }}
-@@ -1402,6 +1403,7 @@
+@@ -1402,6 +1408,7 @@
        - name: Trigger and poll the exact source revision
          id: deploy
          env:
@@ -19,7 +38,7 @@ diff --git a/.github/workflows/unified-pipeline.yml b/.github/workflows/unified-
            EXPECTED_SHA: ${{ github.sha }}
            REQUIRE_EXPECTED_SHA: "1"
            RENDER_AUXILIARY: ${{ matrix.service == 'ci-runner' && '1' || '0' }}
-@@ -1448,9 +1450,7 @@
+@@ -1448,9 +1455,7 @@
        # বাংলা (#1468): auto rollback opt-in — `production` environment-এ required reviewer
        # নেই, তাই dispatch মানেই অনুমোদন ছাড়া prod rollback। repo variable
        # AUTO_ROLLBACK_ENABLED=true না হলে শুধু exact manual command দেখানো হয়।
@@ -30,7 +49,7 @@ diff --git a/.github/workflows/unified-pipeline.yml b/.github/workflows/unified-
        - name: Auto-dispatch emergency rollback on deploy/canary failure
          if: ${{ failure() && github.ref == 'refs/heads/main' }}
          shell: bash
-@@ -1458,11 +1458,17 @@
+@@ -1458,11 +1463,17 @@
            GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
            SERVICE: ${{ matrix.service }}
            CURRENT_SHA: ${{ github.sha }}

@@ -10,7 +10,9 @@
     "Cross-repo patch সরানোর আগে target main-এর merged content reverse-check দিয়ে যাচাই করতে হবে।",
     "একটি conflicted patch independently proven landed sibling-এর cleanup আটকে রাখতে পারবে না; pending/conflicted inputs consume করা যাবে না।",
     "Per-step deadline পুরো PDF operation-এর deadline নয়; allocation-এর আগে file size, concurrent extraction ও extreme canvas dimensions-ও bound করতে হয়।",
-    "Background refresh করলে UI-র পুরোনো refresh token সরাসরি server-এ replay করা যাবে না; shared coordinator ও session-change CAS দরকার।"
+    "Background refresh করলে UI-র পুরোনো refresh token সরাসরি server-এ replay করা যাবে না; shared coordinator ও session-change CAS দরকার।",
+    "Cleanup deadline শেষ হওয়া teardown শেষ হওয়ার প্রমাণ নয়; hung/late worker settle হওয়ার আগে module concurrency gate খুললে repeated upload-এ resources জমবে।",
+    "একই basename-এর pytest modules এক process-এ collision করতে পারে; legacy ও lifecycle suite আলাদা process-এ wire করতে হয়।"
   ],
   "reusable_pattern": "Fresh target bytes ও merged proof যাচাই; mocked network/temporary git repos-এ failure-path tests; একই pipeline-এ locked native suites; cancellation/deadline/cleanup এক lifecycle-এ; missing rollback evidence-এ fail closed।",
   "touched_files": [
@@ -29,6 +31,6 @@
     "src/utils/pdfExtractionLimits.ts",
     "packages/contracts/ci-parity-twins.json"
   ],
-  "source": "public#384: generated Cargo.lock from verification run 47170855611/check 144483538496; SHA-256 3eabe85eb8ddf678f6bf0060674c223827fcc7d6f933aec05794e33d49b64ff6 verified; 461 packages, 117440 bytes। Public lifecycle 32 PASS; private deploy/rollback/sync 111 PASS; PDF 19 PASS; version sync Node tests 2 PASS। নতুন native auth/locked build CI এখনও pending; real device/production deployment proof নয়। Scoped Vitest 45 PASS; parity manifest digest actual twin bytes-এর সঙ্গে refresh করে cross-repo verifier PASS। First full regression 1272 PASS/1 parity failure; fix-এর পরে full rerun pending। PR size policy blocks READY because generated lock alone is 117440 bytes।",
+  "source": "public#384: Cargo.lock generated in run 47170855611/check 144483538496; SHA-256 3eabe85eb8ddf678f6bf0060674c223827fcc7d6f933aec05794e33d49b64ff6 verified (461 packages/117440 bytes)। Implementation checkpoint 257d992 native verification run 47172977927 SUCCESS: Windows polling/bounded-response/auth-recovery suites, NSIS/MSI এবং Android APK; web/VSIX/guard PASS, publish skipped। Public Python 75 PASS + 26 subtests; private rollback/deploy/sync focused 111 PASS এবং legacy consumer 38 PASS (আলাদা pytest process); private patch pristine-archive apply-check PASS। Final hung/late-worker gate ও private workflow test wiring-এর পরে Full Vitest 219 files/1273 PASS, web build PASS, PDF19 PASS, tsc/scoped ESLint PASS। Native source final follow-up-এ অপরিবর্তিত; native CI evidence checkpoint 257d992-এর। PR size policy blocks READY: generated lock alone exceeds 100000 chars; কোনো rule bypass/production deploy/rollback/DB mutation হয়নি।",
   "confidence": 0.91
 }

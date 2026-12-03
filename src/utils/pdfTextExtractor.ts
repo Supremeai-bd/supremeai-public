@@ -55,6 +55,7 @@ export async function extractPdfDocumentText(
     deadline(promise, Math.min(STEP_TIMEOUT_MS, expires - Date.now()), signal);
   let loading: ReturnType<typeof getDocument> | undefined;
   let ocr: OcrWorker | undefined;
+  let lateOcrCleanup: Promise<unknown> | undefined;
   let ocrUnavailable = false;
   let scannedPages = 0;
   let result = '';
@@ -112,7 +113,8 @@ export async function extractPdfDocumentText(
                 ocr = await run(pending);
               } catch (error) {
                 // বাংলা মন্তব্য: timeout/cancel-এর পরে initialize হলেও orphan worker রাখব না।
-                void pending.then((worker) => worker.terminate()).catch(() => {});
+                lateOcrCleanup = pending.then((worker) => worker.terminate());
+                void lateOcrCleanup.catch(() => {});
                 throw error;
               }
             }
@@ -139,17 +141,18 @@ export async function extractPdfDocumentText(
     }
     return result;
   } finally {
-    try {
-      // বাংলা মন্তব্য: terminate hang করলেও PDF destroy শুরু হবে, cleanup-ও সর্বোচ্চ ৫ সেকেন্ড।
-      await deadline(
-        Promise.all([
-          Promise.resolve().then(() => ocr?.terminate()),
-          Promise.resolve().then(() => loading?.destroy()),
-        ]),
-        5_000
-      );
-    } finally {
+    // বাংলা মন্তব্য: caller সর্বোচ্চ ৫ সেকেন্ড অপেক্ষা করবে, কিন্তু hung/late worker থাকা অবস্থায়
+    // নতুন extraction খুলব না—বারবার upload দিয়ে orphan worker জমতে দেওয়া যাবে না।
+    const cleanup = Promise.allSettled([
+      Promise.resolve().then(() => ocr?.terminate()),
+      Promise.resolve().then(() => loading?.destroy()),
+      lateOcrCleanup,
+    ]).then((results) => {
+      if (results.some((result) => result.status === 'rejected')) {
+        throw new Error('PDF resource cleanup failed; reload before extracting another PDF');
+      }
       extractionActive = false;
-    }
+    });
+    await deadline(cleanup, 5_000);
   }
 }

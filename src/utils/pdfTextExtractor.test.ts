@@ -10,8 +10,9 @@ vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
   GlobalWorkerOptions: mocks.options,
 }));
 vi.mock('tesseract.js', () => ({ createWorker: mocks.createWorker, OEM: { LSTM_ONLY: 1 } }));
-import { extractPdfText, extractDocumentTextFromFile } from './documentTextExtractor';
-import { extractPdfDocumentText } from './pdfTextExtractor';
+let extractPdfText: typeof import('./documentTextExtractor').extractPdfText;
+let extractDocumentTextFromFile: typeof import('./documentTextExtractor').extractDocumentTextFromFile;
+let extractPdfDocumentText: typeof import('./pdfTextExtractor').extractPdfDocumentText;
 
 function page(text = '') {
   return {
@@ -35,7 +36,11 @@ function documentWith(pages: ReturnType<typeof page>[]) {
 }
 const bytes = new Uint8Array([1, 2, 3]);
 let worker: { recognize: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn> };
-beforeEach(() => {
+beforeEach(async () => {
+  // বাংলা মন্তব্য: cleanup rejection ইচ্ছাকৃতভাবে module gate বন্ধ রাখে; প্রতি test আলাদা module instance পাবে।
+  vi.resetModules();
+  ({ extractPdfText, extractDocumentTextFromFile } = await import('./documentTextExtractor'));
+  ({ extractPdfDocumentText } = await import('./pdfTextExtractor'));
   vi.clearAllMocks();
   worker = {
     recognize: vi.fn(async () => ({ data: { text: 'বাংলা OCR' } })),
@@ -126,7 +131,8 @@ describe('Bounded PDF extraction and OCR lifecycle', () => {
   it('destroys the PDF worker even if OCR termination rejects', async () => {
     worker.terminate.mockRejectedValue(new Error('termination failed'));
     const { task } = documentWith([page()]);
-    await expect(extractPdfText(bytes)).rejects.toThrow('termination failed');
+    await expect(extractPdfText(bytes)).rejects.toThrow('PDF resource cleanup failed');
+    await expect(extractPdfDocumentText(bytes, 100)).rejects.toThrow('already in progress');
     expect(task.destroy).toHaveBeenCalledOnce();
   });
 
@@ -156,10 +162,12 @@ describe('Bounded PDF extraction and OCR lifecycle', () => {
     const pending = extractPdfDocumentText(bytes, 100);
     await vi.dynamicImportSettled();
     await vi.advanceTimersByTimeAsync(30_001);
-    expect(await pending).toBe('');
+    const assertion = expect(pending).rejects.toThrow('timed out');
+    await vi.advanceTimersByTimeAsync(5_001);
+    await assertion;
+    await expect(extractPdfDocumentText(bytes, 100)).rejects.toThrow('already in progress');
     resolve(worker);
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(1);
     expect(worker.terminate).toHaveBeenCalledOnce();
   });
 
@@ -242,11 +250,23 @@ describe('Bounded PDF extraction and OCR lifecycle', () => {
     });
     expect(mocks.getDocument).not.toHaveBeenCalled();
     const { task } = documentWith([page('text')]);
-    task.destroy.mockImplementation(() => new Promise(() => {}));
+    let releaseCleanup!: () => void;
+    task.destroy.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseCleanup = resolve;
+        })
+    );
     const assertion = expect(extractPdfDocumentText(bytes, 100)).rejects.toThrow('timed out');
     await vi.advanceTimersByTimeAsync(5_001);
     await assertion;
     expect(task.destroy).toHaveBeenCalledOnce();
+    await expect(extractPdfDocumentText(bytes, 100)).rejects.toThrow('already in progress');
+    expect(mocks.getDocument).toHaveBeenCalledOnce();
+    releaseCleanup();
+    await vi.advanceTimersByTimeAsync(1);
+    documentWith([page('retry after teardown')]);
+    expect(await extractPdfDocumentText(bytes, 100)).toBe('retry after teardown');
   });
   it('bounds extreme aspect ratios and refuses non-finite page dimensions', async () => {
     const wide = page();
