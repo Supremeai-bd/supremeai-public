@@ -129,7 +129,7 @@ class TestSyncLifecycle(unittest.TestCase):
     def test_cleanup_failure_never_deletes_input_in_the_caller(self):
         self.land_patch()
         self.cleanup.return_value = False
-        self.assertEqual(self.cli("--create-pr"), 0)
+        self.assertEqual(self.cli("--create-pr"), 1)
         self.assertTrue(self.patch_file.exists())
         self.submit.assert_not_called()
 
@@ -264,6 +264,52 @@ class TestSyncLifecycle(unittest.TestCase):
         self.assertNotIn("--force", pushes[0])
         self.assertNotIn("--force-with-lease", pushes[0])
         self.assertTrue(any(cmd[:3] == ["gh", "pr", "create"] for cmd in commands))
+
+
+    def test_conflict_does_not_starve_independently_landed_cleanup(self):
+        self.land_patch()
+        conflict = self.patch_dir / "conflict.patch"
+        conflict.write_text("diff --git a/hello.txt b/hello.txt\n--- a/hello.txt\n+++ b/hello.txt\n@@ -1 +1 @@\n-unrelated\n+other\n")
+        self.assertEqual(self.cli("--create-pr"), 1)
+        self.cleanup.assert_called_once_with("Supremeai-bd/supremeai", [self.patch_file], source_dir=self.source)
+        self.submit.assert_not_called()
+        self.assertTrue(conflict.exists())
+        self.assertEqual((self.target / "hello.txt").read_text(), "after\n")
+
+    def test_conflicted_dry_run_never_requests_cleanup(self):
+        self.land_patch()
+        with patch.object(sync, "verify_patch_apply", return_value=(False, "conflict")), patch.object(sync, "is_already_applied", return_value=False):
+            self.assertEqual(self.cli("--dry-run"), 1)
+        self.cleanup.assert_not_called()
+
+    def test_failed_new_pr_still_cleans_proven_landed_sibling(self):
+        self.land_patch()
+        pending = self.patch_dir / "second.patch"
+        pending.write_text("diff --git a/new.txt b/new.txt\nnew file mode 100644\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+new\n")
+        self.submit.return_value = False
+        self.assertEqual(self.cli("--create-pr"), 1)
+        self.cleanup.assert_called_once_with("Supremeai-bd/supremeai", [self.patch_file], source_dir=self.source)
+        self.assertTrue(pending.exists())
+
+    def test_cleanup_failure_is_retryable_nonzero_without_consuming_inputs(self):
+        self.land_patch()
+        self.cleanup.return_value = False
+        self.assertEqual(self.cli("--create-pr"), 1)
+        self.assertTrue(self.patch_file.exists())
+        self.cleanup.return_value = True
+        self.assertEqual(self.cli("--create-pr"), 0)
+        self.assertEqual(self.cleanup.call_count, 2)
+        self.submit.assert_not_called()
+
+    def test_cleanup_exception_is_nonzero_without_starving_pending_pr(self):
+        self.land_patch()
+        pending = self.patch_dir / "second.patch"
+        pending.write_text("diff --git a/new.txt b/new.txt\nnew file mode 100644\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+new\n")
+        self.cleanup.side_effect = RuntimeError("temporary GitHub failure")
+        self.assertEqual(self.cli("--create-pr"), 1)
+        self.submit.assert_called_once()
+        self.assertTrue(pending.exists())
+        self.assertTrue(self.patch_file.exists())
 
 
 if __name__ == "__main__":

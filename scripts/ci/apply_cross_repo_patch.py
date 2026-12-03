@@ -400,11 +400,13 @@ def main() -> int:
 
     pending: list[Path] = []
     already: list[Path] = []
+    blocked = False
     for p in patches:
         valid, msg = validate_patch(p)
         if not valid:
             print(f"Error validating {p.name}: {msg}")
-            return 1
+            blocked = True
+            continue
         can_apply, check_msg = verify_patch_apply(target_dir, p)
         if can_apply:
             pending.append(p)
@@ -413,11 +415,24 @@ def main() -> int:
             already.append(p)
         else:
             print(f"Conflict error for {p.name}: {check_msg}")
-            return 1
+            blocked = True
 
     if args.dry_run or not (args.apply or args.create_pr):
         print("[read-only] Validation completed; no files/PRs changed.")
-        return 0
+        return 1 if blocked else 0
+
+    # বাংলা মন্তব্য: কেবল independently reverse-verified main content cleanup-যোগ্য; conflict input থাকবে।
+    cleanup_failed = False
+    if args.create_pr and already:
+        try:
+            if not create_source_cleanup_pr(args.source_repo, already, source_dir=ROOT):
+                cleanup_failed = True
+                print("[cleanup-error] Source cleanup incomplete; inputs retained for retry.")
+        except Exception as exc:
+            cleanup_failed = True
+            print(f"[cleanup-error] Source cleanup failed; retry required: {exc}")
+    if blocked:
+        return 1
 
     for p in pending:
         success, msg = apply_patch(target_dir, p)
@@ -432,14 +447,9 @@ def main() -> int:
         ):
             return 1
 
-    # বাংলা মন্তব্য: এই run-এ নতুন apply করা patch এখনো merged নয়; শুধু পূর্বপ্রমাণিত
-    # already তালিকাই consume হবে। --apply/validation কখনো GitHub-এ mutation করবে না।
-    if args.create_pr and already:
-        try:
-            if not create_source_cleanup_pr(args.source_repo, already, source_dir=ROOT):
-                print("[cleanup-warn] Source cleanup incomplete; inputs retained for retry.")
-        except Exception as exc:
-            print(f"[cleanup-warn] Source cleanup failed: {exc}")
+    if cleanup_failed:
+        return 1
+
     print("[apply_cross_repo_patch] Execution completed successfully.")
     return 0
 

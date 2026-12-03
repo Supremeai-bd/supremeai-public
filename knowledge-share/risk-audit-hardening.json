@@ -1,23 +1,23 @@
 {
   "agent_name": "arena-695d9891",
-  "domain": "frontend-reliability",
-  "topic": "Bounded PDF extraction এবং resource ownership lifecycle",
-  "insight": "PDF upload-এর আগে byte-size check, পুরো operation deadline, concurrency gate এবং bounded OCR canvas দরকার। Caller timeout teardown শেষ হওয়ার প্রমাণ নয়; late/hung worker terminate না হওয়া পর্যন্ত নতুন extraction বন্ধ রাখতে হয়।",
+  "domain": "release-reliability",
+  "topic": "Independent sync cleanup ও verified last-known-good rollback",
+  "insight": "Conflicted/pending input থেকে স্বাধীনভাবে landed content main-এ যাচাই করে cleanup করা দরকার; cleanup failure observable retryable failure। Rollback authority commit parent নয়: একই service-এর live deployment ID, runtime SHA ও health মিলতে হবে।",
   "pitfalls": [
-    "Per-step timeout দিয়ে পুরো document parsing-এর total budget নিশ্চিত হয় না।",
-    "Worker initialization দেরিতে resolve হলে orphan worker থেকে যেতে পারে।",
-    "Cleanup deadline শেষে concurrency gate খুললে repeated upload-এ resources জমে।",
-    "Extreme aspect ratio-তে pixel-area cap থাকলেও canvas-এর এক পাশের dimension অসীম বড় হতে পারে।",
-    "PDF extraction failure-এ binary text fallback অর্থহীন/অনিরাপদ output তৈরি করতে পারে।"
+    "একটি conflicted sibling দিয়ে proven cleanup আটকে রাখলে patch replay চলতেই থাকে।",
+    "Cleanup failure warning-only হলে CI ভুল success দেখায়।",
+    "একই basename-এর pytest modules এক process-এ collision করে; isolated process-এ lifecycle suite wire করতে হবে।",
+    "Deploy parent commit আগের healthy deployment নাও হতে পারে।",
+    "Snapshot probe-এ redirect/অসীম response/runtime SHA mismatch fail-closed হওয়া দরকার।"
   ],
-  "reusable_pattern": "Allocation-এর আগে size/cancel validation; page/OCR/output/area/dimension সীমা; overall এবং per-step deadline; finally-তে স্বাধীন teardown; সব teardown settle হলেই concurrency gate release; timed-out initialization-এর late worker-ও terminate।",
+  "reusable_pattern": "Clean target main-এ independent reverse proof; conflict inputs retain; cleanup failure nonzero ও pending PR creation থেকে আলাদা; stable-content PR reuse। Rollback-এর আগে service-bound live/runtime/health evidence এবং শেষে live ID/SHA পুনরায় যাচাই; missing proof-এ manual recovery।",
   "touched_files": [
-    "src/utils/pdfExtractionLimits.ts",
-    "src/utils/pdfTextExtractor.ts",
-    "src/utils/pdfTextExtractor.test.ts",
-    "src/utils/documentTextExtractor.ts",
-    "src/components/user/knowledge/FileProcessingPreviewModal.tsx"
+    ".patches/private/deploy-job-budget.patch",
+    "scripts/ci/apply_cross_repo_patch.py",
+    "scripts/ci/test_apply_cross_repo_patch.py",
+    "packages/contracts/ci-parity-twins.json",
+    ".patches/private/deploy-ui-source-sync.patch"
   ],
-  "source": "public#384 atomic PDF delivery। Full implementation checkpoint 77225293246533560ed9dbbb363523d5d8937630-এ অন্য native/sync/rollback কাজ সংরক্ষিত; এই PR-এ সেগুলো নেই। Isolated PDF PR tree: 219 files/1266 tests PASS; PDF unit/integration 19 PASS; npm run build (typecheck + Vite) PASS; changed-file ESLint zero warnings; Smart PR Guard ও knowledge lint PASS। Production deploy/DB mutation নয়।",
-  "confidence": 0.96
+  "source": "public#384 atomic sync/rollback delivery; PDF #562 merged। Fresh private main b634ebd4badef3b9c77e538cf28cfd089bedfe2f: transport apply-check PASS; focused tests111 PASS, legacy38 PASS আলাদা pytest process; deploy import smoke PASS। Public Python75 PASS+26subtests; final full Vitest219files/1266 PASS; parity ও SmartGuard PASS। Fresh private main-এ deploy-ui-source-sync.patch full reverse-check PASS হওয়ার পর source input delete; hygiene test অপরিবর্তিত। Native/Cargo checkpoint 77225293246533560ed9dbbb363523d5d8937630-এ preserved, এই PR-এ নয়। PR1505 merged Rule9 অনুযায়ী queue rank merge order নিয়ন্ত্রণ করবে। Production deploy/rollback/DB mutation নয়।",
+  "confidence": 0.94
 }
