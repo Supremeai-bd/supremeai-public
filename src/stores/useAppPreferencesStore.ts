@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { AppLanguage, UserRole } from '../types';
 import { useAuthStore } from './useAuthStore';
 import { useCustomerStore } from './useCustomerStore';
+import { normalizeSupportedLanguage } from '../utils/appLanguage';
 
 export interface AppPreferencesState {
   language: AppLanguage;
@@ -10,12 +11,8 @@ export interface AppPreferencesState {
   setRole: (role: UserRole) => void;
 }
 
-const normalizeLanguage = (lang?: unknown): AppLanguage => {
-  if (typeof lang === 'string' && /^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,4})?$/.test(lang.trim())) {
-    return lang.trim().toLowerCase() as AppLanguage;
-  }
-  return 'en';
-};
+// বাংলা মন্তব্য: account, voice ও hydration একই locale normalizer ব্যবহার করে।
+const normalizeLanguage = normalizeSupportedLanguage;
 
 export const useAppPreferencesStore = create<AppPreferencesState>((set, get) => ({
   language: normalizeLanguage(useCustomerStore?.getState?.().userSettings?.language),

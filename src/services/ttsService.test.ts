@@ -93,7 +93,7 @@ describe('Unified Language Preference & Global ttsService', () => {
   it('speaks regional Bangla dialects with a Bangla voice instead of falling back to English', () => {
     for (const dialect of ['bn-ctg', 'bn-syl', 'bn-raj', 'bn-nkh']) {
       const cfg = ttsService.setLanguage(dialect);
-      expect(cfg.language).toBe('bn');
+      expect(cfg.language).toBe(dialect);
       expect(cfg.locale).toBe('bn-BD');
       expect(ttsService.getSamplePhrase(dialect)).toContain('SupremeAI');
       expect(ttsService.getSamplePhrase(dialect)).not.toContain('Hello');
@@ -171,7 +171,11 @@ describe('Unified Language Preference & Global ttsService', () => {
     const bnSystemMsgs = (
       capturedRequests[0].body.messages as Array<{ role: string; content: string }>
     ).filter((m) => m.role === 'system');
-    expect(bnSystemMsgs.some((m) => m.content.includes('Bengali (বাংলা script'))).toBe(true);
+    expect(
+      bnSystemMsgs.some(
+        (m) => m.content.includes('(bn)') && m.content.includes('Selected response language:')
+      )
+    ).toBe(true);
 
     await chatService.streamChat({
       model: 'supreme-core',
@@ -189,7 +193,7 @@ describe('Unified Language Preference & Global ttsService', () => {
     const enSystemMsgs = (
       capturedRequests[1].body.messages as Array<{ role: string; content: string }>
     ).filter((m) => m.role === 'system');
-    expect(enSystemMsgs.some((m) => m.content.includes('English by default'))).toBe(true);
+    expect(enSystemMsgs.some((m) => m.content.includes('English (en)'))).toBe(true);
 
     const bnReport = await researchService.execute('API Gateway', 4, 'bn');
     expect(capturedRequests[2].body.language).toBe('bn');

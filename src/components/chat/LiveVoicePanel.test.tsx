@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { LiveVoicePanel } from './LiveVoicePanel';
 import { useThemeStore } from '../../stores/useThemeStore';
+import { useAppPreferencesStore } from '../../stores/useAppPreferencesStore';
+import { EN_DICT, TRANSLATIONS } from '../../utils/i18n';
 
 vi.mock('./LiveVoiceAvatarCanvas', () => ({
   LiveVoiceAvatarCanvas: ({ isDark }: { isDark?: boolean }) => (
@@ -44,4 +46,42 @@ describe('LiveVoicePanel — অবতারের ব্যাকগ্রা�
     expect(panel.className).not.toMatch(/from-cyan-950|from-slate-50/);
     expect(screen.getByTestId('avatar-canvas').getAttribute('data-dark')).toBe('true');
   });
+});
+
+// বাংলা মন্তব্য: DB dictionary fixture দিয়ে visible control ও aria-label একই ভাষায় যাচাই।
+it('localizes avatar controls from the selected dictionary, not a Bengali/English ternary', () => {
+  const previous = TRANSLATIONS.es;
+  const language = useAppPreferencesStore.getState().language;
+  TRANSLATIONS.es = {
+    ...EN_DICT,
+    voiceShareScreen: 'Compartir pantalla',
+    voiceScreen: 'Pantalla',
+    voiceMuteMic: 'Silenciar micrófono',
+    voiceMicLive: 'Escuchando',
+  };
+  useAppPreferencesStore.setState({ language: 'es' });
+  try {
+    render(
+      <LiveVoicePanel
+        isOpen
+        status="listening"
+        voiceName="Kore"
+        liveModelText=""
+        levelsRef={{ current: { input: 0, output: 0 } }}
+        onToggleMute={() => {}}
+        onToggleVision={() => {}}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Compartir pantalla' })).toHaveTextContent(
+      'Pantalla'
+    );
+    expect(screen.getByRole('button', { name: 'Silenciar micrófono' })).toHaveTextContent(
+      'Escuchando'
+    );
+  } finally {
+    cleanup();
+    if (previous) TRANSLATIONS.es = previous;
+    else delete TRANSLATIONS.es;
+    useAppPreferencesStore.setState({ language });
+  }
 });

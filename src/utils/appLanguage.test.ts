@@ -4,6 +4,8 @@ import {
   dialectInstructionFor,
   dialectVoiceInstructionFor,
   htmlLangFor,
+  textDirectionFor,
+  responseLanguageInstructionFor,
   isBanglaAppLanguage,
   normalizeSupportedLanguage,
   toChatLanguage,
@@ -72,5 +74,32 @@ describe('appLanguage', () => {
     expect(isBanglaAppLanguage('en')).toBe(false);
     expect(isBanglaAppLanguage('hi')).toBe(false);
     expect(isBanglaAppLanguage(null)).toBe(false);
+  });
+});
+
+// বাংলা মন্তব্য: voice capability ও selected locale এক জিনিস নয়; নতুন locale যেন English না হয়।
+describe('selected locale contract', () => {
+  it.each(['it', 'es-mx', 'zh-hant-tw', 'sr-latn', 'bn-ctg'])(
+    'preserves valid locale %s without another allowlist entry',
+    (locale) => {
+      expect(normalizeSupportedLanguage(locale)).toBe(locale);
+    }
+  );
+  it.each(['', 'not-a-language-code', '../en', '<script>', 'x', 'abcd'])('rejects %j', (code) => {
+    expect(normalizeSupportedLanguage(code)).toBe('en');
+  });
+  it('sets direction by language/script and clears RTL for a subsequent LTR selection', () => {
+    expect(textDirectionFor('ar')).toBe('rtl');
+    expect(textDirectionFor('fa-ir')).toBe('rtl');
+    expect(textDirectionFor('az-arab')).toBe('rtl');
+    expect(textDirectionFor('az-latn')).toBe('ltr');
+    expect(textDirectionFor('bn-ctg')).toBe('ltr');
+    expect(htmlLangFor('zh-hant-tw')).toBe('zh-hant-tw');
+  });
+  it('uses the exact selected language for text and spoken replies, permitting an explicit user override', () => {
+    expect(responseLanguageInstructionFor('es-mx')).toContain('es-mx');
+    expect(responseLanguageInstructionFor('es-mx')).toContain('explicitly');
+    expect(responseLanguageInstructionFor('bn-ctg')).toContain('Chittagonian');
+    expect(responseLanguageInstructionFor('it')).not.toContain('Default to English');
   });
 });

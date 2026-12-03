@@ -19,12 +19,12 @@ describe('Audit Batch 3A (#303, #304, #305, #306, #307)', () => {
     useAppPreferencesStore.setState({ language: 'en' });
   });
 
-  it('accepts regional Bangla dialects and international languages on fallback /api/chat while rejecting unknown codes (#304)', async () => {
+  it('accepts regional Bangla dialects and international languages on fallback /api/chat while rejecting malformed codes (#304)', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       Response.json({ choices: [{ message: { content: 'উত্তর প্রস্তুত' } }] })
     );
 
-    for (const lang of ['bn-raj', 'bn-ctg', 'hi', 'ar', 'es'] as const) {
+    for (const lang of ['bn-raj', 'bn-ctg', 'hi', 'ar', 'es', 'it', 'zh-hant-tw'] as const) {
       const res = await chatEdgeHandler({
         env: { SUPREMEAI_BACKEND_URL: 'https://backend.example.test' },
         request: new Request('https://supremeai-studio.pages.dev/api/chat', {
@@ -45,7 +45,7 @@ describe('Audit Batch 3A (#303, #304, #305, #306, #307)', () => {
         method: 'POST',
         body: JSON.stringify({
           messages: [{ role: 'user', content: 'hello' }],
-          language: 'xx-invalid',
+          language: '../invalid',
         }),
       }),
     });
@@ -58,8 +58,9 @@ describe('Audit Batch 3A (#303, #304, #305, #306, #307)', () => {
       voice_tts_config: { language: 'hi', pitch: 1.05 },
     });
     expect(useAppPreferencesStore.getState().language).toBe('bn-raj');
-    expect(ttsService.getConfig().language).toBe('hi');
-    expect(ttsService.getConfig().locale).toBe('hi-IN');
+    // বাংলা মন্তব্য: canonical account locale stale voice bundle-কে override করে।
+    expect(ttsService.getConfig().language).toBe('bn-raj');
+    expect(ttsService.getConfig().locale).toBe('bn-BD');
 
     applyIncomingSyncEnvelope({
       domain: 'voice_avatar',
@@ -70,6 +71,7 @@ describe('Audit Batch 3A (#303, #304, #305, #306, #307)', () => {
         voice: { language: 'es', pitch: 1.0 },
       },
     });
+    expect(useAppPreferencesStore.getState().language).toBe('es');
     expect(ttsService.getConfig().language).toBe('es');
     expect(ttsService.getConfig().locale).toBe('es-ES');
   });

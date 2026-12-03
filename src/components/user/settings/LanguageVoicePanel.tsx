@@ -23,6 +23,7 @@ import {
   type BanglaVariantId,
 } from '../../../config/languageVoiceOptions';
 import { OptionSelect } from '../../ui/OptionSelect';
+import { normalizeTtsLanguage } from '../../../shared/ttsLanguages';
 
 interface LanguageVoicePanelProps {
   /** Speak a sample with the current language, dialect, voice and pitch. */
@@ -110,6 +111,12 @@ export const LanguageVoicePanel: React.FC<LanguageVoicePanelProps> = ({ onPrevie
           />
         )}
       </div>
+
+      {language !== 'en' && !isBangla && normalizeTtsLanguage(language) === 'en' && (
+        <p role="status" className="text-xs leading-relaxed theme-accent-text">
+          {t.voiceLanguageFallback}
+        </p>
+      )}
 
       <OptionSelect
         label={t.voiceSelectLabel}

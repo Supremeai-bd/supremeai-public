@@ -20,7 +20,7 @@ import {
 } from '../utils/speechUtils';
 import { schedulePreferencesPatch } from './userPreferencesSyncBus';
 import { TTS_INTL_VOICES, normalizeTtsLanguage, sampleTtsPhrase } from '../shared/ttsLanguages';
-import { isBanglaAppLanguage } from '../utils/appLanguage';
+import { isBanglaAppLanguage, normalizeSupportedLanguage } from '../utils/appLanguage';
 import { safeStorage } from '../utils/safeStorage';
 
 export type TtsLocale = 'en-US' | 'bn-BD' | 'bn-IN' | (string & {});
@@ -56,11 +56,9 @@ type TtsConfigListener = (config: TtsServiceConfig) => void;
 
 const VALID_VOICES: LiveVoiceName[] = ['Zephyr', 'Puck', 'Kore', 'Charon', 'Fenrir'];
 
-// বাংলা মন্তব্য: TTS-এ শুধু বাংলা ও ইংরেজি ভয়েস আছে। আঞ্চলিক বাংলা (bn-ctg, bn-syl …)
-// আগে 'en'-এ পড়ে ইংরেজি ভয়েসে কথা বলত — এখন বাংলা ভয়েসেই বলবে।
-// hi/es/fr/ar/zh/ja/de/pt-ও এখন নিজের ভয়েসে বলে (আগে সব 'en'-এ নেমে যেত)।
+// বাংলা মন্তব্য: নির্বাচিত locale identity রাখি; provider voice-family পরে resolve হয়।
 function normalizeAppLanguage(raw: unknown): AppLanguage {
-  return normalizeTtsLanguage(raw);
+  return normalizeSupportedLanguage(raw);
 }
 
 function normalizeVoicePersona(raw: unknown): LiveVoiceName {

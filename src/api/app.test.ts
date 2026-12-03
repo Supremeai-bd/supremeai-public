@@ -36,6 +36,7 @@ describe('createApiApp â€” route registry', () => {
       '/api/feedback',
       '/api/health',
       '/api/i18n/:lang',
+      '/api/i18n/languages',
       '/api/internal/alerts',
       '/api/mcp/memory',
       '/api/models',

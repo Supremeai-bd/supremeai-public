@@ -3,7 +3,12 @@ import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
 import { WebSocketServer, WebSocket } from 'ws';
 import { parseCookieHeader } from '../shared/serverSecurity';
 import { clampVoicePitch, normalizeBanglaAccent } from '../utils/speechUtils';
-import { dialectVoiceInstructionFor, isBanglaAppLanguage } from '../utils/appLanguage';
+import {
+  dialectVoiceInstructionFor,
+  isBanglaAppLanguage,
+  normalizeSupportedLanguage,
+  responseLanguageInstructionFor,
+} from '../utils/appLanguage';
 
 export interface WsBridgeContext {
   isProduction: boolean;
@@ -11,9 +16,7 @@ export interface WsBridgeContext {
   platformConfig: { maintenanceMode: boolean; maintenanceMessage?: string };
   // বাংলা মন্তব্য: প্রক্সি-সচেতন ক্লায়েন্ট IP নির্ণয়ের ঐচ্ছিক হুক (Render/Cloudflare প্রক্সির পেছনে সঠিক বাকেটিং নিশ্চিত করে)
   getClientIp?: (req: http.IncomingMessage) => string;
-  verifyBearerIdentity: (
-    rawToken: string
-  ) => Promise<{ email: string; isAdmin: boolean } | null>;
+  verifyBearerIdentity: (rawToken: string) => Promise<{ email: string; isAdmin: boolean } | null>;
 }
 
 const DEFAULT_WS_ALLOWED_ORIGINS = new Set([
@@ -26,7 +29,10 @@ const DEFAULT_WS_ALLOWED_ORIGINS = new Set([
 ]);
 
 // বাংলা মন্তব্য: প্রক্সি হেডার ও সকেট অ্যাড্রেস থেকে প্রকৃত ক্লায়েন্ট IP বের করা হচ্ছে
-export function resolveWsClientIp(request: http.IncomingMessage, ctx?: Pick<WsBridgeContext, 'getClientIp'>): string {
+export function resolveWsClientIp(
+  request: http.IncomingMessage,
+  ctx?: Pick<WsBridgeContext, 'getClientIp'>
+): string {
   if (ctx?.getClientIp) {
     const resolved = ctx.getClientIp(request).trim();
     if (resolved) return resolved.replace(/^::ffff:/, '');
@@ -37,7 +43,9 @@ export function resolveWsClientIp(request: http.IncomingMessage, ctx?: Pick<WsBr
     const firstHop = rawXff.split(',')[0]?.trim();
     if (firstHop) return firstHop.replace(/^::ffff:/, '');
   }
-  return String(request.socket?.remoteAddress || '127.0.0.1').trim().replace(/^::ffff:/, '');
+  return String(request.socket?.remoteAddress || '127.0.0.1')
+    .trim()
+    .replace(/^::ffff:/, '');
 }
 
 // বাংলা মন্তব্য: Cross-Site WebSocket Hijacking প্রতিরোধে ব্রাউজারের Origin হেডার যাচাই করা হচ্ছে
@@ -307,7 +315,7 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
       const voiceName = voiceRaw && VALID_LIVE_VOICES.has(voiceRaw) ? voiceRaw : 'Zephyr';
       // বাংলা মন্তব্য (root-fix): 'bn-raj' জাতীয় ডায়ালেক্ট কোড আগে 'en' পড়ে যেত —
       // অবতারের লাইভ সেশন তাই ইংরেজি নির্দেশ পেত। এখন শেয়ার্ড হেল্পার।
-      const preferredLang = isBanglaAppLanguage(languageRaw) ? 'bn' : 'en';
+      const preferredLang = normalizeSupportedLanguage(languageRaw);
       const pitch = clampVoicePitch(
         typeof pitchRaw === 'number' ? pitchRaw : Number.parseFloat(String(pitchRaw ?? '1'))
       );
@@ -322,10 +330,9 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
           : pitch >= 1.15
             ? 'Keep your vocal tone bright and crisp.'
             : '';
-      const langDirective =
-        isBanglaAppLanguage(preferredLang)
-          ? `Default spoken language: Bengali (বাংলা). Speak warmly and clearly in natural Bengali unless the user speaks or asks in another language. ${accentStyleDirective} ${pitchDirective} When reading or mixing Bengali (বাংলা) and English terms, pronounce EVERY Bengali word and EVERY English word audibly—never skip, silence, or drop the Bengali portion.`
-          : `You are fluent in both English and Bengali (বাংলা). Default to English unless the user speaks or writes in Bengali or Romanized Bengali (Banglish), in which case respond in warm, natural Bengali (বাংলা). ${accentStyleDirective} ${pitchDirective} When speaking or reading mixed English and Bengali (বাংলা), pronounce BOTH English and Bengali portions clearly and audibly—never skip or drop Bengali words.`;
+      const langDirective = `${responseLanguageInstructionFor(preferredLang)} ${
+        isBanglaAppLanguage(preferredLang) ? accentStyleDirective : ''
+      } ${pitchDirective}`;
       // বাংলা মন্তব্য (root-fix): ডায়ালেক্ট সিলেক্ট থাকলে ভয়েস-ডেলিভারি নির্দেশও যুক্ত —
       // ছন্দ/গতি/উচ্চারণ রেজিস্ট্রি-চালিত (dialectProfiles.ts), কোনো হার্ডকোড নয়।
       const baseInstruction = `You are SupremeAI Live, a real-time conversational voice engineering partner in SupremeAI Studio. Respond naturally, concisely, and clearly in spoken dialogue without markdown formatting symbols.\n\n${langDirective}${dialectVoiceInstructionFor(languageRaw)}`;
