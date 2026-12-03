@@ -1,0 +1,16 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ui-localization",
+  "topic": "Revalidate local translation caches without persisting English fallback as localization",
+  "insight": "A local dictionary is an immediate rendering cache, not proof that the database has been refreshed. Revalidate it once per browser session, deduplicate concurrent loads, validate locale/source/string values, and leave failed or fallback-English responses retryable. Merge English missing-key defaults only for rendering, not when persisting the received translation dictionary.",
+  "pitfalls": [
+    "A successful HTTP status with source fallback-en is not a translated dictionary and must not become a permanent foreign-language cache.",
+    "Client revalidation cannot repair backend dictionaries that merge English into missing translations or ignore failed database writes.",
+    "UI dictionary coverage, chat language, live avatar language, TTS voice capability and saved user preference are separate contracts; one working path does not prove universal language support.",
+    "A read-only production table audit proves current rows/schema only, not authenticated preference write success or availability of translation-provider credentials."
+  ],
+  "reusable_pattern": "Prove stale-cache and fallback poisoning with controlled API responses; test refresh, retry, malformed responses, offline reuse and concurrent loads independently. Audit database state read-only and trace selected language through every consumer before advertising end-to-end support.",
+  "touched_files": ["src/utils/i18n.ts", "src/utils/i18n.test.ts"],
+  "source": "Public #512 / PR #534: 7 failing cache regressions before the fix; 10 passing cache tests after implementation; database-first language audit",
+  "confidence": 0.97
+}

@@ -123,56 +123,60 @@ const DYNAMIC_TRANSLATIONS: Record<string, Record<TranslationKeys, string>> = {
 
 const listeners = new Set<() => void>();
 const inflightLoads = new Map<string, Promise<void>>();
+// বাংলা মন্তব্য: disk cache থাকলেও প্রতি session-এ একবার DB/API revalidation চাই।
+const refreshedLanguages = new Set<string>();
+
+function validDictionary(value: unknown): Record<string, string> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const entries = Object.entries(value);
+  if (!entries.length || entries.some(([, text]) => typeof text !== 'string')) return null;
+  // বাংলা মন্তব্য: অজানা key বাদ; React render-এ object/array ঢুকতে পারবে না।
+  return Object.fromEntries(entries.filter(([key]) => Object.hasOwn(EN_DICT, key)));
+}
 
 function readCachedDict(lang: string): Record<TranslationKeys, string> | null {
-  
   try {
     const raw = safeStorage.getItem(`supremeai_i18n_cache_${lang}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Record<string, string>;
-    if (parsed && typeof parsed === 'object') {
-      return { ...EN_DICT, ...parsed };
-    }
+    const parsed = raw ? validDictionary(JSON.parse(raw)) : null;
+    return parsed ? { ...EN_DICT, ...parsed } : null;
   } catch {
-    // ignore storage errors
+    return null;
   }
-  return null;
 }
 
 export async function loadLanguageDictionary(lang: string): Promise<void> {
   const code = (lang || 'en').trim().toLowerCase();
-  if (code === 'en' || DYNAMIC_TRANSLATIONS[code]) return;
+  if (code === 'en' || refreshedLanguages.has(code)) return;
+  if (inflightLoads.has(code)) return inflightLoads.get(code);
 
   const localCached = readCachedDict(code);
-  if (localCached) {
+  if (localCached && !DYNAMIC_TRANSLATIONS[code]) {
     DYNAMIC_TRANSLATIONS[code] = localCached;
     listeners.forEach((cb) => cb());
-    return;
-  }
-
-  if (inflightLoads.has(code)) {
-    return inflightLoads.get(code);
   }
 
   const job = (async () => {
     try {
       const res = await fetch(resolveApiUrl(`/api/i18n/${encodeURIComponent(code)}`));
       if (!res.ok) return;
-      const data = (await res.json()) as { translations?: Record<string, string> };
-      if (data?.translations && typeof data.translations === 'object') {
-        const merged = { ...EN_DICT, ...data.translations };
-        DYNAMIC_TRANSLATIONS[code] = merged;
-        try {
-          
-            safeStorage.setItem(`supremeai_i18n_cache_${code}`, JSON.stringify(merged));
-          
-        } catch {
-          // ignore storage quota errors
-        }
-        listeners.forEach((cb) => cb());
-      }
+      const data = (await res.json()) as {
+        lang?: string;
+        source?: string;
+        translations?: unknown;
+      } | null;
+      // বাংলা মন্তব্য: fallback-en সফল অনুবাদ নয়; পুরোনো local text রেখে পরের switch-এ retry।
+      if (data?.lang !== code || (data.source !== 'database' && data.source !== 'auto-translated'))
+        return;
+      const dictionary = validDictionary(data.translations);
+      if (!dictionary || !Object.keys(dictionary).length) return;
+
+      DYNAMIC_TRANSLATIONS[code] = { ...EN_DICT, ...dictionary };
+      refreshedLanguages.add(code);
+      // বাংলা মন্তব্য: missing-key English fallback শুধু render-এ; translated cache-এ নয়।
+      safeStorage.setItem(`supremeai_i18n_cache_${code}`, JSON.stringify(dictionary));
+      listeners.forEach((cb) => cb());
     } catch {
-      // Fallback to EN_DICT silently on network error
+      // বাংলা মন্তব্য: offline-এ cached ভাষা থাকবে; সফল refresh না হলে retry বন্ধ নয়।
     } finally {
       inflightLoads.delete(code);
     }
