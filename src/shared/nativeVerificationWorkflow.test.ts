@@ -106,12 +106,16 @@ describe('Native verification-only workflow safety', () => {
     }
     const windows = section('  build-desktop-windows:', '  build-android-tauri-apk:');
     expect(windows).toContain(
-      'cargo test --manifest-path src-tauri/Cargo.toml --lib polling_tests -- --nocapture'
+      'cargo test --locked --manifest-path src-tauri/Cargo.toml --lib polling_tests -- --nocapture'
     );
     expect(windows.indexOf('cargo test')).toBeLessThan(windows.indexOf('npm run tauri -- build'));
     expect(windows).toContain(
-      'cargo test --manifest-path src-tauri/Cargo.toml --lib bounded_response_tests -- --nocapture'
+      'cargo test --locked --manifest-path src-tauri/Cargo.toml --lib bounded_response_tests -- --nocapture'
     );
+    expect(windows).toContain('--lib auth_recovery_tests -- --nocapture');
+    expect(windows).toContain('src-tauri/tauri.conf.json -- --locked');
+    expect(workflow).toContain('android build --apk --target aarch64 --ci -- --locked');
+    expect(workflow).not.toContain('cargo generate-lockfile');
     expect(workflow).toContain('decision=OWNER_REVIEW');
   });
 

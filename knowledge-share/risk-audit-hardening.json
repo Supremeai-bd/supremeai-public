@@ -1,23 +1,34 @@
 {
   "agent_name": "arena-695d9891",
   "domain": "release-reliability",
-  "topic": "Deploy budget, bounded native reads ও stable APK signing",
-  "insight": "Polling timeout-এর চেয়ে parent job budget বড় হতে হবে, verification/retry overhead-সহ। Response ফেরানোর পরে truncate নয়: প্রয়োজনীয় prefix পাওয়া মাত্র stream drop করতে হবে। Published APK-এর signing identity স্থায়ী হতে হবে।",
+  "topic": "Locked native builds, shared refresh recovery, isolated cleanup ও bounded PDF lifecycle",
+  "insight": "Generated dependency graph checksum-সহ যাচাই করে commit করতে হয়; root app version বদলালে dependency/checksum না বদলিয়ে lock entry sync করতে হয়। Native/WebView এক rotating session-এর refresh coordinator ব্যবহার করবে; rollback target commit parent নয়, service-bound live/runtime/health evidence থেকে আসবে।",
   "pitfalls": [
     "শুধু poll timeout-এর minimum test parent job cancellation ধরে না।",
     "Static wiring guard native Rust execution-এর বিকল্প নয়।",
     "Verification-only temporary certificate production release-এ গ্রহণযোগ্য নয়।",
-    "Cross-repo patch সরানোর আগে target main-এর merged content reverse-check দিয়ে যাচাই করতে হবে।"
+    "Cross-repo patch সরানোর আগে target main-এর merged content reverse-check দিয়ে যাচাই করতে হবে।",
+    "একটি conflicted patch independently proven landed sibling-এর cleanup আটকে রাখতে পারবে না; pending/conflicted inputs consume করা যাবে না।",
+    "Per-step deadline পুরো PDF operation-এর deadline নয়; allocation-এর আগে file size, concurrent extraction ও extreme canvas dimensions-ও bound করতে হয়।",
+    "Background refresh করলে UI-র পুরোনো refresh token সরাসরি server-এ replay করা যাবে না; shared coordinator ও session-change CAS দরকার।"
   ],
-  "reusable_pattern": "নতুন regression test পুরোনো source-এ fail করিয়ে তারপর fix যাচাই; signing shell stubbed tools দিয়ে চালানো; native behavior tests বিদ্যমান CI-তে যুক্ত করা; merged target proof থাকলেই consumed patch সরানো।",
+  "reusable_pattern": "Fresh target bytes ও merged proof যাচাই; mocked network/temporary git repos-এ failure-path tests; একই pipeline-এ locked native suites; cancellation/deadline/cleanup এক lifecycle-এ; missing rollback evidence-এ fail closed।",
   "touched_files": [
     ".patches/private/deploy-job-budget.patch",
     ".github/workflows/unified-pipeline.yml",
     "src-tauri/src/bounded_response.rs",
     "src-tauri/src/lib.rs",
     "src/shared/nativeVerificationWorkflow.test.ts",
-    "src/utils/__tests__/homeTunnelAndServerHygiene.test.ts"
+    "src/utils/__tests__/homeTunnelAndServerHygiene.test.ts",
+    "src-tauri/Cargo.lock",
+    "src-tauri/src/auth.rs",
+    "src-tauri/src/tray_tunnel.rs",
+    "scripts/sync-versions.mjs",
+    "scripts/ci/apply_cross_repo_patch.py",
+    "src/utils/pdfTextExtractor.ts",
+    "src/utils/pdfExtractionLimits.ts",
+    "packages/contracts/ci-parity-twins.json"
   ],
-  "source": "public#384: baseline public regression run-এ 8 failures, fixed focused suites-এ 42 PASS; private budget regression baseline-এ FAIL, fixed private deploy/source-sync suites-এ 68 PASS। Consumed source patch private main 94e4a35-এ full reverse-check PASS। Rust toolchain/device নেই: native execution, signed-device update বা production deployment প্রমাণিত নয়।",
-  "confidence": 0.93
+  "source": "public#384: generated Cargo.lock from verification run 47170855611/check 144483538496; SHA-256 3eabe85eb8ddf678f6bf0060674c223827fcc7d6f933aec05794e33d49b64ff6 verified; 461 packages, 117440 bytes। Public lifecycle 32 PASS; private deploy/rollback/sync 111 PASS; PDF 19 PASS; version sync Node tests 2 PASS। নতুন native auth/locked build CI এখনও pending; real device/production deployment proof নয়। Scoped Vitest 45 PASS; parity manifest digest actual twin bytes-এর সঙ্গে refresh করে cross-repo verifier PASS। First full regression 1272 PASS/1 parity failure; fix-এর পরে full rerun pending। PR size policy blocks READY because generated lock alone is 117440 bytes।",
+  "confidence": 0.91
 }
