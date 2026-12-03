@@ -223,7 +223,7 @@ class SyncIssueCrossRepoTests(unittest.TestCase):
             ["area:ci", "cross-repo-mirror"],
         )
         self.assertEqual(
-            sync_mod.compute_desired_labels([], cur, label_delta=("add", "P0-critical")),
+            sync_mod.compute_desired_labels(["P0-critical"], cur, label_delta=("add", "P0-critical")),
             ["P0-critical", "area:ci", "bug", "cross-repo-mirror"],
         )
         self.assertEqual(
@@ -532,8 +532,8 @@ class ExclusiveStatusLabelTests(unittest.TestCase):
                 self.assertEqual(labels, sync_mod.compute_desired_labels([label], labels, label_delta=delta))
 
     def test_ordinary_delta_heals_old_contradictions_without_dropping_active_labels(self):
-        labels = sync_mod.compute_desired_labels([], ["status:claimed", "status:in-progress", "status:unclaimed",
-                                                      "has-pr", "no-pr"], label_delta=("add", "bug"))
+        labels = sync_mod.compute_desired_labels(["bug"], ["status:claimed", "status:in-progress", "status:unclaimed",
+                                                           "has-pr", "no-pr"], label_delta=("add", "bug"))
         self.assertEqual(set(labels), {"status:claimed", "status:in-progress", "has-pr", "bug", "cross-repo-mirror"})
 
     def test_remove_delta_does_not_invent_claim_or_pr_state(self):
@@ -569,6 +569,34 @@ class ExclusiveStatusLabelTests(unittest.TestCase):
                               label_delta=("remove", current)))
         self.assertEqual(sync_mod.compute_desired_labels([], [], label_delta=("add", "status:claimed")),
                          ["cross-repo-mirror"])
+
+    def test_stale_delta_for_any_label_follows_the_fresh_source(self):
+        """বাংলা (supremeai#1472): `bridge:queued` echo-loop — বিলম্বিত add/remove source-এর বর্তমান অবস্থা মানে।"""
+        label = "bridge:queued"
+        # source থেকে ইতিমধ্যে সরানো → বিলম্বিত "add" no-op; source-এ এখনও আছে → বিলম্বিত "remove" no-op।
+        self.assertNotIn(label, sync_mod.compute_desired_labels([], [], label_delta=("add", label)))
+        self.assertIn(label, sync_mod.compute_desired_labels([label], [label], label_delta=("remove", label)))
+        # বৈধ ডেল্টা আগের মতোই কাজ করে।
+        self.assertIn(label, sync_mod.compute_desired_labels([label], [], label_delta=("add", label)))
+        self.assertNotIn(label, sync_mod.compute_desired_labels([], [label], label_delta=("remove", label)))
+
+    def test_crossing_add_remove_events_converge_without_ping_pong(self):
+        api = InMemoryGitHubApi()
+        api.add_issue(sync_mod.SSOT_REPO, 7, "Bridge order", labels=["area:ci"])
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 7, api_fn=api)
+        local = api.issues[sync_mod.SSOT_REPO][7]
+        # source-এ দ্রুত add তারপর remove; দুটো ইভেন্টই দেরিতে পৌঁছায়।
+        local["labels"] = [{"name": n} for n in ("area:ci", "cross-repo-mirror")]
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 7, api_fn=api, label_delta=("add", "bridge:queued"))
+        sync_mod.sync_single_issue(sync_mod.SSOT_REPO, 7, api_fn=api, label_delta=("remove", "bridge:queued"))
+        peer = {row["name"] for row in api.issues[sync_mod.PUBLIC_REPO][1]["labels"]}
+        self.assertNotIn("bridge:queued", peer)
+        before = api.patch_calls
+        # peer-এর echo ফেরত এলেও কিছু বদলায় না।
+        for op in ("add", "remove"):
+            sync_mod.sync_single_issue(sync_mod.PUBLIC_REPO, 1, api_fn=api, label_delta=(op, "bridge:queued"))
+        self.assertEqual(api.patch_calls, before)
+        self.assertNotIn("bridge:queued", {row["name"] for row in local["labels"]})
 
     def test_reconcile_repairs_contradictions_on_both_sides(self):
         api = InMemoryGitHubApi()
