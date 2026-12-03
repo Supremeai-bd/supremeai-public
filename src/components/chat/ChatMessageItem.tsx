@@ -30,6 +30,8 @@ import {
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { normalizeAssistantMarkdownLinks } from '../../utils/chatMarkdownNormalizer';
+import { highlightCodeBlockHtml } from '../../utils/codeSyntaxHighlight';
+import { renderMathFormulasInMarkdown } from '../../utils/mathFormulaRenderer';
 import { ChatMessage, RolePersona, ModelDetail } from '../../types';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import { ResearchReportViewer } from './ResearchReportViewer';
@@ -70,12 +72,18 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#039;');
 }
 
-function createMarkdownProcessor(labels: {
+const MARKDOWN_PROCESSOR_CACHE = new Map<string, Marked>();
+
+function getOrCreateMarkdownProcessor(labels: {
   savedTitle: string;
   openTabLabel: string;
   codeLabel: string;
   copyLabel: string;
-}) {
+}): Marked {
+  const cacheKey = `${labels.savedTitle}\u0000${labels.openTabLabel}\u0000${labels.codeLabel}\u0000${labels.copyLabel}`;
+  const cached = MARKDOWN_PROCESSOR_CACHE.get(cacheKey);
+  if (cached) return cached;
+
   const processor = new Marked({
     gfm: true,
     breaks: true,
@@ -120,7 +128,7 @@ function createMarkdownProcessor(labels: {
             // Fall through to standard code block
           }
         }
-        const escapedText = escapeHtml(text);
+        const highlightedHtml = highlightCodeBlockHtml(text, cleanLang);
         const encodedCode = encodeURIComponent(text);
         // বাংলা মন্তব্য: কোড-ব্লকে আর Run / Preview / Terminal বাটন নেই — AI উত্তর দিলেই
         // কোড নিজে থেকে ওয়ার্কস্পেসে চলে; আবার চালাতে চাইলে শুধু বলুন "চালাও / run it"।
@@ -143,7 +151,7 @@ function createMarkdownProcessor(labels: {
               </button>
             </div>
           </div>
-          <pre class="p-3.5 overflow-x-auto text-xs leading-relaxed font-mono text-slate-100 bg-slate-950"><code class="language-${cleanLang}">${escapedText}</code></pre>
+          <pre class="p-3.5 overflow-x-auto text-xs leading-relaxed font-mono text-slate-100 bg-slate-950"><code class="language-${escapeHtml(cleanLang)}">${highlightedHtml}</code></pre>
         </div>`;
       },
     },
@@ -160,10 +168,17 @@ function createMarkdownProcessor(labels: {
     },
   });
 
+  if (MARKDOWN_PROCESSOR_CACHE.size >= 8) {
+    const oldestKey = MARKDOWN_PROCESSOR_CACHE.keys().next().value;
+    if (oldestKey !== undefined) {
+      MARKDOWN_PROCESSOR_CACHE.delete(oldestKey);
+    }
+  }
+  MARKDOWN_PROCESSOR_CACHE.set(cacheKey, processor);
   return processor;
 }
 
-export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
+const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
   message,
   previousUserTimestamp,
   activeRole,
@@ -217,13 +232,16 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
   const renderedContent = React.useMemo(() => {
     if (isUser) return message.content;
     try {
-      const processor = createMarkdownProcessor({
+      const processor = getOrCreateMarkdownProcessor({
         savedTitle: t.wsScheduleChatCardTitle,
         openTabLabel: t.wsScheduleViewInTab,
         codeLabel: t.dockCode,
         copyLabel: t.copyBtn,
       });
-      const parsed = processor.parse(normalizeAssistantMarkdownLinks(message.content));
+      const prepared = renderMathFormulasInMarkdown(
+        normalizeAssistantMarkdownLinks(message.content)
+      );
+      const parsed = processor.parse(prepared);
       return typeof parsed === 'string' ? parsed : '';
     } catch {
       return message.content;
@@ -239,6 +257,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
 
   return (
     <div
+      style={{ contentVisibility: 'auto', containIntrinsicSize: '0 120px' }}
       className={`group flex items-start gap-3.5 py-3.5 px-4 rounded-2xl transition-all ${
         isUser ? 'chat-msg-surface-user ml-auto max-w-[85%]' : 'chat-msg-surface-ai max-w-[92%]'
       }`}
@@ -471,7 +490,21 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
             <div
               className="markdown-body text-xs leading-relaxed chat-theme-text font-sans"
               dangerouslySetInnerHTML={{
-                __html: DOMPurify.sanitize(renderedContent, { ADD_ATTR: ['target', 'rel'] }),
+                __html: DOMPurify.sanitize(renderedContent, {
+                  ADD_ATTR: ['target', 'rel', 'display'],
+                  ADD_TAGS: [
+                    'math',
+                    'mrow',
+                    'mi',
+                    'mn',
+                    'mo',
+                    'mfrac',
+                    'msup',
+                    'msub',
+                    'msqrt',
+                    'mtext',
+                  ],
+                }),
               }}
             />
             {inlineCharts.map((chart, cIdx) => {
@@ -533,6 +566,81 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
                         );
                       })}
                     </svg>
+                  ) : chart.type === 'pie' ? (
+                    (() => {
+                      const total = Math.max(
+                        1e-9,
+                        chart.points.reduce((sum, pt) => sum + Math.max(0, pt.value), 0)
+                      );
+                      const radius = 44;
+                      const circumference = 2 * Math.PI * radius;
+                      let cumulativeRatio = 0;
+                      return (
+                        <div
+                          data-testid="chat-inline-pie-chart"
+                          className="flex flex-col sm:flex-row items-center gap-4 pt-1"
+                        >
+                          <svg
+                            viewBox="0 0 120 120"
+                            className="w-28 h-28 shrink-0 -rotate-90"
+                            role="img"
+                            aria-label={chart.title}
+                          >
+                            <circle
+                              cx="60"
+                              cy="60"
+                              r={radius}
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="18"
+                              className="text-slate-200/70 dark:text-slate-800"
+                            />
+                            {chart.points.map((pt, idx) => {
+                              const ratio = Math.max(0, pt.value) / total;
+                              const dash = ratio * circumference;
+                              const offset = -cumulativeRatio * circumference;
+                              cumulativeRatio += ratio;
+                              return (
+                                <circle
+                                  key={`${pt.label}-${idx}`}
+                                  cx="60"
+                                  cy="60"
+                                  r={radius}
+                                  fill="none"
+                                  stroke={pt.color || '#06b6d4'}
+                                  strokeWidth="18"
+                                  strokeDasharray={`${dash.toFixed(2)} ${circumference.toFixed(2)}`}
+                                  strokeDashoffset={offset.toFixed(2)}
+                                />
+                              );
+                            })}
+                          </svg>
+                          <div className="flex-1 w-full space-y-1.5 text-[11px] font-mono">
+                            {chart.points.map((pt, idx) => {
+                              const sharePct = Math.round((Math.max(0, pt.value) / total) * 100);
+                              return (
+                                <div
+                                  key={`${pt.label}-${idx}`}
+                                  className="flex items-center justify-between gap-2"
+                                >
+                                  <span className="inline-flex items-center gap-1.5 min-w-0 truncate text-slate-700 dark:text-slate-300">
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-sm shrink-0"
+                                      style={{ backgroundColor: pt.color || '#06b6d4' }}
+                                    />
+                                    <span className="truncate">{pt.label}</span>
+                                  </span>
+                                  <span className="tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                                    {pt.value.toLocaleString('en-US')}
+                                    {chart.unit ? ` ${chart.unit}` : ''} ({sharePct}%)
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()
                   ) : (
                     <div className="space-y-1.5">
                       {chart.points.map((pt, idx) => {
@@ -843,3 +951,5 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
     </div>
   );
 };
+
+export const ChatMessageItem = React.memo(ChatMessageItemInner);

@@ -169,6 +169,7 @@ export const EN_DICT = {
     'Use at least 12 characters with uppercase, lowercase, number, and symbol.',
   authPasswordPolicyError:
     'Password must be at least 12 characters and include uppercase, lowercase, number, and symbol.',
+  chatNewMessagesBelow: 'New messages below',
   authLoginErrorFallback: 'Authentication failed. Please check your credentials.',
   authSignupErrorFallback: 'Registration failed. Please check your input.',
   // Tips & Micro Survey

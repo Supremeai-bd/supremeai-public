@@ -34,8 +34,13 @@ export function parseInlineChartSpec(rawJson: string): ParsedInlineChart | null 
 
     const rawType = String(obj.type || 'bar').toLowerCase();
     const type: 'bar' | 'line' | 'pie' =
-      rawType === 'line' || rawType === 'pie' ? rawType : 'bar';
-    const title = typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim() : 'Data Chart';
+      rawType === 'line'
+        ? 'line'
+        : rawType === 'pie' || rawType === 'donut' || rawType === 'doughnut'
+          ? 'pie'
+          : 'bar';
+    const title =
+      typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim() : 'Data Chart';
     const unit = typeof obj.unit === 'string' ? obj.unit.trim() : undefined;
 
     const points: InlineChartPoint[] = [];

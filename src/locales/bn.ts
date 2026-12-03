@@ -168,6 +168,7 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   authPasswordPolicyHint: 'কমপক্ষে ১২ অক্ষর এবং বড় হাতের, ছোট হাতের অক্ষর, সংখ্যা ও প্রতীক ব্যবহার করুন।',
   authPasswordPolicyError:
     'পাসওয়ার্ডে কমপক্ষে ১২ অক্ষর এবং বড় হাতের, ছোট হাতের অক্ষর, সংখ্যা ও প্রতীক থাকতে হবে।',
+  chatNewMessagesBelow: 'নিচে নতুন বার্তা রয়েছে',
   authLoginErrorFallback: 'সাইন ইন ব্যর্থ হয়েছে। আপনার ইমেইল ও পাসওয়ার্ড যাচাই করুন।',
   authSignupErrorFallback: 'অ্যাকাউন্ট তৈরি ব্যর্থ হয়েছে। তথ্যগুলো পুনরায় যাচাই করুন।',
   // Tips & Micro Survey

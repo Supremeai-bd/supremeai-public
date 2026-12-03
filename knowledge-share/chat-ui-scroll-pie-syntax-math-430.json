@@ -1,0 +1,26 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "chat-ui-performance-and-rendering",
+  "topic": "Smart streaming auto-scroll, SVG pie/donut inline charts, zero-dep code syntax highlighting, MathML formula rendering, and 60fps Marked caching (#430)",
+  "insight": "Forcing scrollTop = scrollHeight on every streaming token prevents users from reading earlier output; gating auto-scroll behind a scroll-distance ref (scrollHeight - scrollTop - clientHeight <= 120) while resetting on new user message IDs preserves natural reading and snaps cleanly on new prompts.",
+  "pitfalls": [
+    "Instantiating new Marked() inside ChatMessageItem per render multiplies allocations on long threads; cache Marked instances by localized label key and wrap ChatMessageItem in React.memo with stable callbacks.",
+    "Inline single-dollar math regexes must reject spaces adjacent to '$' and pure numeric strings so prose currency amounts like '$100 to $250' are never parsed as LaTeX.",
+    "DOMPurify strips <math> tags unless ADD_TAGS explicitly whitelists semantic MathML elements (math, mrow, mi, mn, mo, mfrac, msup, msub, msqrt, mtext)."
+  ],
+  "reusable_pattern": "Pair CSS content-visibility: auto (contain-intrinsic-size: 0 120px) with memoized message items and a bounded Marked processor cache for zero-cost 60fps long-thread rendering without external virtualization dependencies.",
+  "touched_files": [
+    "src/components/ChatThread.tsx",
+    "src/components/chat/ChatMessageItem.tsx",
+    "src/components/chat/ChatMessageItem.test.tsx",
+    "src/locales/bn.ts",
+    "src/locales/en.ts",
+    "src/utils/codeSyntaxHighlight.ts",
+    "src/utils/codeSyntaxHighlight.test.ts",
+    "src/utils/inlineChartRenderer.ts",
+    "src/utils/mathFormulaRenderer.ts",
+    "src/utils/mathFormulaRenderer.test.ts"
+  ],
+  "source": "Issue #430 (supremeai#1313)",
+  "confidence": 0.99
+}
