@@ -130,11 +130,15 @@ jobs:
         run: python3 scripts/ci/update_rank_one_pr.py
 
   warning-summary:
-    name: 'Summarize Workflow Warnings'
-    # Issue #996 P0.5 (পয়েন্ট ৫): পুরো রানের annotation এক পাঠযোগ্য সামারিতে।
+    name: "Summarize Workflow Warnings"
+    # বাংলা মন্তব্য (#1493): read-only observer; কোনো deploy/maintenance gate নয়।
     if: always()
-    needs: [smart-pr-guard, code-quality, codeql]
-    runs-on: ubuntu-latest
+    continue-on-error: true
+    needs: [fail-fast-cancel, auto-update-open-prs, smart-pr-guard, ci-twin-parity, code-quality,
+            codeql, build-web, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix,
+            publish-unified-release, deploy-admin-redirect, pr-landing-decision, sync-cross-repo-patches, server-budget-report]
+    # hierarchy-exception: read-only API reporting uses an isolated hosted runner without production credentials.
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
@@ -142,11 +146,11 @@ jobs:
       contents: read
     steps:
       - name: Checkout trusted default branch
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - name: Summarize source run annotations
+      - name: Summarize source run annotations and log indicators
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.run_id }}
