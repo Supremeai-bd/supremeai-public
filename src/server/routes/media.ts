@@ -54,7 +54,8 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
 
       if (ctx.platformConfig.maintenanceMode) {
         res.status(503).json({
-          error: ctx.platformConfig.maintenanceMessage || 'Platform is currently in maintenance mode.',
+          error:
+            ctx.platformConfig.maintenanceMessage || 'Platform is currently in maintenance mode.',
         });
         return;
       }
@@ -90,7 +91,8 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
         return;
       }
 
-      const language = typeof req.body?.language === 'string' ? req.body.language.trim() : undefined;
+      const language =
+        typeof req.body?.language === 'string' ? req.body.language.trim() : undefined;
       const startMs = Date.now();
       const outcome = await executeSttProviderCascade({
         audio: normalized.value,
@@ -125,7 +127,8 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
       }
       if (ctx.platformConfig.maintenanceMode) {
         res.status(503).json({
-          error: ctx.platformConfig.maintenanceMessage || 'Platform is currently in maintenance mode.',
+          error:
+            ctx.platformConfig.maintenanceMessage || 'Platform is currently in maintenance mode.',
         });
         return;
       }

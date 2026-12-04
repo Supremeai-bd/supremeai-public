@@ -155,10 +155,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       const voiceAttachment = buildVoiceMessageAttachment(clip, resolvedText);
 
       if (sendImmediately) {
-        const combinedText = [inputText.trim(), resolvedText]
-          .filter(Boolean)
-          .join(' ')
-          .trim();
+        const combinedText = [inputText.trim(), resolvedText].filter(Boolean).join(' ').trim();
         const nextAttachments = voiceAttachment
           ? [...attachments.slice(0, MAX_CHAT_ATTACHMENTS - 1), voiceAttachment]
           : attachments;
@@ -172,8 +169,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           return;
         }
 
-        const outgoingText =
-          combinedText || (isBn ? '🎤 [ভয়েস মেসেজ]' : '🎤 [Voice Message]');
+        const outgoingText = combinedText || (isBn ? '🎤 [ভয়েস মেসেজ]' : '🎤 [Voice Message]');
         onSendMessage(
           outgoingText,
           nextAttachments[0],
@@ -334,7 +330,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
   const ingestFiles = async (files: File[]) => {
     if (files.length === 0) return;
-    const hasRawImages = files.some((f) => String(f.type || '').toLowerCase().startsWith('image/'));
+    const hasRawImages = files.some((f) =>
+      String(f.type || '')
+        .toLowerCase()
+        .startsWith('image/')
+    );
     if (hasRawImages && !isVisionEnabled && currentRole !== 'admin') {
       setAttachmentError(t.attachmentDisabledError);
       return;
@@ -417,8 +417,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     const dropped = Array.from(e.dataTransfer.files);
     void ingestFiles(dropped);
   };
-
-
 
   const insertStarter = (snippet: string) => {
     setInputText((prev) => (prev ? `${prev}\n${snippet}` : snippet));
@@ -781,7 +779,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               type="button"
               onClick={() => void toggleDictation()}
               disabled={isTranscribingVoice}
-              aria-label={isDictating ? 'Stop and transcribe voice' : 'Record voice message or dictate'}
+              aria-label={
+                isDictating ? 'Stop and transcribe voice' : 'Record voice message or dictate'
+              }
               aria-pressed={isDictating}
               title={
                 isDictating
@@ -865,7 +865,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 aria-label={isDictating ? 'Send voice message' : 'Send prompt'}
                 title={isDictating ? (isBn ? 'ভয়েস মেসেজ পাঠান' : 'Send voice message') : undefined}
                 className={`w-7 h-7 @[520px]/input:w-8 @[520px]/input:h-8 rounded-full disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer transition-colors ${
-                  isDictating ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-xs' : 'theme-btn-primary'
+                  isDictating
+                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-xs'
+                    : 'theme-btn-primary'
                 }`}
               >
                 <Send className="w-3.5 h-3.5" />

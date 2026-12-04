@@ -147,7 +147,10 @@ const TARGET = 'server.ts';
 //         closure wrappers, and mounting Edge ↔ Node parity routes (edgeParityRoutes.ts).
 // 651 → 646 after unifying /api/feedback and /api/research/* into Hono
 //         (src/api/routes/{feedback,research}.ts) and removing src/server/routes/feedback.ts.
-const BUDGET = 646;
+// 646 → 617 after extracting the process/server lifecycle (listen, graceful shutdown,
+//         SIGTERM/SIGINT, uncaughtException hooks) to src/server/serverLifecycle.ts —
+//         needed so format-on-touch Prettier could reflow server.ts without growing it.
+const BUDGET = 617;
 
 // বাংলা মন্তব্য: server.ts-এর পাশাপাশি বড় মনোলিথ ফ্রন্টএন্ড ফাইলগুলোর পুনঃবৃদ্ধি রোধে স্ট্রাকচারাল লাইন-বাজেট র‍্যাচেট (#377)
 const FRONTEND_BUDGETS = [
@@ -180,7 +183,7 @@ if (lines > BUDGET) {
     `\n::error::${TARGET} grew to ${lines} lines (budget ${BUDGET}).\n` +
       'New routes belong in src/server/routes/<group>.ts, registered through a\n' +
       'register*Routes(app, ctx) function — see docs/SERVER_TS_SPLIT_PLAN.md for the\n' +
-      'group map and scripts/server-scope-deps.mjs for the closure-dependency check.\n',
+      'group map and scripts/server-scope-deps.mjs for the closure-dependency check.\n'
   );
   process.exit(2);
 }
@@ -190,7 +193,7 @@ for (const item of FRONTEND_BUDGETS) {
   console.log(`${item.target}: ${itemLines} lines (budget ${item.budget})`);
   if (itemLines > item.budget) {
     console.error(
-      `\n::error::${item.target} grew to ${itemLines} lines (budget ${item.budget}). Extract sub-components or hooks instead of expanding the monolith.\n`,
+      `\n::error::${item.target} grew to ${itemLines} lines (budget ${item.budget}). Extract sub-components or hooks instead of expanding the monolith.\n`
     );
     process.exit(2);
   }

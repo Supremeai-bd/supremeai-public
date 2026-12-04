@@ -136,7 +136,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const [languageEditing, setLanguageEditing] = useState(false);
   const [draftPrimaryLanguage, setDraftPrimaryLanguage] = useState<AppLanguage>(primaryLanguage);
-  const [draftBanglaVariant, setDraftBanglaVariant] = useState<BanglaVariantId>(activeBanglaVariant);
+  const [draftBanglaVariant, setDraftBanglaVariant] =
+    useState<BanglaVariantId>(activeBanglaVariant);
 
   useEffect(() => {
     if (!languageEditing) {
@@ -196,9 +197,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : resolvedUserName.charAt(0).toUpperCase();
   const isAdminAccount = Boolean(
     authUser &&
-      (isAuthorizedAdminEmail(authUser.email) ||
-        authUser.isAdminEligible ||
-        authUser.role === 'admin')
+    (isAuthorizedAdminEmail(authUser.email) ||
+      authUser.isAdminEligible ||
+      authUser.role === 'admin')
   );
 
   useEffect(() => {
@@ -575,21 +576,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectTab('user-projects')}
-                      className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                        activeTab === 'user-projects'
-                          ? 'bg-slate-200/60 dark:bg-slate-800 text-slate-900 dark:text-white font-medium'
-                          : 'hover:bg-slate-100 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <FolderGit2 className="w-3.5 h-3.5 text-slate-500" />
-                        <span>{t.myProjects}</span>
-                      </div>
-                      <span className="text-[10px] font-mono tabular-nums text-slate-400">
-                        {projectsCount}
-                      </span>
-                    </button>
-
+                  className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                    activeTab === 'user-projects'
+                      ? 'bg-slate-200/60 dark:bg-slate-800 text-slate-900 dark:text-white font-medium'
+                      : 'hover:bg-slate-100 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <FolderGit2 className="w-3.5 h-3.5 text-slate-500" />
+                    <span>{t.myProjects}</span>
+                  </div>
+                  <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                    {projectsCount}
+                  </span>
+                </button>
 
                 <AiMemoryPanel
                   onOpen={() => onSelectTab('ai-memory')}

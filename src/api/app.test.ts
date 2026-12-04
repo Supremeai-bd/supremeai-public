@@ -55,7 +55,7 @@ describe('createApiApp â€” route registry', () => {
       '/api/user/mcp-sync/clients/:id',
       '/api/user/mcp-sync/policy',
       '/api/user/mcp-sync/slug',
-      ]);
+    ]);
   });
 
   it('returns 404 for paths that are not migrated yet', async () => {
@@ -161,18 +161,25 @@ describe('POST /api/telemetry/client-error â€” W1a gateway relay', () => {
     );
 
   it('relays the report verbatim to the edge gateway when SUPREMEAI_EDGE_GATEWAY_URL is set', async () => {
-    const send = vi.fn(async () => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } }));
-    const res = await post(JSON.stringify({ message: 'boom', source: 'chat' }), { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev/' }, send as unknown as typeof fetch);
+    const send = vi.fn(
+      async () => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
+    );
+    const res = await post(
+      JSON.stringify({ message: 'boom', source: 'chat' }),
+      { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev/' },
+      send as unknown as typeof fetch
+    );
     expect(res.status).toBe(204);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
     expect(send).toHaveBeenCalledTimes(1);
     const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://gw.example.workers.dev/api/telemetry/client-error');
     expect(init.method).toBe('POST');
-    expect(String(init.headers && (init.headers as Headers).get?.('content-type'))).toContain('application/json');
+    expect(String(init.headers && (init.headers as Headers).get?.('content-type'))).toContain(
+      'application/json'
+    );
     expect(init.body).toBeTruthy();
   });
-
 
   it('env set â†’ gateway verdict passes through untouched â€” 413 oversized, 405 other methods', async () => {
     const send = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
@@ -182,7 +189,11 @@ describe('POST /api/telemetry/client-error â€” W1a gateway relay', () => {
     );
     const app = createApiApp({ fetch: send as unknown as typeof fetch });
     const env = { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev' };
-    const tooBig = await app.request('/api/telemetry/client-error', { method: 'POST', body: 'x'.repeat(9 * 1024) }, env);
+    const tooBig = await app.request(
+      '/api/telemetry/client-error',
+      { method: 'POST', body: 'x'.repeat(9 * 1024) },
+      env
+    );
     expect(tooBig.status).toBe(413);
     const wrongMethod = await app.request('/api/telemetry/client-error', {}, env);
     expect(wrongMethod.status).toBe(405);
@@ -191,13 +202,13 @@ describe('POST /api/telemetry/client-error â€” W1a gateway relay', () => {
 });
 
 describe('GET /api/auth/captcha-config & GET /api/platform/config', () => {
-
   it('W1a: relays captcha-config to the edge gateway and passes its verdict through', async () => {
-    const send = vi.fn(async () =>
-      new Response(JSON.stringify({ provider: 'turnstile', enabled: true, siteKey: '0xGW' }), {
-        status: 200,
-        headers: { 'Cache-Control': 'public, max-age=300' },
-      })
+    const send = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ provider: 'turnstile', enabled: true, siteKey: '0xGW' }), {
+          status: 200,
+          headers: { 'Cache-Control': 'public, max-age=300' },
+        })
     );
     const app = createApiApp({ fetch: send as unknown as typeof fetch });
     const res = await app.request(
@@ -207,7 +218,11 @@ describe('GET /api/auth/captcha-config & GET /api/platform/config', () => {
     );
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toBe('public, max-age=300');
-    await expect(res.json()).resolves.toEqual({ provider: 'turnstile', enabled: true, siteKey: '0xGW' });
+    await expect(res.json()).resolves.toEqual({
+      provider: 'turnstile',
+      enabled: true,
+      siteKey: '0xGW',
+    });
     const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://gw.example.workers.dev/api/auth/captcha-config');
     expect(init.method).toBe('GET');
@@ -286,5 +301,4 @@ describe('GET /api/auth/captcha-config & GET /api/platform/config', () => {
     );
     expect(forbidden.status).toBe(403);
   });
-
 });
