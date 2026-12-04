@@ -1,0 +1,20 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ci",
+  "topic": "A private 'cleanup' PR shrank a guard baseline without actually deleting the files, turning every later private PR red at Tier 1",
+  "insight": "Private PR #1671 (Fixes #1636) removed core/services/scraper/Dockerfile and core/services/worker/swarm-worker.Dockerfile from scripts/ci/dockerfile_from_baseline.json and dependabot.yml, but the two Dockerfiles themselves were never git-rm'd. check_dockerfile_security.py --from-strict then reported 'DRIFT: 1 new unpinned FROM ref' (python:3.12-slim) on private main. main's own push run skips the 'Tier 1: Scoped governance & contracts' job, so the breakage stayed invisible until an unrelated auto-sync PR (#1687, Universal Account Registry) ran it and failed. The fix is to finish the original intent and delete both files, not to re-add them to the shrink-only baseline.",
+  "pitfalls": [
+    "Blaming the PR under test: always run scripts/ci/run_all_guards.py --fast on a clean private main first. Here main failed the same guard, so the failure was pre-existing",
+    "Re-adding the Dockerfile to dockerfile_from_baseline.json: the baseline is shrink-only by policy, and #1636 already proved the files dead (no pyproject.toml, no references)",
+    "Job logs API returning EOF: reproduce the failing step locally from unified-pipeline.yml (step 'Architecture + config + wiring guard roster (fast lane)') instead",
+    "Local runs need pyyaml installed, otherwise pipeline_timeout_guard and others fail for environment reasons and mask the real failure",
+    "Adding a second file under .patches/private: the public hygiene test caps active private patches at 1"
+  ],
+  "reusable_pattern": "When an auto-sync private PR fails a governance job: (1) clone private, run python scripts/ci/run_all_guards.py --fast --jobs 4 on main, then on the PR head, and diff the FAILED lists. (2) If main also fails, fix main through .patches/private. supremeai-public allows at most ONE active .patch in .patches/private (Rule 10 hygiene test homeTunnelAndServerHygiene.test.ts), so append the fix hunks to the still-pending patch file instead of adding a second one. apply_cross_repo_patch.py hashes the patch bytes into the sync branch name, so the next sync PR carries both changes and the stale PR can be closed as superseded. (3) Verify with git apply --check of the combined patch on fresh main, then run the guards again.",
+  "touched_files": [
+    ".patches/private/admin-integration-account-registry.patch",
+    "knowledge-share/private-main-dead-dockerfile-guard-unblock.json"
+  ],
+  "source": "Investigation of the private PR #1687 Tier 1 failure (2026-12-04): run_all_guards --fast went from 110/111 to 111/111 after the deletion; tests/test_check_dockerfile_security.py and tests/test_py_dep_cve_guard.py passed (60 tests); edge-gateway tsc and integrationRegistry vitest (15 tests) passed with both patches applied",
+  "confidence": 0.9
+}

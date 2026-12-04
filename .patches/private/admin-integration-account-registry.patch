@@ -1248,3 +1248,110 @@ index d109eb2..aea8027 100644
    // 1b. বাংলা মন্তব্য: Render-এ যেগুলো স্টাব (providers, vault, customers, connections) —
    // সেগুলো edge-এ আসল উৎস (Infisical, Supabase Auth, লাইভ প্রোব) থেকে।
    const auditLog = await handleAdminAuditLogRoute(path, request, env, fetchImpl);
+diff --git a/core/services/scraper/Dockerfile b/core/services/scraper/Dockerfile
+deleted file mode 100644
+index fd2db5f..0000000
+--- a/core/services/scraper/Dockerfile
++++ /dev/null
+@@ -1,68 +0,0 @@
+-# Stage 1: Builder
+-FROM python:3.12-slim AS builder
+-
+-WORKDIR /app
+-ENV PYTHONDONTWRITEBYTECODE=1 \
+-    PYTHONUNBUFFERED=1
+-
+-ENV PIP_ROOT_USER_ACTION=ignore
+-RUN pip install --no-cache-dir poetry==2.4.1
+-
+-# Copy dependencies (poetry.lock* allows build to succeed whether lockfile is committed or generated)
+-COPY pyproject.toml poetry.lock* ./
+-
+-# Install dependencies in project virtualenv including browser group
+-RUN poetry config virtualenvs.in-project true \
+-    && (test -f poetry.lock || poetry lock --no-interaction) \
+-    && poetry install --no-interaction --no-ansi --only main,browser --no-root
+-
+-# Stage 2: Runtime — browser-ready image (Playwright + Chromium)
+-FROM python:3.12-slim AS runtime
+-
+-WORKDIR /app
+-ENV PYTHONDONTWRITEBYTECODE=1 \
+-    PYTHONUNBUFFERED=1 \
+-    PORT=8080
+-
+-# Bengali comment (DEP-AUDIT): Chromium only lives in this image.
+-# Base OS utilities first (playwright's --with-deps runs its own apt-get later)
+-RUN apt-get update && apt-get install -y --no-install-recommends \
+-    wget \
+-    gnupg \
+-    ca-certificates \
+-    curl \
+-    && rm -rf /var/lib/apt/lists/*
+-
+-# Copy only the virtualenv from builder
+-COPY --from=builder /app/.venv /app/.venv
+-ENV PATH="/app/.venv/bin:$PATH"
+-
+-# Install Chromium + OS-level browser deps. MUST run AFTER the playwright
+-# package is copied above — otherwise the `playwright` CLI does not exist
+-# yet and the image build fails.
+-RUN playwright install --with-deps chromium-headless-shell
+-
+-# Copy application code
+-COPY . .
+-
+-# Create and use non-root user for security compliance
+-RUN addgroup --system supremeai && adduser --system supremeai --ingroup supremeai \
+-    && chown -R supremeai:supremeai /app
+-
+-USER supremeai
+-
+-# Expose port
+-EXPOSE 8080
+-
+-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+-  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')" || exit 1
+-
+-# Start command
+-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
+-
+-# NOTE (2026-11-24, audit item ⑮): this service is not built by any workflow
+-# today. If you build it with a flat context (the `from security import ...`
+-# path in main.py), you MUST also ship `url_policy.py` next to it — the SSRF
+-# blocklist now comes from that single policy module instead of a private copy
+-# here. The repo-root `core/url_policy.py` is the source of truth; keep the copy
+-# byte-identical (`tests/test_url_policy_single_source.py`).
+\ No newline at end of file
+diff --git a/core/services/worker/swarm-worker.Dockerfile b/core/services/worker/swarm-worker.Dockerfile
+deleted file mode 100644
+index efae878..0000000
+--- a/core/services/worker/swarm-worker.Dockerfile
++++ /dev/null
+@@ -1,26 +0,0 @@
+-FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+-
+-WORKDIR /app
+-
+-# Install pinned minimal edge worker dependencies
+-RUN pip install --no-cache-dir nats-py==2.9.0 pydantic==2.14.1 litellm==1.55.0 langchain==0.3.12
+-
+-# We assume the user maps or copies the core messaging and worker scripts here
+-COPY core/nats_messaging.py ./core/
+-COPY engine/worker_node.py ./engine/
+-
+-# Set Python path so imports work correctly
+-ENV PYTHONPATH="/app"
+-
+-# NATS_TOKEN এবং NATS_URL রানটাইমে environment variable হিসেবে পাস করতে হবে।
+-# বাংলা মন্তব্য: Hardcoded secrets Dockerfile-এ রাখা নিরাপদ নয়।
+-# ব্যবহার: docker run -e NATS_TOKEN=$NATS_TOKEN -e NATS_URL=nats://... image
+-# NATS_URL default for container-to-host connectivity:
+-ENV NATS_URL="nats://host.docker.internal:4222"
+-
+-# Create and switch to non-root user for security compliance (Trap #97)
+-RUN addgroup --system supremeai && adduser --system supremeai --ingroup supremeai && \
+-    chown -R supremeai:supremeai /app
+-USER supremeai
+-
+-CMD ["python", "engine/worker_node.py"]
