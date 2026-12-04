@@ -15,6 +15,7 @@ import {
 import { UnifiedVsixState, VsCodeSyncEngine } from './sync_client';
 import { warnUserKeyRejected } from './authNotice';
 import { gatewayFetch } from './gatewayAuth';
+import { renderSafeMarkdown } from './webview_markdown';
 
 const DEFAULT_GATEWAY_URL = 'https://supremeai-studio.pages.dev';
 
@@ -273,48 +274,71 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
   <title>SupremeAI Chat</title>
   <style>
     * { box-sizing: border-box; }
-    body { font-family: var(--vscode-font-family); font-size: 12px; color: var(--vscode-foreground); background: var(--vscode-sideBar-background); margin: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-    #header { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 8px; border-bottom: 1px solid var(--vscode-panel-border); font-size: 11px; flex-wrap: wrap; }
-    .sync-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--vscode-panel-border); cursor: pointer; background: transparent; color: var(--vscode-foreground); font-size: 10px; }
-    .dot { width: 7px; height: 7px; border-radius: 50%; background: #10b981; display: inline-block; }
+    /* বাংলা মন্তব্য (#512): আগে body 12 / header 11 / pill 10px — VS Code-এর নিজস্ব font-size (ডিফল্ট 13px) অনুসরণ।
+       সব রং native --vscode-* token, তাই light/dark/high-contrast থিম অক্ষত; HC-তে contrastBorder দৃশ্যমান হয়। */
+    body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size, 13px); line-height: 1.5; color: var(--vscode-foreground); background: var(--vscode-sideBar-background); margin: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+    #header { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px; border-bottom: 1px solid var(--vscode-panel-border); font-size: 12px; flex-wrap: wrap; }
+    .header-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .sync-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--vscode-panel-border); cursor: pointer; background: transparent; color: var(--vscode-foreground); font-size: 12px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; display: inline-block; flex-shrink: 0; }
     .dot.guest { background: #94a3b8; }
     .dot.offline { background: #f59e0b; }
-    button { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-size: 11px; white-space: nowrap; }
+    button { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: 1px solid var(--vscode-button-border, transparent); border-radius: 4px; min-height: 26px; padding: 4px 10px; cursor: pointer; font-family: inherit; font-size: 12px; white-space: nowrap; }
     button:hover { background: var(--vscode-button-hoverBackground); }
     button.secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
     button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
-    #messages { flex: 1; overflow-y: auto; padding: 10px 8px; display: flex; flex-direction: column; gap: 8px; }
-    .empty-hint { margin: auto; text-align: center; opacity: 0.7; font-size: 11px; line-height: 1.5; padding: 16px; }
-    .msg { padding: 8px 10px; border-radius: 6px; max-width: 100%; white-space: pre-wrap; word-break: break-word; line-height: 1.45; }
+    button.sync-pill { background: transparent; color: var(--vscode-foreground); }
+    button[aria-pressed="true"] { outline: 1px solid var(--vscode-focusBorder); }
+    /* keyboard focus — VS Code-এর নিজস্ব focusBorder */
+    button:focus-visible, #input:focus-visible, #messages:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+    #messages { flex: 1; overflow-y: auto; padding: 12px 10px; display: flex; flex-direction: column; gap: 10px; }
+    .empty-hint { margin: auto; text-align: center; color: var(--vscode-descriptionForeground); font-size: var(--vscode-font-size, 13px); line-height: 1.55; padding: 16px; }
+    .msg { padding: 8px 11px; border-radius: 6px; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; border: 1px solid var(--vscode-contrastBorder, transparent); }
     .msg.user { background: var(--vscode-inputOption-activeBackground); align-self: flex-end; }
-    .msg.assistant { background: var(--vscode-editor-inactiveSelectionBackground); align-self: flex-start; }
-    .msg.error { background: var(--vscode-inputValidation-errorBackground); color: var(--vscode-errorForeground); }
-    .msg.thinking { opacity: 0.65; font-style: italic; }
-    #inputbar { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--vscode-panel-border); }
-    #input { flex: 1; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border); border-radius: 4px; padding: 6px 8px; resize: none; font-family: inherit; font-size: 12px; }
+    .msg.assistant { background: var(--vscode-editor-inactiveSelectionBackground); align-self: flex-start; white-space: normal; }
+    .msg.error { background: var(--vscode-inputValidation-errorBackground); color: var(--vscode-errorForeground); border-color: var(--vscode-inputValidation-errorBorder, transparent); }
+    .msg.thinking { color: var(--vscode-descriptionForeground); font-style: italic; }
+    /* safe markdown (renderSafeMarkdown — কেবল DOM node, কোনো HTML string নয়) */
+    .msg.assistant > :first-child { margin-top: 0; }
+    .msg.assistant > :last-child { margin-bottom: 0; }
+    .msg.assistant p { margin: 0.45em 0; white-space: pre-wrap; }
+    .msg.assistant h3, .msg.assistant h4, .msg.assistant h5 { margin: 0.8em 0 0.35em; line-height: 1.35; font-weight: 600; }
+    .msg.assistant h3 { font-size: 1.2em; }
+    .msg.assistant h4 { font-size: 1.1em; }
+    .msg.assistant h5 { font-size: 1em; }
+    .msg.assistant ul, .msg.assistant ol { margin: 0.45em 0; padding-left: 1.4em; }
+    .msg.assistant li { margin: 0.2em 0; }
+    .msg.assistant code { font-family: var(--vscode-editor-font-family, monospace); font-size: 0.92em; background: var(--vscode-textCodeBlock-background); padding: 0.1em 0.35em; border-radius: 3px; }
+    .msg.assistant pre { margin: 0.6em 0; padding: 8px 10px; overflow-x: auto; background: var(--vscode-textCodeBlock-background); border: 1px solid var(--vscode-contrastBorder, var(--vscode-panel-border)); border-radius: 4px; white-space: pre; }
+    .msg.assistant pre code { background: transparent; padding: 0; font-size: var(--vscode-editor-font-size, 0.92em); }
+    #inputbar { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--vscode-panel-border); align-items: flex-end; }
+    #input { flex: 1; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); border-radius: 4px; padding: 6px 8px; resize: none; font-family: inherit; font-size: var(--vscode-font-size, 13px); line-height: 1.45; }
+    #input::placeholder { color: var(--vscode-input-placeholderForeground); }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   </style>
 </head>
 <body>
   <div id="header">
-    <button id="syncBtn" class="sync-pill" title="Click to sync with Web, Desktop & Mobile">
-      <span id="syncDot" class="dot"></span>
-      <span id="syncLabel">Synced</span>
+    <button id="syncBtn" type="button" class="sync-pill" title="Click to sync with Web, Desktop & Mobile">
+      <span id="syncDot" class="dot" aria-hidden="true"></span>
+      <span id="syncLabel" aria-live="polite">Synced</span>
     </button>
-    <div style="display:flex;align-items:center;gap:4px;">
-      <button id="signInBtn" title="Open SupremeAI Web Studio to Sign In">Sign In</button>
-      <button id="openWebBtn" class="secondary" style="display:none;" title="Open SupremeAI Web Studio">Studio ↗</button>
-      <button id="newSessionBtn" class="secondary" title="New Chat">+ New</button>
-      <button id="clear" class="secondary" title="Clear Chat">Clear</button>
-      <button id="langBtn" class="secondary" title="Switch EN / বাংলা">EN</button>
+    <div class="header-actions">
+      <button id="signInBtn" type="button" title="Open SupremeAI Web Studio to Sign In">Sign In</button>
+      <button id="openWebBtn" type="button" class="secondary" style="display:none;" title="Open SupremeAI Web Studio">Studio ↗</button>
+      <button id="newSessionBtn" type="button" class="secondary" title="New Chat">+ New</button>
+      <button id="clear" type="button" class="secondary" title="Clear Chat">Clear</button>
+      <button id="langBtn" type="button" class="secondary" title="Switch EN / বাংলা" aria-label="Language: English. Switch to Bangla">EN</button>
     </div>
   </div>
 
-  <div id="messages"></div>
+  <div id="messages" role="log" aria-live="polite" aria-label="SupremeAI conversation" tabindex="0"></div>
 
   <div id="inputbar">
+    <label for="input" class="sr-only" id="inputLabel">Message SupremeAI</label>
     <textarea id="input" rows="2" placeholder="Ask SupremeAI..."></textarea>
-    <button id="micBtn" class="secondary" title="Voice Input (BN / EN)">🎙️</button>
-    <button id="send">Send</button>
+    <button id="micBtn" type="button" class="secondary" title="Voice Input (BN / EN)" aria-label="Start voice input" aria-pressed="false"><span aria-hidden="true">🎙️</span></button>
+    <button id="send" type="button">Send</button>
   </div>
 
   <script nonce="${nonce}">
@@ -333,12 +357,19 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
     let currentState = BOOT.state;
     let pendingThinkingEl = null;
 
+    // বাংলা মন্তব্য: নিরাপদ markdown renderer (webview_markdown.ts) — কেবল createElement/textContent।
+    ${renderSafeMarkdown.toString()}
+
     function append(cls, text) {
       const emptyEl = messagesEl.querySelector('.empty-hint');
       if (emptyEl) emptyEl.remove();
       const div = document.createElement('div');
       div.className = 'msg ' + cls;
-      div.textContent = text;
+      if (cls === 'assistant') {
+        renderSafeMarkdown(document, div, String(text || ''));
+      } else {
+        div.textContent = text;
+      }
       messagesEl.appendChild(div);
       messagesEl.scrollTop = messagesEl.scrollHeight;
       return div;
@@ -357,6 +388,9 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
     function renderState(st) {
       currentState = st;
       elLangBtn.textContent = st.language === 'bn' ? 'বাংলা' : 'EN';
+      elLangBtn.setAttribute('aria-label', st.language === 'bn' ? 'ভাষা: বাংলা। ইংরেজিতে বদলান' : 'Language: English. Switch to Bangla');
+      document.documentElement.lang = st.language === 'bn' ? 'bn' : 'en';
+      document.getElementById('inputLabel').textContent = st.language === 'bn' ? 'SupremeAI-কে বার্তা' : 'Message SupremeAI';
       inputEl.placeholder = st.language === 'bn' ? 'SupremeAI-কে জিজ্ঞাসা করুন...' : 'Ask SupremeAI...';
       sendBtn.textContent = st.language === 'bn' ? 'পাঠান' : 'Send';
 
@@ -374,7 +408,7 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
 
       if (!pendingThinkingEl) {
         const active = (st.sessions || []).find((s) => s.id === st.activeSessionId);
-        messagesEl.innerHTML = '';
+        messagesEl.replaceChildren();
         for (const msg of (active?.messages || [])) {
           append(msg.role === 'user' ? 'user' : 'assistant', msg.content);
         }
@@ -414,7 +448,9 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
         activeStream = null;
       }
       activeRecorder = null;
-      micBtn.textContent = '🎙️';
+      micBtn.firstElementChild.textContent = '🎙️';
+      micBtn.setAttribute('aria-pressed', 'false');
+      micBtn.setAttribute('aria-label', currentState.language === 'bn' ? 'ভয়েস ইনপুট শুরু করুন' : 'Start voice input');
     }
 
     micBtn.addEventListener('click', async () => {
@@ -454,7 +490,9 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
           });
         };
         activeRecorder.start(250);
-        micBtn.textContent = '⏹️';
+        micBtn.firstElementChild.textContent = '⏹️';
+        micBtn.setAttribute('aria-pressed', 'true');
+        micBtn.setAttribute('aria-label', currentState.language === 'bn' ? 'রেকর্ডিং থামান' : 'Stop recording');
       } catch (_) {
         stopMicHardware();
         append('error', currentState.language === 'bn'
@@ -500,7 +538,7 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
         append('error', 'Error: ' + m.text);
       } else if (m.type === 'cleared') {
         pendingThinkingEl = null;
-        messagesEl.innerHTML = '';
+        messagesEl.replaceChildren();
         renderEmptyHint(currentState);
       }
     });

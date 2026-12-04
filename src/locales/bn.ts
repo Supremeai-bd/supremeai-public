@@ -1492,4 +1492,6 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   chatDeleteSyncFailedTitle: 'ক্লাউড থেকে মোছা যায়নি',
   chatDeleteSyncFailedMessage:
     'এই ডিভাইস থেকে মুছেছে, কিন্তু সার্ভারের কপি মোছা যায়নি। সিঙ্কের পর আবার দেখা যেতে পারে — পরে আবার চেষ্টা করুন।',
+  chatContextLabel: 'বর্তমান কথোপকথন: {title}, মডেল {model}',
+  guestSessionLimited: 'সীমিত অতিথি সেশন',
 };

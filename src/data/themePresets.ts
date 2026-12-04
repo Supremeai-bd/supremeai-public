@@ -1799,13 +1799,57 @@ const THEME_ADMIN_GLASS: Record<
   },
 };
 
+/**
+ * বাংলা মন্তব্য (#512 admin opacity): glass alpha আর শুধু নান্দনিক নয় — readability-ভিত্তিক floor।
+ * Headless পরিমাপে (1440×900, আসল LiveScreenBackdrop-এর উপর theme-admin-card/subtle/header, টেক্সট লুকিয়ে
+ * পেছনের 2–98 percentile luminance) photo থিমগুলোর muted টেক্সট 1.0–3.8:1-এ নামত। নিচের floor-এ
+ * সব থিম/স্কিমে muted ≥ 4.5:1। বাকি থিম (nebula, cyberpunk, aurora, oceanic, solar, studio) আগেই ≥ 5:1 —
+ * সেখানে airy glass অপরিবর্তিত। মান বদলালে `/tmp`-এর admin-contrast harness আবার চালিয়ে যাচাই করুন।
+ */
+export const ADMIN_GLASS_READABILITY_FLOOR: Partial<
+  Record<LiveThemeId, Partial<Record<ResolvedColorScheme, number>>>
+> = {
+  'alpine-dunes': { light: 0.44 },
+  'misty-fjords': { light: 0.76, dark: 0.62 },
+  'emerald-highlands': { dark: 0.6 },
+  'amber-canyon': { light: 0.76, dark: 0.58 },
+  'midnight-peaks': { light: 0.62, dark: 0.58 },
+};
+
+/** `rgba(r, g, b, a)`-এর alpha অন্তত `minAlpha` করে; অন্য ফরম্যাট অপরিবর্তিত। */
+export const withMinimumAlpha = (color: string, minAlpha: number): string => {
+  const match = color.match(
+    /^rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$/
+  );
+  if (!match) return color;
+  const alpha = Number(match[4]);
+  if (!Number.isFinite(alpha) || alpha >= minAlpha) return color;
+  return `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${Number(minAlpha.toFixed(2))})`;
+};
+
+const applyAdminReadabilityFloor = (
+  glass: { card: string; subtle: string; header: string; border: string },
+  liveTheme: LiveThemeId,
+  resolvedScheme: ResolvedColorScheme
+) => {
+  const floor = ADMIN_GLASS_READABILITY_FLOOR[liveTheme]?.[resolvedScheme];
+  if (!floor) return glass;
+  return {
+    card: withMinimumAlpha(glass.card, floor),
+    // subtle (6px) ও header (10px)-এ blur/আকার ভিন্ন — পরিমাপে সামান্য বেশি alpha দরকার হয়েছে।
+    subtle: withMinimumAlpha(glass.subtle, Math.min(0.9, floor + 0.06)),
+    header: withMinimumAlpha(glass.header, Math.min(0.9, floor + 0.04)),
+    border: glass.border,
+  };
+};
+
 export const getThemeUiTokens = (
   liveTheme: LiveThemeId,
   resolvedScheme: ResolvedColorScheme,
   surfaceTone: SurfaceTone = 'adaptive'
 ): ThemeUiTokens => {
   const chat = getThemeChatTokens(liveTheme, resolvedScheme);
-  const glass =
+  const baseGlass =
     surfaceTone === 'monochrome'
       ? resolvedScheme === 'dark'
         ? {
@@ -1821,6 +1865,8 @@ export const getThemeUiTokens = (
             border: 'rgba(100, 116, 139, 0.26)',
           }
       : (THEME_ADMIN_GLASS[liveTheme] || THEME_ADMIN_GLASS['alpine-dunes'])[resolvedScheme];
+  // monochrome tone-ও একই photo-র উপর বসে, তাই floor উভয় ক্ষেত্রেই।
+  const glass = applyAdminReadabilityFloor(baseGlass, liveTheme, resolvedScheme);
 
   // বাংলা মন্তব্য: midnight-peaks-এর লাইট মোডে গ্লাস কার্ডের ওপর গভীর ওয়ার্ম চারকোল ইনক থাকে।
   if (liveTheme === 'midnight-peaks' && resolvedScheme === 'light') {

@@ -1,0 +1,29 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "frontend-accessibility-and-theming",
+  "topic": "Contrast checked against a flat synthetic backdrop gives false assurance over photo backgrounds; measure the rendered pixels behind the text instead",
+  "insight": "The theme tests asserted WCAG contrast by compositing glass tokens over a flat colour such as rgb(244,248,252). Over the real scenic photos, the same tokens failed badly. Hiding the text and sampling the 2nd-98th percentile luminance behind each element in headless Chromium found the hero metadata at 1.18:1 (amber-canyon light, mobile) and admin muted text at 1.02:1 (misty-fjords light). 27 of 90 hero checks and 24 of 33 admin rows (every photo-theme row) failed. A soft frosted halo behind the hero group, sized to the text and fading through a radial mask, plus a per-theme minimum glass alpha, brought every hero and admin check to AA. Themes that already measured 5:1 or better keep their airy glass.",
+  "pitfalls": [
+    "Computing contrast against a flat backdrop colour when the real background is a photograph with dark and light regions",
+    "Measuring the element box instead of the text box: a full-width <p> with short centred text samples photo edges far from the glyphs (use Range.getBoundingClientRect)",
+    "Making a scrim with a hard mask edge or full container width; on desktop it reads as a dark oval. Cap the width to the text column and fade the mask over the last 35%",
+    "A long Bangla textarea placeholder wraps on 390px phones, so the second line is clipped. When the webfont loads late, autosize measures 60px instead of 34px",
+    "Tailwind v4 utilities sit in @layer utilities, so an unlayered .markdown-body font-size silently overrides text-xs on the same element and the source misleads readers",
+    "An ultra-transparency cap (alpha <= 0.3) enforced in tests blocks readability fixes. Make the cap defer to the measured readability floor"
+  ],
+  "reusable_pattern": "For any text over imagery: (1) render the real page in headless Chromium with reduced motion; (2) inject CSS that makes the target text transparent; (3) screenshot the text Range rect and take the 2nd/98th-percentile luminance; (4) take the worst ratio against the computed text colour and gate at 4.5:1 for body text and 3:1 for large headings. Fix with a local, mask-faded backdrop-filter halo or a data-driven minimum alpha (withMinimumAlpha(rgba, floor)) applied only to themes that measured below target. Pin the floors in a unit test and keep the measurement harness reproducible.",
+  "touched_files": [
+    "src/index.css",
+    "src/components/app/AppChatWorkspace.tsx",
+    "src/data/themePresets.ts",
+    "src/data/themePresets.adminGlass.test.ts",
+    "src/stores/useThemeStore.smartAuto.test.ts",
+    "src/components/chat/ChatContextChip.tsx",
+    "src/components/workspace/workspaceEditorTheme.ts",
+    "src/components/workspace/WorkspaceSourceEditor.tsx",
+    "packages/vscode-extension/src/webview_markdown.ts",
+    "packages/vscode-extension/src/chat_view.ts"
+  ],
+  "source": "Implementation for supremeai-public #512 (peer supremeai#1424). Verified by headless Chromium measurements (hero 90 checks, admin 33 rows), Vitest, tsc, ESLint, vite build and the VSIX test suite",
+  "confidence": 0.85
+}

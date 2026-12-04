@@ -1513,6 +1513,8 @@ export const EN_DICT = {
   chatDeleteSyncFailedTitle: 'Cloud delete failed',
   chatDeleteSyncFailedMessage:
     'Removed on this device, but the server copy could not be deleted. It may reappear after sync — please try again later.',
+  chatContextLabel: 'Current conversation: {title}, model {model}',
+  guestSessionLimited: 'Limited guest session',
 };
 
 export type TranslationKeys = keyof typeof EN_DICT;
