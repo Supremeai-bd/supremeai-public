@@ -1,10 +1,16 @@
 name: Post-Merge Watch
-# (#627/#644) সর্বশেষ main-এর CI run লাল হলে ci-failure issue alert।
-#  • workflow_run: unified-pipeline শেষ হলেই তাৎক্ষণিক check (আসল post-merge moment)।
+# (#627/#644/#658) সর্বশেষ main-এর CI run লাল হলে ci-failure issue alert।
+#  • push(main): PR merge = main-এ push = post-merge moment — এই repo-তে push
+#    events প্রমাণিতভাবে fire করে (#658-এ workflow_run ৩টা completion-এও
+#    ০ trigger run দেখে এটাই বিশ্বস্ত primary path)।
+#  • workflow_run: unified-pipeline শেষ হলেই তাৎক্ষণিক check — config অক্ষত
+#    (GitHub ঠিক করলে কাজ করবে), #658-এ non-firing observation।
 #  • schedule: fallback — offset cron (:00/:15/:30/:45 top-of-hour load delay এড়াতে;
 #    #644-এ প্রথম ৩ ঘণ্টায় ০ run দেখে */15 থেকে সরানো হয়েছে)।
 #  • workflow_dispatch: manual smoke।
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: '3,18,33,48 * * * *'
   workflow_dispatch:

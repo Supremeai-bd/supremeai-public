@@ -35,7 +35,6 @@ import { registerTtsRoutes } from './src/server/routes/tts';
 import { registerPreferencesRoutes } from './src/server/routes/preferences';
 import { CANONICAL_SERVER_MODELS } from './src/shared/platformCatalog';
 import { registerKnowledgeRoutes } from './src/server/routes/knowledge';
-import { registerLlmLatencyRoutes } from './src/server/routes/llmLatency';
 import {
   getRealGatewayTrafficSummary,
   recordHttpRequestMetric,
@@ -93,6 +92,7 @@ import {
   type ServerUser,
 } from './src/server/userDirectory';
 import { mountFrontend, registerErrorHandler } from './src/server/frontendServing';
+import { installProcessFailureHandlers, startServerLifecycle } from './src/server/serverLifecycle';
 import { classifyVisionHttpError } from './src/shared/visionRouting';
 import { detectBengaliOrBanglish } from './src/utils/speechUtils';
 
@@ -153,17 +153,25 @@ async function startServer() {
     next();
   });
 
-  // Unified Hono API (src/api, shared with Edge) — mounted before express.json() so raw body stream stays intact
+  const makeRateLimit = createRateLimiter();
+  // বাংলা মন্তব্য: P1 #588 #7 + #591 — Hono mount ও express.json-এর আগে write-method flood প্রতিরোধ (GET/SSE অক্ষত)।
+  const bodyWriteLimiter = makeRateLimit(60_000, 60);
+  app.use('/api', (req, res, next) =>
+    req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS'
+      ? next()
+      : bodyWriteLimiter(req, res, next)
+  );
+  // Unified Hono API (src/api, shared with Edge) — after the write limiter + WAF, before express.json() (raw body intact)
   mountApiOnExpress(app, {
     fetchGatewayJson: (p, t) => fetchGatewayJson(p, t),
     getPlatformConfig: () => ({ ...platformConfig, featureFlags: runtimeFeatureFlags }),
+    isBlocked: (req) => isIpBlocked(req),
+    getLlmLatencySnapshot: () => ({
+      providerMesh,
+      displayNames: PROVIDER_DISPLAY_NAMES,
+      traffic: getRealGatewayTrafficSummary(),
+    }),
   });
-  const makeRateLimit = createRateLimiter();
-  // বাংলা মন্তব্য: P1 #588 #7 — express.json-এর আগে write-method flood প্রতিরোধ (GET/SSE অক্ষত)।
-  const bodyWriteLimiter = makeRateLimit(60_000, 60);
-  app.use('/api', (req, res, next) =>
-    req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' ? next() : bodyWriteLimiter(req, res, next)
-  );
   app.use(express.json({ limit: '15mb' }));
   app.use(['/api/chat', '/api/v1/chat', '/api/v1/stream/chat'], makeRateLimit(60_000, 60));
   app.use(
@@ -178,7 +186,11 @@ async function startServer() {
   );
   app.use('/api/mcp-tower', makeRateLimit(60_000, 30));
 
-  const GATEWAY_BASE = (process.env.SUPREMEAI_CORE_URL?.trim() || process.env.SUPREMEAI_BACKEND_URL?.trim() || 'https://supremeai-api-ulw0.onrender.com').replace(/\/$/, '');
+  const GATEWAY_BASE = (
+    process.env.SUPREMEAI_CORE_URL?.trim() ||
+    process.env.SUPREMEAI_BACKEND_URL?.trim() ||
+    'https://supremeai-api-ulw0.onrender.com'
+  ).replace(/\/$/, '');
   const fetchGatewayJson = createGatewayCatalogFetcher(GATEWAY_BASE);
 
   const mcpClusterServices = createMcpClusterServices();
@@ -226,7 +238,12 @@ async function startServer() {
     requireAuthMiddleware,
   } = identity;
 
-  const resolveAuditActor = createResolveAuditActor({ verifySessionToken: verifyLocalSessionToken, activeAuthSessions, activeAdminSessions, getUsersDb: () => usersDb });
+  const resolveAuditActor = createResolveAuditActor({
+    verifySessionToken: verifyLocalSessionToken,
+    activeAuthSessions,
+    activeAdminSessions,
+    getUsersDb: () => usersDb,
+  });
 
   const recordAudit = (
     actor: string,
@@ -400,14 +417,6 @@ async function startServer() {
   registerKnowledgeRoutes(app, {
     isProduction,
     resolveAuthenticatedEmail,
-  });
-
-  registerLlmLatencyRoutes(app, {
-    get providerMesh() {
-      return providerMesh;
-    },
-    PROVIDER_DISPLAY_NAMES,
-    getRealGatewayTrafficSummary,
   });
 
   registerAdminProvidersRoutes(app, {
@@ -593,50 +602,10 @@ async function startServer() {
     verifyBearerIdentity,
   });
 
-  server.on('error', (err) => {
-    console.error('SupremeAI Studio Server listen error:', err);
-    process.exit(1);
-  });
-
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`SupremeAI Studio Server listening on http://0.0.0.0:${PORT}`);
-  });
-
-  const shutdown = async (exitCode = 0) => {
-    try {
-      server.close();
-      if (viteServerPromise) {
-        const vite = await viteServerPromise.catch(() => null);
-        await vite?.close();
-      }
-    } finally {
-      process.exit(exitCode);
-    }
-  };
-
-  // বাংলা মন্তব্য: P1 #588 #10 — uncaughtException-এ graceful shutdown (exit 1; 3s পর force-exit)।
-  fatalShutdown = (exitCode) => { setTimeout(() => process.exit(exitCode), 3_000); void shutdown(exitCode); };
-
-  process.once('SIGTERM', () => {
-    void shutdown();
-  });
-  process.once('SIGINT', () => {
-    void shutdown();
-  });
+  startServerLifecycle(server, { port: PORT, viteServerPromise });
 }
 
-// বাংলা মন্তব্য: P1 #588 #10 — graceful shutdown hook; না থাকলে exit(1)।
-let fatalShutdown: ((exitCode: number) => void) | null = null;
-
-process.on('unhandledRejection', (reason) => {
-  console.error('[Process] Unhandled promise rejection:', reason);
-});
-
-process.on('uncaughtException', (error) => {
-  console.error('[Process] Uncaught exception:', error);
-  console.error('[Process] Graceful shutdown initiated after uncaught exception (exit code 1).');
-  if (fatalShutdown) fatalShutdown(1); else process.exit(1);
-});
+installProcessFailureHandlers();
 
 startServer().catch((error) => {
   console.error('Failed to start server:', error);

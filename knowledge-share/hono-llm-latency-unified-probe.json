@@ -1,0 +1,27 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "edge-api-migration",
+  "topic": "Unifying a route whose two runtimes measure different truths: inject the measured source where it exists, probe where it does not, and label provenance per row",
+  "insight": "The Node and Edge copies of /api/llm-gateway/latency shared a schema but not a source of truth. Node holds in-process traffic tallies and a provider mesh. A stateless Cloudflare isolate has neither, so it probed /health endpoints. That is why the migration had stalled as 'awaiting a unified probe decision': porting either copy verbatim would either fabricate numbers on the Edge or discard real measurements on Node. The working decision is one handler with an injected snapshot dependency. Node passes getLlmLatencySnapshot (measured mode), and when it is absent the handler falls back to live probes. Each row's provenance field (live-measured / live-probe / unmeasured) tells clients which truth they got. Separately, the migration table had drifted: several 'pending' rows had already been hard-cut on the Edge into relays to the private core-edge, so the real remaining work there is a thin-public decision for the Node copy, not a Hono port.",
+  "pitfalls": [
+    "Porting the Node handler to Hono unchanged, which on the Edge silently reports zero-sample 'healthy' rows with no data behind them",
+    "Porting the Edge probe to Node, which throws away real traffic measurements the process already has",
+    "Keeping the Edge's method-agnostic onRequest (a POST also triggered outbound probes) instead of an explicit GET/HEAD contract with 405",
+    "Letting live telemetry be cached by intermediaries; it must be no-store or stale latency is presented as current",
+    "Forgetting runtime aliases (/api/v1/...) that one runtime served and clients still call",
+    "Trusting a migration status table without re-measuring the files: Edge relays (W-series hard-cuts) look 'pending' but no longer duplicate logic"
+  ],
+  "reusable_pattern": "createXRoutes(deps) registers GET for every alias path, then routes.all(path) returns 405 with an Allow header. The handler calls deps.getSnapshot?.(): if present, it runs the pure measured builder (unit-testable without HTTP); otherwise it runs probes via deps.fetch with a per-probe AbortController timeout and deps.now for deterministic timing. Both paths return the same body shape with per-row provenance and Cache-Control: no-store. Wire the snapshot only in the Node mount (mountApiOnExpress option), reduce the Edge file to the one-line onRequestViaHono re-export, delete the Express copy, add the paths to the registry test, and ratchet the server.ts budget down.",
+  "touched_files": [
+    "src/api/routes/llmLatency.ts",
+    "src/api/routes/llmLatency.test.ts",
+    "src/api/app.ts",
+    "src/api/node.ts",
+    "server.ts",
+    "functions/api/llm-gateway/latency.ts",
+    "scripts/check-server-budget.mjs",
+    "docs/HONO_MIGRATION.md"
+  ],
+  "source": "Implementation for supremeai-public #591 (peer supremeai#1556), verified by Vitest (Hono app.request in both modes, method contract, Express mount via real HTTP server, Pages onRequest CORS), a live tsx server curl (GET 200 no-store, /api/v1 alias 200, HEAD 200, POST 405), tsc app + edge, and the server budget",
+  "confidence": 0.87
+}

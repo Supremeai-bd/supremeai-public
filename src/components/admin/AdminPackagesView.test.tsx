@@ -33,6 +33,8 @@ describe('AdminPackagesView — dynamic plans & packages', () => {
     expect(row).toHaveTextContent('Growth pack');
     expect(row).toHaveTextContent('1.5M');
     expect(row).toHaveTextContent('$50');
+    // #582: সফল লাইভ লোড → LIVE ব্যাজ
+    expect(screen.getByTestId('data-source-badge')).toHaveAttribute('data-source', 'live');
   });
 
   it('adds a package with name, credit limit and price', async () => {
@@ -87,5 +89,23 @@ describe('AdminPackagesView — dynamic plans & packages', () => {
     expect(remove).not.toHaveBeenCalled();
     await useControlCenterStore.getState().pendingGate!.onExecute({ dryRun: false } as never);
     expect(remove).toHaveBeenCalledWith('p1');
+  });
+
+  it('keeps stale rows but turns the badge DEGRADED when a reload fails (#582)', async () => {
+    // বাংলা মন্তব্য: প্রথম লোড সফল, মুছে ফেলার পরের রিলোড ব্যর্থ — পুরনো সারি থাকে, কিন্তু
+    // ব্যাজ আর LIVE দাবি করে না।
+    vi.spyOn(creditPackageService, 'listAll')
+      .mockResolvedValueOnce([PACK])
+      .mockRejectedValue(new Error('db down'));
+    vi.spyOn(creditPackageService, 'remove').mockResolvedValue();
+    render(<AdminPackagesView />);
+    fireEvent.click(await screen.findByTestId('package-remove-p1'));
+    expect(screen.getByTestId('data-source-badge')).toHaveAttribute('data-source', 'live');
+    await useControlCenterStore.getState().pendingGate!.onExecute({ dryRun: false } as never);
+    await waitFor(() =>
+      expect(screen.getByTestId('data-source-badge')).toHaveAttribute('data-source', 'degraded')
+    );
+    expect(screen.getByTestId('data-source-badge').getAttribute('title')).toContain('db down');
+    expect(screen.getByTestId('package-row-p1')).toBeInTheDocument();
   });
 });

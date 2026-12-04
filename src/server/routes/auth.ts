@@ -43,6 +43,11 @@ import { resolveBackendOrigin } from '../backendOrigin';
 
 type CustomerEntry = ServerCustomerRecord;
 
+// বাংলা মন্তব্য (#649): unknown-email login path এই dummy hash-এ verifyPassword
+// চালায় — scrypt খরচ known-user path-এর সমান হয় (timing equalization)।
+// Format = serverSecurity.verifyPassword contract: `scrypt:<salt>:<hex of 64 bytes>`।
+const DUMMY_PASSWORD_HASH = `scrypt:login-timing-equalizer:${'ab'.repeat(64)}`;
+
 /** RBAC verdict returned by server.ts `resolveRbacUserProfile`. */
 interface RbacUserProfile {
   isAdminEligible: boolean;
@@ -79,14 +84,24 @@ export interface AuthContext {
   activeAuthSessions: Map<string, string>;
   activeAdminSessions: Map<string, number>;
   activeRefreshTokens: Map<string, { userId: string; expiresAt: number }>;
-  upstreamTokenAdminCache: Map<string, { email: string; isAdmin: boolean; tier: PlanTier; expiresAt: number }>;
+  upstreamTokenAdminCache: Map<
+    string,
+    { email: string; isAdmin: boolean; tier: PlanTier; expiresAt: number }
+  >;
   // বাংলা মন্তব্য: লগআউট করা stateless লোকাল সেশন টোকেন তাৎক্ষণিকভাবে বাতিল করার ঐচ্ছিক রেজিস্ট্রি
   revokeSessionToken?: (token: string) => void;
   isIpBlocked: (req: Request) => boolean;
   platformConfig: { allowNewSignups: boolean };
   buildSafeAuthUser: (user: ServerUser, customerRec?: CustomerEntry) => SafeAuthUser;
-  signLocalSessionToken: (payload: { sub: string; email: string; iat: number; role: string }) => string;
-  verifyLocalSessionToken: (token: string) => { sub?: string; email: string; iat?: number; role?: string } | null;
+  signLocalSessionToken: (payload: {
+    sub: string;
+    email: string;
+    iat: number;
+    role: string;
+  }) => string;
+  verifyLocalSessionToken: (
+    token: string
+  ) => { sub?: string; email: string; iat?: number; role?: string } | null;
   issueLocalRefreshToken: (userId: string) => string;
   setRefreshTokenCookie: (req: Request, res: Response, token: string) => void;
   setAdminSessionCookie: (req: Request, res: Response, token: string) => void;
@@ -97,7 +112,13 @@ export interface AuthContext {
     adminEmails?: string[],
     rawRole?: string
   ) => RbacUserProfile;
-  recordAudit: (actor: string, action: string, resource: string, details: string, req: Request) => void;
+  recordAudit: (
+    actor: string,
+    action: string,
+    resource: string,
+    details: string,
+    req: Request
+  ) => void;
 }
 
 export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
@@ -175,12 +196,15 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
     const user = ctx.usersDb.find((u) => u.email.toLowerCase() === cleanEmail);
     const customerRec = ctx.customerDirectory.find((c) => c.email.toLowerCase() === cleanEmail);
 
-    if (customerRec?.status === 'suspended') {
-      res.status(403).json({ error: 'This account has been suspended by a platform administrator.' });
-      return;
-    }
-
     if (user && (await verifyPassword(String(password), user.passwordHash))) {
+      // বাংলা মন্তব্য (#663): suspended-403 এখন password-প্রমাণের পরে — আগে
+      // wrong-password probe-এই suspended email প্রকাশ হতো (#649-এর uniformity ফাঁক)।
+      if (customerRec?.status === 'suspended') {
+        res
+          .status(403)
+          .json({ error: 'This account has been suspended by a platform administrator.' });
+        return;
+      }
       clearLoginFailures(cleanEmail);
       const safeUser = ctx.buildSafeAuthUser(user, customerRec);
       const token = ctx.signLocalSessionToken({
@@ -211,7 +235,18 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
       return;
     }
 
-    if (!user) {
+    // বাংলা মন্তব্য (#649): local পাসওয়ার্ড ভুল হলেও (user থাকলেও) এখন একই
+    // federation attempt চলে — নইলে unknown-email = network-slow / known-email =
+    // instant-401 হয়ে timing ও status-class (401 vs 502/504) দিয়ে user
+    // enumeration সম্ভব হয়। unknown path-ও সমান scrypt খরচ টানে (DUMMY hash)।
+    if (user) {
+      // known-user wrong password: lockout count এখনই (gateway 5xx-তেও থাকে;
+      // নইলে outage-সময় brute-force অগণিত)। unknown email upstream 401/403-এ গোনে।
+      recordLoginFailure(cleanEmail);
+    } else {
+      await verifyPassword(String(password), DUMMY_PASSWORD_HASH);
+    }
+    {
       const remoteGatewayUrl = resolveBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/login`, {
@@ -223,6 +258,15 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
 
         const upstreamData = asUpstreamJson(await upstreamRes.json().catch(() => null));
         if (upstreamRes.ok && upstreamData && (upstreamData.access_token || upstreamData.token)) {
+          // বাংলা মন্তব্য (#663): upstream সফল হলেও suspended হলে session নয় —
+          // local user না থাকলে (gateway mode / usersDb restart) এটাই একমাত্র
+          // enforcement gate; password-ভুল হলে এখানে আসবেই না (uniform 401/502 path)।
+          if (customerRec?.status === 'suspended') {
+            res
+              .status(403)
+              .json({ error: 'This account has been suspended by a platform administrator.' });
+            return;
+          }
           const remoteUser = asUpstreamJson(upstreamData.user) ?? upstreamData;
           const upstreamAdminEmails: string[] = [
             ...upstreamStringList(upstreamData.adminEmails),
@@ -268,7 +312,9 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
             ),
             name: String(remoteUser.name || cleanEmail.split('@')[0] || 'User'),
             email: cleanEmail,
-            avatar: String(remoteUser.name || cleanEmail).charAt(0).toUpperCase(),
+            avatar: String(remoteUser.name || cleanEmail)
+              .charAt(0)
+              .toUpperCase(),
             role: rbac.role,
             rbacRole: rbac.rbacRole,
             isAdminEligible: rbac.isAdminEligible,
@@ -339,7 +385,9 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
             : upstreamRes.status === 429
               ? 'Too many sign-in attempts. Please wait a moment and try again.'
               : 'Invalid email address or credentials.');
-        if (upstreamRes.status === 401 || upstreamRes.status === 403) {
+        if ((upstreamRes.status === 401 || upstreamRes.status === 403) && !user) {
+          // unknown-email এখানেই গোনা হয়; known-user আগেই গুনে ফেলেছে —
+          // double-count হলে একই প্রচেষ্টায় দুইবার গোনা হয় (lockout-DoS asymmetry)।
           recordLoginFailure(cleanEmail);
         }
         res.status(upstreamRes.status || 401).json({ error: String(upstreamErrMsg) });
@@ -355,9 +403,6 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
         return;
       }
     }
-
-    recordLoginFailure(cleanEmail);
-    res.status(401).json({ error: 'Invalid email address or password.' });
   };
 
   const handleSignupRequest = async (req: Request, res: Response) => {
@@ -413,10 +458,14 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
         const upstreamData = asUpstreamJson(await upstreamRes.json().catch(() => null));
         if (upstreamRes.ok && upstreamData && (upstreamData.access_token || upstreamData.token)) {
           const remoteUser = asUpstreamJson(upstreamData.user) ?? upstreamData;
-          const rbac = ctx.resolveRbacUserProfile(cleanEmail, {
-            rbacRole: upstreamString(remoteUser.rbacRole) || upstreamString(remoteUser.role),
-            isAdminEligible: Boolean(remoteUser.isAdminEligible ?? remoteUser.is_admin_eligible),
-          }, undefined);
+          const rbac = ctx.resolveRbacUserProfile(
+            cleanEmail,
+            {
+              rbacRole: upstreamString(remoteUser.rbacRole) || upstreamString(remoteUser.role),
+              isAdminEligible: Boolean(remoteUser.isAdminEligible ?? remoteUser.is_admin_eligible),
+            },
+            undefined
+          );
           const token = String(upstreamData.access_token || upstreamData.token);
           const safeUser = {
             id: String(remoteUser.id || remoteUser.user_id || `usr_${Date.now()}`),
@@ -437,7 +486,8 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
           if (rbac.isAdminEligible) ctx.setAdminSessionCookie(req, res, token);
           const upstreamRefreshToken =
             upstreamData.refresh_token || upstreamData.refreshToken || undefined;
-          if (upstreamRefreshToken) ctx.setRefreshTokenCookie(req, res, String(upstreamRefreshToken));
+          if (upstreamRefreshToken)
+            ctx.setRefreshTokenCookie(req, res, String(upstreamRefreshToken));
           res.json({
             success: true,
             user: safeUser,
@@ -503,7 +553,9 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
     const rbac = ctx.resolveRbacUserProfile(cleanEmail, undefined, existingCust);
     const isAdmin = rbac.isAdminEligible;
     const devEligible = isAdmin || Boolean(existingCust?.isDeveloperEligible);
-    const assignedPlan: PlanTier = isAdmin ? 'Enterprise' : (existingCust?.tier as PlanTier) || 'Free';
+    const assignedPlan: PlanTier = isAdmin
+      ? 'Enterprise'
+      : (existingCust?.tier as PlanTier) || 'Free';
     const newUser: ServerUser = {
       id: `usr_${Date.now()}`,
       name: cleanName,
@@ -602,7 +654,9 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
         return;
       }
 
-      const customerRec = ctx.customerDirectory.find((c) => c.email.toLowerCase() === emailToResolve);
+      const customerRec = ctx.customerDirectory.find(
+        (c) => c.email.toLowerCase() === emailToResolve
+      );
       const tokenClaimsAdmin = verifiedPayload?.role === 'admin';
       const effectiveUser: ServerUser = matchedUser || {
         id: verifiedPayload?.sub || `usr_${Date.now()}`,
@@ -638,7 +692,9 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
           if (data && typeof data === 'object') {
             const nestedUser = asUpstreamJson(data.user);
             const raw: UpstreamJson = nestedUser ? { ...data, ...nestedUser } : data;
-            const cleanEmail = String(raw.email || '').trim().toLowerCase();
+            const cleanEmail = String(raw.email || '')
+              .trim()
+              .toLowerCase();
             if (cleanEmail) {
               const matchedUser = ctx.usersDb.find((u) => u.email.toLowerCase() === cleanEmail);
               const customerRec = ctx.customerDirectory.find(
@@ -662,8 +718,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
                   isDeveloperEligible: Boolean(
                     raw.isDeveloperEligible ?? raw.is_developer_eligible
                   ),
-                  adminUserId:
-                    upstreamString(raw.adminUserId) || upstreamString(raw.admin_user_id),
+                  adminUserId: upstreamString(raw.adminUserId) || upstreamString(raw.admin_user_id),
                 },
                 customerRec,
                 upstreamAdminEmails,
@@ -674,7 +729,9 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
                 user_id: String(raw.id || raw.user_id || matchedUser?.id || `usr_${Date.now()}`),
                 name: String(raw.name || matchedUser?.name || cleanEmail.split('@')[0]),
                 email: cleanEmail,
-                avatar: String(raw.name || cleanEmail).charAt(0).toUpperCase(),
+                avatar: String(raw.name || cleanEmail)
+                  .charAt(0)
+                  .toUpperCase(),
                 role: rbac.role,
                 rbacRole: rbac.rbacRole,
                 isAdminEligible: rbac.isAdminEligible,
@@ -755,28 +812,41 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
 
     if (!entry && presented && !presented.startsWith('rt_')) {
       const remoteGatewayUrl = resolveBackendOrigin();
-      try {
-        const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/refresh`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            ...(req.headers.cookie ? { Cookie: String(req.headers.cookie) } : {}),
-          },
-          body: JSON.stringify({ refresh_token: presented }),
-          signal: AbortSignal.timeout(9000),
-        });
-        const upstreamData = asUpstreamJson(await upstreamRes.json().catch(() => null));
-        if (upstreamRes.ok && upstreamData && (upstreamData.access_token || upstreamData.token)) {
-          const upstreamSetCookie = upstreamRes.headers.get('set-cookie');
-          if (upstreamSetCookie) res.append('Set-Cookie', upstreamSetCookie);
-          const nextRefresh = upstreamData.refresh_token || upstreamData.refreshToken;
-          if (nextRefresh) ctx.setRefreshTokenCookie(req, res, String(nextRefresh));
-          res.json(upstreamData);
-          return;
+      if (remoteGatewayUrl) {
+        try {
+          const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/refresh`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              ...(req.headers.cookie ? { Cookie: String(req.headers.cookie) } : {}),
+            },
+            body: JSON.stringify({ refresh_token: presented }),
+            signal: AbortSignal.timeout(9000),
+          });
+          const upstreamData = asUpstreamJson(await upstreamRes.json().catch(() => null));
+          if (upstreamRes.ok && upstreamData && (upstreamData.access_token || upstreamData.token)) {
+            const remoteUser = asUpstreamJson(upstreamData.user) ?? upstreamData;
+            const remoteEmail = upstreamString(remoteUser.email)?.trim().toLowerCase();
+            const remoteCustomer = remoteEmail
+              ? ctx.customerDirectory.find((c) => c.email.toLowerCase() === remoteEmail)
+              : undefined;
+            if (remoteCustomer?.status === 'suspended') {
+              res
+                .status(403)
+                .json({ error: 'This account has been suspended by a platform administrator.' });
+              return;
+            }
+            const upstreamSetCookie = upstreamRes.headers.get('set-cookie');
+            if (upstreamSetCookie) res.append('Set-Cookie', upstreamSetCookie);
+            const nextRefresh = upstreamData.refresh_token || upstreamData.refreshToken;
+            if (nextRefresh) ctx.setRefreshTokenCookie(req, res, String(nextRefresh));
+            res.json(upstreamData);
+            return;
+          }
+        } catch {
+          // Fall through to 401
         }
-      } catch {
-        // Fall through to 401
       }
     }
 
@@ -798,7 +868,9 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
     );
     if (customerRec?.status === 'suspended') {
       ctx.activeRefreshTokens.delete(presented);
-      res.status(403).json({ error: 'This account has been suspended by a platform administrator.' });
+      res
+        .status(403)
+        .json({ error: 'This account has been suspended by a platform administrator.' });
       return;
     }
 
@@ -840,31 +912,35 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
   app.get('/api/auth/me', authSessionLimiter, handleGetMeRequest);
   app.get('/api/v1/auth/me', authSessionLimiter, handleGetMeRequest);
   // বাংলা মন্তব্য: /api/auth/logout ও /api/v1/auth/logout উভয় পাথেই লোকাল ও আপস্ট্রিম সেশন ক্যাশ তাৎক্ষণিক বাতিল করা হচ্ছে
-  app.post(['/api/auth/logout', '/api/v1/auth/logout'], authSessionLimiter, (req: Request, res: Response) => {
-    const authHeader = String(req.headers.authorization || '').trim();
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    const adminHeader = String(req.headers['x-admin-token'] || '').trim();
-    const cookies = parseCookieHeader(req.headers.cookie);
-    const adminCookie = cookies.supremeai_admin_session || '';
-    for (const candidate of [token, adminHeader, adminCookie]) {
-      if (!candidate) continue;
-      ctx.activeAuthSessions.delete(candidate);
-      ctx.activeAdminSessions.delete(candidate);
-      ctx.revokeSessionToken?.(candidate);
-      const tokenHash = crypto.createHash('sha256').update(candidate).digest('hex');
-      ctx.upstreamTokenAdminCache.delete(tokenHash);
+  app.post(
+    ['/api/auth/logout', '/api/v1/auth/logout'],
+    authSessionLimiter,
+    (req: Request, res: Response) => {
+      const authHeader = String(req.headers.authorization || '').trim();
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const adminHeader = String(req.headers['x-admin-token'] || '').trim();
+      const cookies = parseCookieHeader(req.headers.cookie);
+      const adminCookie = cookies.supremeai_admin_session || '';
+      for (const candidate of [token, adminHeader, adminCookie]) {
+        if (!candidate) continue;
+        ctx.activeAuthSessions.delete(candidate);
+        ctx.activeAdminSessions.delete(candidate);
+        ctx.revokeSessionToken?.(candidate);
+        const tokenHash = crypto.createHash('sha256').update(candidate).digest('hex');
+        ctx.upstreamTokenAdminCache.delete(tokenHash);
+      }
+      const presentedRefreshTokens = [
+        String(req.body?.refresh_token || '').trim(),
+        cookies.supremeai_refresh_token || '',
+      ];
+      for (const candidate of presentedRefreshTokens) {
+        if (candidate) ctx.activeRefreshTokens.delete(candidate);
+      }
+      res.clearCookie('supremeai_refresh_token', { path: '/api' });
+      res.clearCookie('supremeai_refresh_token', { path: '/api/v1/auth' });
+      res.clearCookie('supremeai_admin_session', { path: '/api' });
+      res.clearCookie('supremeai_admin_session', { path: '/api/admin' });
+      res.json({ success: true });
     }
-    const presentedRefreshTokens = [
-      String(req.body?.refresh_token || '').trim(),
-      cookies.supremeai_refresh_token || '',
-    ];
-    for (const candidate of presentedRefreshTokens) {
-      if (candidate) ctx.activeRefreshTokens.delete(candidate);
-    }
-    res.clearCookie('supremeai_refresh_token', { path: '/api' });
-    res.clearCookie('supremeai_refresh_token', { path: '/api/v1/auth' });
-    res.clearCookie('supremeai_admin_session', { path: '/api' });
-    res.clearCookie('supremeai_admin_session', { path: '/api/admin' });
-    res.json({ success: true });
-  });
+  );
 }

@@ -45,10 +45,14 @@ import {
 import { AiMemoryPanel } from './user/AiMemoryPanel';
 import { FOCUS_CHAT_SEARCH_EVENT, searchChatSessions } from '../utils/chatSearch';
 import { safeStorage } from '../utils/safeStorage';
+import { DangerConfirmModal } from './common/DangerConfirmModal';
 
 // বাংলা মন্তব্য: সাইডবার পরিচ্ছন্ন রাখতে প্রথমে ৬টি সাম্প্রতিক চ্যাট; বাকিগুলো "Show all" অথবা Hide/Unhide করা যায়
 const RECENT_CHATS_INITIAL = 6;
 const RECENT_HIDDEN_KEY = 'supremeai_sidebar_recent_hidden';
+// বাংলা মন্তব্য (#512): chat-row action বাটনের SSOT ক্লাস — fine pointer 24px, touch 32px।
+const ROW_ACTION_BUTTON_CLASS =
+  'inline-flex items-center justify-center size-6 pointer-coarse:size-8 rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cyan-500';
 
 interface SidebarProps {
   sessions: ChatSession[];
@@ -95,6 +99,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
+  // বাংলা মন্তব্য (#512): মুছে ফেলার আগে নিশ্চিতকরণ dialog-এর জন্য অপেক্ষমাণ সেশন।
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string } | null>(null);
   const [inlineLoginOpen, setInlineLoginOpen] = useState(false);
   const [inlineEmail, setInlineEmail] = useState('');
   const [inlinePassword, setInlinePassword] = useState('');
@@ -130,7 +136,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const [languageEditing, setLanguageEditing] = useState(false);
   const [draftPrimaryLanguage, setDraftPrimaryLanguage] = useState<AppLanguage>(primaryLanguage);
-  const [draftBanglaVariant, setDraftBanglaVariant] = useState<BanglaVariantId>(activeBanglaVariant);
+  const [draftBanglaVariant, setDraftBanglaVariant] =
+    useState<BanglaVariantId>(activeBanglaVariant);
 
   useEffect(() => {
     if (!languageEditing) {
@@ -190,9 +197,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : resolvedUserName.charAt(0).toUpperCase();
   const isAdminAccount = Boolean(
     authUser &&
-      (isAuthorizedAdminEmail(authUser.email) ||
-        authUser.isAdminEligible ||
-        authUser.role === 'admin')
+    (isAuthorizedAdminEmail(authUser.email) ||
+      authUser.isAdminEligible ||
+      authUser.role === 'admin')
   );
 
   useEffect(() => {
@@ -346,12 +353,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Action buttons: always visible on active session and touch viewports, hover-revealed on desktop */}
+        {/* বাংলা মন্তব্য (#512): আগে প্রতিটি বাটন 20×20px ছিল — WCAG 2.2 target-size (24px)
+            এর নিচে। এখন fine pointer-এ 24px, touch (coarse pointer)-এ 32px; আইকন সামান্য বড়। */}
         {editingId !== session.id && (
           <div
-            className={`flex items-center gap-0.5 transition-opacity shrink-0 ${
+            role="group"
+            aria-label={t.sidebarChatActions}
+            className={`flex items-center gap-0.5 pointer-coarse:gap-1 transition-opacity shrink-0 ${
               isActive
                 ? 'opacity-100'
-                : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 group-focus-within:opacity-100'
+                : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100'
             }`}
           >
             {onTogglePinSession && (
@@ -361,35 +372,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   e.stopPropagation();
                   onTogglePinSession(session.id);
                 }}
-                aria-label={session.isPinned ? 'Unpin conversation' : 'Pin conversation'}
-                title={session.isPinned ? 'Unpin' : 'Pin'}
-                className={`p-1 rounded transition-colors ${
+                aria-label={session.isPinned ? t.sidebarUnpinChat : t.sidebarPinChat}
+                aria-pressed={!!session.isPinned}
+                title={session.isPinned ? t.sidebarUnpinChat : t.sidebarPinChat}
+                className={`${ROW_ACTION_BUTTON_CLASS} ${
                   session.isPinned
                     ? 'text-amber-500 hover:text-amber-600'
                     : 'text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
-                <Pin className="w-3 h-3" />
+                <Pin className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
             <button
               type="button"
               onClick={(e) => startEditing(session, e)}
-              aria-label="Rename"
-              className="p-1 hover:text-slate-900 dark:hover:text-slate-100 text-slate-400 rounded"
+              aria-label={t.sidebarRenameChat}
+              title={t.sidebarRenameChat}
+              className={`${ROW_ACTION_BUTTON_CLASS} hover:text-slate-900 dark:hover:text-slate-100 text-slate-400`}
             >
-              <Edit2 className="w-3 h-3" />
+              <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onDeleteSession(session.id);
+                // বাংলা মন্তব্য (#512): সরাসরি মুছে ফেলার বদলে accessible confirmation।
+                setPendingDelete({ id: session.id, title: session.title });
               }}
-              aria-label="Delete"
-              className="p-1 hover:text-rose-600 dark:hover:text-rose-400 text-slate-400 rounded"
+              aria-label={t.sidebarDeleteChat}
+              aria-haspopup="dialog"
+              title={t.sidebarDeleteChat}
+              className={`${ROW_ACTION_BUTTON_CLASS} hover:text-rose-600 dark:hover:text-rose-400 text-slate-400`}
             >
-              <Trash2 className="w-3 h-3" />
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         )}
@@ -560,21 +576,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectTab('user-projects')}
-                      className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                        activeTab === 'user-projects'
-                          ? 'bg-slate-200/60 dark:bg-slate-800 text-slate-900 dark:text-white font-medium'
-                          : 'hover:bg-slate-100 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <FolderGit2 className="w-3.5 h-3.5 text-slate-500" />
-                        <span>{t.myProjects}</span>
-                      </div>
-                      <span className="text-[10px] font-mono tabular-nums text-slate-400">
-                        {projectsCount}
-                      </span>
-                    </button>
-
+                  className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                    activeTab === 'user-projects'
+                      ? 'bg-slate-200/60 dark:bg-slate-800 text-slate-900 dark:text-white font-medium'
+                      : 'hover:bg-slate-100 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <FolderGit2 className="w-3.5 h-3.5 text-slate-500" />
+                    <span>{t.myProjects}</span>
+                  </div>
+                  <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                    {projectsCount}
+                  </span>
+                </button>
 
                 <AiMemoryPanel
                   onOpen={() => onSelectTab('ai-memory')}
@@ -865,27 +880,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {isGuest ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInlineLoginOpen((v) => !v);
-                    setInlineError('');
-                  }}
-                  className="flex items-center gap-1.5 text-left min-w-0 group cursor-pointer"
-                  title={t.signInSignUp}
+                {/* বাংলা মন্তব্য (#512): এটি শুধু status — নিচের বোতামই একমাত্র primary sign-in CTA। */}
+                <div
+                  data-testid="sidebar-guest-status"
+                  className="flex items-center gap-1.5 text-left min-w-0"
                 >
-                  <span className="w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center text-[11px] font-semibold shrink-0">
+                  <span
+                    aria-hidden="true"
+                    className="w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center text-[11px] font-semibold shrink-0"
+                  >
                     G
                   </span>
                   <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate group-hover:text-[var(--theme-accent)] transition-colors">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate">
                       {t.guestPreview}
                     </div>
                     <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                      {inlineLoginOpen ? 'Direct Sign In' : 'Click to sign in directly'}
+                      {t.guestSessionLimited}
                     </div>
                   </div>
-                </button>
+                </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
@@ -1084,6 +1098,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
       </aside>
+      <DangerConfirmModal
+        dangerConfirm={
+          pendingDelete
+            ? {
+                action: 'delete_session',
+                title: t.sidebarDeleteChatTitle,
+                description: t.sidebarDeleteChatDescription.replace(
+                  '{title}',
+                  pendingDelete.title || t.newChat
+                ),
+                confirmLabel: t.sidebarDeleteChatConfirm,
+              }
+            : null
+        }
+        isRunning={false}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          const target = pendingDelete;
+          setPendingDelete(null);
+          if (target) onDeleteSession(target.id);
+        }}
+      />
     </>
   );
 };

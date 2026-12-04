@@ -1,0 +1,30 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "edge-api-migration-and-frontend-accessibility",
+  "topic": "Hono-on-Express mount order silently bypasses body-free guards; destructive UI actions need a shared accessible dialog and visible remote failure",
+  "insight": "When a Hono sub-app is mounted inside Express before express.json() (to keep the raw body stream intact), every middleware registered after the mount never runs for migrated paths. A write-flood limiter registered after the mount therefore protected only legacy Express routes, and each route migrated to Hono quietly lost both the limiter and the in-memory WAF IP check. Guards that do not read the body can and should run before the mount. Separately, service helpers that resolve to false on failure instead of rejecting make a trailing .catch(() => {}) dead code, so the UI never surfaces the failure.",
+  "pitfalls": [
+    "Moving a route into the Hono registry without re-checking which Express middleware sat in front of the old handler (routeRateLimit, isIpBlocked)",
+    "Assuming 'mounted before express.json()' also means 'mounted after security middleware'; ordering is linear, and the two constraints must be satisfied separately",
+    "Attaching .catch(() => {}) to a promise that never rejects (returns boolean) and treating that as error handling",
+    "Stripping title prefixes before markdown markers, and using a [\\d.)] leading-character class that also deletes legitimate leading numbers such as '2026 Budget Plan'",
+    "Rendering role-less overlay divs as modals: no aria-modal, focus trap, Escape, or focus restore leaves keyboard and screen-reader users behind the overlay"
+  ],
+  "reusable_pattern": "Order Node middleware as headers -> metrics -> body-free guards (rate limit) -> Hono mount with an isBlocked WAF hook -> express.json() -> legacy routes, and pin the order with an integration test that proves the third Hono POST returns 429. For destructive UI, route actions through one alertdialog component built on a shared useDialogFocusTrap hook: initial focus on the safe action, Tab containment, Escape/backdrop disabled while the action is pending, and focus restored to the trigger. Pair it with a visible warning when a remote delete resolves false, shown only for signed-in users who actually have a remote copy.",
+  "touched_files": [
+    "server.ts",
+    "src/api/node.ts",
+    "src/api/node.test.ts",
+    "src/api/routes/chatTitle.ts",
+    "src/api/routes/chatTitle.test.ts",
+    "functions/api/chat/title.ts",
+    "src/server/routes/media.ts",
+    "src/hooks/useDialogFocusTrap.ts",
+    "src/hooks/useCloseOnMobileBreakpoint.ts",
+    "src/components/common/DangerConfirmModal.tsx",
+    "src/components/Sidebar.tsx",
+    "src/stores/useChatStore.ts"
+  ],
+  "source": "Implementation for supremeai-public #512 (peer supremeai#1424) and #591/#582, verified by Vitest RED->GREEN, tsc (app + edge), server budget and ESLint",
+  "confidence": 0.9
+}

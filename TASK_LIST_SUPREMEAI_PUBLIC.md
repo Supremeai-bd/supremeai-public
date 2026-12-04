@@ -6,16 +6,16 @@
 
 ---
 
-## 🔴 P0 — 今天是 2026-11-26 — 今天立刻开始
+## 🔴 P0 — ২০২৬-১১-২৬ থেকে চলমান
 
 > re-audit (২০২৬-১১-২৮):
-> - ✅ #1 `server.ts` monolith (১১,৭৮২ → **১,০৩৯ লাইন**, বাজেট `<=1,039`) সম্পূর্ণ মডিউলার `src/server/routes/**` ও শেয়ার্ড `src/api/**` (Hono)-তে বিভক্ত।
+> - ✅ #1 `server.ts` monolith (১১,৭৮২ → **৬১৩ লাইন**, বাজেট `<=613` — `scripts/check-server-budget.mjs`; re-verified ২০২৬-১২-০৪, #591) সম্পূর্ণ মডিউলার `src/server/routes/**` ও শেয়ার্ড `src/api/**` (Hono)-তে বিভক্ত।
 > - ✅ #2 ভার্সন-সিঙ্ক (`npm run version:sync` + CI গেট `npm run version:check`) ও #3 MIT `LICENSE` যাচাইকৃত।
 > - ✅ #4 একক ক্যানোনিকাল Admin, #5 ১৬৬+ Vitest স্যুট (Node + jsdom প্রজেক্ট স্প্লিট, V8 কভারেজ গেট ৪২%+), #6 Tauri nonce-ভিত্তিক কঠোর CSP (`'nonce-${NONCE}'`, কোনো `unsafe-inline`/`unsafe-eval` নেই), #7 ক্যাটাগরাইজড `.env.example`, এবং #9 VS Code এক্সটেনশন সিঙ্ক সম্পন্ন।
 > - ✅ ESLint কঠোর গেট (`eslint . --max-warnings=0`, ০ এরর ও ০ ওয়ার্নিং), `npm audit --omit=dev` ০ ভালনারেবিলিটি, একীভূত IPv4/IPv6 SSRF ক্লাসিফায়ার (`src/shared/ipClassifier.ts`), এবং Supabase প্রোডাকশন `SECURITY DEFINER` RPC হার্ডেনিং সম্পন্ন।
-> - চলমান: #8 অবশিষ্ট Express ↔ Cloudflare Pages রুটগুলো ধাপে ধাপে Hono (`src/api/`)-তে একীভূত করা (`docs/HONO_MIGRATION.md` — ইতিমধ্যে ৮টি রুট-গ্রুপ একীভূত)।
+> - চলমান: #8 অবশিষ্ট Express ↔ Cloudflare Pages রুটগুলো ধাপে ধাপে Hono (`src/api/`)-তে একীভূত করা (`docs/HONO_MIGRATION.md` — ইতিমধ্যে ১৪টি রুট-গ্রুপ একীভূত (সর্বশেষ `POST /api/chat/title`); বাকি তালিকা সেখানে)।
 
-### 1. `server.ts` monolith ভেঙে রাউটার মডিউলে ভাগ করা — ✅ সম্পন্ন (১১,৭৮২ → ১,০৩৬ লাইন)
+### 1. `server.ts` monolith ভেঙে রাউটার মডিউলে ভাগ করা — ✅ সম্পন্ন (১১,৭৮২ → ৬৪৪ লাইন)
 
 **সমস্যা:** এক ফাইলে সব রুট, একটি পরিবর্তন হলে পুরো সার্ভার ভেঙে যায়।
 **পরিকল্পনা:**

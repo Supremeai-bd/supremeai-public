@@ -4,7 +4,8 @@ import express from 'express';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mountApiOnExpress } from './node';
+import { WAF_BLOCKED_ERROR, mountApiOnExpress } from './node';
+import { createRateLimiter } from '../server/httpGuards';
 
 async function withServer(
   setup: (app: express.Express) => void,
@@ -120,6 +121,72 @@ describe('Node models gateway injection', () => {
         const head = await fetch(`${baseUrl}/api/models`, { method: 'HEAD' });
         expect(head.status).toBe(200);
         expect(await head.text()).toBe('');
+      }
+    );
+  });
+});
+
+// বাংলা মন্তব্য (#591): Hono রুট Express-এর WAF ও write-flood সুরক্ষা হারাবে না।
+describe('Node guards in front of Hono routes', () => {
+  it('rejects WAF-blocked clients on Hono paths with 403 and leaves Express routes alone', async () => {
+    const gatewayFetch = vi.fn(async () => new Response(null, { status: 204 }));
+    await withServer(
+      (app) => {
+        mountApiOnExpress(app, {
+          env: { SUPREMEAI_EDGE_GATEWAY_URL: 'https://gw.example.workers.dev' },
+          fetch: gatewayFetch as unknown as typeof fetch,
+          isBlocked: (req) => req.headers['x-test-blocked'] === '1',
+        });
+        app.get('/api/legacy/ping', (_req, res) => {
+          res.json({ ok: true });
+        });
+      },
+      async (baseUrl) => {
+        const blocked = await fetch(`${baseUrl}/api/telemetry/client-error`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Test-Blocked': '1' },
+          body: JSON.stringify({ message: 'should-not-relay' }),
+        });
+        expect(blocked.status).toBe(403);
+        expect((await blocked.json()).error).toBe(WAF_BLOCKED_ERROR);
+        expect(gatewayFetch).not.toHaveBeenCalled();
+
+        const allowed = await fetch(`${baseUrl}/api/telemetry/client-error`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: 'ok' }),
+        });
+        expect(allowed.status).toBe(204);
+
+        // WAF গার্ড কেবল Hono পাথে — mount-এর বাইরের Express রুট অপরিবর্তিত
+        expect(
+          (await fetch(`${baseUrl}/api/legacy/ping`, { headers: { 'X-Test-Blocked': '1' } })).status
+        ).toBe(200);
+      }
+    );
+  });
+
+  it('a body-free write limiter mounted before Hono throttles Hono POST routes', async () => {
+    await withServer(
+      (app) => {
+        // server.ts-এর ক্রম: createRateLimiter() → '/api' write limiter → mountApiOnExpress
+        const limiter = createRateLimiter()(60_000, 2);
+        app.use('/api', (req, res, next) =>
+          req.method === 'GET' ? next() : limiter(req, res, next)
+        );
+        mountApiOnExpress(app, { env: {} });
+      },
+      async (baseUrl) => {
+        const send = () =>
+          fetch(`${baseUrl}/api/chat/title`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+          });
+        // প্রথম দুটি Hono-তে পৌঁছায় (খালি ইনপুট → 400, body অক্ষত), তৃতীয়টি 429
+        expect((await send()).status).toBe(400);
+        expect((await send()).status).toBe(400);
+        expect((await send()).status).toBe(429);
       }
     );
   });

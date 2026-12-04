@@ -28,6 +28,7 @@ src/api/node.ts           → Node: Express-এ mount (@hono/node-server)
    - Edge-এর CORS থাকে `honoAdapter`-এ।
    - Edge-এর security header থাকে `functions/_middleware.ts`-এ।
    - Node-এর security header, metrics আর rate-limit `server.ts`-এর middleware-এ থাকে। Hono mount হয় এগুলোর পরে, `express.json()`-এর **আগে**।
+   - ⚠️ (#591 অডিট) body-না-পড়া guard — `/api` write-flood limiter (#588) — অবশ্যই `mountApiOnExpress`-এর **আগে** রাখতে হবে; আগে এটা পরে ছিল, ফলে Hono-তে সরানো সব POST রুট Node-এ এই সুরক্ষা ছাড়াই চলত। Node-এর WAF IP-blocklist `mountApiOnExpress({ isBlocked })` দিয়ে প্রতিটি Hono পাথে প্রয়োগ হয় (403)। রুট-নির্দিষ্ট Express `routeRateLimit` Hono-তে সরানোর সময় এই global limiter-ই তার জায়গা নেয় — কড়া সীমা দরকার হলে PR-এ লিখে আলাদা guard যোগ করো।
 4. **দুই কপির আচরণ আলাদা হলে কড়াটা রাখতে হবে**, আর সেটা PR-এ লিখে দিতে হবে।
 
 ## একটা রুট-গ্রুপ সরানোর ধাপ
@@ -47,6 +48,11 @@ src/api/node.ts           → Node: Express-এ mount (@hono/node-server)
 
 ## অবস্থা
 
+> হালনাগাদ ২০২৬-১২-০৪ (#591): Edge-এর লাইন সংখ্যা আবার মাপা হয়েছে। চিহ্নের মানে:
+> - ✅ = এক Hono কপি দুই রানটাইমে চলে।
+> - ↪ = Edge কপি মুছে প্রাইভেট `supremeai-core-edge`-এ relay করা হয়েছে (W-সিরিজ hard-cut, thin-public)। এখানে আর দুটো স্বাধীন কপি নেই। শুধু Node-এর লোকাল কপি বাকি আছে।
+> - ⏳ = দুই কপিই এখনো আছে।
+
 | রুট | Edge ফাইল (লাইন) | Express কপি | অবস্থা |
 |---|---|---|---|
 | `GET /api/releases/latest` | ২০৪ → ২ | `routes/releases.ts` (২০০, মুছে ফেলা) | ✅ Hono |
@@ -55,7 +61,7 @@ src/api/node.ts           → Node: Express-এ mount (@hono/node-server)
 | `GET /api/models` | ২৯ → ২ | `routes/telemetry.ts`-এ শুধু Node catalog cache | ✅ Hono; Node-এর shared cache helper injected (billing-ও ব্যবহার করে); Edge-এ স্থানীয় canonical catalog |
 | `GET /api/auth/captcha-config` | ৩১ → ১ | আগে শুধু Edge-এ | ✅ Hono (`routes/captchaConfig.ts`); এখন Node ও Edge উভয় রানটাইমে একীভূত |
 | `GET /api/platform/config` | ৪০ → ১ | `routes/admin/platform.ts`-এর অংশ সরানো | ✅ Hono (`routes/platformConfig.ts`); Node-এ লাইভ `getPlatformConfig` ইনজেকশন, Edge-এ ক্যানোনিকাল পলিসি + প্ল্যান ক্যাটালগ |
-| `/api/llm-gateway/latency` | ১৩৯ | `routes/llmLatency.ts` | ⏳ দুই কপিতেই এখন প্রকৃত ডেটা স্কিমা (ভুয়া sampleCount বাদ); একীভূত প্রোব সিদ্ধান্তের অপেক্ষায় |
+| `/api/llm-gateway/latency` (+ `/api/v1/…`) | ১৩৯ → ১ | `routes/llmLatency.ts` (মুছে ফেলা) | ✅ Hono (`routes/llmLatency.ts`); একীভূত probe সিদ্ধান্ত: Node `getLlmLatencySnapshot` ইনজেক্ট করে (আসল ট্রাফিক টালি, `live-measured`), Edge-এ ইনজেকশন নেই তাই gateway ও MCP tower `/health` probe (`live-probe`); এক schema, no-store, HEAD, অন্য method-এ 405 (আগে Edge POST-এও 200 দিত); `server.ts` ৬১৭ → ৬১৩ |
 | `/api/share/generate`, `/api/share/artifact`, `/api/share/:id` | ১৪১ → ৪ | আগে শুধু Edge-এ | ✅ Hono; Node-এও চলে; no-store, 1 MiB actual-byte limit, malformed input 400/404, HEAD ও 405 |
 | `/api/i18n/:lang` | ১২৮ → ২ | আগে শুধু Edge-এ | ✅ Hono (`routes/i18n.ts`); বাংলা ও আঞ্চলিক ডায়ালেক্ট লোক্যালাইজেশন Node ও Edge উভয় রানটাইমে |
 | `/api/feedback` | ৯৬ → ২ | `routes/feedback.ts` (মুছে ফেলা) | ✅ Hono (`routes/feedback.ts`); বাউন্ডেড স্টোর + অ্যাডমিন অডিট ট্রেইল, `server.ts` বাজেট ৬৫১ → ৬৪৬ |
@@ -63,15 +69,16 @@ src/api/node.ts           → Node: Express-এ mount (@hono/node-server)
 | `/api/auth/passkey/*` | ২ (`[[path]].ts`) | Hono অটো-মাউন্ট | ✅ Hono (`routes/passkey.ts`); স্ট্যাটলেস HMAC চ্যালেঞ্জ, WebCrypto P-256/RS256 + Supabase `user_passkeys` |
 | `/api/mcp/memory`, `/api/user/mcp-sync/*` | ২ (`[[path]].ts`) | Hono অটো-মাউন্ট | ✅ Hono (`routes/mcpMemory.ts`); Streamable HTTP Remote MCP + Cross-AI মেমরি লাইভ সিঙ্ক (`#208`) |
 | `/api/admin/mcp-models`, `/api/admin/mcp-models/:id` | `admin/[[path]].ts` ডেলিগেট | Hono অটো-মাউন্ট | ✅ Hono (`routes/mcpModelRegistry.ts`); Supabase `mcp_model_registry` DB-backed Admin CRUD |
-| `/api/tts`, `/api/tts/edge` | ৪৫৮ | `routes/tts.ts` | ⏳ |
-| `/api/chat`, `/api/chat/title`, `/api/intent/analyze`, `/api/transcribe` | ৫৮৪ | `routes/media.ts`, `routes/stream.ts` | ⏳ (SSE: `streamSSE`) |
-| `/api/api-keys/*`, `/api/user/team/*` | ২৬৩ | `routes/apiKeys.ts`, `routes/team.ts` | ⏳ |
-| `/api/auth/totp/*`, `/api/auth/verify-2fa` | ৪৮৭ | `routes/authTotp.ts` | ⏳ নিরাপত্তা-সংবেদনশীল, আলাদা PR |
-| `/api/git/oauth/*` | ৩৪১ | `routes/gitOauth.ts` | ⏳ |
+| `/api/tts`, `/api/tts/edge` | ৫৩০ (`tts.ts` ৭ + `tts/edge.ts` ৫২৩) | `routes/tts.ts` | ⏳ |
+| `POST /api/chat/title` | ১০৩ → ১ | `routes/media.ts`-এর অংশ (মুছে ফেলা) | ✅ Hono (`routes/chatTitle.ts`); Node-এর কড়া ভ্যালিডেশন (400) ও sanitizer + Edge-এর thin core-gateway LLM relay — Node আর public রিপো থেকে সরাসরি Gemini SDK কল করে না; 64 KiB body সীমা (413), 4s LLM deadline, deterministic heuristic fallback, no-store, 405 |
+| `/api/chat`, `/api/intent/analyze`, `/api/transcribe` | ৫৭০ | `routes/media.ts`, `routes/stream.ts` | ⏳ (SSE: `streamSSE`) |
+| `/api/api-keys/*`, `/api/user/team/*` | ২৬৩ → ৪ + ৪ (W2/W3 relay) | `routes/team.ts` (Node লোকাল) | ↪ Edge কপি মুছে `supremeai-core-edge`-এ relay (hard-cut)। Node-এ লোকাল কপি আছে। পরের ধাপ Hono port নয়, বরং Node-ও relay করবে কি না (thin-public সিদ্ধান্ত) |
+| `/api/auth/totp/*`, `/api/auth/verify-2fa` | ৪৮৭ → ৪৬ + ৪৪ (W6 relay) | `routes/authTotp.ts` (Node লোকাল) | ↪ Edge `supremeai-core-edge`-এ relay; Node লোকাল কপি নিরাপত্তা-সংবেদনশীল, তাই আলাদা PR |
+| `/api/git/oauth/*` | ৩৪৯ | `routes/gitOauth.ts` | ⏳ |
 | `/api/v1/sync/*` | ৩৬৪ | `routes/sync.ts` | ⏳ (SSE) |
 | `/api/workspace/*` (proxy, vault, schedules, gmail-session, terminal, project-run) | ১,৫৪৪ | `routes/workspace/**` | ⏳ নিরাপত্তা-সংবেদনশীল, আলাদা PR |
-| `/api/agent/execute` | ৫৬১ | `routes/agentExecute.ts` | ⏳ |
-| `/api/mcp-tower/*` | ১৮০ | `routes/mcpTowerRoutes.ts` | ⏳ |
+| `/api/agent/execute` | ৫৬১ → ৬ (W5 relay) | `routes/agentExecute.ts` (Node লোকাল) | ↪ Edge relay; Node লোকাল কপি (WAF + virtual buffer) থাকছে |
+| `/api/mcp-tower/*` | ১৮০ → ২১ (W2 relay) | `routes/mcpTowerRoutes.ts` (Node লোকাল) | ↪ Edge-এ public read-only সাব-পাথ gateway-তে, বাকিগুলো admin relay-তে |
 | `/api/admin/*`, `/api/admin/control-plane/*` | ১,১৬৭ | `routes/admin/**`, `controlPlaneRouter.ts` | ⏳ সবার শেষে (সবচেয়ে বড়) |
 | `/api/*` (catch-all) | ১৯৯ | — | থাকবে। যেসব রুট এখনো সরানো হয়নি, সেগুলো Render gateway-তে proxy করে |
 

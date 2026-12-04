@@ -74,6 +74,8 @@ describe('AdminSessionsView', () => {
     expect(screen.getByText('Chrome · Windows')).toBeInTheDocument();
     expect(screen.getByText('203.0.113.9')).toBeInTheDocument();
     expect(screen.queryByTestId('revoke-s-cur')).toBeNull();
+    // #582: সফল লাইভ লোড → LIVE ব্যাজ
+    expect(screen.getByTestId('data-source-badge')).toHaveAttribute('data-source', 'live');
   });
 
   it('signs out a session only after the safety gate runs', async () => {

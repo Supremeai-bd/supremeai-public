@@ -35,7 +35,7 @@ SupremeAI Studio shares a React and TypeScript frontend across the web app, Taur
 - The choice persists per device (`supremeai.desktop.lang.v1` in localStorage) and sets `<html lang>` so Bengali typography (taller glyphs, more line-height, Windows _Nirmala UI_ / _Hind Siliguri_ fallbacks) kicks in automatically.
 - **Feedback / product pulse**: auto-surfaces after 4 user messages, with snooze (3 days), submit cooldown (14 days) and "don't ask" — the same cadence, ratings and wording as the web widget. Submissions go through the native `submit_feedback` command, which posts `{event_type, payload.context}` to the gateway's authenticated `/api/feedback/ingest` endpoint using the signed-in session token. The token never enters the WebView.
 
-Translations live in `src/i18n/en.ts` (canonical key set) and `src/i18n/bn.ts` (typed against `TranslationKeys`, so a missing Bengali key is a compile error rather than a silent English fallback).
+Translations live in `src/locales/en.ts` (canonical key set) and `src/locales/bn.ts` (typed against `TranslationKeys`, so a missing Bengali key is a compile error rather than a silent English fallback; `scripts/check-i18n.mjs` also enforces EN/BN key parity in `npm run lint:structure`).
 
 ## 🔊 Neural Voice (ported from the web workspace)
 
