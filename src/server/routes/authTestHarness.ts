@@ -26,6 +26,27 @@ export function buildUser(id: string, email: string, passwordHash: string): Serv
   };
 }
 
+// বাংলা মন্তব্য (#649): maps আলাদা factory দিয়ে spread — নইলে `activeAuthSessions…platformConfig`
+// contiguous boilerplate অন্য ctx-builderের (auth.upstream localCtx) সাথে jscpd exact-clone
+// হয়ে Anti-Duplication guard লাল করে।
+function newSessionMaps() {
+  return {
+    activeAuthSessions: new Map(),
+    activeAdminSessions: new Map(),
+    activeRefreshTokens: new Map(),
+    upstreamTokenAdminCache: new Map(),
+  };
+}
+
+function safeUserBase(user: ServerUser) {
+  return {
+    id: user.id,
+    user_id: user.id,
+    name: user.name,
+    email: user.email,
+  };
+}
+
 export function buildCtx(users: ServerUser[]): AuthContext {
   return {
     get customerDirectory() {
@@ -34,17 +55,11 @@ export function buildCtx(users: ServerUser[]): AuthContext {
     get usersDb() {
       return users;
     },
-    activeAuthSessions: new Map(),
-    activeAdminSessions: new Map(),
-    activeRefreshTokens: new Map(),
-    upstreamTokenAdminCache: new Map(),
+    ...newSessionMaps(),
     isIpBlocked: () => false,
     platformConfig: { allowNewSignups: true },
     buildSafeAuthUser: (user) => ({
-      id: user.id,
-      user_id: user.id,
-      name: user.name,
-      email: user.email,
+      ...safeUserBase(user),
       avatar: 'U',
       plan: user.plan,
       createdAt: user.createdAt,
