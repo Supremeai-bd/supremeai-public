@@ -22,6 +22,7 @@ import {
   Cpu,
   Zap,
   RotateCcw,
+  Play,
   GitBranch,
   Pencil,
   X,
@@ -57,6 +58,7 @@ interface ChatMessageItemProps {
   searchQuery?: string;
   onSpeakText?: (text: string) => void;
   onRegenerateMessage?: (messageId: string) => void;
+  onContinueMessage?: (messageId: string) => void;
   onEditMessage?: (messageId: string, updatedText: string) => void;
   onBranchFromMessage?: (messageId: string) => void;
   isStreaming?: boolean;
@@ -185,6 +187,7 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
   activeModel,
   onSpeakText,
   onRegenerateMessage,
+  onContinueMessage,
   onEditMessage,
   onBranchFromMessage,
   isStreaming = false,
@@ -894,6 +897,41 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
                     </a>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {(message.completionStatus === 'truncated' ||
+              message.completionStatus === 'stopped' ||
+              message.completionStatus === 'interrupted') && (
+              <div
+                data-testid="message-completion-banner"
+                className={`mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] ${
+                  message.completionStatus === 'interrupted'
+                    ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                    : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate" title={message.interruptedReason}>
+                    {message.completionStatus === 'truncated'
+                      ? t.statusTruncatedBadge
+                      : message.completionStatus === 'stopped'
+                        ? t.statusStoppedBadge
+                        : t.statusInterruptedBadge}
+                  </span>
+                </span>
+                {onContinueMessage && !isStreaming && (
+                  <button
+                    type="button"
+                    data-testid="continue-message-btn"
+                    onClick={() => onContinueMessage(message.id)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900/90 dark:bg-white/90 text-white dark:text-slate-900 px-2.5 py-1 text-[11px] font-medium hover:opacity-90 cursor-pointer shrink-0 transition-opacity"
+                  >
+                    <Play className="w-3 h-3" />
+                    <span>{t.continueGeneratingBtn}</span>
+                  </button>
+                )}
               </div>
             )}
 

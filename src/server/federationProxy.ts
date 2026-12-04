@@ -1,6 +1,8 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import { Readable } from 'stream';
 import { createRateLimiter, normalizeClientIp } from './httpGuards';
+import { isLongRunningApiPath } from '../utils/longTaskRuntime';
+import { startSseKeepalive } from './sseKeepalive';
 
 /**
  * Federation Living Proxy (fail-open) — the `/api/*` catch-all that forwards every
@@ -85,9 +87,10 @@ export function registerFederationProxy(
 
     const controller = new AbortController();
     let responseStarted = false;
+    const headerTimeoutMs = isLongRunningApiPath(originalUrl) ? 120_000 : 25_000;
     const timeout = setTimeout(() => {
       if (!responseStarted) controller.abort();
-    }, 9_000);
+    }, headerTimeoutMs);
 
     req.on('close', () => {
       if (!res.writableEnded) controller.abort();
@@ -117,7 +120,8 @@ export function registerFederationProxy(
       responseHeaders.forEach((value, key) => {
         res.setHeader(key, value);
       });
-      if ((responseHeaders.get('content-type') || '').includes('text/event-stream')) {
+      const isSse = (responseHeaders.get('content-type') || '').includes('text/event-stream');
+      if (isSse) {
         res.setHeader('Cache-Control', 'no-cache, no-transform');
         res.setHeader('X-Accel-Buffering', 'no');
       }
@@ -128,12 +132,23 @@ export function registerFederationProxy(
         res.end();
         return;
       }
+      if (isSse) {
+        res.flushHeaders?.();
+      }
+      const keepalive = isSse ? startSseKeepalive(res) : null;
+      const clearHeartbeat = () => keepalive?.stop();
       const nodeStream = Readable.fromWeb(
         upstream.body as unknown as Parameters<typeof Readable.fromWeb>[0]
       );
+      if (keepalive) {
+        nodeStream.on('data', () => keepalive.touch());
+      }
       nodeStream.on('error', () => {
+        clearHeartbeat();
         if (!res.writableEnded) res.end();
       });
+      nodeStream.on('end', clearHeartbeat);
+      res.on('close', clearHeartbeat);
       nodeStream.pipe(res);
     } catch (error: unknown) {
       clearTimeout(timeout);

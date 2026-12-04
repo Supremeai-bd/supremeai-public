@@ -26,6 +26,7 @@ import { useWorkspaceStore } from '../stores/useWorkspaceStore';
 import { useChatStore } from '../stores/useChatStore';
 import { useI18n } from '../utils/i18n';
 import { formatChatTimestampWithMs } from '../utils/chatTimestamp';
+import { formatElapsedDuration } from '../utils/longTaskRuntime';
 import { getMessageAttachments, isImageAttachment } from '../utils/imageAttachmentUtils';
 import {
   buildOcrExplanationPrompt,
@@ -71,6 +72,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'user' | 'assistant'>('all');
   const [streamingStartedAt, setStreamingStartedAt] = useState<number | null>(null);
+  const [streamingElapsedMs, setStreamingElapsedMs] = useState(0);
   const [ocrRunning, setOcrRunning] = useState(false);
   const [ocrProgress, setOcrProgress] = useState<OcrProgressUpdate | null>(null);
   const [ocrDraft, setOcrDraft] = useState('');
@@ -87,6 +89,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
   const activeSessionId = useChatStore((s) => s.activeSessionId);
   const branchSession = useChatStore((s) => s.branchSession);
   const regenerateMessage = useChatStore((s) => s.regenerateMessage);
+  const continueMessage = useChatStore((s) => s.continueMessage);
   const editAndResendMessage = useChatStore((s) => s.editAndResendMessage);
   const { t, lang } = useI18n();
   const streamingPoolLabel =
@@ -99,12 +102,28 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
           : null;
 
   useEffect(() => {
-    if (isStreaming) {
-      setStreamingStartedAt((prev) => prev ?? Date.now());
-    } else {
+    if (!isStreaming) {
       setStreamingStartedAt(null);
+      setStreamingElapsedMs(0);
+      return;
     }
-  }, [isStreaming]);
+    const started = streamingStartedAt ?? Date.now();
+    if (streamingStartedAt === null) {
+      setStreamingStartedAt(started);
+    }
+    const tick = setInterval(() => {
+      setStreamingElapsedMs(Date.now() - started);
+    }, 1000);
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      clearInterval(tick);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [isStreaming, streamingStartedAt]);
 
   useEffect(() => {
     if (isSearchOpen) {
@@ -170,6 +189,13 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
       branchSession(activeSessionId, msgId);
     },
     [branchSession, activeSessionId]
+  );
+
+  const handleContinueMessage = useCallback(
+    (msgId: string) => {
+      void continueMessage(msgId);
+    },
+    [continueMessage]
   );
 
   // Event delegation for code block copy, open-in-editor and schedule buttons inside markdown.
@@ -389,6 +415,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
                 onSpeakText={onSpeakText}
                 isStreaming={isStreaming}
                 onRegenerateMessage={handleRegenerateMessage}
+                onContinueMessage={handleContinueMessage}
                 onEditMessage={handleEditMessage}
                 onBranchFromMessage={handleBranchFromMessage}
               />
@@ -448,8 +475,12 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
                       </span>
                     )}
                     {streamingStartedAt && (
-                      <span className="text-[10px] chat-theme-text-muted font-mono tabular-nums">
-                        {formatChatTimestampWithMs(streamingStartedAt)}
+                      <span
+                        data-testid="streaming-elapsed-timer"
+                        className="text-[10px] chat-theme-text-muted font-mono tabular-nums"
+                      >
+                        {formatChatTimestampWithMs(streamingStartedAt)} ·{' '}
+                        {formatElapsedDuration(streamingElapsedMs)}
                       </span>
                     )}
                   </div>

@@ -1521,4 +1521,9 @@ export const BN_DICT: Record<TranslationKeys, string> = {
     'এই ডিভাইস থেকে মুছেছে, কিন্তু সার্ভারের কপি মোছা যায়নি। সিঙ্কের পর আবার দেখা যেতে পারে — পরে আবার চেষ্টা করুন।',
   chatContextLabel: 'বর্তমান কথোপকথন: {title}, মডেল {model}',
   guestSessionLimited: 'সীমিত অতিথি সেশন',
+  continueGeneratingBtn: 'চালিয়ে যান',
+  statusTruncatedBadge: 'দৈর্ঘ্য সীমায় পৌঁছেছে',
+  statusStoppedBadge: 'মাঝপথে থামানো হয়েছে',
+  statusInterruptedBadge: 'বিচ্ছিন্ন · খসড়া সংরক্ষিত',
+  contextCompactedLabel: 'আগের {count}টি ধাপ সংক্ষিপ্ত করা হয়েছে',
 };

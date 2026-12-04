@@ -27,6 +27,12 @@ export function startServerLifecycle(
   server: http.Server,
   opts: { port: number; viteServerPromise: ViteServerPromise }
 ): void {
+  // Long-task-safe HTTP timeouts: keepAlive exceeds typical 60s LB idle windows,
+  // and requestTimeout allows up to 10m for SSE streams and deep autonomous runs.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 70_000;
+  server.requestTimeout = 600_000;
+
   server.on('error', (err) => {
     console.error('SupremeAI Studio Server listen error:', err);
     process.exit(1);
