@@ -38,13 +38,23 @@ describe('themeAutoRotate', () => {
       const slot = getAutoRotateSlot('time-of-day', new Date(2026, 11, 4, hour, 30));
       expect(slot && valid.has(slot.theme), `hour ${hour}`).toBe(true);
     }
-    const at = (h: number) => getAutoRotateSlot('time-of-day', new Date(2026, 11, 4, h, 0))!;
-    expect(at(0).theme).toBe(TIME_OF_DAY_SCHEDULE[TIME_OF_DAY_SCHEDULE.length - 1].theme);
-    expect(at(21).theme).toBe('celestial-lake');
+    const at = (h: number, m = 0) => getAutoRotateSlot('time-of-day', new Date(2026, 11, 4, h, m))!;
+    expect(at(0).theme).toBe('nebula');
+    expect(at(20, 30).theme).toBe('celestial-lake');
     expect(at(17).theme).toBe('sahara-sun');
+    expect(at(23, 59).theme).toBe('cyberpunk');
     // একই ঘণ্টা-ব্লকের ভেতরে key বদলায় না, ব্লক বদলালে বদলায়।
-    expect(at(20).key).toBe(at(21).key);
-    expect(at(19).key).not.toBe(at(20).key);
+    expect(at(2).key).toBe(at(4, 59).key);
+    expect(at(19, 59).key).not.toBe(at(20).key);
+  });
+
+  it('time-of-day schedule is sorted and includes every live theme (old and new)', () => {
+    const hours = TIME_OF_DAY_SCHEDULE.map((e) => e.fromHour);
+    expect(hours[0]).toBe(0);
+    expect([...hours].sort((a, b) => a - b)).toEqual(hours);
+    expect(new Set(hours).size).toBe(hours.length);
+    const scheduled = TIME_OF_DAY_SCHEDULE.map((e) => e.theme).sort();
+    expect(scheduled).toEqual(LIVE_THEMES.map((t) => t.id).sort());
   });
 
   it('15m / hourly slots change exactly on the boundary and step through the order', () => {

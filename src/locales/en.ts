@@ -1079,7 +1079,8 @@ export const EN_DICT = {
   themeAutoRotateLabel: 'Auto-change theme',
   themeAutoRotateOff: 'Off — keep my theme',
   themeAutoRotateTimeOfDay: 'By time of day',
-  themeAutoRotateTimeOfDayDesc: 'Dawn, daylight, golden hour and night scenes follow your clock',
+  themeAutoRotateTimeOfDayDesc:
+    'All 15 themes once a day — dawn, daylight, golden hour and night follow your clock',
   themeAutoRotate15m: 'Every 15 minutes',
   themeAutoRotateHourly: 'Every hour',
   themeAutoRotateDaily: 'Every day',
