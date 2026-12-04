@@ -33,6 +33,7 @@ export const ADMIN_ONLY_TABS = new Set([
   'incidents',
   'alerts',
   'packages',
+  'integrations',
 ]);
 
 // বাংলা মন্তব্য: সব ফিচার সবার জন্য উন্মুক্ত — কোনো ট্যাব কৃত্রিমভাবে লক থাকবে না
@@ -79,6 +80,7 @@ export const SUBVIEW_TITLES: Record<string, string> = {
   alerts: 'Alerts',
   packages: 'Plans & Packages',
   'mcp-tower': 'MCP Service Tower',
+  integrations: 'Integrations & Accounts',
 };
 
 /**
@@ -94,10 +96,7 @@ export function isRoutableTab(tab: string | null | undefined): tab is string {
   return typeof tab === 'string' && ROUTABLE_TABS.has(tab);
 }
 
-export function getLocalizedSubviewTitle(
-  tab: string,
-  t: Record<TranslationKeys, string>
-): string {
+export function getLocalizedSubviewTitle(tab: string, t: Record<TranslationKeys, string>): string {
   const localizedMap: Record<string, string> = {
     'user-projects': t.subviewProjects,
     'user-api-keys': t.subviewApiKeys,
@@ -131,6 +130,7 @@ export function getLocalizedSubviewTitle(
     incidents: t.subviewIncidents,
     alerts: t.alTitle,
     'mcp-tower': t.subviewMcpTower,
+    integrations: t.irTitle,
   };
   return localizedMap[tab] || SUBVIEW_TITLES[tab] || t.workspaceFallbackTitle;
 }

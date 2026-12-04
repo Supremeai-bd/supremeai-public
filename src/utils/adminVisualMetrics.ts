@@ -221,9 +221,17 @@ export function buildAdminVisualMap(
     subTabs: [
       {
         tabId: 'health-monitor',
-        primaryValue: avgLatency !== null ? `${avgLatency} ms` : `${okServices}/${summary.services.length}`,
+        primaryValue:
+          avgLatency !== null ? `${avgLatency} ms` : `${okServices}/${summary.services.length}`,
         secondaryLabel: `${okServices}/${summary.services.length} online`,
-        status: downServices > 0 ? 'critical' : warnServices > 0 ? 'warning' : summary.services.length > 0 ? 'ok' : 'unknown',
+        status:
+          downServices > 0
+            ? 'critical'
+            : warnServices > 0
+              ? 'warning'
+              : summary.services.length > 0
+                ? 'ok'
+                : 'unknown',
         vizKind: 'segments',
         segments: [
           { id: 'ok', label: 'Healthy', value: okServices, tone: 'good' },
@@ -235,7 +243,14 @@ export function buildAdminVisualMap(
         tabId: 'mcp-tower',
         primaryValue: `${healthyMcp}/${mcpServices.length}`,
         secondaryLabel: 'tower nodes',
-        status: downMcp > 0 ? 'critical' : degradedMcp > 0 ? 'warning' : mcpServices.length > 0 ? 'ok' : 'unknown',
+        status:
+          downMcp > 0
+            ? 'critical'
+            : degradedMcp > 0
+              ? 'warning'
+              : mcpServices.length > 0
+                ? 'ok'
+                : 'unknown',
         vizKind: 'segments',
         segments: [
           { id: 'ok', label: 'Healthy', value: healthyMcp, tone: 'good' },
@@ -245,7 +260,8 @@ export function buildAdminVisualMap(
       },
       {
         tabId: 'architecture-map',
-        primaryValue: totalConns > 0 ? `${connectedConns}/${totalConns}` : `${summary.services.length}`,
+        primaryValue:
+          totalConns > 0 ? `${connectedConns}/${totalConns}` : `${summary.services.length}`,
         secondaryLabel: totalConns > 0 ? 'links live' : 'mapped nodes',
         status: totalConns > 0 && connectedConns < totalConns ? 'warning' : 'ok',
         vizKind: 'ratio',
@@ -259,15 +275,9 @@ export function buildAdminVisualMap(
         tabId: 'incidents',
         primaryValue: String(summary.counts.critical + summary.counts.warning),
         secondaryLabel:
-          summary.counts.critical > 0
-            ? `${summary.counts.critical} critical`
-            : 'active incidents',
+          summary.counts.critical > 0 ? `${summary.counts.critical} critical` : 'active incidents',
         status:
-          summary.counts.critical > 0
-            ? 'critical'
-            : summary.counts.warning > 0
-              ? 'warning'
-              : 'ok',
+          summary.counts.critical > 0 ? 'critical' : summary.counts.warning > 0 ? 'warning' : 'ok',
         vizKind: 'segments',
         segments: [
           { id: 'crit', label: 'Critical', value: summary.counts.critical, tone: 'bad' },
@@ -282,7 +292,12 @@ export function buildAdminVisualMap(
         vizKind: 'segments',
         segments: [
           { id: 'crit', label: 'Critical', value: criticalAlerts, tone: 'bad' },
-          { id: 'warn', label: 'Warning', value: activeAlerts.length - criticalAlerts, tone: 'warn' },
+          {
+            id: 'warn',
+            label: 'Warning',
+            value: activeAlerts.length - criticalAlerts,
+            tone: 'warn',
+          },
         ],
       },
     ],
@@ -415,7 +430,14 @@ export function buildAdminVisualMap(
         tabId: 'provider-keys',
         primaryValue: providers === null ? '—' : `${healthyKeys}/${providerList.length}`,
         secondaryLabel: failingKeys > 0 ? `${failingKeys} failing` : 'keys ready',
-        status: failingKeys > 0 ? 'critical' : degradedKeys > 0 ? 'warning' : providers === null ? 'unknown' : 'ok',
+        status:
+          failingKeys > 0
+            ? 'critical'
+            : degradedKeys > 0
+              ? 'warning'
+              : providers === null
+                ? 'unknown'
+                : 'ok',
         vizKind: 'segments',
         segments: [
           { id: 'ok', label: 'Healthy', value: healthyKeys, tone: 'good' },
@@ -564,7 +586,12 @@ export function buildAdminVisualMap(
         vizKind: 'segments',
         segments: [
           { id: 'blocked', label: 'Blocked', value: blockedEvents, tone: 'good' },
-          { id: 'open', label: 'Unblocked', value: securityEvents.length - blockedEvents, tone: 'bad' },
+          {
+            id: 'open',
+            label: 'Unblocked',
+            value: securityEvents.length - blockedEvents,
+            tone: 'bad',
+          },
         ],
       },
       {
@@ -585,7 +612,11 @@ export function buildAdminVisualMap(
         secondaryLabel: 'audit entries',
         status: 'ok',
         vizKind: 'ratio',
-        ratio: { value: auditRecords.length, total: Math.max(auditRecords.length, 1), tone: 'info' },
+        ratio: {
+          value: auditRecords.length,
+          total: Math.max(auditRecords.length, 1),
+          tone: 'info',
+        },
       },
     ],
   };
@@ -646,7 +677,14 @@ export function buildAdminVisualMap(
         tabId: 'release-gate',
         primaryValue: gateText,
         secondaryLabel: 'deploy readiness',
-        status: gateTone === 'bad' ? 'critical' : gateTone === 'warn' ? 'warning' : gateTone === 'good' ? 'ok' : 'unknown',
+        status:
+          gateTone === 'bad'
+            ? 'critical'
+            : gateTone === 'warn'
+              ? 'warning'
+              : gateTone === 'good'
+                ? 'ok'
+                : 'unknown',
         vizKind: 'ratio',
         ratio: {
           value: gateTone === 'good' ? 1 : gateTone === 'warn' ? 1 : 0,
@@ -706,9 +744,30 @@ export function buildAdminVisualMap(
     },
     vizKind: 'bars',
     bars: [
-      { id: 'err', label: 'Errors', value: logErrors, displayValue: String(logErrors), tone: 'bad', targetTab: 'admin-logs' },
-      { id: 'warn', label: 'Warnings', value: logWarns, displayValue: String(logWarns), tone: 'warn', targetTab: 'admin-logs' },
-      { id: 'info', label: 'Info', value: logInfos, displayValue: String(logInfos), tone: 'info', targetTab: 'admin-logs' },
+      {
+        id: 'err',
+        label: 'Errors',
+        value: logErrors,
+        displayValue: String(logErrors),
+        tone: 'bad',
+        targetTab: 'admin-logs',
+      },
+      {
+        id: 'warn',
+        label: 'Warnings',
+        value: logWarns,
+        displayValue: String(logWarns),
+        tone: 'warn',
+        targetTab: 'admin-logs',
+      },
+      {
+        id: 'info',
+        label: 'Info',
+        value: logInfos,
+        displayValue: String(logInfos),
+        tone: 'info',
+        targetTab: 'admin-logs',
+      },
     ],
     segments: [
       { id: 'err', label: 'Errors', value: logErrors, tone: 'bad' },
@@ -748,8 +807,16 @@ export function buildAdminVisualMap(
     },
     vizKind: 'matrix',
     matrix: [
-      { label: 'Maintenance', state: maintenanceMode ? 'LOCKED' : 'Open', tone: maintenanceMode ? 'warn' : 'good' },
-      { label: 'Signups', state: allowNewSignups ? 'Enabled' : 'Paused', tone: allowNewSignups ? 'good' : 'warn' },
+      {
+        label: 'Maintenance',
+        state: maintenanceMode ? 'LOCKED' : 'Open',
+        tone: maintenanceMode ? 'warn' : 'good',
+      },
+      {
+        label: 'Signups',
+        state: allowNewSignups ? 'Enabled' : 'Paused',
+        tone: allowNewSignups ? 'good' : 'warn',
+      },
       {
         label: 'Flags',
         state: totalFeatureCount > 0 ? `${enabledFeatureCount}/${totalFeatureCount}` : 'Default',
@@ -772,6 +839,19 @@ export function buildAdminVisualMap(
           value: totalConns > 0 ? connectedConns : enabledFeatureCount,
           total: Math.max(totalConns > 0 ? totalConns : totalFeatureCount, 1),
           tone: maintenanceMode ? 'warn' : 'good',
+        },
+      },
+      {
+        // বাংলা মন্তব্য: Integrations & Accounts — সংযোগ-কার্ডের লাইভ প্রোব থেকে কয়টা প্ল্যাটফর্ম চালু।
+        tabId: 'integrations',
+        primaryValue: totalConns > 0 ? `${connectedConns}/${totalConns}` : '—',
+        secondaryLabel: 'services connected',
+        status: totalConns > 0 && connectedConns < totalConns ? 'warning' : 'ok',
+        vizKind: 'ratio',
+        ratio: {
+          value: connectedConns,
+          total: Math.max(totalConns, 1),
+          tone: totalConns > 0 && connectedConns < totalConns ? 'warn' : 'good',
         },
       },
     ],

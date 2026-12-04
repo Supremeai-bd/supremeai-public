@@ -25,10 +25,7 @@ export interface AdminPillarMeta {
 export type AdminPrimaryGroupId = 'monitor' | 'users' | 'ai' | 'govern';
 
 export type AdminPrimaryGroupTabId =
-  | 'admin-group-monitor'
-  | 'admin-group-users'
-  | 'admin-group-ai'
-  | 'admin-group-govern';
+  'admin-group-monitor' | 'admin-group-users' | 'admin-group-ai' | 'admin-group-govern';
 
 export interface AdminPrimaryGroup {
   id: AdminPrimaryGroupId;
@@ -249,6 +246,12 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
         subtitle: 'Maintenance lock, signups & feature flags',
         sectionId: 'settings',
       },
+      {
+        tabId: 'integrations',
+        label: 'Integrations & Accounts',
+        subtitle: 'Multi-account registry, permissions & unified search',
+        sectionId: 'settings',
+      },
     ],
   },
 ] as const;
@@ -345,7 +348,8 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       {
         id: 'incidents',
         label: 'Incidents',
-        dataListLabel: 'Incident lifecycle (Open, Acknowledged, Mitigated, Resolved) & severity tracking',
+        dataListLabel:
+          'Incident lifecycle (Open, Acknowledged, Mitigated, Resolved) & severity tracking',
       },
       {
         id: 'alerts',
@@ -517,6 +521,11 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         label: 'Platform Settings',
         dataListLabel: 'Integrations, governance lock & feature flags',
       },
+      {
+        id: 'integrations',
+        label: 'Integrations & Accounts',
+        dataListLabel: 'Platform accounts, permission tiers, token health & unified search',
+      },
     ],
   },
 ];
@@ -579,9 +588,7 @@ if (aiGroup) {
   TAB_TO_PRIMARY_GROUP.set('finops-omnichannel', aiGroup);
 }
 
-export function findAdminPrimaryGroup(
-  tabId: string | null | undefined
-): AdminPrimaryGroup | null {
+export function findAdminPrimaryGroup(tabId: string | null | undefined): AdminPrimaryGroup | null {
   if (!tabId) return null;
   return TAB_TO_PRIMARY_GROUP.get(tabId) ?? null;
 }
