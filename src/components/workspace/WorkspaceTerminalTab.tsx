@@ -340,7 +340,7 @@ export const WorkspaceTerminalTab: React.FC = () => {
       if (data === '\r') {
         const cmd = inputBufferRef.current;
         inputBufferRef.current = '';
-        runShellCommand(cmd, false);
+        void runShellCommand(cmd, false);
         return;
       }
 
@@ -505,7 +505,7 @@ export const WorkspaceTerminalTab: React.FC = () => {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              runShellCommand(q, true);
+              void runShellCommand(q, true);
               termRef.current?.focus();
             }}
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-cyan-500/40 text-[10px] text-slate-300 hover:text-cyan-300 transition-colors shrink-0 cursor-pointer"

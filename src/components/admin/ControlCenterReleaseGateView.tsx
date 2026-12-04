@@ -37,7 +37,7 @@ export const ControlCenterReleaseGateView: React.FC = () => {
   const [rollbackSha, setRollbackSha] = useState('8c1d0e4');
 
   useEffect(() => {
-    loadReleaseGate();
+    void loadReleaseGate();
   }, [loadReleaseGate]);
 
   const handleReleaseAction = (action: 'restart' | 'redeploy' | 'rollback', service: string) => {

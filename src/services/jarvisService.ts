@@ -137,10 +137,8 @@ let narrationMuted = false;
 let lastSpokenKey = '';
 
 try {
-  
-    jarvisModeEnabled = safeStorage.getItem(JARVIS_MODE_STORAGE_KEY) === 'true';
-    narrationMuted = safeStorage.getItem(JARVIS_MUTE_STORAGE_KEY) === 'true';
-  
+  jarvisModeEnabled = safeStorage.getItem(JARVIS_MODE_STORAGE_KEY) === 'true';
+  narrationMuted = safeStorage.getItem(JARVIS_MUTE_STORAGE_KEY) === 'true';
 } catch {
   // Storage unavailable (private mode etc.) — default off.
 }
@@ -174,9 +172,7 @@ export function stopJarvisSpeech(): void {
 export function setJarvisNarrationMuted(muted: boolean): void {
   narrationMuted = muted;
   try {
-    
-      safeStorage.setItem(JARVIS_MUTE_STORAGE_KEY, muted ? 'true' : 'false');
-    
+    safeStorage.setItem(JARVIS_MUTE_STORAGE_KEY, muted ? 'true' : 'false');
   } catch {
     // Non-fatal.
   }
@@ -192,17 +188,13 @@ export function isJarvisModeEnabled(): boolean {
 export function setJarvisModeEnabled(enabled: boolean, options?: { announce?: boolean }): void {
   jarvisModeEnabled = enabled;
   try {
-    
-      safeStorage.setItem(JARVIS_MODE_STORAGE_KEY, enabled ? 'true' : 'false');
-    
+    safeStorage.setItem(JARVIS_MODE_STORAGE_KEY, enabled ? 'true' : 'false');
   } catch {
     // Non-fatal.
   }
   if (typeof window !== 'undefined') {
     try {
-      window.dispatchEvent(
-        new CustomEvent(JARVIS_MODE_EVENT, { detail: { enabled } })
-      );
+      window.dispatchEvent(new CustomEvent(JARVIS_MODE_EVENT, { detail: { enabled } }));
     } catch {
       // Non-fatal.
     }
@@ -290,7 +282,7 @@ function speakNarration(text: string): void {
 
   // বাংলা মন্তব্য: ১. ব্রাউজারে প্রথমে Cloudflare Edge Neural TTS (/api/tts/edge) চেষ্টা করি
   if (typeof fetch !== 'undefined' && typeof Audio !== 'undefined') {
-    (async () => {
+    void (async () => {
       try {
         const payload = ttsService.buildSynthesizePayload(text);
         const res = await fetch(resolveApiUrl('/api/tts/edge'), {
@@ -353,7 +345,10 @@ export function getAnnouncementLog(): JarvisAnnouncement[] {
   return [...announcementLog];
 }
 
-export function announce(event: JarvisNarrationEvent, options: NarrationOptions): JarvisAnnouncement | null {
+export function announce(
+  event: JarvisNarrationEvent,
+  options: NarrationOptions
+): JarvisAnnouncement | null {
   const text = narrationForEvent(event, options);
   if (!text) return null;
 
@@ -377,9 +372,7 @@ export function announce(event: JarvisNarrationEvent, options: NarrationOptions)
 
   if (typeof window !== 'undefined') {
     try {
-      window.dispatchEvent(
-        new CustomEvent(JARVIS_ANNOUNCE_EVENT, { detail: announcement })
-      );
+      window.dispatchEvent(new CustomEvent(JARVIS_ANNOUNCE_EVENT, { detail: announcement }));
     } catch {
       // Non-fatal.
     }
@@ -395,7 +388,10 @@ export function announce(event: JarvisNarrationEvent, options: NarrationOptions)
  * বাংলা মন্তব্য: একই ধাপ বারবার বলা আটকায় (pushAgentStep একই step id কয়েকবার
  * আপডেট করে — running → done)। শুধু 'running' অবস্থায় প্রথমবার বললেই যথেষ্ট।
  */
-export function notifyTaskStep(step: { id: string; label: string; status: string }, options: NarrationOptions = {}): void {
+export function notifyTaskStep(
+  step: { id: string; label: string; status: string },
+  options: NarrationOptions = {}
+): void {
   if (!jarvisModeEnabled) return;
   if (step.status !== 'running') return;
   const dedupKey = `step:${step.id}`;

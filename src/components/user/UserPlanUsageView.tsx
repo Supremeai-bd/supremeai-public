@@ -105,12 +105,14 @@ export const UserPlanUsageView: React.FC<UserPlanUsageViewProps> = ({
       usageService.getWallet(),
       usageService.getAnalytics(),
       usageService.getUsageMetrics(7),
-    ]).then(([w, a, m]) => {
-      if (!isMounted) return;
-      if (w) setWallet(w);
-      if (a) setAnalytics(a);
-      if (m && m.length > 0) setDbMetrics(m);
-    });
+    ])
+      .then(([w, a, m]) => {
+        if (!isMounted) return;
+        if (w) setWallet(w);
+        if (a) setAnalytics(a);
+        if (m && m.length > 0) setDbMetrics(m);
+      })
+      .catch(() => {});
     return () => {
       isMounted = false;
     };

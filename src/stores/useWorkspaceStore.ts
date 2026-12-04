@@ -49,7 +49,6 @@ const VALID_WORKSPACE_TABS = new Set<WorkspaceTab>([
 ]);
 
 export function loadLiveArtifactSyncPref(): boolean {
-  
   try {
     const raw = safeStorage.getItem(LIVE_ARTIFACT_SYNC_STORAGE_KEY);
     if (raw === 'false') return false;
@@ -60,7 +59,6 @@ export function loadLiveArtifactSyncPref(): boolean {
 }
 
 export function saveLiveArtifactSyncPref(enabled: boolean): void {
-  
   try {
     safeStorage.setItem(LIVE_ARTIFACT_SYNC_STORAGE_KEY, enabled ? 'true' : 'false');
   } catch {
@@ -118,7 +116,14 @@ function pushArtifactSnapshot(
         f.path === candidate.projectFiles![idx].path &&
         f.content === candidate.projectFiles![idx].content
     );
-  if (last && ((!hasProject && !last.projectFiles && last.code === candidate.code && last.lang === candidate.lang) || sameFiles)) {
+  if (
+    last &&
+    ((!hasProject &&
+      !last.projectFiles &&
+      last.code === candidate.code &&
+      last.lang === candidate.lang) ||
+      sameFiles)
+  ) {
     return { versions: existing, activeId: last.id };
   }
   const nextNum = (last?.versionNumber || 0) + 1;
@@ -225,7 +230,7 @@ export function loadPersistedWorkspaceBrowserState(): {
     browserTabs: [fallbackTab],
     activeBrowserTabId: fallbackTab.id,
   };
-  
+
   try {
     const raw = safeStorage.getItem(WORKSPACE_BROWSER_STATE_STORAGE_KEY);
     if (!raw) return fallback;
@@ -285,7 +290,6 @@ function persistWorkspaceBrowserState(state: {
   activeBrowserTabId: string;
   browserTabs: BrowserTabSession[];
 }): void {
-  
   try {
     const payload: PersistedWorkspaceBrowserState = {
       isDockOpen: state.isDockOpen,
@@ -651,7 +655,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         sandboxAutoRunNonce: autoRun ? s.sandboxAutoRunNonce + 1 : s.sandboxAutoRunNonce,
       }));
       persistWorkspaceBrowserState(get());
-      toast.info('Loaded in Sandbox', `Opened ${String(cleanLang || 'code').toUpperCase()} snippet in sandbox tab.`);
+      toast.info(
+        'Loaded in Sandbox',
+        `Opened ${String(cleanLang || 'code').toUpperCase()} snippet in sandbox tab.`
+      );
       return;
     }
 
@@ -787,7 +794,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                   : s.previousPreviewCode,
               previewCode: entry.content,
               previewLang: entry.lang,
-              previewTitle: project.title || `${String(project.runtime || 'app').toUpperCase()} Project`,
+              previewTitle:
+                project.title || `${String(project.runtime || 'app').toUpperCase()} Project`,
             }
           : {}),
         isArtifactStreaming: !isFinal,
@@ -1675,7 +1683,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           t.id === activeBrowserTabId ? { ...t, historyIndex: prevIndex } : t
         ),
       }));
-      navigateBrowser(prevUrl, false);
+      void navigateBrowser(prevUrl, false);
     }
   },
 
@@ -1690,14 +1698,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           t.id === activeBrowserTabId ? { ...t, historyIndex: nextIndex } : t
         ),
       }));
-      navigateBrowser(nextUrl, false);
+      void navigateBrowser(nextUrl, false);
     }
   },
 
   refreshBrowser: () => {
     const { browserUrl, navigateBrowser } = get();
     if (!browserUrl) return;
-    navigateBrowser(browserUrl, false);
+    void navigateBrowser(browserUrl, false);
   },
 
   resetBrowserHome: () => {

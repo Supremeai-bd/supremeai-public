@@ -141,7 +141,7 @@ export const WorkspaceGraphTab: React.FC = () => {
 
   useEffect(() => {
     if (graphMode === 'topology' && topologyGraph.nodes.length === 0) {
-      fetchTopologyGraph();
+      void fetchTopologyGraph();
     }
   }, [graphMode, topologyGraph.nodes.length, fetchTopologyGraph]);
 

@@ -60,7 +60,7 @@ export const UserProjectsView: React.FC<UserProjectsViewProps> = ({
 
   const copyCloneCmd = (url: string, id: string) => {
     const clean = url.replace(/\.git$/i, '');
-    navigator.clipboard.writeText(`git clone ${clean}.git`);
+    void navigator.clipboard.writeText(`git clone ${clean}.git`).catch(() => {});
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
   };

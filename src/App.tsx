@@ -214,7 +214,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (isLiveVoiceOpen) liveVoice.connect();
+    if (isLiveVoiceOpen) void liveVoice.connect();
     else liveVoice.disconnect();
   }, [isLiveVoiceOpen, appLanguage]);
 
@@ -341,18 +341,18 @@ export default function App() {
   }, [userSettings.customInstructions, customInstruction, setCustomInstruction]);
 
   useEffect(() => {
-    fetchConfig();
-    fetchMcpServices();
+    void fetchConfig();
+    void fetchMcpServices();
   }, [fetchConfig, fetchMcpServices]);
 
   useEffect(() => {
     if (!authUser) return;
-    fetchApiKeys();
-    fetchWebhooks();
-    fetchKnowledgeDocs();
-    fetchTeamMembers();
-    fetchInvoices();
-    fetchProjects();
+    void fetchApiKeys();
+    void fetchWebhooks();
+    void fetchKnowledgeDocs();
+    void fetchTeamMembers();
+    void fetchInvoices();
+    void fetchProjects();
   }, [
     authUser,
     fetchApiKeys,
@@ -365,7 +365,7 @@ export default function App() {
 
   useEffect(() => {
     if (isProjectAdmin && ADMIN_ONLY_TABS.has(activeTab)) {
-      fetchAdminSync();
+      void fetchAdminSync();
     }
   }, [isProjectAdmin, activeTab, fetchAdminSync]);
 
@@ -617,7 +617,7 @@ export default function App() {
       const updatedSession = useChatStore.getState().sessions.find((s) => s.id === activeSessionId);
       const lastMsg = updatedSession?.messages?.[updatedSession.messages.length - 1];
       if (lastMsg?.role === 'assistant' && lastMsg.content) {
-        liveVoice.speakFallbackText(lastMsg.content);
+        void liveVoice.speakFallbackText(lastMsg.content);
       }
     };
 
@@ -688,7 +688,7 @@ export default function App() {
             ? 'ঠিক আছে, পরিবর্তনটি সম্পন্ন করা হয়েছে।'
             : 'Done — updated your workspace right away.';
       appendVoiceTurn(classification.cleanedTranscript, confirmMsg);
-      liveVoice.speakFallbackText(confirmMsg);
+      void liveVoice.speakFallbackText(confirmMsg);
       return;
     }
 

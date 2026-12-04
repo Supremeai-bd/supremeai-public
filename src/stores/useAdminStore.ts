@@ -202,99 +202,98 @@ export const useAdminStore = create<AdminState>((set, get) => {
     const uniqueKeys = Array.from(new Set(keys));
     if (uniqueKeys.length === 0) return;
 
-    const tasks: Array<
-      Promise<{ key: AdminCollectionKey; ok: boolean; error?: string }>
-    > = uniqueKeys.map(async (key) => {
-      try {
-        switch (key) {
-          case 'customers': {
-            const val = await adminService.fetchCustomers();
-            if (Array.isArray(val)) {
-              safeStorage.setItem(CUSTOMERS_KEY, JSON.stringify(val));
-              set({ customers: val });
-              return { key, ok: true };
+    const tasks: Array<Promise<{ key: AdminCollectionKey; ok: boolean; error?: string }>> =
+      uniqueKeys.map(async (key) => {
+        try {
+          switch (key) {
+            case 'customers': {
+              const val = await adminService.fetchCustomers();
+              if (Array.isArray(val)) {
+                safeStorage.setItem(CUSTOMERS_KEY, JSON.stringify(val));
+                set({ customers: val });
+                return { key, ok: true };
+              }
+              return { key, ok: false };
             }
-            return { key, ok: false };
-          }
-          case 'blockedIps': {
-            const val = await adminService.fetchBlockedIps();
-            if (Array.isArray(val)) {
-              safeStorage.setItem(BLOCKED_IPS_KEY, JSON.stringify(val));
-              set({ blockedIps: val });
-              return { key, ok: true };
+            case 'blockedIps': {
+              const val = await adminService.fetchBlockedIps();
+              if (Array.isArray(val)) {
+                safeStorage.setItem(BLOCKED_IPS_KEY, JSON.stringify(val));
+                set({ blockedIps: val });
+                return { key, ok: true };
+              }
+              return { key, ok: false };
             }
-            return { key, ok: false };
-          }
-          case 'audit': {
-            const val = await adminService.fetchAuditRecords();
-            if (Array.isArray(val)) {
-              safeStorage.setItem(AUDIT_KEY, JSON.stringify(val));
-              set({ auditRecords: val });
-              return { key, ok: true };
+            case 'audit': {
+              const val = await adminService.fetchAuditRecords();
+              if (Array.isArray(val)) {
+                safeStorage.setItem(AUDIT_KEY, JSON.stringify(val));
+                set({ auditRecords: val });
+                return { key, ok: true };
+              }
+              return { key, ok: false };
             }
-            return { key, ok: false };
-          }
-          case 'swarm': {
-            const val = await adminService.fetchSwarmWorkers();
-            if (Array.isArray(val)) {
-              safeStorage.setItem(SWARM_KEY, JSON.stringify(val));
-              set({ swarmWorkers: val });
-              return { key, ok: true };
+            case 'swarm': {
+              const val = await adminService.fetchSwarmWorkers();
+              if (Array.isArray(val)) {
+                safeStorage.setItem(SWARM_KEY, JSON.stringify(val));
+                set({ swarmWorkers: val });
+                return { key, ok: true };
+              }
+              return { key, ok: false };
             }
-            return { key, ok: false };
-          }
-          case 'queue': {
-            const val = await adminService.fetchQueueJobs();
-            if (Array.isArray(val)) {
-              safeStorage.setItem(QUEUE_KEY, JSON.stringify(val));
-              set({ queueJobs: val });
-              return { key, ok: true };
+            case 'queue': {
+              const val = await adminService.fetchQueueJobs();
+              if (Array.isArray(val)) {
+                safeStorage.setItem(QUEUE_KEY, JSON.stringify(val));
+                set({ queueJobs: val });
+                return { key, ok: true };
+              }
+              return { key, ok: false };
             }
-            return { key, ok: false };
-          }
-          case 'schema': {
-            const val = await adminService.fetchSchemaParity();
-            if (Array.isArray(val)) {
-              safeStorage.setItem(SCHEMA_KEY, JSON.stringify(val));
-              set({ schemaTables: val });
-              return { key, ok: true };
+            case 'schema': {
+              const val = await adminService.fetchSchemaParity();
+              if (Array.isArray(val)) {
+                safeStorage.setItem(SCHEMA_KEY, JSON.stringify(val));
+                set({ schemaTables: val });
+                return { key, ok: true };
+              }
+              return { key, ok: false };
             }
-            return { key, ok: false };
-          }
-          case 'gateway': {
-            const val = await adminService.fetchLlmGatewayRoutes();
-            if (Array.isArray(val?.routes)) {
-              safeStorage.setItem(GATEWAY_KEY, JSON.stringify(val.routes));
-              set({ gatewayRoutes: val.routes });
-              return { key, ok: true };
+            case 'gateway': {
+              const val = await adminService.fetchLlmGatewayRoutes();
+              if (Array.isArray(val?.routes)) {
+                safeStorage.setItem(GATEWAY_KEY, JSON.stringify(val.routes));
+                set({ gatewayRoutes: val.routes });
+                return { key, ok: true };
+              }
+              return { key, ok: false };
             }
-            return { key, ok: false };
-          }
-          case 'security': {
-            const val = await adminService.fetchSecurityEvents();
-            if (Array.isArray(val)) {
-              safeStorage.setItem(SECURITY_KEY, JSON.stringify(val));
-              set({ securityEvents: val });
-              return { key, ok: true };
+            case 'security': {
+              const val = await adminService.fetchSecurityEvents();
+              if (Array.isArray(val)) {
+                safeStorage.setItem(SECURITY_KEY, JSON.stringify(val));
+                set({ securityEvents: val });
+                return { key, ok: true };
+              }
+              return { key, ok: false };
             }
-            return { key, ok: false };
-          }
-          case 'mcpServices': {
-            const val = await adminService.fetchMcpServices({
-              force: Boolean(options?.forceMcp),
-            });
-            if (Array.isArray(val) && val.length > 0) {
-              safeStorage.setItem(MCP_SERVICES_KEY, JSON.stringify(val));
-              set({ mcpServices: val });
-              return { key, ok: true };
+            case 'mcpServices': {
+              const val = await adminService.fetchMcpServices({
+                force: Boolean(options?.forceMcp),
+              });
+              if (Array.isArray(val) && val.length > 0) {
+                safeStorage.setItem(MCP_SERVICES_KEY, JSON.stringify(val));
+                set({ mcpServices: val });
+                return { key, ok: true };
+              }
+              return { key, ok: false };
             }
-            return { key, ok: false };
           }
+        } catch (err) {
+          return { key, ok: false, error: err instanceof Error ? err.message : String(err) };
         }
-      } catch (err) {
-        return { key, ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
-    });
+      });
 
     const settled = await Promise.all(tasks);
     const nowMs = Date.now();
@@ -320,8 +319,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
 
     set((state) => ({
       serverSyncedAt: { ...state.serverSyncedAt, ...collectedSync },
-      lastOverviewSyncAt:
-        options?.markOverview && anySucceeded ? nowMs : state.lastOverviewSyncAt,
+      lastOverviewSyncAt: options?.markOverview && anySucceeded ? nowMs : state.lastOverviewSyncAt,
       lastSyncError: syncErrors.length > 0 ? syncErrors.join('; ') : null,
     }));
   };
@@ -387,8 +385,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
       } catch (error) {
         logger.debug('useAdminStore: suppressed non-fatal error', error);
         set({
-          lastSyncError:
-            error instanceof Error ? error.message : 'Audit records fetch failed.',
+          lastSyncError: error instanceof Error ? error.message : 'Audit records fetch failed.',
         });
       }
     },
@@ -587,7 +584,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
       adminService
         .toggleSwarmWorker(id)
         .then(() => {
-          get().fetchAuditRecords();
+          void get().fetchAuditRecords();
           toast.info('Swarm Worker Updated', 'Worker state modified.');
         })
         .catch((err) => {
@@ -627,7 +624,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
       adminService
         .retryQueueJob(id)
         .then(() => {
-          get().fetchAuditRecords();
+          void get().fetchAuditRecords();
           toast.info('Job Re-queued', 'Task moved back to active ingestion queue.');
         })
         .catch((err) => {
@@ -650,7 +647,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
       adminService
         .flushDlq()
         .then(() => {
-          get().fetchAuditRecords();
+          void get().fetchAuditRecords();
           toast.success('DLQ Reprocessed', 'All dead-letter jobs moved to active execution.');
         })
         .catch((err) => {
@@ -669,7 +666,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
       adminService
         .clearCompletedQueueJobs()
         .then(() => {
-          get().fetchAuditRecords();
+          void get().fetchAuditRecords();
           toast.info('Queue Cleaned', 'Completed tasks purged from history.');
         })
         .catch((err) => {
@@ -684,7 +681,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         if (Array.isArray(res?.tables)) {
           safeStorage.setItem(SCHEMA_KEY, JSON.stringify(res.tables));
           set({ schemaTables: res.tables });
-          get().fetchAuditRecords();
+          void get().fetchAuditRecords();
         }
         toast.success(
           'Schema Parity Reached',
@@ -704,7 +701,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         if (Array.isArray(routes) && routes.length > 0) {
           safeStorage.setItem(GATEWAY_KEY, JSON.stringify(routes));
           set({ gatewayRoutes: routes });
-          get().fetchAuditRecords();
+          void get().fetchAuditRecords();
         }
       } catch (err) {
         toast.error(
@@ -720,7 +717,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         if (Array.isArray(routes) && routes.length > 0) {
           safeStorage.setItem(GATEWAY_KEY, JSON.stringify(routes));
           set({ gatewayRoutes: routes });
-          get().fetchAuditRecords();
+          void get().fetchAuditRecords();
         }
         toast.info('Route Updated', `Gateway route price updated to $${newPrice}/1M.`);
       } catch (err) {
@@ -743,7 +740,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         .then((blockedIps) => {
           safeStorage.setItem(BLOCKED_IPS_KEY, JSON.stringify(blockedIps));
           set({ blockedIps });
-          get().fetchAuditRecords();
+          void get().fetchAuditRecords();
           toast.warning('IP Blocked', `${ip} has been added to Gateway WAF blacklist.`);
         })
         .catch((err) => {
@@ -764,7 +761,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         .then((blockedIps) => {
           safeStorage.setItem(BLOCKED_IPS_KEY, JSON.stringify(blockedIps));
           set({ blockedIps });
-          get().fetchAuditRecords();
+          void get().fetchAuditRecords();
           toast.info('IP Unblocked', `${ip} removed from WAF blacklist.`);
         })
         .catch((err) => {
@@ -791,7 +788,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         .then((customers) => {
           safeStorage.setItem(CUSTOMERS_KEY, JSON.stringify(customers));
           set({ customers });
-          get().fetchAuditRecords();
+          void get().fetchAuditRecords();
           toast.success('Customer Created', `${customer.name} added to workspace.`);
         })
         .catch((err) => {
@@ -816,7 +813,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         .then((customers) => {
           safeStorage.setItem(CUSTOMERS_KEY, JSON.stringify(customers));
           set({ customers });
-          get().fetchAuditRecords();
+          void get().fetchAuditRecords();
           toast.info('Customer Updated', 'Profile changes saved.');
         })
         .catch((err) => {
@@ -841,7 +838,7 @@ export const useAdminStore = create<AdminState>((set, get) => {
         .then((customers) => {
           safeStorage.setItem(CUSTOMERS_KEY, JSON.stringify(customers));
           set({ customers });
-          get().fetchAuditRecords();
+          void get().fetchAuditRecords();
           toast.info('Customer Removed', 'Account purged from workspace.');
         })
         .catch((err) => {

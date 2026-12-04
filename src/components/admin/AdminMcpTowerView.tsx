@@ -97,7 +97,7 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
 
   useEffect(() => {
     if (towerTab === 'tools' && mcpTools.length === 0) {
-      loadMcpTools();
+      void loadMcpTools();
     }
   }, [towerTab, mcpTools.length, loadMcpTools]);
 
@@ -203,7 +203,7 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
   };
 
   const handleCopyStackTrace = (text: string, logId: string) => {
-    navigator.clipboard.writeText(text);
+    void navigator.clipboard.writeText(text).catch(() => {});
     setCopiedLogId(logId);
     setTimeout(() => setCopiedLogId(null), 2000);
   };

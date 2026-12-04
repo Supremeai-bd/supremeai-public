@@ -36,7 +36,7 @@ export const ControlCenterFinOpsOmnichannelView: React.FC = () => {
   const [telegramInput, setTelegramInput] = useState('');
 
   useEffect(() => {
-    loadFinOpsAndOmnichannel();
+    void loadFinOpsAndOmnichannel();
   }, [loadFinOpsAndOmnichannel]);
 
   const sendTelegramCommand = (payload: string) => {

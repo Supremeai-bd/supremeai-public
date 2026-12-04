@@ -202,7 +202,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
     if (!encodedCode) return;
 
     const rawCode = decodeURIComponent(encodedCode);
-    navigator.clipboard.writeText(rawCode);
+    void navigator.clipboard.writeText(rawCode).catch(() => {});
 
     const spanText = target.querySelector('span');
     if (spanText) {

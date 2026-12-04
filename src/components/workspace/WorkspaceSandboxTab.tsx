@@ -747,7 +747,7 @@ export const WorkspaceSandboxTab: React.FC = () => {
       : SANDBOX_RUNTIME_LABELS[detectedRuntime.runtime];
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(codeDraft);
+    void navigator.clipboard.writeText(codeDraft).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };

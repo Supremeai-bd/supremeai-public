@@ -43,7 +43,7 @@ export const ControlCenterComputeFleetView: React.FC = () => {
   const [accelerator, setAccelerator] = useState<'T4x2' | 'P100' | 'TPU-v3-8'>('T4x2');
 
   useEffect(() => {
-    loadComputeAndBrowser();
+    void loadComputeAndBrowser();
   }, [loadComputeAndBrowser]);
 
   const safeKaggleRuns = Array.isArray(kaggleRuns) ? kaggleRuns : [];

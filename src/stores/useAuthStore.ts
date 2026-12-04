@@ -17,13 +17,12 @@ import { safeStorage } from '../utils/safeStorage';
 
 const hasAdminAccess = (user?: AuthUser | null): boolean =>
   Boolean(
-    user && (
-      user.isAdminEligible ||
+    user &&
+    (user.isAdminEligible ||
       isAuthorizedAdminEmail(user.email) ||
       user.role === 'admin' ||
       user.rbacRole === 'admin' ||
-      user.rbacRole === 'super_admin'
-    )
+      user.rbacRole === 'super_admin')
   );
 
 const AUTH_USER_KEY = 'supremeai_auth_user';
@@ -88,16 +87,14 @@ export const useAuthStore = create<AuthState>((set, get) => {
     const user = getInitialUser();
     try {
       if (!hasAdminAccess(user)) {
-        
-          safeStorage.setItem(ROLE_KEY, 'user');
-        
+        safeStorage.setItem(ROLE_KEY, 'user');
+
         return 'user';
       }
-      
-        const saved = safeStorage.getItem(ROLE_KEY);
-        // বাংলা মন্তব্য: অ্যাডমিন সুবিধা থাকা ইউজারের ক্ষেত্রে পূর্বে 'user' জোর করে সেট না করা থাকলে সরাসরি 'admin' রাখা হবে
-        return saved === 'user' && !isAuthorizedAdminEmail(user?.email) ? 'user' : 'admin';
-      
+
+      const saved = safeStorage.getItem(ROLE_KEY);
+      // বাংলা মন্তব্য: অ্যাডমিন সুবিধা থাকা ইউজারের ক্ষেত্রে পূর্বে 'user' জোর করে সেট না করা থাকলে সরাসরি 'admin' রাখা হবে
+      return saved === 'user' && !isAuthorizedAdminEmail(user?.email) ? 'user' : 'admin';
     } catch (error) {
       logger.debug('useAuthStore: suppressed non-fatal error', error);
     }
@@ -192,19 +189,30 @@ export const useAuthStore = create<AuthState>((set, get) => {
           ? {
               ...user,
               email: user.email || existingUser?.email || '',
-              name: user.name && user.name !== 'User' ? user.name : (existingUser?.name || user.name),
-              role: (hasAdminAccess(user) || hasAdminAccess(existingUser)) ? 'admin' : user.role,
-              rbacRole: (hasAdminAccess(user) || hasAdminAccess(existingUser))
-                ? (user.rbacRole === 'super_admin' ? 'super_admin' : 'admin')
-                : user.rbacRole,
-              isAdminEligible: Boolean(user.isAdminEligible || existingUser?.isAdminEligible || hasAdminAccess(user) || hasAdminAccess(existingUser)),
+              name: user.name && user.name !== 'User' ? user.name : existingUser?.name || user.name,
+              role: hasAdminAccess(user) || hasAdminAccess(existingUser) ? 'admin' : user.role,
+              rbacRole:
+                hasAdminAccess(user) || hasAdminAccess(existingUser)
+                  ? user.rbacRole === 'super_admin'
+                    ? 'super_admin'
+                    : 'admin'
+                  : user.rbacRole,
+              isAdminEligible: Boolean(
+                user.isAdminEligible ||
+                existingUser?.isAdminEligible ||
+                hasAdminAccess(user) ||
+                hasAdminAccess(existingUser)
+              ),
             }
-          : (existingUser && hasAdminAccess(existingUser) ? existingUser : null);
+          : existingUser && hasAdminAccess(existingUser)
+            ? existingUser
+            : null;
 
         if (effectiveUser && hasAdminAccess(effectiveUser)) {
           safeStorage.setItem(AUTH_USER_KEY, JSON.stringify(effectiveUser));
           const savedRole = safeStorage.getItem(ROLE_KEY);
-          const role: UserRole = savedRole === 'user' && !isAuthorizedAdminEmail(effectiveUser.email) ? 'user' : 'admin';
+          const role: UserRole =
+            savedRole === 'user' && !isAuthorizedAdminEmail(effectiveUser.email) ? 'user' : 'admin';
           safeStorage.setItem(ROLE_KEY, role);
           set({ authUser: effectiveUser, currentRole: role, isLoading: false });
           useCustomerStore.getState().updateSettings(
@@ -375,7 +383,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     logout: (silentToast: boolean = false) => {
       void flushPendingPreferences();
       clearPendingPreferences();
-      authService.logout();
+      void authService.logout();
       safeStorage.removeItem(AUTH_USER_KEY);
       safeStorage.removeItem('supremeai_access_token');
       safeStorage.setItem(ROLE_KEY, 'user');
@@ -402,7 +410,10 @@ export const useAuthStore = create<AuthState>((set, get) => {
       try {
         const res = await authService.verify2FA(payload);
         if (res.verified) {
-          if (res.trustedBrowser || (typeof res.trustedUntil === 'number' && res.trustedUntil > Date.now())) {
+          if (
+            res.trustedBrowser ||
+            (typeof res.trustedUntil === 'number' && res.trustedUntil > Date.now())
+          ) {
             const localExpiryEpochMs = Date.now() + 7 * 24 * 60 * 60 * 1000;
             safeStorage.setItem(TRUSTED_BROWSER_KEY, String(localExpiryEpochMs));
             set({ trustedBrowserUntil: res.trustedUntil ?? localExpiryEpochMs });
@@ -511,7 +522,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
         id: customer.id,
         name: customer.name,
         email: customer.email,
-        avatar: String(customer.name || 'U').charAt(0).toUpperCase(),
+        avatar: String(customer.name || 'U')
+          .charAt(0)
+          .toUpperCase(),
         role: 'user',
         isAdminEligible: false,
         isDeveloperEligible: Boolean(customer.isDeveloperEligible),

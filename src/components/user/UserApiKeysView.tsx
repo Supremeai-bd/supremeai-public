@@ -81,7 +81,7 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
   }, []);
 
   useEffect(() => {
-    loadLatencies();
+    void loadLatencies();
   }, [loadLatencies]);
 
   const activeKeysCount = apiKeys.filter((k) => k.status === 'active').length;

@@ -60,7 +60,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const clearAuthError = useAuthStore((s) => s.clearAuthError);
 
   useEffect(() => {
-    fetchConfig();
+    void fetchConfig();
   }, [fetchConfig]);
 
   useEffect(() => {

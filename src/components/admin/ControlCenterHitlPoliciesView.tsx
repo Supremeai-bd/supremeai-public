@@ -24,10 +24,7 @@ type SubTab = 'hitl' | 'dag' | 'policies' | 'guardrails' | 'takeover';
 
 export const ControlCenterHitlPoliciesView: React.FC = () => {
   // বাংলা মন্তব্য: HITL কিউ লাইভ সার্ভার থেকে এসেছে কি না — ব্যাজ সত্য বলে।
-  const dataSource = useControlCenterDomainSource(
-    'hitl',
-    'HITL কিউ এখনো লাইভ সিঙ্ক হয়নি।'
-  );
+  const dataSource = useControlCenterDomainSource('hitl', 'HITL কিউ এখনো লাইভ সিঙ্ক হয়নি।');
   const {
     hitlTickets,
     remediationPlans,
@@ -47,7 +44,7 @@ export const ControlCenterHitlPoliciesView: React.FC = () => {
   const [newPlanLayer, setNewPlanLayer] = useState('SCHEMA_PARITY_BREACH');
 
   useEffect(() => {
-    loadHitlAndPolicies();
+    void loadHitlAndPolicies();
   }, [loadHitlAndPolicies]);
 
   const filteredTickets = hitlTickets.filter((t) => {
