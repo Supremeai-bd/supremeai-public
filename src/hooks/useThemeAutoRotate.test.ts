@@ -16,7 +16,7 @@ const STORAGE_KEY = 'supremeai_studio_theme_v3';
 describe('useThemeAutoRotate', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    // 10:05 স্থানীয় সময় → time-of-day = oceanic-horizon
+    // 10:05 স্থানীয় সময় → time-of-day = misty-fjords
     vi.setSystemTime(new Date(2026, 11, 4, 10, 5));
     localStorage.clear();
     patchSpy.mockClear();
@@ -41,8 +41,8 @@ describe('useThemeAutoRotate', () => {
   it('applies the slot theme locally without a server PATCH, then keeps a manual pick until the next slot', () => {
     useThemeStore.setState({ autoRotate: 'time-of-day' });
     renderHook(() => useThemeAutoRotate());
-    expect(useThemeStore.getState().liveTheme).toBe('oceanic-horizon');
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).liveTheme).toBe('oceanic-horizon');
+    expect(useThemeStore.getState().liveTheme).toBe('misty-fjords');
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).liveTheme).toBe('misty-fjords');
     expect(patchSpy).not.toHaveBeenCalled();
 
     // ইউজার নিজে থিম বাছল — একই slot-এ টিকে থাকে।

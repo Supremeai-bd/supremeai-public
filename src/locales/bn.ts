@@ -1063,7 +1063,8 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   themeAutoRotateLabel: 'থিম আপনাআপনি বদলাবে',
   themeAutoRotateOff: 'বন্ধ — আমার থিমই থাকবে',
   themeAutoRotateTimeOfDay: 'দিনের সময় অনুযায়ী',
-  themeAutoRotateTimeOfDayDesc: 'ভোর, দিন, গোধূলি আর রাতের দৃশ্য আপনার ঘড়ি মেনে চলে',
+  themeAutoRotateTimeOfDayDesc:
+    'সব ১৫টা থিম দিনে একবার — ভোর, দিন, গোধূলি ও রাতের দৃশ্য আপনার ঘড়ি মেনে',
   themeAutoRotate15m: 'প্রতি ১৫ মিনিটে',
   themeAutoRotateHourly: 'প্রতি ঘণ্টায়',
   themeAutoRotateDaily: 'প্রতিদিন',

@@ -44,17 +44,28 @@ export const THEME_ROTATION_ORDER: readonly LiveThemeId[] = [
   'cyber-studio',
 ];
 
-/** স্থানীয় ঘণ্টা → দৃশ্য। `fromHour` থেকে পরের এন্ট্রির আগ পর্যন্ত (২৪ ঘণ্টা ঘুরে আসে)। */
+/**
+ * স্থানীয় ঘণ্টা → দৃশ্য। `fromHour` থেকে পরের এন্ট্রির আগ পর্যন্ত (২৪ ঘণ্টা ঘুরে আসে)।
+ * বাংলা মন্তব্য: সব ১৫টা থিমই দিনে একবার আসে — দিনের আলোয় প্রকৃতির ছবি, বিকেলে কাজের
+ * (Studio) দৃশ্য, গোধূলিতে উষ্ণ রং, রাতে মহাকাশ/নিয়ন/হলোগ্রাম। নতুন থিম যোগ হলে এখানেও দাও
+ * (টেস্ট পাহারা দেয়)।
+ */
 export const TIME_OF_DAY_SCHEDULE: ReadonlyArray<{ fromHour: number; theme: LiveThemeId }> = [
-  { fromHour: 1, theme: 'midnight-peaks' },
+  { fromHour: 0, theme: 'nebula' },
+  { fromHour: 2, theme: 'midnight-peaks' },
   { fromHour: 5, theme: 'solar-meadow' },
   { fromHour: 7, theme: 'alpine-dunes' },
-  { fromHour: 10, theme: 'oceanic-horizon' },
+  { fromHour: 9, theme: 'misty-fjords' },
+  { fromHour: 11, theme: 'oceanic-horizon' },
   { fromHour: 13, theme: 'emerald-highlands' },
+  { fromHour: 15, theme: 'cyber-studio' },
   { fromHour: 16, theme: 'sahara-sun' },
   { fromHour: 18, theme: 'amber-canyon' },
+  { fromHour: 19, theme: 'agent-orbit' },
   { fromHour: 20, theme: 'celestial-lake' },
+  { fromHour: 21, theme: 'neural-core' },
   { fromHour: 22, theme: 'aurora-borealis' },
+  { fromHour: 23, theme: 'cyberpunk' },
 ];
 
 const INTERVAL_MS: Record<'15m' | 'hourly', number> = {
