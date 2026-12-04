@@ -35,7 +35,8 @@ CREATE INDEX IF NOT EXISTS integration_accounts_platform_idx ON public.integrati
 ALTER TABLE public.integration_accounts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.integration_accounts FROM anon, authenticated;
 
--- New account (p_id NULL) requires a secret; update keeps the secret unless a new one is given.
+-- Update path first: an existing account keeps its stored token unless a new one is supplied.
+-- A new account (p_id NULL) must come with a token.
 CREATE OR REPLACE FUNCTION public.integration_account_save(
     p_id           uuid,
     p_platform     text,
@@ -52,61 +53,58 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-    v_id uuid;
-    v_secret uuid;
-    v_has_secret boolean := p_secret IS NOT NULL AND char_length(p_secret) > 0;
+    v_token     text := NULLIF(btrim(COALESCE(p_secret, '')), '');
+    v_vault_id  uuid;
+    v_account   uuid;
 BEGIN
-    IF p_id IS NULL THEN
-        IF NOT v_has_secret THEN
-            RAISE EXCEPTION 'secret is required for a new integration account';
+    IF p_id IS NOT NULL THEN
+        SELECT a.secret_id INTO v_vault_id FROM public.integration_accounts a WHERE a.id = p_id;
+        IF v_vault_id IS NULL THEN
+            RAISE EXCEPTION 'integration account % not found', p_id;
         END IF;
-        v_secret := vault.create_secret(
-            p_secret, 'integration_account_' || gen_random_uuid()::text, 'SupremeAI integration account token'
-        );
-        INSERT INTO public.integration_accounts
-            (platform, label, permission_tier, enabled, secret_id, secret_hint, created_by)
-        VALUES
-            (p_platform, p_label, COALESCE(p_tier, 'read'), COALESCE(p_enabled, true), v_secret, p_secret_hint, p_actor)
-        RETURNING id INTO v_id;
-        RETURN v_id;
+        IF v_token IS NOT NULL THEN
+            PERFORM vault.update_secret(v_vault_id, v_token);
+        END IF;
+        UPDATE public.integration_accounts SET
+            label           = COALESCE(p_label, label),
+            permission_tier = COALESCE(p_tier, permission_tier),
+            enabled         = COALESCE(p_enabled, enabled),
+            secret_hint     = CASE WHEN v_token IS NULL THEN secret_hint ELSE p_secret_hint END,
+            last_status     = CASE WHEN v_token IS NULL THEN last_status ELSE 'untested' END,
+            updated_at      = now()
+        WHERE id = p_id
+        RETURNING id INTO v_account;
+        RETURN v_account;
     END IF;
 
-    SELECT secret_id INTO v_secret FROM public.integration_accounts WHERE id = p_id;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'integration account not found';
+    IF v_token IS NULL THEN
+        RAISE EXCEPTION 'a token is required for a new integration account';
     END IF;
-    IF v_has_secret THEN
-        PERFORM vault.update_secret(v_secret, p_secret);
-    END IF;
-    UPDATE public.integration_accounts SET
-        label           = COALESCE(p_label, label),
-        permission_tier = COALESCE(p_tier, permission_tier),
-        enabled         = COALESCE(p_enabled, enabled),
-        secret_hint     = CASE WHEN v_has_secret THEN p_secret_hint ELSE secret_hint END,
-        last_status     = CASE WHEN v_has_secret THEN 'untested' ELSE last_status END,
-        updated_at      = now()
-    WHERE id = p_id
-    RETURNING id INTO v_id;
-    RETURN v_id;
+    v_vault_id := vault.create_secret(
+        v_token, 'integration_account_' || gen_random_uuid()::text, 'SupremeAI integration account token'
+    );
+    INSERT INTO public.integration_accounts
+        (platform, label, permission_tier, enabled, secret_id, secret_hint, created_by)
+    VALUES
+        (p_platform, p_label, COALESCE(p_tier, 'read'), COALESCE(p_enabled, true), v_vault_id, p_secret_hint, p_actor)
+    RETURNING id INTO v_account;
+    RETURN v_account;
 END;
 $$;
 
+-- Removes the account row and its vault secret in one statement; true when a row existed.
 CREATE OR REPLACE FUNCTION public.integration_account_delete(p_id uuid)
 RETURNS boolean
-LANGUAGE plpgsql
+LANGUAGE sql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-DECLARE
-    v_secret uuid;
-BEGIN
-    DELETE FROM public.integration_accounts WHERE id = p_id RETURNING secret_id INTO v_secret;
-    IF v_secret IS NULL THEN
-        RETURN false;
-    END IF;
-    DELETE FROM vault.secrets WHERE id = v_secret;
-    RETURN true;
-END;
+    WITH removed AS (
+        DELETE FROM public.integration_accounts WHERE id = p_id RETURNING secret_id
+    ), purged AS (
+        DELETE FROM vault.secrets s USING removed r WHERE s.id = r.secret_id RETURNING s.id
+    )
+    SELECT EXISTS (SELECT 1 FROM removed);
 $$;
 
 -- Decrypted token for one account (verification, search, account-scoped actions).
