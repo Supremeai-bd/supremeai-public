@@ -35,7 +35,6 @@ import { registerTtsRoutes } from './src/server/routes/tts';
 import { registerPreferencesRoutes } from './src/server/routes/preferences';
 import { CANONICAL_SERVER_MODELS } from './src/shared/platformCatalog';
 import { registerKnowledgeRoutes } from './src/server/routes/knowledge';
-import { registerLlmLatencyRoutes } from './src/server/routes/llmLatency';
 import {
   getRealGatewayTrafficSummary,
   recordHttpRequestMetric,
@@ -167,6 +166,11 @@ async function startServer() {
     fetchGatewayJson: (p, t) => fetchGatewayJson(p, t),
     getPlatformConfig: () => ({ ...platformConfig, featureFlags: runtimeFeatureFlags }),
     isBlocked: (req) => isIpBlocked(req),
+    getLlmLatencySnapshot: () => ({
+      providerMesh,
+      displayNames: PROVIDER_DISPLAY_NAMES,
+      traffic: getRealGatewayTrafficSummary(),
+    }),
   });
   app.use(express.json({ limit: '15mb' }));
   app.use(['/api/chat', '/api/v1/chat', '/api/v1/stream/chat'], makeRateLimit(60_000, 60));
@@ -413,14 +417,6 @@ async function startServer() {
   registerKnowledgeRoutes(app, {
     isProduction,
     resolveAuthenticatedEmail,
-  });
-
-  registerLlmLatencyRoutes(app, {
-    get providerMesh() {
-      return providerMesh;
-    },
-    PROVIDER_DISPLAY_NAMES,
-    getRealGatewayTrafficSummary,
   });
 
   registerAdminProvidersRoutes(app, {

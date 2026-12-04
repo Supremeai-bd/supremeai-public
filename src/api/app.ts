@@ -39,6 +39,7 @@ import { createPasskeyRoutes } from './routes/passkey';
 import { createMcpMemoryRoutes } from './routes/mcpMemory';
 import { createMcpModelRegistryRoutes } from './routes/mcpModelRegistry';
 import { createChatTitleRoutes } from './routes/chatTitle';
+import { createLlmLatencyRoutes, type LlmLatencySnapshot } from './routes/llmLatency';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -58,6 +59,11 @@ export interface ApiDeps {
   fetchGatewayJson?: (pathAndQuery: string, ttlMs?: number) => Promise<unknown>;
   /** Node সার্ভারে রানটাইম ফিচার-ফ্ল্যাগ ও প্ল্যাটফর্ম কনফিগ স্ন্যাপশট। */
   getPlatformConfig?: () => Record<string, unknown>;
+  /**
+   * Node-এর in-memory latency সত্য (`/api/llm-gateway/latency`)। দিলে মাপা মোড চলে;
+   * না দিলে (Edge) gateway ও MCP tower-এ লাইভ probe হয়।
+   */
+  getLlmLatencySnapshot?: () => LlmLatencySnapshot;
 }
 
 /** বাংলা মন্তব্য: env থেকে নিরাপদে string মান পড়া — দুই রানটাইমেই একই আচরণ। */
@@ -86,6 +92,7 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createMcpMemoryRoutes(deps));
   app.route('/', createMcpModelRegistryRoutes(deps));
   app.route('/', createChatTitleRoutes(deps));
+  app.route('/', createLlmLatencyRoutes(deps));
 
   return app;
 }

@@ -5,7 +5,7 @@ import { onRequest as edgeLatencyOnRequest } from '../../../functions/api/llm-ga
 import { registerAgentExecuteRoutes } from './agentExecute';
 import { registerBillingRoutes } from './billing';
 import { registerGitOauthRoutes } from './gitOauth';
-import { registerLlmLatencyRoutes } from './llmLatency';
+import { mountApiOnExpress } from '../../api/node';
 
 // বাংলা মন্তব্য: এজেন্ট অথেন্টিকেশন ও ভার্চুয়াল বাফার আইসোলেশন, বিলিং আপস্ট্রিম JWT রেজোলিউশন, Git OAuth বাউন্ডেড স্টেট এবং সৎ ল্যাটেন্সি টেলিমেট্রির ইউনিট টেস্ট
 async function withServer(
@@ -82,9 +82,7 @@ describe('Agent execution, Billing upstream identity, Git OAuth, and LLM Latency
     await withServer(
       (app) => {
         registerBillingRoutes(app, {
-          customerDirectory: [
-            { id: 'cust_ent_1', email: 'ent@supremeai.bd', tier: 'Enterprise' },
-          ],
+          customerDirectory: [{ id: 'cust_ent_1', email: 'ent@supremeai.bd', tier: 'Enterprise' }],
           usersDb: [],
           fetchGatewayJson: async () => null,
           // Sync local check only returns guest for upstream JWTs
@@ -159,21 +157,19 @@ describe('Agent execution, Billing upstream identity, Git OAuth, and LLM Latency
   it('eliminates fabricated sample counts in /api/llm-gateway/latency and aligns Edge CORS + schema', async () => {
     await withServer(
       (app) => {
-        registerLlmLatencyRoutes(app, {
-          providerMesh: [
-            {
-              provider: 'google_ai_studio',
-              displayName: 'Google AI Studio',
-              status: 'healthy',
-              latencyMs: 0,
-            },
-          ],
-          PROVIDER_DISPLAY_NAMES: { google_ai_studio: 'Gemini Mesh' },
-          getRealGatewayTrafficSummary: () => ({
-            rpm: 12,
-            avgLatencyMs: 42,
-            errorRatePercent: 0,
-            totalRequests: 7,
+        // বাংলা মন্তব্য (#591): রুট এখন Hono-তে; Node-এ snapshot ইনজেক্ট করে মাপা মোড
+        mountApiOnExpress(app, {
+          getLlmLatencySnapshot: () => ({
+            providerMesh: [
+              {
+                provider: 'google_ai_studio',
+                displayName: 'Google AI Studio',
+                status: 'healthy',
+                latencyMs: 0,
+              },
+            ],
+            displayNames: { google_ai_studio: 'Gemini Mesh' },
+            traffic: { rpm: 12, avgLatencyMs: 42, errorRatePercent: 0, totalRequests: 7 },
           }),
         });
       },
@@ -208,7 +204,10 @@ describe('Agent execution, Billing upstream identity, Git OAuth, and LLM Latency
     expect(edgeRes.status).toBe(200);
     expect(edgeRes.headers.get('Access-Control-Allow-Origin')).toBe('https://partner.example.org');
     const edgeJson = (await edgeRes.json()) as {
-      providers: Record<string, { avgLatencyMs: number; p95LatencyMs: number; successRate: number }>;
+      providers: Record<
+        string,
+        { avgLatencyMs: number; p95LatencyMs: number; successRate: number }
+      >;
     };
     expect(typeof edgeJson.providers.supremeai.avgLatencyMs).toBe('number');
     expect(typeof edgeJson.providers.supremeai.p95LatencyMs).toBe('number');

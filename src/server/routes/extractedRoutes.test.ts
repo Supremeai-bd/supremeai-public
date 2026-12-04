@@ -2,7 +2,7 @@ import express from 'express';
 import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { registerKnowledgeRoutes } from './knowledge';
-import { registerLlmLatencyRoutes } from './llmLatency';
+import { mountApiOnExpress } from '../../api/node';
 
 async function withServer(
   setup: (app: express.Express) => void,
@@ -62,10 +62,9 @@ describe('Extracted server routes (knowledge & llmLatency)', () => {
         };
         expect(bobList.documents).toHaveLength(0);
 
-        const bobDelete = await fetch(
-          `${baseUrl}/api/user/knowledge/${created.document.id}`,
-          { method: 'DELETE' }
-        );
+        const bobDelete = await fetch(`${baseUrl}/api/user/knowledge/${created.document.id}`, {
+          method: 'DELETE',
+        });
         expect(bobDelete.status).toBe(404);
       }
     );
@@ -74,26 +73,29 @@ describe('Extracted server routes (knowledge & llmLatency)', () => {
   it('serves normalized gateway + provider mesh latency telemetry', async () => {
     await withServer(
       (app) =>
-        registerLlmLatencyRoutes(app, {
-          providerMesh: [
-            {
-              provider: 'google_ai_studio',
-              displayName: 'Google AI Studio',
-              status: 'healthy',
-              latencyMs: 42,
-              avgLatencyMs: 40,
+        // বাংলা মন্তব্য (#591): রুট এখন Hono-তে; Node-এ একই mount পথ দিয়ে আসল Express সার্ভারে যাচাই
+        mountApiOnExpress(app, {
+          getLlmLatencySnapshot: () => ({
+            providerMesh: [
+              {
+                provider: 'google_ai_studio',
+                displayName: 'Google AI Studio',
+                status: 'healthy',
+                latencyMs: 42,
+                avgLatencyMs: 40,
+              },
+              {
+                provider: 'openai',
+                displayName: 'OpenAI',
+                status: 'degraded',
+                latencyMs: 310,
+              },
+            ],
+            displayNames: {
+              google_ai_studio: 'Gemini Mesh',
+              openai: 'OpenAI Upstream',
             },
-            {
-              provider: 'openai',
-              displayName: 'OpenAI',
-              status: 'degraded',
-              latencyMs: 310,
-            },
-          ],
-          PROVIDER_DISPLAY_NAMES: {
-            google_ai_studio: 'Gemini Mesh',
-            openai: 'OpenAI Upstream',
-          },
+          }),
         }),
       async (baseUrl) => {
         const res = await fetch(`${baseUrl}/api/llm-gateway/latency`);
