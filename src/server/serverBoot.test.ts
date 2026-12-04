@@ -33,64 +33,60 @@ function waitForHealth(
 }
 
 describe('server.ts boot (root entry)', () => {
-  it(
-    'spawns, serves GET /api/health 200, and exits on SIGTERM',
-    async () => {
-      const port = 32000 + ((process.pid * 7 + Date.now()) % 20000);
-      const tsx = path.join(repoRoot, 'node_modules', '.bin', 'tsx');
-      const child = spawn(tsx, [path.join(repoRoot, 'server.ts')], {
-        cwd: repoRoot,
-        env: {
-          ...process.env,
-          PORT: String(port),
-          NODE_ENV: 'production',
-          // ইচ্ছাকৃতভাবে সব secret ছাড়া: boot-এর জন্য default যথেষ্ট হওয়া উচিত।
-          GEMINI_API_KEY: '',
-        },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
+  it('spawns, serves GET /api/health 200, and exits on SIGTERM', async () => {
+    const port = 32000 + ((process.pid * 7 + Date.now()) % 20000);
+    const tsx = path.join(repoRoot, 'node_modules', '.bin', 'tsx');
+    const child = spawn(tsx, [path.join(repoRoot, 'server.ts')], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        PORT: String(port),
+        NODE_ENV: 'production',
+        // ইচ্ছাকৃতভাবে সব secret ছাড়া: boot-এর জন্য default যথেষ্ট হওয়া উচিত।
+        GEMINI_API_KEY: '',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
 
-      let output = '';
-      child.stdout.on('data', (d: Buffer) => {
-        output += d.toString();
-      });
-      child.stderr.on('data', (d: Buffer) => {
-        output += d.toString();
-      });
+    let output = '';
+    child.stdout.on('data', (d: Buffer) => {
+      output += d.toString();
+    });
+    child.stderr.on('data', (d: Buffer) => {
+      output += d.toString();
+    });
 
-      try {
-        const res = await waitForHealth(child, port, 75_000);
-        expect(
-          child.exitCode,
-          `server exited before health (code=${child.exitCode})\n--- output ---\n${output}`
-        ).toBeNull();
-        expect(res, `no health response in time\n--- output ---\n${output}`).not.toBeNull();
-        expect(res!.status, `health body/output:\n${output}`).toBe(200);
-        const body = (await res!.json()) as Record<string, unknown>;
-        expect(body.status).toBe('healthy');
-        expect(body.app).toBe('SupremeAI Studio');
-        expect(String(body.version)).toMatch(/^v\d+/);
-      } finally {
-        const exited = new Promise<number | null>((resolve) => {
-          if (child.exitCode !== null) {
-            resolve(child.exitCode);
-            return;
-          }
-          child.once('exit', (code) => resolve(code));
-        });
-        child.kill('SIGTERM');
-        const code = await Promise.race([
-          exited,
-          new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 15_000)),
-        ]);
-        if (code === 'timeout') {
-          child.kill('SIGKILL');
-          throw new Error(`SIGTERM graceful exit timeout\n--- output ---\n${output}`);
+    try {
+      const res = await waitForHealth(child, port, 75_000);
+      expect(
+        child.exitCode,
+        `server exited before health (code=${child.exitCode})\n--- output ---\n${output}`
+      ).toBeNull();
+      expect(res, `no health response in time\n--- output ---\n${output}`).not.toBeNull();
+      expect(res!.status, `health body/output:\n${output}`).toBe(200);
+      const body = (await res!.json()) as Record<string, unknown>;
+      expect(body.status).toBe('healthy');
+      expect(body.app).toBe('SupremeAI Studio');
+      expect(String(body.version)).toMatch(/^v\d+/);
+    } finally {
+      const exited = new Promise<number | null>((resolve) => {
+        if (child.exitCode !== null) {
+          resolve(child.exitCode);
+          return;
         }
-        // graceful shutdown hook (server.ts) → exit 0
-        expect(code, `unexpected exit code\n--- output ---\n${output}`).toBe(0);
+        child.once('exit', (code) => resolve(code));
+      });
+      child.kill('SIGTERM');
+      const code = await Promise.race([
+        exited,
+        new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 15_000)),
+      ]);
+      if (code === 'timeout') {
+        child.kill('SIGKILL');
+        throw new Error(`SIGTERM graceful exit timeout\n--- output ---\n${output}`);
       }
-    },
-    95_000
-  );
+      // graceful shutdown hook (server.ts) → exit 0
+      expect(code, `unexpected exit code\n--- output ---\n${output}`).toBe(0);
+    }
+  }, 95_000);
 });
