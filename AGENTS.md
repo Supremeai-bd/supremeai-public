@@ -93,18 +93,18 @@ _কাজ শুরুর আগে সর্বদা `git fetch origin --prun
 
 | Gate | কখন আটকাবে | Enforcement |
 | :--- | :--- | :--- |
-| Lease Gate | PR head branch লেখকের leased slot-এর বাইরে (bot slot-mismatch), বা mesh lease মেয়াদ শেষ | CI (pr.yml) |
-| Verification Gate | PR description-এ Test Evidence সেকশন নেই (টেস্ট লগ/কমান্ড আউটপুট ছাড়া PR BLOCK) | CI (pr.yml) |
-| Scope Gate | claim-এ declare করা 'Touching files:'-এর বাইরের ফাইল PR-এ বদলালে BLOCK | CI (pr.yml) |
-| Collision Gate | অন্য open PR-এর ফাইলের সাথে direct overlap হলে BLOCK | CI (pr.yml) |
-| Self-Merge Gate | নিজের PR নিজে approve/merge করলে BLOCK | CI (pr.yml) |
-| Test Guard | test delete/skip/threshold-নামানো হলে BLOCK | CI (pr.yml) |
-| Post-Merge Watch | merge-এর ১৫ মিনিটের মধ্যে main লাল হলে (watchdog admin-alert — কোনো অন্ধ auto-revert নয়, revert সিদ্ধান্ত অ্যাডমিনের নাটাইয়ে) | CI (main.yml) |
-| Predecessor Group Merge Hold Gate | পূর্ববর্তী গ্রুপ (Predecessor Group) সম্পূর্ণ না হলে পরবর্তী গ্রুপের PR queue:hold ছাড়া মার্জ করা নিষিদ্ধ | CI (pr.yml) |
-| Claim Gate (claim-before-work) | PR লেখকের linked issue-এ valid claim (assignee / Atomic Claim comment / group participation) নেই — claim ছাড়া PR BLOCK। supremeai-* এজেন্ট-লেখক কখনো exempt নয় (OWNER association-ও বট-অ্যাকাউন্টকে বাইপাস দেয় না); মানুষ (OWNER/MEMBER/COLLABORATOR) advisory | CI (pr.yml) |
-| Discovery Disclosure Gate (Charter Rule #7 flywheel) | PR body-তে discovery-মার্কার (discovered/found/পাওয়া গেছে + bug/vulnerability/root-cause) থাকলে 'Discovery issue: #N' রেফারেন্স বাধ্যতামূলক — মার্কার ছাড়া ফাইল করা discovery কমেন্টেই মরে যেত | CI (pr.yml) |
-| Topological Sequence Gate (#2682) | PR শুধু Layer 4/5 (API/Frontend) ফাইল বদলায় অথচ নিচের কোনো লেয়ারের (Schemas/Tools/Workers/Core) ফাইল স্পর্শ না করে এবং PR body-তে '## Reflection Evidence' (why + alternatives_rejected) না থাকলে BLOCK — অন্ধ UI/API-প্রথম কোডিং নিষিদ্ধ | CI (pr.yml) |
-| Branch Creation Guard (no-branch-without-claim) | এজেন্ট-actor এমন branch তৈরি করলে যাতে issue-number নেই, বা issue বন্ধ/অনুপস্থিত, বা actor-এর সেই issue-তে Atomic Claim/assignee নেই — branch-ই delete + issue-এ ব্যাখ্যা-কমেন্ট (self-heal; মানুষ-actor advisory-allow, বিদ্যমান branch grandfathered) | CI (branch-creation-guard.yml) |
+| Lease Gate | PR head branch লেখকের leased slot-এর বাইরে (bot slot-mismatch), বা mesh lease মেয়াদ শেষ | Not wired in CI — rule still binding; no workflow runs .github/scripts/constitution/gates.py |
+| Verification Gate | PR description-এ Test Evidence সেকশন নেই (টেস্ট লগ/কমান্ড আউটপুট ছাড়া PR BLOCK) | Not wired in CI — rule still binding; no workflow runs .github/scripts/constitution/gates.py |
+| Scope Gate | claim-এ declare করা 'Touching files:'-এর বাইরের ফাইল PR-এ বদলালে BLOCK | Not wired in CI — rule still binding; no workflow runs .github/scripts/constitution/gates.py |
+| Collision Gate | অন্য open PR-এর ফাইলের সাথে direct overlap হলে BLOCK | Not wired in CI — rule still binding; no workflow runs .github/scripts/constitution/gates.py |
+| Self-Merge Gate | নিজের PR নিজে approve/merge করলে BLOCK | Not wired in CI — rule still binding; enforcer exists but no workflow runs it: gates.py run_self_merge_gate |
+| Test Guard | test delete/skip/threshold-নামানো হলে BLOCK | Not wired in CI — rule still binding; enforcer exists but no workflow runs it: gates.py run_test_guard_gate |
+| Post-Merge Watch | merge-এর ১৫ মিনিটের মধ্যে main লাল হলে (watchdog admin-alert — কোনো অন্ধ auto-revert নয়, revert সিদ্ধান্ত অ্যাডমিনের নাটাইয়ে) | Not wired in CI — rule still binding; the main.yml post-merge watchdog job it relied on no longer exists — admin watches main manually |
+| Predecessor Group Merge Hold Gate | পূর্ববর্তী গ্রুপ (Predecessor Group) সম্পূর্ণ না হলে পরবর্তী গ্রুপের PR queue:hold ছাড়া মার্জ করা নিষিদ্ধ | Not wired in CI — rule still binding; enforcer exists but no workflow runs it: gates.py run_predecessor_gate |
+| Claim Gate (claim-before-work) | PR লেখকের linked issue-এ valid claim (assignee / Atomic Claim comment / group participation) নেই — claim ছাড়া PR BLOCK। supremeai-* এজেন্ট-লেখক কখনো exempt নয় (OWNER association-ও বট-অ্যাকাউন্টকে বাইপাস দেয় না); মানুষ (OWNER/MEMBER/COLLABORATOR) advisory | Not wired in CI — rule still binding; enforcer exists but no workflow runs it: gates.py run_claim_gate |
+| Discovery Disclosure Gate (Charter Rule #7 flywheel) | PR body-তে discovery-মার্কার (discovered/found/পাওয়া গেছে + bug/vulnerability/root-cause) থাকলে 'Discovery issue: #N' রেফারেন্স বাধ্যতামূলক — মার্কার ছাড়া ফাইল করা discovery কমেন্টেই মরে যেত | Not wired in CI — rule still binding; enforcer exists but no workflow runs it: gates.py run_discovery_gate |
+| Topological Sequence Gate (#2682) | PR শুধু Layer 4/5 (API/Frontend) ফাইল বদলায় অথচ নিচের কোনো লেয়ারের (Schemas/Tools/Workers/Core) ফাইল স্পর্শ না করে এবং PR body-তে '## Reflection Evidence' (why + alternatives_rejected) না থাকলে BLOCK — অন্ধ UI/API-প্রথম কোডিং নিষিদ্ধ | Not wired in CI — rule still binding; enforcer exists but no workflow runs it: scripts/ci/audit_suite.py audit_topological_sequence |
+| Branch Creation Guard (no-branch-without-claim) | এজেন্ট-actor এমন branch তৈরি করলে যাতে issue-number নেই, বা issue বন্ধ/অনুপস্থিত, বা actor-এর সেই issue-তে Atomic Claim/assignee নেই — branch-ই delete + issue-এ ব্যাখ্যা-কমেন্ট (self-heal; মানুষ-actor advisory-allow, বিদ্যমান branch grandfathered) | Not wired in CI — rule still binding; enforcer exists but no workflow runs it: branch_creation_guard.py |
 
 ---
 
