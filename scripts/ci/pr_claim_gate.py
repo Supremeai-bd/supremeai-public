@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""AGENTS.md Claim / Scope / Collision Gate — public-repo implementation.
+
+বাংলা মন্তব্য: AGENTS-এর gate টেবিল (rows: Claim Gate, Scope Gate, Collision Gate)
+"CI (pr.yml)" বলে enforce করত, কিন্তু pr.yml কোথাও নেই — এই script সেই তিনটি gate
+stdlib + REST (token) দিয়ে চালায়; `.github/workflows/pr-claim-gate.yml` এটাকে PR
+events-এ কল করে।
+
+Gate semantics (label-lie tolerant — #587-এর ধরনের stale label ভুল fail দেবে না):
+  * Claim Gate   — PR-এর referenced OPEN issue-এ claim evidence আছে কিনা:
+                   assignee | status:claimed/in-progress | claim marker/comment,
+                   expiry/release marker-এর recency দিয়ে সত্য নির্ণয়।
+                   Mirror issues (cross-repo-sync src= অন্য রো) ও bridge workorder
+                   বাদ — claim তখন canonical পাশে বলবৎ (issue_lifecycle একইভাবে skip করে)।
+  * Scope Gate   — claim comment-এর 'Touching files:' declaration-এর বাইরের ফাইল
+                   PR-এ বদলালে FAIL (declaration না থাকলে note, fail নয়)।
+  * Collision Gate — অন্য যেকোনো open PR-এর changed files-এর সাথে overlap থাকলে FAIL।
+
+Exit: 0 = সব PASS, 1 = যেকোনো gate FAIL, 2 = usage/config error।
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+from typing import Any
+
+DEFAULT_REPO = "Supremeai-bd/supremeai-public"
+
+# GitHub-recognised closing keyword যেকোনো জায়গায় (mid-line "Fixes #588 — ..." ধরে)
+_REF_RE = re.compile(
+    r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s+"
+    r"(?:https://github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/(\d+)"
+    r"|([\w.-]+/[\w.-]+)?#(\d+))"
+)
+
+_CLAIM_MARKER_RE = re.compile(r"atomic-claim:issue=(\d+),agent=([\w.:-]+),ts=([^,\s]+)(?:,ttl=\d+m)?")
+_EXPIRY_MARKER_RE = re.compile(r"atomic-claim-(?:expiry|release):issue=(\d+)")
+
+MANAGED_STATUS = {"status:claimed", "status:in-progress", "status:unclaimed"}
+LABEL_LIE_OK = MANAGED_STATUS  # label alone never blocks (recency decides)
+
+
+def strip_noise(body: str) -> str:
+    """বাংলা: code fence + HTML comment বাদ — reference extraction-এর আগে।"""
+    text = re.sub(r"```.*?```", "", body, flags=re.S)
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    return text
+
+
+def extract_issue_refs(body: str, repo: str = DEFAULT_REPO) -> set[int]:
+    """PR/issue body থেকে same-repo issue numbers (closing-keyword form)।"""
+    refs: set[int] = set()
+    for m in _REF_RE.finditer(strip_noise(body or "")):
+        if m.group(2):  # absolute URL form
+            if m.group(1).lower() != repo.lower():
+                continue
+            refs.add(int(m.group(2)))
+        else:
+            if m.group(3) and m.group(3).lower() != repo.lower():
+                continue
+            refs.add(int(m.group(4)))
+    return refs
+
+
+def _label_names(issue: dict[str, Any]) -> set[str]:
+    return {(_l["name"] if isinstance(_l, dict) else str(_l)) for _l in issue.get("labels", [])}
+
+
+def is_mirror_issue(issue: dict[str, Any], repo: str = DEFAULT_REPO) -> bool:
+    """cross-repo mirror copy? (src= অন্য রো → claim canonical পাশে বলবৎ)।"""
+    m = re.search(r"cross-repo-sync:pair=[^,]+,src=([\w.-]+/[\w.-]+)#\d+", issue.get("body") or "")
+    if not m:
+        return False
+    # src নিজের repo হলে এটাই canonical (public#588-এর মতো); অন্য রো হলে mirror copy
+    return m.group(1).lower() != repo.lower()
+
+
+def is_bridge_workorder(issue: dict[str, Any]) -> bool:
+    b = issue.get("body") or ""
+    return ("bridge-work-order" in b) or bool(re.search(r"workorder:", b, re.I))
+
+
+def claim_evidence(issue: dict[str, Any], comments: list[dict[str, Any]]) -> tuple[bool, str]:
+    """Label-lie tolerant claim判定: assignee > status label > marker recency।"""
+    labels = _label_names(issue)
+    assignees = [a.get("login", "") for a in issue.get("assignees", [])]
+    if assignees:
+        return True, f"assignee={','.join(assignees)}"
+    if labels & {"status:claimed", "status:in-progress"}:
+        return True, "label:" + ",".join(sorted(labels & {"status:claimed", "status:in-progress"}))
+
+    latest_claim = ""
+    latest_expiry = ""
+    claim_how = ""
+    for c in comments:
+        b = c.get("body") or ""
+        ts = c.get("created_at") or ""
+        if _CLAIM_MARKER_RE.search(b) or (
+            ("atomic-claim" in b or "Atomic Claim" in b or "lease:" in b)
+            and "atomic-claim-expiry" not in b
+            and "atomic-claim-release" not in b
+            and "Claim expired" not in b
+        ):
+            if ts >= latest_claim:
+                latest_claim = ts
+                claim_how = "claim comment/marker"
+        if _EXPIRY_MARKER_RE.search(b) or "Claim expired" in b or "atomic-claim-expiry" in b:
+            if ts >= latest_expiry:
+                latest_expiry = ts
+
+    if latest_claim and latest_claim >= latest_expiry:
+        return True, f"{claim_how} (newest, {latest_claim})"
+    if latest_expiry:
+        return False, f"claim released/expired at {latest_expiry} — re-claim first"
+    return False, "no assignee, no status:claimed, no claim comment"
+
+
+def parse_touching_files(comments: list[dict[str, Any]]) -> set[str]:
+    """claim comment-এর 'Touching files:' declaration (শেষটাই কর্তৃকপ্রাপ্ত)।"""
+    declared: set[str] = set()
+    for c in comments:
+        body = c.get("body") or ""
+        if "touching files" not in body.lower():
+            continue
+        found: set[str] = set()
+        lines = body.splitlines()
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            if "touching files" in line.lower():
+                after = line.split(":", 1)[1] if ":" in line else ""
+                after = after.replace("*", "").strip()
+                if after:
+                    for part in re.split(r"[,\n]", after):
+                        part = part.strip().strip("`").strip()
+                        if part and not part.startswith("_"):
+                            found.add(part)
+                # পরবর্তী bullet লাইনগুলো (- `path`)
+                j = i + 1
+                while j < len(lines) and lines[j].strip().startswith("-"):
+                    m = re.search(r"`([^`]+)`", lines[j])
+                    if m:
+                        found.add(m.group(1).strip())
+                    j += 1
+                i = j
+                continue
+            i += 1
+        if found:
+            declared = found  # শেষ declaration জয়ী
+    return declared
+
+
+def scope_violations(declared: set[str], changed: list[str]) -> list[str]:
+    """declared ছাড়া ফাইল PR-এ বদলালে violation (dir prefix চলবে)।"""
+    if not declared:
+        return []
+    viol: list[str] = []
+    for f in changed:
+        norm = f.lstrip("./")
+        ok = False
+        for d in declared:
+            d = d.strip().lstrip("./")
+            if not d:
+                continue
+            if norm == d or norm.startswith(d.rstrip("/") + "/"):
+                ok = True
+                break
+        if not ok:
+            viol.append(norm)
+    return viol
+
+
+def collision_overlaps(
+    own_files: list[str], other_prs: dict[int, list[str]]
+) -> dict[int, list[str]]:
+    own = {f.lstrip("./") for f in own_files}
+    out: dict[int, list[str]] = {}
+    for num, files in other_prs.items():
+        inter = sorted(own & {f.lstrip("./") for f in files})
+        if inter:
+            out[num] = inter
+    return out
+
+
+# ── REST helpers (issue_lifecycle.py-এর মতো urllib; gh CLI নয়) ──────────
+
+
+def _token() -> str:
+    tok = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    if not tok:
+        print("ERROR: GH_TOKEN/GITHUB_TOKEN not set", file=sys.stderr)
+        raise SystemExit(2)
+    return tok
+
+
+def api(repo: str, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+    url = f"https://api.github.com{path}"
+    data = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method=method,
+        headers={
+            "Authorization": f"Bearer {_token()}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "supremeai-pr-claim-gate",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read()
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+
+
+def api_paged(repo: str, path: str, per_page: int = 100, max_pages: int = 10) -> list[Any]:
+    sep = "&" if "?" in path else "?"
+    out: list[Any] = []
+    for page in range(1, max_pages + 1):
+        chunk = api(repo, "GET", f"{path}{sep}per_page={per_page}&page={page}")
+        if not isinstance(chunk, list) or not chunk:
+            break
+        out.extend(chunk)
+        if len(chunk) < per_page:
+            break
+    return out
+
+
+def run_gate(pr_number: int, repo: str) -> int:
+    pr = api(repo, "GET", f"/repos/{repo}/pulls/{pr_number}")
+    if not pr:
+        print(f"ERROR: PR #{pr_number} not found in {repo}", file=sys.stderr)
+        return 2
+    if pr.get("state") != "open":
+        print(f"PR #{pr_number} is {pr.get('state')} — gate skipped.")
+        return 0
+    if (pr.get("head", {}).get("repo") or {}).get("full_name") != repo:
+        print("Fork PR — token scope limited; gate skipped (advisory).")
+        return 0
+
+    body = pr.get("body") or ""
+    refs = sorted(extract_issue_refs(body, repo))
+    changed = [f["filename"] for f in api_paged(repo, f"/repos/{repo}/pulls/{pr_number}/files")]
+
+    problems: list[str] = []
+    notes: list[str] = []
+    declared: set[str] = set()
+
+    if not refs:
+        notes.append("no linked-issue references in PR body — Claim/Scope gates n/a")
+    for num in refs:
+        issue = api(repo, "GET", f"/repos/{repo}/issues/{num}")
+        if not issue:
+            notes.append(f"#{num}: not found — skipped")
+            continue
+        if "pull_request" in issue:
+            notes.append(f"#{num} is a PR — skipped")
+            continue
+        if issue.get("state") != "open":
+            notes.append(f"#{num} closed — skipped")
+            continue
+        if is_bridge_workorder(issue):
+            notes.append(f"#{num} bridge workorder — claim lives in workorder, skipped")
+            continue
+        if is_mirror_issue(issue, repo):
+            notes.append(f"#{num} cross-repo mirror — claim enforced canonical-side, skipped")
+            continue
+        if "type:ledger" in _label_names(issue):
+            notes.append(f"#{num} type:ledger — skipped")
+            continue
+
+        comments = api_paged(repo, f"/repos/{repo}/issues/{num}/comments")
+        ok, why = claim_evidence(issue, comments)
+        if ok:
+            notes.append(f"#{num}: claim OK ({why})")
+        else:
+            problems.append(
+                f"Claim Gate FAIL #{num}: {why} — "
+                f"আগে claim করো (`scripts/ci/atomic_claim.sh {num} <agent>`), তারপর PR।"
+            )
+        d = parse_touching_files(comments)
+        if d:
+            declared |= d
+        else:
+            notes.append(f"#{num}: no 'Touching files:' declaration — Scope Gate skipped for it")
+
+    if declared:
+        viol = scope_violations(declared, changed)
+        if viol:
+            problems.append(
+                "Scope Gate FAIL: claim-এর 'Touching files:' ছাড়া ফাইল বদলানো হয়েছে: "
+                + ", ".join(viol)
+                + " — claim comment-এ declare করো বা scope সংকুচিত করো।"
+            )
+        else:
+            notes.append(f"Scope Gate OK ({len(changed)} files within declaration)")
+    elif refs:
+        notes.append("Scope Gate: no declaration found anywhere — skipped (advisory)")
+
+    # Collision Gate — অন্য open PR-এর সাথে file overlap
+    others: dict[int, list[str]] = {}
+    for opr in api_paged(repo, f"/repos/{repo}/pulls?state=open"):
+        on = opr.get("number")
+        if not on or on == pr_number:
+            continue
+        files = [f["filename"] for f in api_paged(repo, f"/repos/{repo}/pulls/{on}/files")]
+        others[on] = files
+    overlaps = collision_overlaps(changed, others)
+    for on, files in sorted(overlaps.items()):
+        draft = " (draft)" if any(
+            o.get("number") == on and o.get("draft") for o in api_paged(
+                repo, f"/repos/{repo}/pulls?state=open"
+            )
+        ) else ""
+        shown = ", ".join(files[:6]) + ("…" if len(files) > 6 else "")
+        problems.append(f"Collision Gate FAIL: PR #{on}{draft} এর সাথে overlap: {shown}")
+    if not overlaps:
+        notes.append(f"Collision Gate OK (checked {len(others)} other open PR(s))")
+
+    print(f"## PR Claim/Scope/Collision Gate — PR #{pr_number}")
+    for n in notes:
+        print(f"  · {n}")
+    if problems:
+        print()
+        for p in problems:
+            print(f"  ✗ {p}")
+        print(f"\nGATE FAILED ({len(problems)} problem(s))")
+        return 1
+    print("\nGATE PASSED")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="AGENTS Claim/Scope/Collision gate for a PR")
+    ap.add_argument("--pr", type=int, required=True, help="PR number")
+    ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPO)
+    args = ap.parse_args(argv)
+    return run_gate(args.pr, args.repo)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

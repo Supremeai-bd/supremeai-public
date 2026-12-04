@@ -1,0 +1,49 @@
+name: 'PR Claim, Scope & Collision Gate'
+
+# বাংলা মন্তব্য: AGENTS gate টেবিলের Claim/Scope/Collision Gate (docs "pr.yml" বললেও
+# সেই workflow কোথাও ছিল না) + #577-এর has-pr auto-sync — একক সর্বনামা workflow।
+# unified-pipeline-এ কোনো edit নেই (fail-fast cancel ও job graph অক্ষত)।
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: pr-claim-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  claim-gate:
+    name: 'Claim · Scope · Collision Gate'
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Run gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/pr_claim_gate.py --pr ${{ github.event.pull_request.number }}
+
+  sync-claim-labels:
+    name: 'Sync has-pr/no-pr (#577)'
+    if: github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Sync labels for referenced issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          python3 scripts/ci/sync_pr_claim_labels.py
+          --pr ${{ github.event.pull_request.number }}
+          --event ${{ github.event.action }}
+          --apply

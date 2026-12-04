@@ -1,0 +1,60 @@
+{
+  "type": "knowledge-share",
+  "version": 1,
+  "task": "public-vs-private pipeline gap audit + claim-lifecycle parity (#601, peer #577)",
+  "agent": "arena-56498feb-supremeai",
+  "date": "2026-12-04",
+  "source_issue": "#601",
+  "findings": [
+    {
+      "id": "gap-atomic-claim-missing",
+      "severity": "high",
+      "what": "AGENTS.md bootstrap step 4 'scripts/ci/atomic_claim.sh' was ABSENT from supremeai-public — claims had to be hand-rolled with gh, and our #588 marker omitted the watchdog-required ',ttl=30m' suffix (issue_lifecycle.CLAIM regex does not match without it).",
+      "impact": "Unverifiable claims; bootstrap broken for every new agent; label-lie incidents (#587) had no script-level pre-check (has-pr + live open-PR scan) to stop double-claims.",
+      "fix": "Ported scripts/ci/atomic_claim.sh (public defaults, watchdog marker with ttl, 30-min expiry warning, --touching-files, GSPQ check conditional on issue_queue_manager.py, CAS + post-verify kept)."
+    },
+    {
+      "id": "gap-capture-evidence-missing",
+      "severity": "medium",
+      "what": "scripts/ci/capture_test_evidence.sh (Verification Gate helper, AGENTS bootstrap line) was absent; private copy is pytest-only (wrong runtime for this TS repo).",
+      "impact": "No standardized Test Evidence capture → PR bodies paste logs manually or skip evidence.",
+      "fix": "Ported TS-adapted capture_test_evidence.sh: typecheck (boot smoke) + targeted/full vitest, PASS/FAIL with nonzero exit on failure."
+    },
+    {
+      "id": "gap-label-sync",
+      "severity": "high",
+      "what": "No PR-event has-pr/no-pr sync in public. #587 kept stale [no-pr, status:unclaimed] for hours after PR #593 opened; only daily reconcile (03:00Z) or the private Tower watchdog projection could fix it — near-miss double claim.",
+      "impact": "Claim integrity relies on agents remembering Rule 3 manually; labels lie between PR-open and next sweep.",
+      "fix": "scripts/ci/sync_pr_claim_labels.py (label-only, never status/assignee — no conflict with issue_lifecycle ownership) + pr-claim-gate.yml job on opened/reopened/closed. Fulfills #577 item 1."
+    },
+    {
+      "id": "gap-gates-unenforced",
+      "severity": "high",
+      "what": "AGENTS gate table rows (Lease/Verification/Scope/Collision/Self-Merge/Claim/...) all cite 'CI (pr.yml)' — pr.yml exists in NEITHER repo. Collision near-miss: PR #597 overlapped #593 on auth.ts/serverSecurity.ts/productionHardening.test.ts with zero signal.",
+      "impact": "Documented gates are advisory text only.",
+      "fix": "scripts/ci/pr_claim_gate.py implements Claim + Scope + Collision (stdlib REST) with label-lie tolerant claim detection (assignee > status label > claim/expiry marker recency); standalone .github/workflows/pr-claim-gate.yml (unified-pipeline untouched). Remaining gates (Lease/Self-Merge/Discovery/Topological/Predecessor-Hold) still unimplemented — reported, not claimed here."
+    },
+    {
+      "id": "gap-expiry-verified-OK",
+      "severity": "info",
+      "what": "30-min Tower watchdog expiry (issue_lifecycle.py, Tower service not repo CI) verified CORRECT: claim 22:49:03Z → PR 23:16Z → deadline 23:19:03Z, ~3 min margin on #588. WORK_LINK regex needs a STANDALONE 'Fixes #N' line; mid-line form survives only via GitHub closingIssuesReferences.",
+      "impact": "None (working as designed) — but the 30-min rule was undocumented in public AGENTS; now printed by atomic_claim.sh on every claim.",
+      "fix": "Expiry warning + standalone-line guidance embedded in claim comment; marker format includes ttl=30m."
+    },
+    {
+      "id": "deferred-acquire-role-slot",
+      "severity": "low",
+      "what": "scripts/agents/acquire_role_slot.py (+ queue machinery) absent in public; depends on issue_queue_manager.py which is also absent.",
+      "impact": "Role-slot queueing unavailable; out of scope for this fix (needs its own decision — would drag in the whole queue system).",
+      "fix": "Deferred — report only."
+    }
+  ],
+  "verification": [
+    "unittest discover -s scripts/ci -p 'test_*.py' → 135 tests OK (34 new)",
+    "verify_ci_parity_twins.py --run-tests → OK (no twin digest touched)",
+    "live gate on PR #602 → GATE PASSED (claim/scope/collision all green)",
+    "live sync dry-run/apply → #601 no-pr→has-pr flipped correctly",
+    "atomic_claim.sh used end-to-end for #601 and #577 (CAS + post-verify passed)"
+  ],
+  "refs": ["#601", "#577", "#588", "#587", "#597", "supremeai#1537"]
+}
