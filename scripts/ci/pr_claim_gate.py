@@ -81,7 +81,15 @@ def is_mirror_issue(issue: dict[str, Any], repo: str = DEFAULT_REPO) -> bool:
     return m.group(1).lower() != repo.lower()
 
 
+BRIDGE_WORK_ORDER_PREFIX = "🌉 Bridge Work Order"
+BRIDGE_QUEUE_LABEL = "bridge:queued"
+
+
 def is_bridge_workorder(issue: dict[str, Any]) -> bool:
+    """Tower bridge work order (label/title parity with sync_issue_cross_repo + legacy body markers)."""
+    title = str(issue.get("title") or "").strip()
+    if title.startswith(BRIDGE_WORK_ORDER_PREFIX) or BRIDGE_QUEUE_LABEL in _label_names(issue):
+        return True
     b = issue.get("body") or ""
     return ("bridge-work-order" in b) or bool(re.search(r"workorder:", b, re.I))
 
