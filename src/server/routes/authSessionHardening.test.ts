@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { registerAuthRoutes, type AuthContext } from './auth';
+import { buildCtx, buildUser } from './authTestHarness';
 import { hashPassword } from '../../shared/serverSecurity';
 import type { ServerUser } from '../userDirectory';
 
@@ -18,66 +19,6 @@ const LOCAL_PASSWORD = 'CorrectHorse!2026';
 interface Harness {
   base: string;
   ctx: AuthContext;
-}
-
-function buildUser(id: string, email: string, passwordHash: string): ServerUser {
-  return {
-    id,
-    name: email.split('@')[0],
-    email,
-    passwordHash,
-    role: 'user',
-    isAdminEligible: false,
-    isDeveloperEligible: false,
-    plan: 'Pro',
-    createdAt: '2026-01-01',
-  };
-}
-
-function buildCtx(users: ServerUser[]): AuthContext {
-  return {
-    get customerDirectory() {
-      return [];
-    },
-    get usersDb() {
-      return users;
-    },
-    activeAuthSessions: new Map(),
-    activeAdminSessions: new Map(),
-    activeRefreshTokens: new Map(),
-    upstreamTokenAdminCache: new Map(),
-    isIpBlocked: () => false,
-    platformConfig: { allowNewSignups: true },
-    buildSafeAuthUser: (user) => ({
-      id: user.id,
-      user_id: user.id,
-      name: user.name,
-      email: user.email,
-      avatar: 'U',
-      plan: user.plan,
-      createdAt: user.createdAt,
-      role: 'user',
-      rbacRole: 'user',
-      isAdminEligible: false,
-      adminEmailMatched: false,
-      isDeveloperEligible: false,
-      adminEmails: [],
-    }),
-    signLocalSessionToken: (payload) => `tok_${payload.sub}_${payload.iat}`,
-    verifyLocalSessionToken: () => null,
-    issueLocalRefreshToken: (userId) => `rt_${userId}_${Math.random().toString(36).slice(2)}`,
-    setRefreshTokenCookie: () => undefined,
-    setAdminSessionCookie: () => undefined,
-    resolveRbacUserProfile: () => ({
-      isAdminEligible: false,
-      adminEmailMatched: false,
-      rbacRole: 'user',
-      role: 'user',
-      isDeveloperEligible: false,
-      adminEmails: [],
-    }),
-    recordAudit: () => undefined,
-  };
 }
 
 async function createHarness(users: ServerUser[]): Promise<Harness> {
