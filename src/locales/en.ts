@@ -1542,6 +1542,11 @@ export const EN_DICT = {
     'Removed on this device, but the server copy could not be deleted. It may reappear after sync — please try again later.',
   chatContextLabel: 'Current conversation: {title}, model {model}',
   guestSessionLimited: 'Limited guest session',
+  continueGeneratingBtn: 'Continue',
+  statusTruncatedBadge: 'Reached length limit',
+  statusStoppedBadge: 'Stopped early',
+  statusInterruptedBadge: 'Interrupted · draft saved',
+  contextCompactedLabel: 'Compacted {count} earlier turns',
 };
 
 export type TranslationKeys = keyof typeof EN_DICT;

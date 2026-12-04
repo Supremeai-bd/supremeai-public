@@ -46,6 +46,11 @@ import {
   recordChatLaneOutcome,
 } from './webRelayHealth';
 import { safeStorage } from '../utils/safeStorage';
+import {
+  compactMessagesForContextWindow,
+  normalizeFinishReason,
+  STREAM_IDLE_TIMEOUT_MS,
+} from '../utils/longTaskRuntime';
 
 export function prepareConversationMessagesForGateway(messages: ChatMessage[]): {
   preparedMessages: ChatMessage[];
@@ -108,6 +113,12 @@ export interface ChatStreamMeta {
   groundingSources?: GroundingSource[];
   tokenUsage?: TokenUsageSummary;
   routeMeta?: ChatRouteMeta;
+  finishReason?: 'stop' | 'length' | 'other';
+  contextCompacted?: {
+    compactedCount: number;
+    estimatedCharsBefore: number;
+    estimatedCharsAfter: number;
+  };
 }
 
 function inferRoutePoolType(
@@ -167,6 +178,8 @@ export interface ChatStreamOptions {
     tier?: 'Free' | 'Pro' | 'Enterprise';
   };
   signal?: AbortSignal;
+  /** Optional override for per-chunk SSE idle stall watchdog (defaults to 90s). */
+  idleTimeoutMs?: number;
   onChunk: (text: string) => void;
   onMeta?: (meta: ChatStreamMeta) => void;
   onDone: (fullText: string) => void;
@@ -246,11 +259,14 @@ export const chatService = {
       runConfig,
       userContext,
       signal,
+      idleTimeoutMs = STREAM_IDLE_TIMEOUT_MS,
       onChunk,
       onMeta,
       onDone,
       onError,
     } = options;
+
+    let emittedAnyChunk = false;
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -320,8 +336,19 @@ export const chatService = {
           language || (detectBengaliOrBanglish(lastUserText) ? 'bn' : 'en')
         ),
       });
-      const { preparedMessages, hasImageAttachment } =
-        prepareConversationMessagesForGateway(messages);
+      const compaction = compactMessagesForContextWindow(messages);
+      if (compaction.compactedCount > 0) {
+        onMeta?.({
+          contextCompacted: {
+            compactedCount: compaction.compactedCount,
+            estimatedCharsBefore: compaction.estimatedCharsBefore,
+            estimatedCharsAfter: compaction.estimatedCharsAfter,
+          },
+        });
+      }
+      const { preparedMessages, hasImageAttachment } = prepareConversationMessagesForGateway(
+        compaction.messages
+      );
 
       for (const m of preparedMessages) {
         let messageContent = m.content || '';
@@ -629,9 +656,42 @@ export const chatService = {
       let accumulatedText = '';
       let buffer = '';
       let firstTokenMs: number | undefined;
+      let latestFinishReason: 'stop' | 'length' | 'other' | undefined;
+
+      const readNextChunk = async () => {
+        if (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
+          return reader.read();
+        }
+        let stallTimer: ReturnType<typeof setTimeout> | undefined;
+        let stalled = false;
+        try {
+          const result = await Promise.race([
+            reader.read(),
+            new Promise<never>((_, reject) => {
+              stallTimer = setTimeout(() => {
+                stalled = true;
+                reject(
+                  new Error(
+                    `Stream stalled with no data for ${Math.round(idleTimeoutMs / 1000)}s. Partial output preserved.`
+                  )
+                );
+                void reader.cancel('Stream idle timeout').catch(() => {});
+              }, idleTimeoutMs);
+            }),
+          ]);
+          if (stalled) {
+            throw new Error(
+              `Stream stalled with no data for ${Math.round(idleTimeoutMs / 1000)}s. Partial output preserved.`
+            );
+          }
+          return result;
+        } finally {
+          clearTimeout(stallTimer);
+        }
+      };
 
       while (true) {
-        const { value, done } = await reader.read();
+        const { value, done } = await readNextChunk();
         if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
@@ -716,10 +776,20 @@ export const chatService = {
                   routeMetaChanged = true;
                 }
 
+                const frameFinish = normalizeFinishReason(
+                  parsed.choices?.[0]?.finish_reason ??
+                    parsed.finish_reason ??
+                    parsed.candidates?.[0]?.finishReason
+                );
+                if (frameFinish && frameFinish !== latestFinishReason) {
+                  latestFinishReason = frameFinish;
+                }
+
                 if (
                   Array.isArray(parsed.groundingSources) ||
                   (parsed.tokenUsage && typeof parsed.tokenUsage === 'object') ||
-                  routeMetaChanged
+                  routeMetaChanged ||
+                  Boolean(frameFinish)
                 ) {
                   onMeta?.({
                     ...(Array.isArray(parsed.groundingSources)
@@ -729,11 +799,13 @@ export const chatService = {
                       ? { tokenUsage: parsed.tokenUsage }
                       : {}),
                     ...(routeMetaChanged ? { routeMeta: activeRouteMeta } : {}),
+                    ...(frameFinish ? { finishReason: frameFinish } : {}),
                   });
                 }
                 // Standard OpenAI/Gateway SSE delta chunk: parsed.choices[0].delta.content
                 // Fallback legacy proxy chunk: parsed.text
                 if (chunk) {
+                  emittedAnyChunk = true;
                   accumulatedText += chunk;
                   onChunk(chunk);
                 }
@@ -775,7 +847,7 @@ export const chatService = {
         ) ||
         (err instanceof TypeError && /fetch|network|stream|body/i.test(errMsg));
 
-      if (isFetchNetworkFailure) {
+      if (isFetchNetworkFailure && !emittedAnyChunk) {
         let sameOriginHealthy: boolean;
         let isLocalStudioServer = false;
         const probeCtrl = new AbortController();
