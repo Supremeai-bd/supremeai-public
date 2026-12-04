@@ -2,6 +2,7 @@ import type { AppLanguage } from '../types';
 import { apiClient } from './apiClient';
 import { env } from '../config/env';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
+import { DEEP_RESEARCH_TIMEOUT_MS } from '../utils/longTaskRuntime';
 
 export interface ResearchSection {
   title: string;
@@ -43,7 +44,8 @@ export const researchService = {
   async execute(
     query: string,
     maxSteps: number = 8,
-    language: AppLanguage = 'en'
+    language: AppLanguage = 'en',
+    signal?: AbortSignal
   ): Promise<DeepResearchResult> {
     if (env.isMockEnabled) {
       // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডগুলোতেও বাংলা রিসার্চ রিপোর্ট সমর্থন (Issue #307)।
@@ -104,12 +106,19 @@ export const researchService = {
     }
 
     try {
-      return await apiClient.post<DeepResearchResult>('/api/research/deep', {
-        query,
-        max_steps: maxSteps,
-        language,
-        language_pref: language,
-      });
+      return await apiClient.post<DeepResearchResult>(
+        '/api/research/deep',
+        {
+          query,
+          max_steps: maxSteps,
+          language,
+          language_pref: language,
+        },
+        {
+          timeoutMs: DEEP_RESEARCH_TIMEOUT_MS,
+          ...(signal ? { signal } : {}),
+        }
+      );
     } catch (err: unknown) {
       throw new Error(err instanceof Error ? err.message : 'Deep research execution failed.', {
         cause: err,

@@ -12,6 +12,8 @@ import {
   resolveMoaFinalOutput,
   shouldRunMoaVerification,
 } from '../../shared/moaVerifier';
+import { clampPositiveTimeoutMs, normalizeFinishReason } from '../../utils/longTaskRuntime';
+import { startSseKeepalive } from '../sseKeepalive';
 
 interface ChatRunConfigPayload {
   thinking_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
@@ -86,11 +88,20 @@ export interface StreamContext {
     maintenanceMessage?: string;
     modelPolicies: Record<string, { enabled: boolean; minTier: PlanTier }>;
   };
-  customerDirectory: readonly { email: string; tier: PlanTier; status?: string; tokensUsed: number; tokenLimit: number; lastActive?: string }[];
+  customerDirectory: readonly {
+    email: string;
+    tier: PlanTier;
+    status?: string;
+    tokensUsed: number;
+    tokenLimit: number;
+    lastActive?: string;
+  }[];
   runtimeFeatureFlags: Record<string, boolean>;
   SUPPORTED_MODELS: Record<string, { name: string }>;
   TIER_RANK: Record<string, number>;
-  verifyBearerIdentity: (token: string) => Promise<{ email: string; isAdmin: boolean; tier: PlanTier } | null>;
+  verifyBearerIdentity: (
+    token: string
+  ) => Promise<{ email: string; isAdmin: boolean; tier: PlanTier } | null>;
   verifyAdminAuthorization: (req: Request) => Promise<{ ok: boolean; email?: string }>;
   resolveServerAutoModel: typeof GeminiVision.resolveServerAutoModel;
   resolveUpstreamGeminiModel: (validatedModel: string, runConfig?: ChatRunConfigPayload) => string;
@@ -104,7 +115,13 @@ export interface StreamContext {
   countImagesInMessages: typeof GeminiVision.countImagesInMessages;
   resolveReasoningEffort: typeof GeminiVision.resolveReasoningEffort;
   detectBengaliOrBanglish: (text: string) => boolean;
-  classifyVisionHttpError: (params: { status?: number; message?: string; retryAfterHeader?: string | null; provider?: string; model?: string }) => ClassifiedVisionError;
+  classifyVisionHttpError: (params: {
+    status?: number;
+    message?: string;
+    retryAfterHeader?: string | null;
+    provider?: string;
+    model?: string;
+  }) => ClassifiedVisionError;
 }
 
 export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
@@ -132,9 +149,15 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
     if (hasRemoteBackendToken && !(hasImageInRequest && hasLocalGeminiKey)) {
       const upstreamAbort = new AbortController();
       let clientDisconnected = false;
+      const connectTimeoutMs = clampPositiveTimeoutMs(
+        process.env.SUPREMEAI_STREAM_CONNECT_TIMEOUT_MS,
+        60_000,
+        5_000,
+        180_000
+      );
       const connectTimer = setTimeout(() => {
         upstreamAbort.abort(new Error('Upstream gateway connect timeout'));
-      }, 22000);
+      }, connectTimeoutMs);
       const onClientClose = () => {
         if (!res.writableFinished && !res.writableEnded) {
           clientDisconnected = true;
@@ -197,10 +220,18 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
           res.flushHeaders?.();
 
           const reader = upstreamRes.body.getReader();
-          while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            if (value && !res.writableEnded) res.write(Buffer.from(value));
+          const keepalive = startSseKeepalive(res);
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              if (value && !res.writableEnded) {
+                keepalive.touch();
+                res.write(Buffer.from(value));
+              }
+            }
+          } finally {
+            keepalive.stop();
           }
           if (!res.writableEnded) res.end();
           return;
@@ -281,7 +312,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
             'Content-Type': 'application/json',
             ...(webhookSecret ? { 'X-SupremeAI-Webhook-Secret': webhookSecret } : {}),
           },
-          signal: AbortSignal.timeout(20000),
+          signal: AbortSignal.timeout(90_000),
           body: JSON.stringify({
             model: resolvedModel,
             messages,
@@ -535,7 +566,9 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         const authHeader = String(req.headers.authorization || '').trim();
         const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
         const verifiedIdentity = await ctx.verifyBearerIdentity(bearerToken);
-        const adminAuth = verifiedIdentity?.isAdmin ? null : await ctx.verifyAdminAuthorization(req);
+        const adminAuth = verifiedIdentity?.isAdmin
+          ? null
+          : await ctx.verifyAdminAuthorization(req);
         const isVerifiedAdmin = Boolean(verifiedIdentity?.isAdmin || adminAuth?.ok);
 
         const callerRole = isVerifiedAdmin ? 'admin' : 'user';
@@ -543,7 +576,8 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         const matchedCustomer = callerEmail
           ? ctx.customerDirectory.find((c) => c.email.toLowerCase() === callerEmail)
           : undefined;
-        const callerTier: PlanTier = (matchedCustomer?.tier as PlanTier) || (verifiedIdentity?.tier as PlanTier) || 'Free';
+        const callerTier: PlanTier =
+          (matchedCustomer?.tier as PlanTier) || (verifiedIdentity?.tier as PlanTier) || 'Free';
 
         if (ctx.platformConfig.maintenanceMode && callerRole !== 'admin') {
           res.status(503).json({
@@ -574,7 +608,9 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         }
 
         const resolvedModel = ctx.resolveServerAutoModel(model, messages);
-        const validatedModel = ctx.SUPPORTED_MODELS[resolvedModel] ? resolvedModel : 'supreme-spark';
+        const validatedModel = ctx.SUPPORTED_MODELS[resolvedModel]
+          ? resolvedModel
+          : 'supreme-spark';
         const upstreamModel = ctx.resolveUpstreamGeminiModel(validatedModel, runConfig);
 
         const modelPolicy = ctx.platformConfig.modelPolicies[validatedModel];
@@ -585,7 +621,10 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
             });
             return;
           }
-          if (callerRole !== 'admin' && ctx.TIER_RANK[callerTier] < ctx.TIER_RANK[modelPolicy.minTier]) {
+          if (
+            callerRole !== 'admin' &&
+            ctx.TIER_RANK[callerTier] < ctx.TIER_RANK[modelPolicy.minTier]
+          ) {
             res.status(403).json({
               error: `Model "${ctx.SUPPORTED_MODELS[validatedModel]?.name || validatedModel}" requires a ${modelPolicy.minTier} plan or higher.`,
             });
@@ -672,7 +711,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
             runConfig?.thinking_level === 'XHIGH' ||
             validatedModel === 'supreme-reason' ||
             validatedModel === 'supreme-deep';
-          const chatTimeoutMs = hasAttachment ? 35000 : isDeepChatThinking ? 35000 : 18000;
+          const chatTimeoutMs = hasAttachment ? 120_000 : isDeepChatThinking ? 120_000 : 60_000;
           if (stream) {
             res.setHeader('Content-Type', 'text/event-stream');
             res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -681,55 +720,76 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
             res.setHeader('X-SupremeAI-Slot', upstreamModel);
             res.flushHeaders?.();
 
-            const timeoutPromise = new Promise<never>((_, reject) =>
-              setTimeout(
+            const keepalive = startSseKeepalive(res);
+
+            let streamStartTimer: ReturnType<typeof setTimeout> | undefined;
+            const timeoutPromise = new Promise<never>((_, reject) => {
+              streamStartTimer = setTimeout(
                 () =>
                   reject(
                     new Error(`Stream request timed out after ${Math.round(chatTimeoutMs / 1000)}s`)
                   ),
                 chatTimeoutMs
-              )
-            );
-
-            const responseStream = await Promise.race([
-              clientAi.models.generateContentStream({
-                model: upstreamModel,
-                contents,
-                config: generateConfig,
-              }),
-              timeoutPromise,
-            ]);
-
-            const sourcesMap = new Map<string, { title: string; uri: string }>();
-            let latestUsage: {
-              promptTokens: number;
-              candidateTokens: number;
-              totalTokens: number;
-              thoughtTokens?: number;
-            } | null = null;
-            for await (const chunk of responseStream) {
-              latestUsage = ctx.collectGroundingSourcesAndUsage(chunk, sourcesMap, latestUsage);
-              const textChunk = chunk.text || '';
-              if (textChunk) {
-                res.write(`data: ${JSON.stringify({ text: textChunk })}\n\n`);
-              }
-            }
-            const groundingSources = Array.from(sourcesMap.values());
-            if (groundingSources.length > 0 || latestUsage) {
-              res.write(
-                `data: ${JSON.stringify({
-                  ...(groundingSources.length > 0 ? { groundingSources } : {}),
-                  ...(latestUsage ? { tokenUsage: latestUsage } : {}),
-                })}\n\n`
               );
-            }
+            });
 
-            res.write('data: [DONE]\n\n');
-            res.end();
-            return;
+            try {
+              const responseStream = await Promise.race([
+                clientAi.models.generateContentStream({
+                  model: upstreamModel,
+                  contents,
+                  config: generateConfig,
+                }),
+                timeoutPromise,
+              ]);
+              clearTimeout(streamStartTimer);
+
+              const sourcesMap = new Map<string, { title: string; uri: string }>();
+              let latestUsage: {
+                promptTokens: number;
+                candidateTokens: number;
+                totalTokens: number;
+                thoughtTokens?: number;
+              } | null = null;
+              let latestFinishReason: string | undefined;
+              for await (const chunk of responseStream) {
+                if (res.writableEnded || res.destroyed) break;
+                latestUsage = ctx.collectGroundingSourcesAndUsage(chunk, sourcesMap, latestUsage);
+                const candidateFinish = normalizeFinishReason(
+                  (chunk as { candidates?: Array<{ finishReason?: unknown }> })?.candidates?.[0]
+                    ?.finishReason
+                );
+                if (candidateFinish) latestFinishReason = candidateFinish;
+                const textChunk = chunk.text || '';
+                if (textChunk) {
+                  keepalive.touch();
+                  res.write(`data: ${JSON.stringify({ text: textChunk })}\n\n`);
+                }
+              }
+              const groundingSources = Array.from(sourcesMap.values());
+              if (groundingSources.length > 0 || latestUsage || latestFinishReason) {
+                res.write(
+                  `data: ${JSON.stringify({
+                    ...(groundingSources.length > 0 ? { groundingSources } : {}),
+                    ...(latestUsage ? { tokenUsage: latestUsage } : {}),
+                    ...(latestFinishReason ? { finish_reason: latestFinishReason } : {}),
+                  })}\n\n`
+                );
+              }
+
+              if (!res.writableEnded) {
+                res.write('data: [DONE]\n\n');
+                res.end();
+              }
+              return;
+            } finally {
+              clearTimeout(streamStartTimer);
+              keepalive.stop();
+            }
           } else {
-            const timeoutPromise = new Promise<never>((_, reject) =>
-              setTimeout(
+            let syncTimer: ReturnType<typeof setTimeout> | undefined;
+            const timeoutPromise = new Promise<never>((_, reject) => {
+              syncTimer = setTimeout(
                 () =>
                   reject(
                     new Error(
@@ -737,8 +797,8 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
                     )
                   ),
                 chatTimeoutMs
-              )
-            );
+              );
+            });
 
             const chatStartAt = Date.now();
             const response = await Promise.race([
@@ -748,7 +808,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
                 config: generateConfig,
               }),
               timeoutPromise,
-            ]);
+            ]).finally(() => clearTimeout(syncTimer));
 
             const sourcesMap = new Map<string, { title: string; uri: string }>();
             const tokenUsage = ctx.collectGroundingSourcesAndUsage(response, sourcesMap, null);
@@ -759,7 +819,10 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
             if (
               finalText.trim() &&
               !hasAttachment &&
-              shouldRunMoaVerification(validatedModel, runConfig as Record<string, unknown> | undefined)
+              shouldRunMoaVerification(
+                validatedModel,
+                runConfig as Record<string, unknown> | undefined
+              )
             ) {
               try {
                 const lastPrompt = ctx.extractTextFromMessageContent(

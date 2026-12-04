@@ -4,6 +4,7 @@ import { ExtractedVirtualProject } from './artifactStreamParser';
 import { validateJavaScriptSyntax } from './cspPreviewCompiler';
 import { getWorkspaceAuthHeaders } from './workspaceAuth';
 import { checkPythonSyntaxClientFallback } from './pyodideRunner';
+import { SANDBOX_VERIFY_TIMEOUT_MS } from './longTaskRuntime';
 
 export interface SandboxVerificationOutcome {
   verified: boolean;
@@ -48,7 +49,7 @@ export async function runSandboxVerificationStep(
     const res = await fetch(resolveApiUrl('/api/workspace/project-run'), {
       method: 'POST',
       headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
-      signal: AbortSignal.timeout(7500),
+      signal: AbortSignal.timeout(SANDBOX_VERIFY_TIMEOUT_MS),
       body: JSON.stringify({
         runtime: project.runtime,
         entryFile: project.entryFile,

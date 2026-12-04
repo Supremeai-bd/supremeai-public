@@ -102,6 +102,12 @@ export interface ChatMessage {
   tokenUsage?: TokenUsageSummary;
   agentSteps?: AgentExecutionStep[];
   routeMeta?: ChatRouteMeta;
+  /** Tracks whether a long-running assistant turn finished or stopped early. */
+  completionStatus?: 'complete' | 'truncated' | 'stopped' | 'interrupted';
+  /** Short diagnostic reason when completionStatus is 'interrupted'. */
+  interruptedReason?: string;
+  /** Number of seamless continuation passes appended to this message. */
+  continuationCount?: number;
 }
 
 export interface ChatSession {
@@ -173,7 +179,8 @@ export interface PluginItem {
 }
 
 export type WorkspaceContentLayout = 'compact' | 'fluid' | 'maximized';
-export type AppLanguage = 'en' | 'bn' | 'es' | 'fr' | 'ar' | 'hi' | 'zh' | 'ja' | 'de' | 'pt' | (string & {});
+export type AppLanguage =
+  'en' | 'bn' | 'es' | 'fr' | 'ar' | 'hi' | 'zh' | 'ja' | 'de' | 'pt' | (string & {});
 
 export interface UserAccountSettings {
   name: string;

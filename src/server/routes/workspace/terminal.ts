@@ -113,7 +113,7 @@ export function registerWorkspaceTerminalRoutes(app: Express, ctx: WorkspaceTerm
             memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
           },
           null,
-          2,
+          2
         ),
       });
       return;
@@ -123,7 +123,7 @@ export function registerWorkspaceTerminalRoutes(app: Express, ctx: WorkspaceTerm
       const summary = ctx.mcpClusterServices
         .map(
           (s) =>
-            `[${s.status.toUpperCase().padEnd(9)}] ${s.id.padEnd(24)} port:${s.port}  latency:${s.latencyMs}ms  cpu:${s.cpuPercent}%`,
+            `[${s.status.toUpperCase().padEnd(9)}] ${s.id.padEnd(24)} port:${s.port}  latency:${s.latencyMs}ms  cpu:${s.cpuPercent}%`
         )
         .join('\n');
       res.json({ exitCode: 0, stdout: summary });
@@ -369,7 +369,9 @@ export function registerWorkspaceTerminalRoutes(app: Express, ctx: WorkspaceTerm
   });
 
   app.post('/api/workspace/project-run', async (req: Request, res: Response) => {
-    const callerIdentity = (req as unknown as { authIdentity?: { email: string; isAdmin: boolean; tier: PlanTier } }).authIdentity;
+    const callerIdentity = (
+      req as unknown as { authIdentity?: { email: string; isAdmin: boolean; tier: PlanTier } }
+    ).authIdentity;
     if (process.env.ALLOW_UNSANDBOXED_PROJECT_RUN !== 'true' || !callerIdentity?.isAdmin) {
       res.status(403).json({
         error:
@@ -421,7 +423,7 @@ export function registerWorkspaceTerminalRoutes(app: Express, ctx: WorkspaceTerm
       const selected =
         normalizedFiles.find((f) => f.path === preferredEntry) ||
         normalizedFiles.find((f) =>
-          runtime === 'python' ? /\.py$/i.test(f.path) : /\.(?:m?js|cjs)$/i.test(f.path),
+          runtime === 'python' ? /\.py$/i.test(f.path) : /\.(?:m?js|cjs)$/i.test(f.path)
         ) ||
         normalizedFiles[0];
 
@@ -458,6 +460,7 @@ export function registerWorkspaceTerminalRoutes(app: Express, ctx: WorkspaceTerm
           clearTimeout(timer);
           resolve(result);
         };
+        const projectRunTimeoutMs = 15_000;
         const timer = setTimeout(() => {
           timedOut = true;
           try {
@@ -465,7 +468,7 @@ export function registerWorkspaceTerminalRoutes(app: Express, ctx: WorkspaceTerm
           } catch {
             // ignore kill errors
           }
-        }, 5000);
+        }, projectRunTimeoutMs);
         child.stdout.on('data', (chunk: Buffer) => {
           if (stdoutBuf.length < 262144) {
             stdoutBuf += chunk.toString('utf8').slice(0, 262144 - stdoutBuf.length);
@@ -487,7 +490,10 @@ export function registerWorkspaceTerminalRoutes(app: Express, ctx: WorkspaceTerm
           finish({
             exitCode: timedOut ? 124 : (code ?? 0),
             stdout: stdoutBuf,
-            stderr: timedOut && !stderrBuf ? 'Execution timed out after 5000ms.' : stderrBuf,
+            stderr:
+              timedOut && !stderrBuf
+                ? `Execution timed out after ${projectRunTimeoutMs}ms.`
+                : stderrBuf,
           });
         });
         child.stdin.on('error', () => {});
