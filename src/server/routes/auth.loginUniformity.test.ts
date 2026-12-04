@@ -11,6 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { registerAuthRoutes } from './auth';
 import { buildCtx, buildUser } from './authTestHarness';
 import { hashPassword } from '../../shared/serverSecurity';
+import type { ServerCustomerRecord } from '../userDirectory';
 
 const realFetch = globalThis.fetch;
 const servers: http.Server[] = [];
@@ -20,10 +21,13 @@ let upstreamCalls: string[] = [];
 let upstreamStatus = 401;
 let upstreamBody: unknown = { detail: 'Invalid credentials.' };
 
-async function createHarness(users: ServerUser[]): Promise<string> {
+async function createHarness(
+  users: ServerUser[],
+  customers: ServerCustomerRecord[] = []
+): Promise<string> {
   const app = express();
   app.use(express.json());
-  registerAuthRoutes(app, buildCtx(users));
+  registerAuthRoutes(app, buildCtx(users, customers));
   const server = http.createServer(app);
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -133,5 +137,76 @@ describe('login enumeration uniformity (#649)', () => {
     }
     const locked = await postLogin(base, 'ghost2@example.com', 'Whatever!1');
     expect(locked.status).toBe(429);
+  });
+});
+
+describe('suspended gate after password proof (#663)', () => {
+  const suspendedCustomer = (email: string): ServerCustomerRecord => ({
+    id: `c_${email.split('@')[0]}`,
+    name: email.split('@')[0],
+    email,
+    tier: 'Pro',
+    status: 'suspended',
+    mrr: 0,
+    tokensUsed: 0,
+    tokenLimit: 1000,
+    connectedRepos: 0,
+    joinedDate: '2026-01-01',
+    lastActive: '2026-01-01',
+    region: 'bd',
+    isDeveloperEligible: false,
+  });
+
+  it('wrong password on suspended local user → SAME 401 as unknown (no suspended leak)', async () => {
+    const localHash = await hashPassword(LOCAL_PASSWORD);
+    const base = await createHarness(
+      [buildUser('u_susp', 'susp@example.com', localHash)],
+      [suspendedCustomer('susp@example.com')]
+    );
+
+    const known = await postLogin(base, 'susp@example.com', 'WrongPass!1');
+    const unknown = await postLogin(base, 'ghost@example.com', 'WrongPass!1');
+
+    expect(known.status).toBe(401);
+    expect(known.body).toEqual(unknown.body);
+    expect(JSON.stringify(known.body)).not.toContain('suspended');
+    expect(upstreamCalls.length).toBe(2);
+  });
+
+  it('correct password on suspended local user → 403 AFTER proof (local, no federation)', async () => {
+    const localHash = await hashPassword(LOCAL_PASSWORD);
+    const base = await createHarness(
+      [buildUser('u_susp2', 'susp2@example.com', localHash)],
+      [suspendedCustomer('susp2@example.com')]
+    );
+
+    const res = await postLogin(base, 'susp2@example.com', LOCAL_PASSWORD);
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(res.body)).toContain('suspended');
+    expect(upstreamCalls.length).toBe(0);
+  });
+
+  it('no local user + upstream SUCCESS → still 403 (enforcement, session withheld)', async () => {
+    upstreamStatus = 200;
+    upstreamBody = { access_token: 'tok_up', user: { id: 'u_up', email: 'susp3@example.com' } };
+    const base = await createHarness([], [suspendedCustomer('susp3@example.com')]);
+
+    const res = await postLogin(base, 'susp3@example.com', 'AnyPass!1');
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(res.body)).toContain('suspended');
+    expect(res.body.success).toBeUndefined();
+    expect(res.body.token).toBeUndefined();
+    expect(upstreamCalls.length).toBe(1);
+  });
+
+  it('no local user + upstream 401 → uniform 401 (no suspended leak)', async () => {
+    const base = await createHarness([], [suspendedCustomer('susp4@example.com')]);
+
+    const susp = await postLogin(base, 'susp4@example.com', 'WrongPass!1');
+    const ghost = await postLogin(base, 'ghost4@example.com', 'WrongPass!1');
+
+    expect(susp.status).toBe(401);
+    expect(susp.body).toEqual(ghost.body);
+    expect(JSON.stringify(susp.body)).not.toContain('suspended');
   });
 });
