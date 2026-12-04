@@ -68,7 +68,7 @@ describe('longTaskRuntime', () => {
   it('saves, bounds, loads, clears, and recovers in-flight stream checkpoints', () => {
     const oversized = 'A'.repeat(MAX_CHECKPOINT_CHARS + 500);
     saveStreamCheckpoint({
-      sessionId: 'sess_1',
+      conversationId: 'sess_1',
       partialContent: oversized,
       modelId: 'supreme-reason',
       roleName: 'Architect',
@@ -99,7 +99,7 @@ describe('longTaskRuntime', () => {
       },
     ]);
     const { sessions, recovered } = recoverInterruptedCheckpoint([base], {
-      sessionId: 'sess_1',
+      conversationId: 'sess_1',
       partialContent: 'Part 2: deployment topology.',
       modelId: 'supreme-core',
       roleName: 'SupremeAI',

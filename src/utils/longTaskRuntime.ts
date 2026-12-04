@@ -22,7 +22,7 @@ export const DEFAULT_CONTEXT_CHAR_BUDGET = 120_000;
 export const DEFAULT_MIN_RECENT_MESSAGES = 10;
 
 export interface StreamCheckpoint {
-  sessionId: string;
+  conversationId: string;
   partialContent: string;
   modelId: string;
   roleName: string;
@@ -75,13 +75,13 @@ export function normalizeFinishReason(raw: unknown): 'stop' | 'length' | 'other'
 }
 
 export function saveStreamCheckpoint(checkpoint: StreamCheckpoint): void {
-  if (!checkpoint.sessionId || !checkpoint.partialContent.trim()) return;
+  if (!checkpoint.conversationId || !checkpoint.partialContent.trim()) return;
   const trimmedContent =
     checkpoint.partialContent.length > MAX_CHECKPOINT_CHARS
       ? checkpoint.partialContent.slice(-MAX_CHECKPOINT_CHARS)
       : checkpoint.partialContent;
   const payload: StreamCheckpoint = {
-    sessionId: checkpoint.sessionId,
+    conversationId: checkpoint.conversationId,
     partialContent: trimmedContent,
     modelId: checkpoint.modelId,
     roleName: checkpoint.roleName,
@@ -106,15 +106,15 @@ export function loadStreamCheckpoint(): StreamCheckpoint | null {
     const parsed = JSON.parse(raw) as Partial<StreamCheckpoint> | null;
     if (
       !parsed ||
-      typeof parsed.sessionId !== 'string' ||
-      !parsed.sessionId ||
+      typeof parsed.conversationId !== 'string' ||
+      !parsed.conversationId ||
       typeof parsed.partialContent !== 'string' ||
       !parsed.partialContent.trim()
     ) {
       return null;
     }
     return {
-      sessionId: parsed.sessionId,
+      conversationId: parsed.conversationId,
       partialContent: parsed.partialContent,
       modelId: typeof parsed.modelId === 'string' ? parsed.modelId : 'supreme-core',
       roleName: typeof parsed.roleName === 'string' ? parsed.roleName : 'SupremeAI',
@@ -145,7 +145,7 @@ export function recoverInterruptedCheckpoint(
   if (!checkpoint || !checkpoint.partialContent.trim()) {
     return { sessions, recovered: false };
   }
-  const targetIdx = sessions.findIndex((s) => s.id === checkpoint.sessionId);
+  const targetIdx = sessions.findIndex((s) => s.id === checkpoint.conversationId);
   if (targetIdx === -1) {
     return { sessions, recovered: false };
   }
