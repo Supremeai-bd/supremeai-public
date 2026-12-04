@@ -31,11 +31,7 @@ import { ControlCenterSafetyBar } from './ControlCenterSafetyGateModal';
 import type { McpServiceHealthMetric } from '../../types/controlCenter';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useControlCenterDomainSource } from '../../hooks/useControlCenterDomainSource';
-import {
-  ADMIN_AXIS_TICK,
-  ADMIN_LINE_CURSOR,
-  AdminChartTooltip,
-} from './AdminChartTooltip';
+import { ADMIN_AXIS_TICK, ADMIN_LINE_CURSOR, AdminChartTooltip } from './AdminChartTooltip';
 
 export const ControlCenterHealthMonitorView: React.FC = () => {
   // বাংলা মন্তব্য: হেলথ স্ন্যাপশট লাইভ /api/admin/control-plane/service-health থেকে
@@ -71,7 +67,7 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
 
   // Initial load
   useEffect(() => {
-    loadServiceHealth(false);
+    void loadServiceHealth(false);
   }, [loadServiceHealth]);
 
   // Sync local threshold inputs with server thresholds
@@ -129,10 +125,7 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
       const provider = (svc.provider || '').toLowerCase();
       const query = searchTerm.trim().toLowerCase();
       const matchesSearch =
-        !query ||
-        displayName.includes(query) ||
-        name.includes(query) ||
-        provider.includes(query);
+        !query || displayName.includes(query) || name.includes(query) || provider.includes(query);
 
       const matchesStatus =
         statusFilter === 'all'
@@ -332,7 +325,7 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                saveHealthThresholds(
+                void saveHealthThresholds(
                   {
                     cpuWarnPct: cpuWarn,
                     cpuCritPct: Math.min(100, cpuWarn + 18),
@@ -530,13 +523,26 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
                           <stop stopColor="#2563eb" stopOpacity={0} />
                         </linearGradient>
                       </defs>
-                      <XAxis dataKey="ts" stroke="var(--theme-ui-text-muted)" tick={ADMIN_AXIS_TICK} tickLine={false} />
-                      <YAxis stroke="var(--theme-ui-text-muted)" tick={ADMIN_AXIS_TICK} tickLine={false} unit="ms" />
+                      <XAxis
+                        dataKey="ts"
+                        stroke="var(--theme-ui-text-muted)"
+                        tick={ADMIN_AXIS_TICK}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        stroke="var(--theme-ui-text-muted)"
+                        tick={ADMIN_AXIS_TICK}
+                        tickLine={false}
+                        unit="ms"
+                      />
                       <Tooltip
                         cursor={ADMIN_LINE_CURSOR}
                         content={
                           <AdminChartTooltip
-                            valueFormatter={(val, name) => [`${Number(val ?? 0).toLocaleString()} ms`, name || 'Latency']}
+                            valueFormatter={(val, name) => [
+                              `${Number(val ?? 0).toLocaleString()} ms`,
+                              name || 'Latency',
+                            ]}
                           />
                         }
                       />
@@ -577,7 +583,12 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
                 {(healthSnapshot?.hostHistory?.length || 0) > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={healthSnapshot?.hostHistory || []}>
-                      <XAxis dataKey="ts" stroke="var(--theme-ui-text-muted)" tick={ADMIN_AXIS_TICK} tickLine={false} />
+                      <XAxis
+                        dataKey="ts"
+                        stroke="var(--theme-ui-text-muted)"
+                        tick={ADMIN_AXIS_TICK}
+                        tickLine={false}
+                      />
                       <YAxis
                         stroke="var(--theme-ui-text-muted)"
                         tick={ADMIN_AXIS_TICK}
@@ -589,7 +600,10 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
                         cursor={ADMIN_LINE_CURSOR}
                         content={
                           <AdminChartTooltip
-                            valueFormatter={(val, name) => [`${Number(val ?? 0).toFixed(1)}%`, name || 'Utilization']}
+                            valueFormatter={(val, name) => [
+                              `${Number(val ?? 0).toFixed(1)}%`,
+                              name || 'Utilization',
+                            ]}
                           />
                         }
                       />
@@ -797,13 +811,26 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
               <div className="h-44 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={activeSelectedService.history || []}>
-                    <XAxis dataKey="ts" stroke="var(--theme-ui-text-muted)" tick={ADMIN_AXIS_TICK} tickLine={false} />
-                    <YAxis stroke="var(--theme-ui-text-muted)" tick={ADMIN_AXIS_TICK} tickLine={false} unit="ms" />
+                    <XAxis
+                      dataKey="ts"
+                      stroke="var(--theme-ui-text-muted)"
+                      tick={ADMIN_AXIS_TICK}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      stroke="var(--theme-ui-text-muted)"
+                      tick={ADMIN_AXIS_TICK}
+                      tickLine={false}
+                      unit="ms"
+                    />
                     <Tooltip
                       cursor={ADMIN_LINE_CURSOR}
                       content={
                         <AdminChartTooltip
-                          valueFormatter={(val, name) => [`${Number(val ?? 0).toLocaleString()} ms`, name || 'Latency']}
+                          valueFormatter={(val, name) => [
+                            `${Number(val ?? 0).toLocaleString()} ms`,
+                            name || 'Latency',
+                          ]}
                         />
                       }
                     />

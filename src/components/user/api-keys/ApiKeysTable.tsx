@@ -72,11 +72,11 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
   }, [onLatenciesLoaded]);
 
   useEffect(() => {
-    loadGatewayLatencies();
+    void loadGatewayLatencies();
   }, [loadGatewayLatencies]);
 
   const copyToClipboard = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
+    void navigator.clipboard.writeText(text).catch(() => {});
     setCopiedKeyId(id);
     setTimeout(() => setCopiedKeyId(null), 2000);
   };

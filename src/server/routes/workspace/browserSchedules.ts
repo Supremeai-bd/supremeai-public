@@ -1,6 +1,10 @@
+import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
+
+const VALID_RUN_STATUSES = new Set<'idle' | 'ok' | 'error'>(['idle', 'ok', 'error']);
+const VALID_RUN_STAGES = new Set<ScheduleRunStage>(['fetched', 'analyzed', 'failed']);
 import { GoogleGenAI, Type } from '@google/genai';
 import { isRestrictedProxyTarget } from '../../../shared/serverSecurity';
 import { getCronMinuteKey, matchesCronAtDate } from '../../../shared/cronMatcher';
@@ -64,6 +68,8 @@ interface StoredScheduleRecord {
 
 export interface WorkspaceBrowserSchedulesContext {
   APP_VERSION: string;
+  /** Optional override for persisted schedule directory (defaults to `.studio-data`). */
+  dataDir?: string;
   resolveAuthenticatedEmail: (req: Request) => Promise<string | null>;
   safeFetchWithRedirectCheck: (
     initialUrl: string | URL,
@@ -77,7 +83,7 @@ export function registerWorkspaceBrowserSchedulesRoutes(
   app: Express,
   ctx: WorkspaceBrowserSchedulesContext
 ): void {
-  const studioDataDir = path.join(process.cwd(), '.studio-data');
+  const studioDataDir = ctx.dataDir ?? path.join(process.cwd(), '.studio-data');
   const schedulePersistFile = path.join(studioDataDir, 'browser-schedules.json');
   const expressScheduleStore = new Map<string, StoredScheduleRecord>();
   const expressScheduleOwner = new Map<string, string>();
@@ -268,8 +274,13 @@ export function registerWorkspaceBrowserSchedulesRoutes(
   }, 30000);
   serverCronTimer.unref?.();
 
+  const resolveOwner = async (req: Request): Promise<string | null> => {
+    const raw = await ctx.resolveAuthenticatedEmail(req);
+    return raw ? raw.trim().toLowerCase() : null;
+  };
+
   app.get('/api/workspace/browser-schedules', async (req: Request, res: Response) => {
-    const owner = await ctx.resolveAuthenticatedEmail(req);
+    const owner = await resolveOwner(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
       return;
@@ -284,7 +295,7 @@ export function registerWorkspaceBrowserSchedulesRoutes(
   });
 
   app.post('/api/workspace/browser-schedules/run', async (req: Request, res: Response) => {
-    const owner = await ctx.resolveAuthenticatedEmail(req);
+    const owner = await resolveOwner(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
       return;
@@ -300,7 +311,7 @@ export function registerWorkspaceBrowserSchedulesRoutes(
   });
 
   app.post('/api/workspace/browser-schedules', async (req: Request, res: Response) => {
-    const owner = await ctx.resolveAuthenticatedEmail(req);
+    const owner = await resolveOwner(req);
     if (!owner) {
       res.status(401).json({ error: 'Authentication is required.' });
       return;
@@ -320,10 +331,19 @@ export function registerWorkspaceBrowserSchedulesRoutes(
       res.status(400).json({ error: 'domain and vaultEntryId are required.' });
       return;
     }
+    if (
+      body.lastRunStatus !== undefined &&
+      (typeof body.lastRunStatus !== 'string' || !VALID_RUN_STATUSES.has(body.lastRunStatus))
+    ) {
+      res.status(400).json({ error: 'Invalid lastRunStatus value.' });
+      return;
+    }
     const id =
-      typeof body.id === 'string' && body.id.trim() ? body.id.trim() : `sched_${Date.now()}`;
+      typeof body.id === 'string' && body.id.trim()
+        ? body.id.trim()
+        : `sched_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const existing = expressScheduleStore.get(id);
-    if (existing && getScheduleOwner(existing) && getScheduleOwner(existing) !== owner) {
+    if (existing && getScheduleOwner(existing) !== owner) {
       res.status(403).json({ error: 'Cannot overwrite another user schedule.' });
       return;
     }
@@ -372,7 +392,7 @@ export function registerWorkspaceBrowserSchedulesRoutes(
   app.patch(
     ['/api/workspace/browser-schedules', '/api/workspace/browser-schedules/:id'],
     async (req: Request, res: Response) => {
-      const owner = await ctx.resolveAuthenticatedEmail(req);
+      const owner = await resolveOwner(req);
       if (!owner) {
         res.status(401).json({ error: 'Authentication is required.' });
         return;
@@ -389,6 +409,20 @@ export function registerWorkspaceBrowserSchedulesRoutes(
         return;
       }
       const body = (req.body || {}) as Partial<StoredScheduleRecord>;
+      if (
+        body.lastRunStatus !== undefined &&
+        (typeof body.lastRunStatus !== 'string' || !VALID_RUN_STATUSES.has(body.lastRunStatus))
+      ) {
+        res.status(400).json({ error: 'Invalid lastRunStatus value.' });
+        return;
+      }
+      if (
+        body.lastRunStage !== undefined &&
+        (typeof body.lastRunStage !== 'string' || !VALID_RUN_STAGES.has(body.lastRunStage))
+      ) {
+        res.status(400).json({ error: 'Invalid lastRunStage value.' });
+        return;
+      }
       const updated: StoredScheduleRecord = {
         ...existing,
         ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
@@ -412,15 +446,13 @@ export function registerWorkspaceBrowserSchedulesRoutes(
   app.delete(
     ['/api/workspace/browser-schedules', '/api/workspace/browser-schedules/:id'],
     async (req: Request, res: Response) => {
-      const owner = await ctx.resolveAuthenticatedEmail(req);
+      const owner = await resolveOwner(req);
       if (!owner) {
         res.status(401).json({ error: 'Authentication is required.' });
         return;
       }
       const id = String(
-        (req.params as Record<string, string>).id ||
-          (req.query as Record<string, string>).id ||
-          ''
+        (req.params as Record<string, string>).id || (req.query as Record<string, string>).id || ''
       ).trim();
       if (!id) {
         res.status(400).json({ error: 'id parameter is required.' });

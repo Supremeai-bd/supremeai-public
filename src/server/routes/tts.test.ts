@@ -1,0 +1,174 @@
+// @vitest-environment node
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { generateContentMock, wsShouldFail } = vi.hoisted(() => ({
+  generateContentMock: vi.fn(),
+  wsShouldFail: { value: true },
+}));
+
+vi.mock('@google/genai', () => ({
+  Modality: { AUDIO: 'AUDIO' },
+  GoogleGenAI: class {
+    models = { generateContent: generateContentMock };
+  },
+}));
+
+vi.mock('ws', async () => {
+  const { EventEmitter } = await import('node:events');
+  class MockWebSocket extends EventEmitter {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    readyState = 0;
+    constructor() {
+      super();
+      queueMicrotask(() => {
+        if (wsShouldFail.value) {
+          this.emit('error', new Error('ws offline'));
+        }
+      });
+    }
+    send() {}
+    close() {}
+  }
+  return { WebSocket: MockWebSocket };
+});
+
+import { registerTtsRoutes } from './tts';
+
+const realFetch = globalThis.fetch;
+const TRANSLATE_ORIGIN = 'https://translate.google.com';
+
+describe('src/server/routes/tts — cloud Gemini TTS & Edge bilingual fallback', () => {
+  let blocked = false;
+  let srv: http.Server;
+  let url = '';
+
+  beforeAll(async () => {
+    const app = express();
+    app.use(express.json());
+    registerTtsRoutes(app, { isIpBlocked: () => blocked });
+    srv = http.createServer(app);
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((r) => srv.close(() => r()));
+  });
+
+  beforeEach(() => {
+    blocked = false;
+    wsShouldFail.value = true;
+    generateContentMock.mockReset();
+    vi.stubEnv('GEMINI_API_KEY', '');
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('enforces WAF block (403), text required (400), and placeholder/missing GEMINI_API_KEY (503)', async () => {
+    blocked = true;
+    expect((await realFetch(`${url}/api/tts`, { method: 'POST' })).status).toBe(403);
+    expect((await realFetch(`${url}/api/tts/edge`, { method: 'POST' })).status).toBe(403);
+
+    blocked = false;
+    expect(
+      (
+        await realFetch(`${url}/api/tts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: '   ' }),
+        })
+      ).status
+    ).toBe(400);
+
+    vi.stubEnv('GEMINI_API_KEY', 'MY_GEMINI_API_KEY');
+    expect(
+      (
+        await realFetch(`${url}/api/tts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: 'Hello' }),
+        })
+      ).status
+    ).toBe(503);
+  });
+
+  it('normalizes unknown voiceName to Zephyr on /api/tts and returns 502 on empty model audio', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'live-key');
+    generateContentMock.mockResolvedValueOnce({
+      candidates: [
+        { content: { parts: [{ inlineData: { data: 'QUJD', mimeType: 'audio/wav' } }] } },
+      ],
+    });
+
+    const ok = (await (
+      await realFetch(`${url}/api/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'Hello SupremeAI', voiceName: 'UnknownVoice', pitch: 5 }),
+      })
+    ).json()) as { audioBase64: string; voiceName: string; tier: string };
+    expect(ok.audioBase64).toBe('QUJD');
+    expect(ok.voiceName).toBe('Zephyr');
+    expect(ok.tier).toBe('cloud-optional');
+
+    generateContentMock.mockResolvedValueOnce({ candidates: [] });
+    expect(
+      (
+        await realFetch(`${url}/api/tts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: 'Empty check' }),
+        })
+      ).status
+    ).toBe(502);
+  });
+
+  it('falls back from Edge WebSocket to free bilingual MP3 and returns 503 if fallback fails', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input)).origin === TRANSLATE_ORIGIN) {
+        return new Response(new Uint8Array([0x49, 0x44, 0x33]), { status: 200 });
+      }
+      return realFetch(input, init);
+    }) as unknown as typeof fetch;
+
+    const ok = (await (
+      await realFetch(`${url}/api/tts/edge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: 'Welcome to SupremeAI Studio today. আজকে আবহাওয়া অনেক সুন্দর এবং শান্ত।',
+          language: 'bn-BD',
+        }),
+      })
+    ).json()) as { engine: string; audioBase64: string; chunks: Array<{ lang: string }> };
+    expect(ok.engine).toBe('free-bilingual-mp3');
+    expect(ok.chunks.length).toBeGreaterThanOrEqual(1);
+    expect(ok.audioBase64.length).toBeGreaterThan(0);
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input)).origin === TRANSLATE_ORIGIN) {
+        return new Response('blocked', { status: 429 });
+      }
+      return realFetch(input, init);
+    }) as unknown as typeof fetch;
+
+    expect(
+      (
+        await realFetch(`${url}/api/tts/edge`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: 'Offline check' }),
+        })
+      ).status
+    ).toBe(503);
+  });
+});

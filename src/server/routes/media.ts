@@ -132,10 +132,16 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
         });
         return;
       }
-      const rawData = typeof req.body?.imageData === 'string' ? req.body.imageData : '';
+      const rawData = typeof req.body?.imageData === 'string' ? req.body.imageData.trim() : '';
       const rawMimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType : 'image/jpeg';
-      if (!rawData) {
+      const base64Image = (rawData.includes(',') ? rawData.split(',')[1] : rawData).trim();
+      const cleanMime = (rawMimeType.split(';')[0].trim() || 'image/jpeg').toLowerCase();
+      if (!base64Image) {
         res.status(400).json({ error: 'imageData is required.' });
+        return;
+      }
+      if (!cleanMime.startsWith('image/')) {
+        res.status(400).json({ error: 'mimeType must be an image/* type.' });
         return;
       }
 
@@ -144,9 +150,6 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
         res.json({ fallback: true, faceFound: false });
         return;
       }
-
-      const base64Image = rawData.includes(',') ? rawData.split(',')[1] : rawData;
-      const cleanMime = rawMimeType.split(';')[0].trim() || 'image/jpeg';
 
       const ai = new GoogleGenAI({
         apiKey: activeApiKey,
@@ -235,17 +238,24 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
         res.status(403).json({ error: 'Request rejected by platform WAF IP blacklist.' });
         return;
       }
+      if (ctx.platformConfig.maintenanceMode) {
+        res.status(503).json({
+          error:
+            ctx.platformConfig.maintenanceMessage || 'Platform is currently in maintenance mode.',
+        });
+        return;
+      }
 
       const rawPrompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
       const hasAttachment = Boolean(req.body?.hasAttachment);
       const isAdmin = Boolean(req.body?.isAdmin);
       const recentContext = Array.isArray(req.body?.recentTurns)
-        ? req.body.recentTurns
+        ? (req.body.recentTurns as unknown[])
             .slice(-4)
-            .map(
-              (t: { role?: string; content?: string }) =>
-                `${t.role || 'user'}: ${String(t.content || '').slice(0, 220)}`
+            .filter((t): t is { role?: string; content?: string } =>
+              Boolean(t && typeof t === 'object')
             )
+            .map((t) => `${t.role || 'user'}: ${String(t.content || '').slice(0, 220)}`)
             .join('\n')
         : '';
       const memorySummary =

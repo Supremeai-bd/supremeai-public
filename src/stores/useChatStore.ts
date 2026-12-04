@@ -733,8 +733,8 @@ export const useChatStore = create<ChatState>((set, get) => {
       conversationService
         .createConversation(targetSession?.title || 'SupremeAI Chat', targetId, activeModel.id)
         .then(() => {
-          conversationService.syncMessage(targetId, 'user', pending.originalPrompt);
-          conversationService.syncMessage(targetId, 'assistant', assistantMsg.content);
+          void conversationService.syncMessage(targetId, 'user', pending.originalPrompt);
+          void conversationService.syncMessage(targetId, 'assistant', assistantMsg.content);
         })
         .catch(() => {});
     },
@@ -1007,8 +1007,8 @@ export const useChatStore = create<ChatState>((set, get) => {
           conversationService
             .createConversation(latestTitle, current.id, effectiveModel.id)
             .then(() => {
-              conversationService.syncMessage(current.id, 'user', text);
-              conversationService.syncMessage(current.id, 'assistant', assistantMsg.content);
+              void conversationService.syncMessage(current.id, 'user', text);
+              void conversationService.syncMessage(current.id, 'assistant', assistantMsg.content);
             })
             .catch(() => {});
           return;
@@ -1330,8 +1330,8 @@ export const useChatStore = create<ChatState>((set, get) => {
           conversationService
             .createConversation(latestTitle, current.id, effectiveModel.id)
             .then(() => {
-              conversationService.syncMessage(current.id, 'user', text);
-              conversationService.syncMessage(current.id, 'assistant', finalAgentAnswer);
+              void conversationService.syncMessage(current.id, 'user', text);
+              void conversationService.syncMessage(current.id, 'assistant', finalAgentAnswer);
             })
             .catch(() => {});
           return;
@@ -1902,9 +1902,9 @@ When the user asks to create, build, design, or fix a project, app, website, das
         .createConversation(latestTitle, current.id, effectiveModel.id)
         .then(() => {
           if (syncUserText) {
-            conversationService.syncMessage(current.id, 'user', syncUserText);
+            void conversationService.syncMessage(current.id, 'user', syncUserText);
           }
-          conversationService.syncMessage(current.id, 'assistant', finalContent);
+          void conversationService.syncMessage(current.id, 'assistant', finalContent);
         })
         .catch(() => {});
     },

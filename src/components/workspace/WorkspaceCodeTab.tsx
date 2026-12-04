@@ -683,7 +683,7 @@ export const WorkspaceCodeTab: React.FC = () => {
   };
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(draft);
+    void navigator.clipboard.writeText(draft).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };

@@ -11,11 +11,11 @@ export function useHitlApproval() {
   const authUser = useAuthStore((s) => s.authUser);
   const isAdminEligible = Boolean(
     authUser &&
-      (authUser.isAdminEligible ||
-        isAuthorizedAdminEmail(authUser.email) ||
-        authUser.role === 'admin' ||
-        authUser.rbacRole === 'admin' ||
-        authUser.rbacRole === 'super_admin')
+    (authUser.isAdminEligible ||
+      isAuthorizedAdminEmail(authUser.email) ||
+      authUser.role === 'admin' ||
+      authUser.rbacRole === 'admin' ||
+      authUser.rbacRole === 'super_admin')
   );
 
   const [pendingRequests, setPendingRequests] = useState<HitlPendingRecord[]>([]);
@@ -64,7 +64,7 @@ export function useHitlApproval() {
   useEffect(() => {
     if (env.isMockEnabled || !isAdminEligible) return;
 
-    fetchPending();
+    void fetchPending();
 
     // Optional SSE listener for live push (admin-only)
     let eventSource: EventSource | null = null;
@@ -82,10 +82,9 @@ export function useHitlApproval() {
         if (!ticketRes.ok) throw new Error(`ticket request failed: ${ticketRes.status}`);
         const ticketData = (await ticketRes.json()) as { ticket?: string };
         if (!ticketData.ticket) throw new Error('no ticket returned');
-        eventSource = new EventSource(
-          `${sseUrl}?ticket=${encodeURIComponent(ticketData.ticket)}`,
-          { withCredentials: true }
-        );
+        eventSource = new EventSource(`${sseUrl}?ticket=${encodeURIComponent(ticketData.ticket)}`, {
+          withCredentials: true,
+        });
         eventSource.addEventListener('hitl', (event) => {
           try {
             const data = JSON.parse(event.data);

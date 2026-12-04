@@ -207,7 +207,7 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
   );
 
   const handleCopyMessage = () => {
-    navigator.clipboard.writeText(message.content);
+    void navigator.clipboard.writeText(message.content).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

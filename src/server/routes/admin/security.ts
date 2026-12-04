@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import { isSupabaseAdminConfigured, supabaseRestRequest } from '../../supabaseRest';
+import type { AdminAuditContext } from './customers';
 
 /**
  * Admin Security — WAF IP blacklist + live security events + audit log
@@ -35,24 +36,19 @@ interface RuntimeAuditLike {
   ipAddress?: string;
 }
 
-export interface AdminSecurityContext {
+export interface AdminSecurityContext extends AdminAuditContext {
   blockedIps: BlockedIp[];
   auditRecords: unknown[];
   persistPlatformState: () => void;
-  resolveAuditActor: (req?: Request, explicitActor?: unknown) => string;
-  recordAudit: (
-    actor: string,
-    action: string,
-    resource: string,
-    details: string,
-    req?: Request
-  ) => unknown;
 }
 
 const SECURITY_ACTION_RE =
   /waf|block|fail|denied|reject|rate_limit|throttle|inject|dlp|quarantine|step_up_failed|suspicious/i;
 
-function classifySecurityAction(action: string, details: string): {
+function classifySecurityAction(
+  action: string,
+  details: string
+): {
   category: SecurityEvent['category'];
   severity: SecurityEvent['severity'];
 } {
@@ -72,9 +68,10 @@ function classifySecurityAction(action: string, details: string): {
 async function loadLiveSecurityEvents(
   blockedIps: BlockedIp[],
   auditRecords: unknown[]
-): Promise<SecurityEvent[]> {
+): Promise<{ events: SecurityEvent[]; fromSupabase: boolean }> {
   const events: SecurityEvent[] = [];
   const seenIds = new Set<string>();
+  let fromSupabase = false;
 
   if (isSupabaseAdminConfigured()) {
     const [auditRows, mcpRows] = await Promise.all([
@@ -89,11 +86,16 @@ async function loadLiveSecurityEvents(
     ]);
 
     if (Array.isArray(auditRows)) {
+      fromSupabase = true;
       for (const row of auditRows as Array<Record<string, unknown>>) {
         const action = String(row.action || '');
         const details = String(row.details || row.error_message || row.resource || '');
         const status = String(row.status || '').toLowerCase();
-        if (!SECURITY_ACTION_RE.test(`${action} ${details}`) && status !== 'blocked' && status !== 'denied') {
+        if (
+          !SECURITY_ACTION_RE.test(`${action} ${details}`) &&
+          status !== 'blocked' &&
+          status !== 'denied'
+        ) {
           continue;
         }
         const id = String(row.id || `sb_sec_${events.length}`);
@@ -114,10 +116,16 @@ async function loadLiveSecurityEvents(
     }
 
     if (Array.isArray(mcpRows)) {
+      fromSupabase = true;
       for (const row of mcpRows as Array<Record<string, unknown>>) {
         const resultStatus = String(row.result_status || '').toLowerCase();
         const errText = String(row.error || '');
-        if (!errText && resultStatus !== 'error' && resultStatus !== 'blocked' && resultStatus !== 'denied') {
+        if (
+          !errText &&
+          resultStatus !== 'error' &&
+          resultStatus !== 'blocked' &&
+          resultStatus !== 'denied'
+        ) {
           continue;
         }
         const id = `mcp_${String(row.id || events.length)}`;
@@ -174,16 +182,19 @@ async function loadLiveSecurityEvents(
     });
   }
 
-  return events.slice(0, 100);
+  return { events: events.slice(0, 100), fromSupabase };
 }
 
 export function registerAdminSecurityRoutes(app: Express, ctx: AdminSecurityContext): void {
   app.get('/api/admin/security', async (_req: Request, res: Response) => {
-    const securityEvents = await loadLiveSecurityEvents(ctx.blockedIps, ctx.auditRecords);
+    const { events: securityEvents, fromSupabase } = await loadLiveSecurityEvents(
+      ctx.blockedIps,
+      ctx.auditRecords
+    );
     res.json({
       blockedIps: ctx.blockedIps,
       securityEvents,
-      provenance: isSupabaseAdminConfigured() ? 'live-supabase' : 'runtime-memory',
+      provenance: fromSupabase ? 'live-supabase' : 'runtime-memory',
     });
   });
 
@@ -209,12 +220,21 @@ export function registerAdminSecurityRoutes(app: Express, ctx: AdminSecurityCont
       (reason as string) || 'Manual administrative block',
       req
     );
-    const securityEvents = await loadLiveSecurityEvents(ctx.blockedIps, ctx.auditRecords);
+    const { events: securityEvents } = await loadLiveSecurityEvents(
+      ctx.blockedIps,
+      ctx.auditRecords
+    );
     res.json({ success: true, blockedIps: ctx.blockedIps, securityEvents });
   });
 
   app.delete('/api/admin/security/block-ip/:ip', async (req: Request, res: Response) => {
-    const targetIp = decodeURIComponent(req.params.ip);
+    let targetIp: string;
+    try {
+      targetIp = decodeURIComponent(req.params.ip);
+    } catch {
+      res.status(400).json({ error: 'Invalid IP encoding.' });
+      return;
+    }
     const filtered = ctx.blockedIps.filter((b) => b.ip !== targetIp);
     ctx.blockedIps.length = 0;
     ctx.blockedIps.push(...filtered);
@@ -226,7 +246,10 @@ export function registerAdminSecurityRoutes(app: Express, ctx: AdminSecurityCont
       'Removed IP from WAF blacklist',
       req
     );
-    const securityEvents = await loadLiveSecurityEvents(ctx.blockedIps, ctx.auditRecords);
+    const { events: securityEvents } = await loadLiveSecurityEvents(
+      ctx.blockedIps,
+      ctx.auditRecords
+    );
     res.json({ success: true, blockedIps: ctx.blockedIps, securityEvents });
   });
 

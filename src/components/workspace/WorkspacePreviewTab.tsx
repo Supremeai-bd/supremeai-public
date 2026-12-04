@@ -779,7 +779,7 @@ export const WorkspacePreviewTab: React.FC = () => {
     if (!hasContent) return;
     const textToCopy =
       previewCode || projectFiles.map((f) => `// === ${f.path} ===\n${f.content}`).join('\n\n');
-    navigator.clipboard.writeText(textToCopy);
+    void navigator.clipboard.writeText(textToCopy).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
@@ -1239,7 +1239,7 @@ export const WorkspacePreviewTab: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              navigator.clipboard.writeText(shareUrlBanner);
+              void navigator.clipboard.writeText(shareUrlBanner).catch(() => {});
               setShareUrlCopied(true);
               setTimeout(() => setShareUrlCopied(false), 1800);
             }}

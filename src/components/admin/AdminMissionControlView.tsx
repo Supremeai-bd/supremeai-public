@@ -12,16 +12,10 @@ import { adminIncidentService } from '../../services/adminIncidentService';
 import { controlCenterService } from '../../services/controlCenterService';
 import { logSettledRejections } from '../../utils/settledDiagnostics';
 import type { DataSourceKind } from '../common/DataSourceBadge';
-import {
-  computeBlastRadiusHops,
-  computeShortestPathBFS,
-} from '../../shared/topologyActions';
+import { computeBlastRadiusHops, computeShortestPathBFS } from '../../shared/topologyActions';
 import { buildAdminGraphView } from './graph/adminGraphModel';
 import type { GraphEdgeItem, GraphNodeItem } from './graph/adminGraphTypes';
-import {
-  SwimlaneGraphCanvas,
-  type GraphStatusFilter,
-} from './graph/SwimlaneGraphCanvas';
+import { SwimlaneGraphCanvas, type GraphStatusFilter } from './graph/SwimlaneGraphCanvas';
 import {
   RadialOverviewGraphCanvas,
   type RadialSubGroupBranch,
@@ -477,7 +471,7 @@ export const AdminMissionControlView: React.FC<AdminMissionControlViewProps> = (
     }) => {
       const actionId = action === 'restart' ? 'restart_request' : 'maintenance_on';
       if (action === 'restart' && node.entityType === 'service' && node.serviceId) {
-        useAdminStore.getState().rebootService?.(node.serviceId);
+        void useAdminStore.getState().rebootService?.(node.serviceId);
       }
       const res = await controlCenterService.executeTopologyAction({
         nodeId: node.topologyNodeId || node.id,
@@ -547,12 +541,12 @@ export const AdminMissionControlView: React.FC<AdminMissionControlViewProps> = (
   }, [graphView]);
 
   const selectedNode = useMemo(
-    () => (selectedNodeId ? graphView.nodes.find((n) => n.id === selectedNodeId) ?? null : null),
+    () => (selectedNodeId ? (graphView.nodes.find((n) => n.id === selectedNodeId) ?? null) : null),
     [graphView.nodes, selectedNodeId]
   );
 
   const selectedEdge = useMemo(
-    () => (selectedEdgeId ? graphView.edges.find((e) => e.id === selectedEdgeId) ?? null : null),
+    () => (selectedEdgeId ? (graphView.edges.find((e) => e.id === selectedEdgeId) ?? null) : null),
     [graphView.edges, selectedEdgeId]
   );
 

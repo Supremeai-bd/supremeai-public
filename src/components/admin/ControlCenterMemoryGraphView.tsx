@@ -58,7 +58,7 @@ export const ControlCenterMemoryGraphView: React.FC = () => {
   const [isQueryingAst, setIsQueryingAst] = useState(false);
 
   useEffect(() => {
-    loadMemoryAndGraph();
+    void loadMemoryAndGraph();
   }, [loadMemoryAndGraph]);
 
   const safeMemoryEntries = Array.isArray(memoryEntries) ? memoryEntries : [];
