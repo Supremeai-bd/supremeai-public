@@ -15,8 +15,13 @@ const req = (headers: Record<string, string> = {}, extra: Partial<Request> = {})
     ip: '1.2.3.4',
     baseUrl: '/api/auth/login',
     path: '/',
+    // #620: ডিফল্ট peer = ভেতরের proxy (private) — spoof tests public peer দিয়ে override করে।
+    socket: { remoteAddress: '10.7.0.3' },
     ...extra,
   }) as unknown as Request;
+
+const publicPeerReq = (headers: Record<string, string> = {}, extra: Partial<Request> = {}) =>
+  req(headers, { ...extra, socket: { remoteAddress: '203.0.113.9' } } as Partial<Request>);
 
 function res() {
   const r = { statusCode: 200, body: null as unknown };
@@ -33,12 +38,43 @@ function res() {
 }
 
 describe('isHttpsRequest', () => {
-  it('detects HTTPS behind a proxy or from the origin', () => {
+  it('detects HTTPS from the TLS socket or Express trust-proxy-validated req.secure', () => {
     expect(isHttpsRequest(req())).toBe(false);
     expect(isHttpsRequest(req({}, { secure: true }))).toBe(true);
+    expect(
+      isHttpsRequest(req({}, { socket: { encrypted: true, remoteAddress: '203.0.113.9' } } as Partial<Request>)),
+    ).toBe(true);
+  });
+
+  it('accepts forwarded headers only from trusted (private/loopback) proxy peers', () => {
     expect(isHttpsRequest(req({ 'x-forwarded-proto': 'https' }))).toBe(true);
     expect(isHttpsRequest(req({ forwarded: 'for=1.1.1.1;proto=https' }))).toBe(true);
-    expect(isHttpsRequest(req({ origin: 'https://studio.test' }))).toBe(true);
+    expect(isHttpsRequest(req({ 'x-forwarded-proto': 'http' }))).toBe(false);
+    // exact token: substring/odd values গ্রহণযোগ্য নয়
+    expect(isHttpsRequest(req({ 'x-forwarded-proto': 'httpsomething' }))).toBe(false);
+    // প্রথম token semantics: 'http, https' = প্রথম hop http → false
+    expect(isHttpsRequest(req({ 'x-forwarded-proto': 'http, https' }))).toBe(false);
+    // প্রথম element-এর বাইরে proto=https → false
+    expect(isHttpsRequest(req({ forwarded: 'for=1.1.1.1;proto=http, for=2.2.2.2;proto=https' }))).toBe(false);
+  });
+
+  it('BLOCKS spoofed header evidence from direct public peers (#620)', () => {
+    expect(isHttpsRequest(publicPeerReq({ 'x-forwarded-proto': 'https' }))).toBe(false);
+    expect(isHttpsRequest(publicPeerReq({ forwarded: 'for=1.1.1.1;proto=https' }))).toBe(false);
+    expect(isHttpsRequest(publicPeerReq({ 'x-forwarded-proto': 'https', origin: 'https://studio.test' }))).toBe(false);
+  });
+
+  it('never treats Origin/Referer as transport evidence', () => {
+    expect(isHttpsRequest(req({ origin: 'https://studio.test' }))).toBe(false);
+    expect(isHttpsRequest(req({ referer: 'https://studio.test/settings' }))).toBe(false);
+    expect(isHttpsRequest(publicPeerReq({ origin: 'https://studio.test' }))).toBe(false);
+  });
+
+  it('trusts loopback and IPv6 ULA peers', () => {
+    expect(isHttpsRequest(req({ 'x-forwarded-proto': 'https' }, { socket: { remoteAddress: '127.0.0.1' } } as Partial<Request>))).toBe(true);
+    expect(isHttpsRequest(req({ 'x-forwarded-proto': 'https' }, { socket: { remoteAddress: '::1' } } as Partial<Request>))).toBe(true);
+    expect(isHttpsRequest(req({ 'x-forwarded-proto': 'https' }, { socket: { remoteAddress: '::ffff:10.1.2.3' } } as Partial<Request>))).toBe(true);
+    expect(isHttpsRequest(req({ 'x-forwarded-proto': 'https' }, { socket: { remoteAddress: 'fd00::9' } } as Partial<Request>))).toBe(true);
   });
 });
 
