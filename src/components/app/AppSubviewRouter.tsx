@@ -19,6 +19,10 @@ import type { UserProject } from '../../types';
 const UniversalInboxPanel = React.lazy(() =>
   import('../inbox/UniversalInboxPanel').then((m) => ({ default: m.UniversalInboxPanel }))
 );
+// বাংলা মন্তব্য: ভিডিও স্টুডিও three.js টানে — তাই lazy, শুধু ট্যাব খুললেই লোড হয়।
+const VideoStudioView = React.lazy(() =>
+  import('../video/VideoStudioView').then((m) => ({ default: m.VideoStudioView }))
+);
 const UserProjectsView = React.lazy(() =>
   import('../user/UserProjectsView').then((m) => ({ default: m.UserProjectsView }))
 );
@@ -392,6 +396,8 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
                 )}
 
                 {activeTab === 'ai-memory' && <AiMemoryView isGuest={isGuest} />}
+
+                {activeTab === 'video-studio' && <VideoStudioView />}
 
                 {activeTab === 'user-team' && (
                   <UserTeamView

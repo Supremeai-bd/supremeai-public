@@ -23,6 +23,7 @@ import {
   Eye,
   EyeOff,
   Globe,
+  Film,
 } from 'lucide-react';
 import { AppLanguage, ChatSession, AuthUser } from '../types';
 import { ThemeControlPopover } from './theme/ThemeControlPopover';
@@ -589,6 +590,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="text-[10px] font-mono tabular-nums text-slate-400">
                     {projectsCount}
                   </span>
+                </button>
+
+                {/* বাংলা মন্তব্য: টেক্সট/কোড থেকে ভিডিও — আগে কোনো রুট ছিল না, তাই স্টুডিওতে পৌঁছানো যেত না। */}
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('video-studio')}
+                  data-testid="sidebar-video-studio"
+                  className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                    activeTab === 'video-studio'
+                      ? 'bg-slate-200/60 dark:bg-slate-800 text-slate-900 dark:text-white font-medium'
+                      : 'hover:bg-slate-100 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Film className="w-3.5 h-3.5 text-fuchsia-500" />
+                  <span>{t.subviewVideoStudio}</span>
                 </button>
 
                 <AiMemoryPanel

@@ -33,6 +33,7 @@ interface AppCommandPaletteProps {
 const USER_PAGES = [
   'universal-inbox',
   'user-projects',
+  'video-studio',
   'boost-limit',
   'user-team',
   'user-billing',
@@ -198,19 +199,21 @@ const AdminPaletteBody: React.FC<{
             title: svc.displayName || svc.name,
             subtitle: `${svc.endpoint} · :${svc.port}`,
             status:
-              svc.status === 'healthy'
-                ? 'ok'
-                : svc.status === 'degraded'
-                  ? 'warning'
-                  : 'critical',
+              svc.status === 'healthy' ? 'ok' : svc.status === 'degraded' ? 'warning' : 'critical',
             statusLabel: svc.status,
             latencyLabel: `${svc.latencyMs}ms`,
             sourceTab: 'mcp-tower',
             metrics: [
               { label: 'Category', value: svc.category },
               { label: 'Errors', value: String(svc.errorCount) },
-              { label: 'CPU', value: typeof svc.cpuPercent === 'number' ? `${svc.cpuPercent}%` : '—' },
-              { label: 'Memory', value: typeof svc.memoryMb === 'number' ? `${svc.memoryMb} MB` : '—' },
+              {
+                label: 'CPU',
+                value: typeof svc.cpuPercent === 'number' ? `${svc.cpuPercent}%` : '—',
+              },
+              {
+                label: 'Memory',
+                value: typeof svc.memoryMb === 'number' ? `${svc.memoryMb} MB` : '—',
+              },
             ],
             payload: { serviceId: svc.id },
           });
@@ -235,7 +238,10 @@ const AdminPaletteBody: React.FC<{
             metrics: [
               { label: 'Plan Tier', value: c.tier },
               { label: 'MRR', value: `$${c.mrr}/mo` },
-              { label: 'Tokens Used', value: `${c.tokensUsed.toLocaleString()} / ${c.tokenLimit.toLocaleString()}` },
+              {
+                label: 'Tokens Used',
+                value: `${c.tokensUsed.toLocaleString()} / ${c.tokenLimit.toLocaleString()}`,
+              },
               { label: 'Repos', value: String(c.connectedRepos) },
             ],
             payload: { customer: c },
@@ -255,7 +261,8 @@ const AdminPaletteBody: React.FC<{
             id: p.id,
             title: p.displayName,
             subtitle: `${p.provider} · ${p.maskedKey}`,
-            status: p.status === 'healthy' ? 'ok' : p.status === 'degraded' ? 'warning' : 'critical',
+            status:
+              p.status === 'healthy' ? 'ok' : p.status === 'degraded' ? 'warning' : 'critical',
             statusLabel: p.status,
             latencyLabel: `${p.latencyMs}ms`,
             sourceTab: 'provider-keys',

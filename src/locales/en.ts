@@ -141,6 +141,7 @@ export const EN_DICT = {
   guestFriendlyName: 'there',
   // Subview Titles
   subviewProjects: 'My Projects',
+  subviewVideoStudio: 'Video Studio',
   subviewApiKeys: 'API Keys & Providers',
   subviewKnowledge: 'Knowledge Base',
   subviewBoostLimit: 'Boost Limit — Add Your Free AI Keys',
