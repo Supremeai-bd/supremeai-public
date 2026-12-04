@@ -55,7 +55,8 @@ describe('/api/llm-gateway/latency — Edge probe mode (no snapshot injected)', 
 
   it('reports an unreachable gateway as unhealthy with 0% success, never a fake healthy row', async () => {
     const fetchMock = probeFetch((url) => {
-      if (url.startsWith('https://core.example.test')) throw new Error('ECONNREFUSED');
+      // hostname তুলনা (prefix নয়) — CodeQL js/incomplete-url-substring-sanitization
+      if (new URL(url).hostname === 'core.example.test') throw new Error('ECONNREFUSED');
       return new Response('{}', { status: 503 });
     });
     const res = await createApiApp({ fetch: fetchMock }).request(
