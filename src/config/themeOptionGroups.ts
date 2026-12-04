@@ -14,6 +14,7 @@ import type {
   SurfaceTone,
   ThemeSpecificOptions,
 } from '../data/themePresets';
+import type { ThemeAutoRotate } from '../data/themeAutoRotate';
 
 type ChoiceKey = {
   [K in keyof ThemeSpecificOptions]-?: NonNullable<ThemeSpecificOptions[K]> extends string
@@ -216,6 +217,69 @@ export const THEME_OPTION_GROUPS: Record<LiveThemeId, ReadonlyArray<ThemeOptionG
       defaultValue: true,
     },
   ],
+  'celestial-lake': [
+    {
+      kind: 'choice',
+      key: 'celestialSky',
+      labelKey: 'themeOptionCelestialSky',
+      defaultValue: 'meteor-shower',
+      choices: [
+        { value: 'meteor-shower', labelKey: 'themeChoiceMeteorShower' },
+        { value: 'moon-halo', labelKey: 'themeChoiceMoonHalo' },
+        { value: 'twinkle', labelKey: 'themeChoiceTwinklingGalaxy' },
+      ],
+    },
+    {
+      kind: 'choice',
+      key: 'lakeRipple',
+      labelKey: 'themeOptionLakeRipples',
+      defaultValue: 'calm',
+      choices: [
+        { value: 'calm', labelKey: 'themeChoiceCalm' },
+        { value: 'lively', labelKey: 'themeChoiceLively' },
+        { value: 'off', labelKey: 'themeChoiceOff' },
+      ],
+    },
+  ],
+  'sahara-sun': [
+    {
+      kind: 'choice',
+      key: 'saharaWind',
+      labelKey: 'themeOptionDesertWind',
+      defaultValue: 'drifting-sand',
+      choices: [
+        { value: 'drifting-sand', labelKey: 'themeChoiceDriftingSand' },
+        { value: 'sandstorm', labelKey: 'themeChoiceSandstorm' },
+        { value: 'heat-shimmer', labelKey: 'themeChoiceHeatShimmer' },
+      ],
+    },
+  ],
+  'agent-orbit': [
+    {
+      kind: 'choice',
+      key: 'orbitPulse',
+      labelKey: 'themeOptionAgentNetwork',
+      defaultValue: 'data-packets',
+      choices: [
+        { value: 'data-packets', labelKey: 'themeChoiceDataPackets' },
+        { value: 'holo-rings', labelKey: 'themeChoiceHoloRings' },
+        { value: 'calm-bokeh', labelKey: 'themeChoiceNetworkBokeh' },
+      ],
+    },
+  ],
+  'neural-core': [
+    {
+      kind: 'choice',
+      key: 'neuralCoreEffect',
+      labelKey: 'themeOptionNeuralCore',
+      defaultValue: 'synapse-fire',
+      choices: [
+        { value: 'synapse-fire', labelKey: 'themeChoiceSynapseFire' },
+        { value: 'data-stream', labelKey: 'themeChoiceDataStream' },
+        { value: 'scan-pulse', labelKey: 'themeChoiceScanPulse' },
+      ],
+    },
+  ],
 };
 
 export function themeOptionGroupsFor(themeId: LiveThemeId): ReadonlyArray<ThemeOptionGroup> {
@@ -256,4 +320,21 @@ export const SCRIM_CHOICES: ReadonlyArray<{ value: ScrimIntensity; labelKey: Tra
   { value: 'subtle', labelKey: 'themeChoiceVibrant' },
   { value: 'balanced', labelKey: 'themeChoiceBalanced' },
   { value: 'focus', labelKey: 'themeChoiceFocus' },
+];
+
+/** Auto-changing theme choices; `descKey` = মেনুতে ছোট ব্যাখ্যা। */
+export const AUTO_ROTATE_CHOICES: ReadonlyArray<{
+  value: ThemeAutoRotate;
+  labelKey: TranslationKeys;
+  descKey?: TranslationKeys;
+}> = [
+  { value: 'off', labelKey: 'themeAutoRotateOff' },
+  {
+    value: 'time-of-day',
+    labelKey: 'themeAutoRotateTimeOfDay',
+    descKey: 'themeAutoRotateTimeOfDayDesc',
+  },
+  { value: '15m', labelKey: 'themeAutoRotate15m', descKey: 'themeAutoRotateCycleDesc' },
+  { value: 'hourly', labelKey: 'themeAutoRotateHourly', descKey: 'themeAutoRotateCycleDesc' },
+  { value: 'daily', labelKey: 'themeAutoRotateDaily', descKey: 'themeAutoRotateCycleDesc' },
 ];

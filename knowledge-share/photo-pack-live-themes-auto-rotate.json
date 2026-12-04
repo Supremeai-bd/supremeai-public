@@ -1,0 +1,37 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "frontend-theming",
+  "topic": "Adding photo live themes without cloning token blocks, anchoring canvas effects to an object-cover photo, and a clock-deterministic auto-changing theme that stays in sync across devices",
+  "insight": "Each live theme needs entries in five Records keyed by LiveThemeId: the definition, backdrop, chat tokens, admin glass and the readability floor. Hand-copying an 11-theme file made every new theme a 140-line near-clone, which is exactly what the jscpd anti-clone gate rejects. A small palette spec (accent hex/RGB, surface RGB, glass alpha, ink) fed through factories that derive all the tokens keeps a new theme at about 60 lines, and the existing records can spread it in. Effects tied to features in the photo, such as a moon, sun, hologram platform or brain, look wrong unless the canvas reproduces the img geometry: object-cover inside an inset-[-3%] container. A coverMapper(u,v) that applies that crop lets image coordinates be measured once and land correctly at any viewport aspect. Painting glows on a transparent canvas leaves grey discs over the photo, while CSS mix-blend-mode: screen on the canvas makes light purely additive. Auto-rotation must not pick themes randomly or relative to when it was enabled. If the slot is derived from the wall clock (epoch interval, local day or local hour), every device computes the same theme. Cross-device preference sync then never ping-pongs, and the rotation step can save locally without sending a server PATCH. A persisted slot key means the theme only changes at slot boundaries, so a theme the user picks mid-slot survives until the next one, including across reloads.",
+  "pitfalls": [
+    "Copy-pasting full token blocks for each new theme: the file bloats and the jscpd gate fails (8 lines or 50 tokens)",
+    "Giving a golden sunset photo recommendedScheme 'both': the dark photo filter at brightness 0.52 turns it muddy, so a light-best theme is honest",
+    "Using a runtime import from the main presets module inside the pack module creates an import cycle; import types only",
+    "Re-applying the rotation theme on every check: it overrides a manual pick within seconds. Change only when the slot key changes",
+    "Rotating while the theme panel previews: the scene swaps under the user and pollutes the Save/Undo snapshot",
+    "Spending CPU on an empty animation loop: the generic photo-particle canvas ran rAF for themes it drew nothing for",
+    "Light-scheme tokens for dark-only themes still go through the AAA contrast test on a light composite; give them dark ink even though they are unreachable"
+  ],
+  "reusable_pattern": "Use the theme pack pattern: specs → mapPack(fn) → Record<PackId, T>, spread into each LiveThemeId record, plus a per-pack readability floor. For photo-anchored effects, use a SceneFactory(count, effect, sprites) that returns draw(frame). The frame carries map(u,v), dw/dh, t/dt, animate, isDark and glow. Pre-render the glow sprites once, cap DPR at 1.5, add screen blending and draw a single static frame when motion is off. For auto-rotation, a pure getAutoRotateSlot(mode, now) returns {key, theme}. A hook checks every 30 seconds and on visibilitychange, skips when the page is hidden or a preview is open, compares the key against localStorage and calls a store action that applies and saves locally without a server PATCH. The mode field is persisted and validated in the theme config, so Save/Undo and remote sync cover it.",
+  "touched_files": [
+    "src/data/themePresetsPhotoPack.ts",
+    "src/data/themePresets.ts",
+    "src/data/themeAutoRotate.ts",
+    "src/data/themeAutoRotate.test.ts",
+    "src/hooks/useThemeAutoRotate.ts",
+    "src/hooks/useThemeAutoRotate.test.ts",
+    "src/stores/useThemeStore.ts",
+    "src/components/theme/PhotoPackEffectsCanvas.tsx",
+    "src/components/theme/LiveScreenBackdrop.tsx",
+    "src/components/theme/ThemeAppearanceControls.tsx",
+    "src/config/themeOptionGroups.ts",
+    "src/locales/en.ts",
+    "src/locales/bn.ts",
+    "src/assets/images/bg_celestial_lake.jpg",
+    "src/assets/images/bg_sahara_sun.jpg",
+    "src/assets/images/bg_agent_orbit.jpg",
+    "src/assets/images/bg_neural_core.jpg"
+  ],
+  "source": "Implemented after a user request to add live themes inspired by four reference images, plus an auto-changing theme option. Verified with: vitest (242 files / 1485 tests, including new slot, hook, store and UI tests); jscpd duplicate-regression PASS; check-i18n parity (en 1420 = bn 1420); tsc; vite build; and headless Chromium screenshots of each new theme on the dev server (1440×900, effects aligned to the moon, sun, platforms and brain)",
+  "confidence": 0.85
+}
