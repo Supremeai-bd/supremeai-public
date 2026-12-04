@@ -2,10 +2,12 @@
 
 `server.ts` is the Express + Vite bootstrap for the web app, the desktop shell
 and the Android WebView bridge. Previously **11,782 lines** with **149 inline
-route registrations**, it has now been refactored down to **1,061 lines**
-(91.0% reduction) with **all feature route groups extracted** into
+route registrations**, it has now been refactored down to **644 lines**
+(94.5% reduction; enforced ≤646 by `scripts/check-server-budget.mjs` — the
+budget only ever tightens) with **all feature route groups extracted** into
 `src/server/routes/**`, WebSocket bridges in `src/server/wsBridge.ts`, and
-durable session/queue state in `src/server/redisStore.ts`.
+durable session/queue state in `src/server/redisStore.ts`. Boot smoke coverage
+lives in `src/server/serverBoot.test.ts`.
 
 A big-bang rewrite is not reviewable, not testable, and not worth the risk. The
 method here is **one cohesive group at a time, proven by the type checker and
