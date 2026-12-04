@@ -169,6 +169,24 @@ describe('routes/auth upstream narrowing', () => {
   });
 });
 
+function makeSafeAuthUser(user: ServerUser) {
+  return {
+    id: user.id,
+    user_id: user.id,
+    name: user.name,
+    email: user.email,
+    avatar: user.name.charAt(0).toUpperCase(),
+    plan: user.plan,
+    role: user.role,
+    rbacRole: user.rbacRole,
+    isAdminEligible: user.isAdminEligible,
+    adminEmailMatched: false,
+    isDeveloperEligible: user.isDeveloperEligible ?? false,
+    adminEmails: [],
+    createdAt: user.createdAt,
+  };
+}
+
 // #587 ফাইন্ডিং #1 — signup phantom-fallback hardening:
 // upstream ব্যর্থ হলে আর নীরবে ইন-মেমরি usersDb-তে অ্যাকাউন্ট তৈরি হবে না (সৎ error);
 // লোকাল ফলব্যাক কেবল SUPREMEAI_ALLOW_LOCAL_SIGNUP_FALLBACK=true explicit opt-in-এ।
@@ -188,21 +206,7 @@ describe('signup phantom-fallback hardening (#587 finding #1)', () => {
       upstreamTokenAdminCache: new Map(),
       isIpBlocked: () => false,
       platformConfig: { allowNewSignups: true },
-      buildSafeAuthUser: (user) => ({
-        id: user.id,
-        user_id: user.id,
-        name: user.name,
-        email: user.email,
-        avatar: user.name.charAt(0).toUpperCase(),
-        plan: user.plan,
-        role: user.role,
-        rbacRole: user.rbacRole,
-        isAdminEligible: user.isAdminEligible,
-        adminEmailMatched: false,
-        isDeveloperEligible: user.isDeveloperEligible ?? false,
-        adminEmails: [],
-        createdAt: user.createdAt,
-      }),
+      buildSafeAuthUser: makeSafeAuthUser,
       signLocalSessionToken: () => 'local-token',
       verifyLocalSessionToken: () => null,
       issueLocalRefreshToken: () => 'rt_local',
@@ -313,21 +317,7 @@ describe('signup success, upstream refresh & local token rotation (#589 #14)', (
       upstreamTokenAdminCache: new Map(),
       isIpBlocked: () => ipBlocked,
       platformConfig,
-      buildSafeAuthUser: (user) => ({
-        id: user.id,
-        user_id: user.id,
-        name: user.name,
-        email: user.email,
-        avatar: user.name.charAt(0).toUpperCase(),
-        plan: user.plan,
-        role: user.role,
-        rbacRole: user.rbacRole,
-        isAdminEligible: user.isAdminEligible,
-        adminEmailMatched: false,
-        isDeveloperEligible: user.isDeveloperEligible ?? false,
-        adminEmails: [],
-        createdAt: user.createdAt,
-      }),
+      buildSafeAuthUser: makeSafeAuthUser,
       signLocalSessionToken: (payload) => `tok_rot_${String(payload.sub)}_${refreshCounter}`,
       verifyLocalSessionToken: () => null,
       issueLocalRefreshToken: (userId) => {

@@ -61,9 +61,7 @@ interface ServerUser {
   avatar?: string;
 }
 
-export interface AdminCustomersContext {
-  customerDirectory: ServerCustomerRecord[];
-  usersDb: ServerUser[];
+export interface AdminAuditContext {
   resolveAuditActor: (req?: Request, explicitActor?: unknown) => string;
   recordAudit: (
     actor: string,
@@ -72,6 +70,11 @@ export interface AdminCustomersContext {
     details: string,
     req?: Request
   ) => unknown;
+}
+
+export interface AdminCustomersContext extends AdminAuditContext {
+  customerDirectory: ServerCustomerRecord[];
+  usersDb: ServerUser[];
 }
 
 const fetchSupabaseLiveUsers = async (): Promise<ServerCustomerRecord[] | null> => {

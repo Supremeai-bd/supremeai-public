@@ -14,6 +14,7 @@ import {
   refreshGlobalIncidentsFromSupabase,
 } from './incidents';
 import { isSupabaseAdminConfigured, supabaseRestRequest } from '../../supabaseRest';
+import type { AdminAuditContext } from './customers';
 
 /**
  * Admin Platform — auth verify + platform config + overview + feature flags + model policy
@@ -42,7 +43,7 @@ import { isSupabaseAdminConfigured, supabaseRestRequest } from '../../supabaseRe
  *     the inline block sat, so Express precedence is unchanged.
  */
 
-export interface AdminPlatformContext {
+export interface AdminPlatformContext extends AdminAuditContext {
   platformConfig: Record<string, unknown> & {
     maintenanceMode: boolean;
     maintenanceMessage: string;
@@ -60,14 +61,6 @@ export interface AdminPlatformContext {
   signLocalSessionToken: (payload: Record<string, unknown>, ttlMs: number) => string;
   isHttpsRequest: (req: Request) => boolean;
   persistPlatformState: () => void;
-  resolveAuditActor: (req?: Request, explicitActor?: unknown) => string;
-  recordAudit: (
-    actor: string,
-    action: string,
-    resource: string,
-    details: string,
-    req?: Request
-  ) => unknown;
 }
 
 export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformContext): void {
