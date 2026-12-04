@@ -13,7 +13,13 @@ import {
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
-  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean;
   const num = parseInt(full, 16);
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
@@ -28,7 +34,10 @@ function parseRgbaOrHex(color: string): [number, number, number, number] {
   return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] ? Number(match[4]) : 1];
 }
 
-function compositeOver(fg: [number, number, number, number], bg: [number, number, number]): [number, number, number] {
+function compositeOver(
+  fg: [number, number, number, number],
+  bg: [number, number, number]
+): [number, number, number] {
   const a = fg[3];
   return [
     Math.round(fg[0] * a + bg[0] * (1 - a)),
@@ -120,7 +129,8 @@ describe('smart theme-based Auto', () => {
       for (const scheme of ['light', 'dark'] as const) {
         const ui = getThemeUiTokens(theme.id, scheme, 'adaptive');
         const accent = getThemeTokens(theme.id, scheme);
-        const backdrop: [number, number, number] = scheme === 'dark' ? [8, 12, 24] : [244, 248, 252];
+        const backdrop: [number, number, number] =
+          scheme === 'dark' ? [8, 12, 24] : [244, 248, 252];
         const cardRgba = parseRgbaOrHex(ui.adminCard);
         const cardRgb = compositeOver(cardRgba, backdrop);
         const primaryRgb = hexToRgb(ui.uiTextPrimary);

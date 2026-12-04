@@ -311,8 +311,16 @@ html.theme-transitioning *::after {
 .admin-theme-scope .text-slate-800,
 .dark .theme-ink-scope .dark\:text-slate-100,
 .dark .admin-theme-scope .dark\:text-slate-100,
-.dark .theme-ink-scope .dark\:text-white:not(.theme-btn-primary):not(.bg-rose-600):not(.bg-blue-600):not(.bg-emerald-600):not(.bg-amber-600):not(.bg-cyan-600),
-.dark .admin-theme-scope .dark\:text-white:not(.theme-btn-primary):not(.bg-rose-600):not(.bg-blue-600):not(.bg-emerald-600):not(.bg-amber-600):not(.bg-cyan-600) {
+.dark
+  .theme-ink-scope
+  .dark\:text-white:not(.theme-btn-primary):not(.bg-rose-600):not(.bg-blue-600):not(
+    .bg-emerald-600
+  ):not(.bg-amber-600):not(.bg-cyan-600),
+.dark
+  .admin-theme-scope
+  .dark\:text-white:not(.theme-btn-primary):not(.bg-rose-600):not(.bg-blue-600):not(
+    .bg-emerald-600
+  ):not(.bg-amber-600):not(.bg-cyan-600) {
   color: var(--theme-ui-text);
 }
 
