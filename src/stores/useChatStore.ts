@@ -63,6 +63,16 @@ import {
   shouldVerifyProjectInAgentLoop,
 } from '../utils/chatAgentLoop';
 import {
+  buildContinuationPrompt,
+  clearStreamCheckpoint,
+  loadStreamCheckpoint,
+  MAX_AUTO_REPAIR_PASSES,
+  mergeContinuationContent,
+  recoverInterruptedCheckpoint,
+  saveStreamCheckpoint,
+  STREAM_CHECKPOINT_THROTTLE_MS,
+} from '../utils/longTaskRuntime';
+import {
   getMessageAttachments,
   isImageAttachment,
   normalizeAttachmentPayload,
@@ -186,6 +196,7 @@ interface ChatState {
     precomputedIntent?: IntentOrchestrationResult
   ) => Promise<void>;
   regenerateMessage: (assistantMessageId: string) => Promise<void>;
+  continueMessage: (assistantMessageId: string) => Promise<void>;
   editAndResendMessage: (userMessageId: string, newText: string) => Promise<void>;
   appendVoiceTurn: (userText: string, assistantText: string, voiceName?: string) => void;
   stopStreaming: () => void;
@@ -198,13 +209,145 @@ interface ChatState {
 export const useChatStore = create<ChatState>((set, get) => {
   let abortController: AbortController | null = null;
   let activeArtifactThrottleTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeContinuationTargetId: string | null = null;
+  let lastCheckpointSavedAt = 0;
+
+  const maybeSaveCheckpoint = (params: {
+    sessionId: string;
+    partialContent: string;
+    modelId: string;
+    roleName: string;
+    agentSteps?: AgentExecutionStep[];
+    targetMessageId?: string;
+    force?: boolean;
+  }) => {
+    const now = Date.now();
+    if (!params.force && now - lastCheckpointSavedAt < STREAM_CHECKPOINT_THROTTLE_MS) return;
+    lastCheckpointSavedAt = now;
+    saveStreamCheckpoint({
+      conversationId: params.sessionId,
+      partialContent: params.partialContent,
+      modelId: params.modelId,
+      roleName: params.roleName,
+      agentSteps: params.agentSteps,
+      targetMessageId: params.targetMessageId,
+      updatedAt: now,
+    });
+  };
+
+  const syncPartialArtifact = (content: string) => {
+    const wsState = useWorkspaceStore.getState();
+    const partialProject = extractVirtualProject(content);
+    if (partialProject && partialProject.files.length > 0) {
+      wsState.syncVirtualProject(partialProject, { autoOpenDock: false, isFinal: true });
+    } else if (wsState.liveArtifactSync) {
+      const partialArtifact = extractStreamingArtifact(content);
+      if (partialArtifact) {
+        wsState.syncStreamingArtifact(partialArtifact.code, partialArtifact.lang, {
+          targetTab: partialArtifact.targetTab,
+          autoOpenDock: false,
+          isFinal: true,
+        });
+      } else {
+        wsState.setArtifactStreaming(false);
+      }
+    } else {
+      wsState.setArtifactStreaming(false);
+    }
+  };
+
+  const persistPartialDraftMessage = (opts: {
+    sessionId: string;
+    partialContent: string;
+    modelId: string;
+    roleName: string;
+    status: 'stopped' | 'interrupted';
+    reason?: string;
+    agentSteps?: AgentExecutionStep[];
+    groundingSources?: GroundingSource[];
+    tokenUsage?: TokenUsageSummary | null;
+    routeMeta?: ChatRouteMeta | null;
+    targetMessageId?: string | null;
+  }) => {
+    clearStreamCheckpoint();
+    const trimmed = opts.partialContent.trim();
+    if (!trimmed) {
+      useWorkspaceStore.getState().setArtifactStreaming(false);
+      return;
+    }
+
+    const currentSessions = get().sessions;
+    const now = Date.now();
+    let finalSyncedText = opts.partialContent;
+
+    const updated = currentSessions.map((s) => {
+      if (s.id !== opts.sessionId) return s;
+      if (opts.targetMessageId && s.messages.some((m) => m.id === opts.targetMessageId)) {
+        return {
+          ...s,
+          updatedAt: now,
+          messages: s.messages.map((m) => {
+            if (m.id !== opts.targetMessageId) return m;
+            finalSyncedText = mergeContinuationContent(m.content, opts.partialContent);
+            return {
+              ...m,
+              content: finalSyncedText,
+              timestamp: now,
+              completionStatus: opts.status,
+              ...(opts.reason ? { interruptedReason: opts.reason } : {}),
+              continuationCount: (m.continuationCount ?? 0) + 1,
+            };
+          }),
+        };
+      }
+      const assistantMsg: ChatMessage = {
+        id: `msg_${now}`,
+        role: 'assistant',
+        content: opts.partialContent,
+        timestamp: now,
+        model: opts.modelId,
+        roleName: opts.roleName,
+        ...(opts.groundingSources?.length ? { groundingSources: opts.groundingSources } : {}),
+        ...(opts.tokenUsage ? { tokenUsage: opts.tokenUsage } : {}),
+        ...(opts.agentSteps?.length
+          ? {
+              agentSteps: opts.agentSteps.map((st) =>
+                st.status === 'running' ? { ...st, status: 'error' as const } : st
+              ),
+            }
+          : {}),
+        ...(opts.routeMeta ? { routeMeta: opts.routeMeta } : {}),
+        completionStatus: opts.status,
+        ...(opts.reason ? { interruptedReason: opts.reason } : {}),
+      };
+      return { ...s, messages: [...s.messages, assistantMsg], updatedAt: now };
+    });
+
+    syncPartialArtifact(finalSyncedText);
+    persistSessionsSafely(updated);
+    set({ sessions: updated });
+  };
 
   const getInitialSessions = (): ChatSession[] => {
     try {
       const saved = safeStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const checkpoint = loadStreamCheckpoint();
+          if (checkpoint) {
+            const { sessions: recoveredSessions, recovered } = recoverInterruptedCheckpoint(
+              parsed as ChatSession[],
+              checkpoint
+            );
+            clearStreamCheckpoint();
+            if (recovered) {
+              persistSessionsSafely(recoveredSessions);
+              return recoveredSessions;
+            }
+          }
+          return parsed;
+        }
       }
     } catch (error) {
       logger.debug('useChatStore: suppressed non-fatal error', error);
@@ -968,12 +1111,22 @@ export const useChatStore = create<ChatState>((set, get) => {
       const preferredLanguage = toChatLanguage(selectedLanguage);
 
       if (effectiveDeepResearch) {
+        const researchController = new AbortController();
+        abortController = researchController;
         set({
           streamingContent:
             'Initializing Deep Research pipeline...\nSynthesizing multi-source empirical intelligence...\n',
         });
         try {
-          const res = await researchService.execute(text, 8, selectedLanguage);
+          const res = await researchService.execute(
+            text,
+            8,
+            selectedLanguage,
+            researchController.signal
+          );
+          if (researchController.signal.aborted) {
+            return;
+          }
           const assistantMsg: ChatMessage = {
             id: `msg_${Date.now()}`,
             role: 'assistant',
@@ -1000,6 +1153,7 @@ export const useChatStore = create<ChatState>((set, get) => {
             isStreaming: false,
             streamingContent: '',
           });
+          abortController = null;
 
           // Ensure remote conversation exists before syncing exchange
           const latestTitle =
@@ -1013,6 +1167,10 @@ export const useChatStore = create<ChatState>((set, get) => {
             .catch(() => {});
           return;
         } catch (err: unknown) {
+          abortController = null;
+          if (researchController.signal.aborted) {
+            return;
+          }
           const errorMsg = err instanceof Error ? err.message : 'Deep research execution failed.';
           set({
             isStreaming: false,
@@ -1564,6 +1722,7 @@ When the user asks to create, build, design, or fix a project, app, website, das
 
       let streamDoneText: string | null = null;
       let streamFailed = false;
+      let latestFinishReason: 'stop' | 'length' | 'other' | undefined;
       let latestMetaSources: GroundingSource[] = [];
       let latestMetaUsage: TokenUsageSummary | null = null;
       let latestRouteMeta: ChatRouteMeta = {
@@ -1572,6 +1731,8 @@ When the user asks to create, build, design, or fix a project, app, website, das
         reasoningEffort: thinkingParams.reasoningEffort,
         poolType: effectiveModel.id === 'supremeai-web' ? 'webhook' : 'api-pool',
       };
+      activeContinuationTargetId = null;
+      lastCheckpointSavedAt = 0;
 
       await chatService.streamChat({
         model: effectiveModel.id,
@@ -1596,6 +1757,13 @@ When the user asks to create, build, design, or fix a project, app, website, das
           markVisionStepDone();
           accumulatedStreamText += chunk;
           set((state) => ({ streamingContent: state.streamingContent + chunk }));
+          maybeSaveCheckpoint({
+            sessionId: current.id,
+            partialContent: accumulatedStreamText,
+            modelId: effectiveModel.id,
+            roleName: activeRole.name,
+            agentSteps: recordedAgentSteps,
+          });
 
           if (shouldAutoSync()) {
             const virtualProject = extractVirtualProject(accumulatedStreamText);
@@ -1615,6 +1783,21 @@ When the user asks to create, build, design, or fix a project, app, website, das
           }
         },
         onMeta: (meta) => {
+          if (meta.finishReason) {
+            latestFinishReason = meta.finishReason;
+          }
+          if (meta.contextCompacted && meta.contextCompacted.compactedCount > 0) {
+            pushAgentStep({
+              id: 'step_context_compact',
+              label: tr.contextCompactedLabel.replace(
+                '{count}',
+                String(meta.contextCompacted.compactedCount)
+              ),
+              tool: 'knowledge_rag',
+              status: 'done',
+              detail: `${Math.round(meta.contextCompacted.estimatedCharsBefore / 1000)}k → ${Math.round(meta.contextCompacted.estimatedCharsAfter / 1000)}k chars`,
+            });
+          }
           if (Array.isArray(meta.groundingSources) && meta.groundingSources.length > 0) {
             latestMetaSources = meta.groundingSources;
             set({ streamingGroundingSources: meta.groundingSources });
@@ -1664,12 +1847,30 @@ When the user asks to create, build, design, or fix a project, app, website, das
         },
         onDone: (fullText) => {
           markVisionStepDone();
+          clearStreamCheckpoint();
           streamDoneText = fullText;
         },
         onError: (err) => {
           streamFailed = true;
           clearArtifactThrottle();
-          useWorkspaceStore.getState().setArtifactStreaming(false);
+          const hasPartial = accumulatedStreamText.trim().length > 0;
+          if (hasPartial) {
+            persistPartialDraftMessage({
+              sessionId: current.id,
+              partialContent: accumulatedStreamText,
+              modelId: effectiveModel.id,
+              roleName: activeRole.name,
+              status: 'interrupted',
+              reason: err.message,
+              agentSteps: recordedAgentSteps,
+              groundingSources: latestMetaSources,
+              tokenUsage: latestMetaUsage,
+              routeMeta: latestRouteMeta,
+            });
+          } else {
+            clearStreamCheckpoint();
+            useWorkspaceStore.getState().setArtifactStreaming(false);
+          }
           const errorMeta = err instanceof VisionRequestError ? err.meta : null;
           set({
             isStreaming: false,
@@ -1682,7 +1883,10 @@ When the user asks to create, build, design, or fix a project, app, website, das
             inferenceErrorMeta: errorMeta,
           });
           abortController = null;
-          toast.error('Inference Error', err.message);
+          toast.error(
+            hasPartial ? 'Stream Interrupted (Draft Saved)' : 'Inference Error',
+            err.message
+          );
         },
       });
 
@@ -1693,29 +1897,39 @@ When the user asks to create, build, design, or fix a project, app, website, das
       let finalContent: string = streamDoneText;
       syncArtifactSnapshot(finalContent, true);
 
-      // Autonomous Agent Loop post-step: verify runnable Python/Node projects & attempt 1x self-healing repair
-      const generatedProject = extractVirtualProject(finalContent);
+      // Autonomous Agent Loop post-step: verify runnable Python/Node projects & run bounded multi-pass self-healing repair
+      let activeProject = extractVirtualProject(finalContent);
       if (
-        shouldVerifyProjectInAgentLoop(generatedProject, effectiveRunSettings.agentLoopEnabled) &&
-        generatedProject
+        shouldVerifyProjectInAgentLoop(activeProject, effectiveRunSettings.agentLoopEnabled) &&
+        activeProject
       ) {
         const verifyStepId = `step_verify_${Date.now()}`;
         pushAgentStep({
           id: verifyStepId,
-          label: `Verifying ${generatedProject.entryFile} (${generatedProject.runtime})`,
+          label: `Verifying ${activeProject.entryFile} (${activeProject.runtime})`,
           tool: 'sandbox_verify',
           status: 'running',
         });
 
-        const verification = await runSandboxVerificationStep(generatedProject);
+        let verification = await runSandboxVerificationStep(activeProject);
         pushAgentStep({ ...verification.step, id: verifyStepId });
 
-        if (verification.needsRepair && !controller.signal.aborted) {
+        let previousStderr = '';
+        for (let attempt = 1; attempt <= MAX_AUTO_REPAIR_PASSES; attempt += 1) {
+          if (!verification.needsRepair || controller.signal.aborted || !activeProject) break;
+          const normalizedErr = verification.stderr.trim();
+          if (attempt > 1 && normalizedErr && normalizedErr === previousStderr) {
+            break;
+          }
+          previousStderr = normalizedErr;
+
           const healStart = Date.now();
-          const healStepId = `step_heal_${Date.now()}`;
+          const healStepId = `step_heal_${attempt}_${Date.now()}`;
+          const passTag =
+            MAX_AUTO_REPAIR_PASSES > 1 ? ` (${attempt}/${MAX_AUTO_REPAIR_PASSES})` : '';
           pushAgentStep({
             id: healStepId,
-            label: `Auto-repairing ${generatedProject.entryFile}`,
+            label: `Auto-repairing ${activeProject.entryFile}${passTag}`,
             tool: 'self_heal',
             status: 'running',
             detail: verification.stderr.split('\n')[0]?.slice(0, 100),
@@ -1723,7 +1937,7 @@ When the user asks to create, build, design, or fix a project, app, website, das
 
           const repairPrompt = buildAutoRepairPrompt(
             text,
-            generatedProject,
+            activeProject,
             verification.stderr,
             verification.stdout
           );
@@ -1734,13 +1948,13 @@ When the user asks to create, build, design, or fix a project, app, website, das
             messages: [
               ...updatedMessages,
               {
-                id: `msg_draft_${Date.now()}`,
+                id: `msg_draft_${attempt}_${Date.now()}`,
                 role: 'assistant',
                 content: finalContent,
                 timestamp: Date.now(),
               },
               {
-                id: `msg_repair_${Date.now()}`,
+                id: `msg_repair_${attempt}_${Date.now()}`,
                 role: 'user',
                 content: repairPrompt,
                 timestamp: Date.now(),
@@ -1776,33 +1990,39 @@ When the user asks to create, build, design, or fix a project, app, website, das
               }
             },
             onError: () => {
-              // Keep initial response gracefully if repair stream fails
+              // Keep last good response gracefully if repair stream fails
             },
           });
 
-          if (repairedText.trim()) {
-            syncArtifactSnapshot(finalContent, true);
-            const repairedProj = extractVirtualProject(finalContent);
-            const postVerify = repairedProj ? await runSandboxVerificationStep(repairedProj) : null;
+          if (!repairedText.trim() || controller.signal.aborted) {
             pushAgentStep({
               id: healStepId,
-              label: postVerify?.verified
-                ? `Auto-repaired & verified ${repairedProj?.entryFile}`
-                : 'Applied runtime repair patch',
-              tool: 'self_heal',
-              status: postVerify?.needsRepair ? 'error' : 'done',
-              detail: postVerify?.step.detail,
-              durationMs: Date.now() - healStart,
-            });
-          } else {
-            pushAgentStep({
-              id: healStepId,
-              label: 'Auto-repair skipped (empty patch)',
+              label: `Auto-repair skipped (empty patch)${passTag}`,
               tool: 'self_heal',
               status: 'error',
               durationMs: Date.now() - healStart,
             });
+            break;
           }
+
+          syncArtifactSnapshot(finalContent, true);
+          const repairedProj = extractVirtualProject(finalContent);
+          const postVerify = repairedProj ? await runSandboxVerificationStep(repairedProj) : null;
+          pushAgentStep({
+            id: healStepId,
+            label: postVerify?.verified
+              ? `Auto-repaired & verified ${repairedProj?.entryFile}${passTag}`
+              : `Applied runtime repair patch${passTag}`,
+            tool: 'self_heal',
+            status: postVerify?.needsRepair ? 'error' : 'done',
+            detail: postVerify?.step.detail,
+            durationMs: Date.now() - healStart,
+          });
+          if (!postVerify || !postVerify.needsRepair || postVerify.verified) {
+            break;
+          }
+          activeProject = repairedProj;
+          verification = postVerify;
         }
       }
 
@@ -1867,6 +2087,7 @@ When the user asks to create, build, design, or fix a project, app, website, das
         ...(latestMetaUsage ? { tokenUsage: latestMetaUsage } : {}),
         ...(recordedAgentSteps.length > 0 ? { agentSteps: recordedAgentSteps } : {}),
         routeMeta: latestRouteMeta,
+        ...(latestFinishReason === 'length' ? { completionStatus: 'truncated' as const } : {}),
       };
 
       const finalSessions = get().sessions.map((s) =>
@@ -1920,50 +2141,31 @@ When the user asks to create, build, design, or fix a project, app, website, das
         abortController = null;
       }
 
-      const { streamingContent, sessions, activeSessionId, activeModel, activeRole } = get();
-      if (streamingContent.trim()) {
-        const wsState = useWorkspaceStore.getState();
-        const partialProject = extractVirtualProject(streamingContent);
-        if (partialProject && partialProject.files.length > 0) {
-          wsState.syncVirtualProject(partialProject, {
-            autoOpenDock: false,
-            isFinal: true,
-          });
-        } else if (wsState.liveArtifactSync) {
-          const partialArtifact = extractStreamingArtifact(streamingContent);
-          if (partialArtifact) {
-            wsState.syncStreamingArtifact(partialArtifact.code, partialArtifact.lang, {
-              targetTab: partialArtifact.targetTab,
-              autoOpenDock: false,
-              isFinal: true,
-            });
-          } else {
-            wsState.setArtifactStreaming(false);
-          }
-        } else {
-          wsState.setArtifactStreaming(false);
-        }
+      const {
+        streamingContent,
+        activeSessionId,
+        activeModel,
+        activeRole,
+        streamingAgentSteps,
+        streamingGroundingSources,
+        streamingTokenUsage,
+        streamingRouteMeta,
+      } = get();
+      const targetMessageId = activeContinuationTargetId;
+      activeContinuationTargetId = null;
 
-        const assistantMsg: ChatMessage = {
-          id: `msg_${Date.now()}`,
-          role: 'assistant',
-          content: streamingContent,
-          timestamp: Date.now(),
-          model: activeModel.id,
-          roleName: activeRole.name,
-        };
-
-        const updated = sessions.map((s) =>
-          s.id === activeSessionId
-            ? { ...s, messages: [...s.messages, assistantMsg], updatedAt: Date.now() }
-            : s
-        );
-
-        persistSessionsSafely(updated);
-        set({ sessions: updated });
-      } else {
-        useWorkspaceStore.getState().setArtifactStreaming(false);
-      }
+      persistPartialDraftMessage({
+        sessionId: activeSessionId,
+        partialContent: streamingContent,
+        modelId: activeModel.id,
+        roleName: activeRole.name,
+        status: 'stopped',
+        agentSteps: streamingAgentSteps,
+        groundingSources: streamingGroundingSources,
+        tokenUsage: streamingTokenUsage,
+        routeMeta: streamingRouteMeta,
+        targetMessageId,
+      });
 
       set({
         isStreaming: false,
@@ -1974,6 +2176,185 @@ When the user asks to create, build, design, or fix a project, app, website, das
         streamingRouteMeta: null,
       });
       toast.info('Generation Stopped', 'Model inference paused by user.');
+    },
+
+    continueMessage: async (assistantMessageId: string) => {
+      if (get().isStreaming) return;
+      const { sessions, activeSessionId, activeModel, activeRole, customInstruction, runSettings } =
+        get();
+      const current = sessions.find((s) => s.id === activeSessionId);
+      if (!current) return;
+      const targetIdx = current.messages.findIndex(
+        (m) => m.id === assistantMessageId && m.role === 'assistant'
+      );
+      if (targetIdx === -1) return;
+      const targetMsg = current.messages[targetIdx];
+      if (!targetMsg.content.trim()) return;
+
+      const authState = useAuthStore.getState();
+      const customerSettings = useCustomerStore.getState().userSettings;
+      const selectedLanguage = normalizeSupportedLanguage(customerSettings.language || 'en');
+      const controller = new AbortController();
+      abortController = controller;
+      activeContinuationTargetId = assistantMessageId;
+      lastCheckpointSavedAt = 0;
+
+      const contextUpToTarget = current.messages.slice(0, targetIdx + 1);
+      const continuePromptMsg: ChatMessage = {
+        id: `msg_continue_${Date.now()}`,
+        role: 'user',
+        content: buildContinuationPrompt(targetMsg.content),
+        timestamp: Date.now(),
+      };
+      const continuationSteps: AgentExecutionStep[] = [
+        {
+          id: `step_continue_${Date.now()}`,
+          label: `Continuing response (pass ${(targetMsg.continuationCount ?? 0) + 1})`,
+          tool: 'agent_planner',
+          status: 'running',
+        },
+      ];
+
+      set({
+        isStreaming: true,
+        streamingContent: '',
+        streamingAgentSteps: continuationSteps,
+        streamingGroundingSources: [],
+        streamingTokenUsage: null,
+        streamingRouteMeta: null,
+        inferenceError: null,
+        inferenceErrorMeta: null,
+      });
+
+      let chunkBuffer = '';
+      let finishReason: 'stop' | 'length' | 'other' | undefined;
+      let mergedDoneText: string | null = null;
+      let failed = false;
+      const startedAt = Date.now();
+      const modelId = targetMsg.model || activeModel.id;
+      const roleName = targetMsg.roleName || activeRole.name;
+
+      await chatService.streamChat({
+        model: modelId,
+        messages: [...contextUpToTarget, continuePromptMsg],
+        sessionId: current.id,
+        systemInstruction:
+          customInstruction.trim() ||
+          customerSettings.customInstructions?.trim() ||
+          activeRole.systemInstruction,
+        language: selectedLanguage,
+        temperature: customerSettings.temperature,
+        topP: customerSettings.topP,
+        maxTokens: customerSettings.maxTokens,
+        thinkingBudget: customerSettings.thinkingBudget,
+        runConfig: runSettings,
+        userContext: {
+          email: authState.authUser?.email || customerSettings.email,
+          role: authState.currentRole,
+          tier: authState.authUser?.plan || customerSettings.plan,
+        },
+        signal: controller.signal,
+        onChunk: (chunk) => {
+          chunkBuffer += chunk;
+          set((state) => ({ streamingContent: state.streamingContent + chunk }));
+          maybeSaveCheckpoint({
+            sessionId: current.id,
+            partialContent: chunkBuffer,
+            modelId,
+            roleName,
+            targetMessageId: assistantMessageId,
+          });
+        },
+        onMeta: (meta) => {
+          if (meta.finishReason) finishReason = meta.finishReason;
+          if (meta.tokenUsage) set({ streamingTokenUsage: meta.tokenUsage });
+          if (meta.routeMeta) set({ streamingRouteMeta: meta.routeMeta });
+        },
+        onDone: (fullText) => {
+          clearStreamCheckpoint();
+          mergedDoneText = fullText;
+        },
+        onError: (err) => {
+          failed = true;
+          activeContinuationTargetId = null;
+          if (chunkBuffer.trim()) {
+            persistPartialDraftMessage({
+              sessionId: current.id,
+              partialContent: chunkBuffer,
+              modelId,
+              roleName,
+              status: 'interrupted',
+              reason: err.message,
+              targetMessageId: assistantMessageId,
+            });
+          } else {
+            clearStreamCheckpoint();
+          }
+          set({
+            isStreaming: false,
+            streamingContent: '',
+            streamingAgentSteps: [],
+            streamingGroundingSources: [],
+            streamingTokenUsage: null,
+            streamingRouteMeta: null,
+            inferenceError: err.message,
+            inferenceErrorMeta: err instanceof VisionRequestError ? err.meta : null,
+          });
+          abortController = null;
+          toast.error('Continuation Interrupted', err.message);
+        },
+      });
+
+      if (failed || controller.signal.aborted || mergedDoneText === null) {
+        return;
+      }
+
+      activeContinuationTargetId = null;
+      abortController = null;
+      const doneStep: AgentExecutionStep = {
+        ...continuationSteps[0],
+        status: 'done',
+        durationMs: Date.now() - startedAt,
+      };
+      const mergedContent = mergeContinuationContent(targetMsg.content, mergedDoneText);
+      const nextStatus: ChatMessage['completionStatus'] =
+        finishReason === 'length' ? 'truncated' : 'complete';
+      const now = Date.now();
+
+      const finalSessions = get().sessions.map((s) =>
+        s.id === current.id
+          ? {
+              ...s,
+              updatedAt: now,
+              messages: s.messages.map((m) =>
+                m.id === assistantMessageId
+                  ? {
+                      ...m,
+                      content: mergedContent,
+                      timestamp: now,
+                      completionStatus: nextStatus,
+                      interruptedReason: undefined,
+                      continuationCount: (m.continuationCount ?? 0) + 1,
+                      agentSteps: [...(m.agentSteps || []), doneStep],
+                    }
+                  : m
+              ),
+            }
+          : s
+      );
+
+      syncPartialArtifact(mergedContent);
+      persistSessionsSafely(finalSessions);
+      set({
+        sessions: finalSessions,
+        isStreaming: false,
+        streamingContent: '',
+        streamingAgentSteps: [],
+        streamingGroundingSources: [],
+        streamingTokenUsage: null,
+        streamingRouteMeta: null,
+      });
+      void conversationService.syncMessage(current.id, 'assistant', mergedContent);
     },
 
     appendVoiceTurn: (userText: string, assistantText: string, voiceName?: string) => {
