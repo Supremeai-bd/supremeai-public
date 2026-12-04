@@ -648,20 +648,21 @@ export const PhotoPackEffectsCanvas: React.FC<{
     window.addEventListener('resize', resize);
     if (!animate) return () => window.removeEventListener('resize', resize);
 
-    let rafId = 0;
-    let prev = performance.now();
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - prev) / 1000) * speedMulRef.current;
-      prev = now;
-      simTime += dt;
-      render(dt);
-      rafId = window.requestAnimationFrame(tick);
+    // বাংলা: ফ্রেম-ঘড়ি একটা অবজেক্টে — ট্যাব ফিরলে বড় লাফ এড়াতে এক ধাপ সর্বোচ্চ ৫০ms।
+    const clock = { last: performance.now(), handle: 0 };
+    const frame = (stamp: number) => {
+      const step = (Math.min(50, stamp - clock.last) / 1000) * speedMulRef.current;
+      clock.last = stamp;
+      simTime += step;
+      render(step);
+      clock.handle = window.requestAnimationFrame(frame);
     };
-    rafId = window.requestAnimationFrame(tick);
-    return () => {
+    clock.handle = window.requestAnimationFrame(frame);
+    const stop = () => {
+      window.cancelAnimationFrame(clock.handle);
       window.removeEventListener('resize', resize);
-      window.cancelAnimationFrame(rafId);
     };
+    return stop;
   }, [themeId, effect, isDark, animate, particleCount, glowIntensity]);
 
   return (
