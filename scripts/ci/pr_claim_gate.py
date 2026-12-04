@@ -188,6 +188,89 @@ def collision_overlaps(
     return out
 
 
+# ── Verification Gate (AGENTS: Test Evidence ছাড়া PR BLOCK) ──────────────
+
+
+def is_exempt_from_evidence(pr: dict[str, Any]) -> bool:
+    """bot/auto-sync PR-তে Test Evidence থাকে না — exempt (row-এর বিপরীত লাল এড়াতে)।"""
+    author = ((pr.get("user") or {}).get("login") or "").lower()
+    title = pr.get("title") or ""
+    body = pr.get("body") or ""
+    if author.endswith("[bot]") or author in {"github-actions", "dependabot"}:
+        return True
+    if "cross-repo-sync:pair=" in body or "auto-sync" in title.lower():
+        return True
+    if title.startswith(("chore(sync)", "chore(deps)", "fix(sync)")):
+        return True
+    return False
+
+
+def verification_gate(body: str) -> str | None:
+    """'## Test Evidence' heading + code fence না থাকলে failure reason।"""
+    text = body or ""
+    idx = text.find("## Test Evidence")
+    if idx < 0:
+        return (
+            "Verification Gate FAIL: PR body-তে '## Test Evidence' সেকশন নেই — "
+            "`scripts/ci/capture_test_evidence.sh` চালিয়ে output বসাও।"
+        )
+    if "```" not in text[idx:]:
+        return (
+            "Verification Gate FAIL: '## Test Evidence'-এর পরে code fence "
+            "(টেস্ট লগ/কমান্ড আউটপুট) নেই।"
+        )
+    return None
+
+
+# ── Discovery Disclosure Gate (AGENTS: discovery-marker + bug/vuln combo) ─
+
+_DISCOVERY_MARKER = re.compile(
+    # বাংলা: শেষে \b দেব না — মাত্রা (Mn category) \w নয়, তাই \b মিলবে না।
+    r"(?i)(?:\b(?:discovered|discover|found|finding)\b|পাওয়া\s*গেছে|আবিষ্কার(?:\s*করা|গেছে)?)"
+)
+_DISCOVERY_SEVERITY = re.compile(
+    r"(?i)\b(bug|vulnerability|vuln|root[\s-]?cause|CVE-\d{4}-\d+)\b"
+)
+_DISCOVERY_REF = re.compile(r"(?i)discovery\s*issue\s*:?\s*#\d+")
+
+
+def discovery_gate(body: str) -> str | None:
+    """এক লাইনে marker+severity combo থাকলে 'Discovery issue: #N' রেফারেন্স বাধ্যতামূলক।
+
+    Conservative: পুরো body নয়, একই লাইনে দুটো থাকলেই (bilingual prose-তে
+    'found' + 'bug' আলাদা বাক্যে থাকলে false-positive নয়)।
+    """
+    text = body or ""
+    if _DISCOVERY_REF.search(text):
+        return None
+    for line in text.splitlines():
+        if _DISCOVERY_MARKER.search(line) and _DISCOVERY_SEVERITY.search(line):
+            return (
+                "Discovery Disclosure Gate FAIL: এক লাইনে discovery-marker + "
+                "bug/vulnerability/root-cause আছে কিন্তু 'Discovery issue: #N' "
+                "রেফারেন্স নেই — আলাদা discovery issue খুলে reference দাও "
+                "(নয়তো wordingটা neutral করো)।"
+            )
+    return None
+
+
+# ── Self-Merge Gate (AGENTS: নিজের PR নিজে merge → signal) ──────────────
+
+
+def self_merge_violation(pr: dict[str, Any]) -> str | None:
+    """closed+merged PR-এ merged_by == author হলে reason।"""
+    if pr.get("state") != "closed" or not pr.get("merged"):
+        return None
+    author = ((pr.get("user") or {}).get("login") or "").lower()
+    merger = ((pr.get("merged_by") or {}).get("login") or "").lower()
+    if author and merger and author == merger:
+        return (
+            f"Self-Merge Gate: PR #{pr.get('number')} author `{author}` নিজেই merge করেছে — "
+            "AGENTS Self-Merge Gate অনুযায়ী দ্বিতীয় দৃষ্টি/approve ছাড়া merge নিষিদ্ধ।"
+        )
+    return None
+
+
 # ── REST helpers (issue_lifecycle.py-এর মতো urllib; gh CLI নয়) ──────────
 
 
@@ -327,7 +410,24 @@ def run_gate(pr_number: int, repo: str) -> int:
     if not overlaps:
         notes.append(f"Collision Gate OK (checked {len(others)} other open PR(s))")
 
-    print(f"## PR Claim/Scope/Collision Gate — PR #{pr_number}")
+    # Verification Gate (Test Evidence) — bot/auto-sync exempt
+    if is_exempt_from_evidence(pr):
+        notes.append("Verification Gate: bot/auto-sync PR — evidence exempt")
+    else:
+        v = verification_gate(body)
+        if v:
+            problems.append(v)
+        else:
+            notes.append("Verification Gate OK ('## Test Evidence' + fence present)")
+
+    # Discovery Disclosure Gate
+    d = discovery_gate(body)
+    if d:
+        problems.append(d)
+    else:
+        notes.append("Discovery Disclosure Gate OK (no undislosed discovery-marker combo)")
+
+    print(f"## PR Claim/Scope/Collision/Verification Gate — PR #{pr_number}")
     for n in notes:
         print(f"  · {n}")
     if problems:
@@ -340,11 +440,47 @@ def run_gate(pr_number: int, repo: str) -> int:
     return 0
 
 
+def run_self_merge_check(pr_number: int, repo: str) -> int:
+    """Self-Merge Gate: closed+merged event-এ author==merger হলে FAIL + comment।"""
+    pr = api(repo, "GET", f"/repos/{repo}/pulls/{pr_number}")
+    if not pr:
+        print(f"ERROR: PR #{pr_number} not found", file=sys.stderr)
+        return 2
+    reason = self_merge_violation(pr)
+    if not reason:
+        print(f"PR #{pr_number}: no self-merge (state={pr.get('state')}) — OK")
+        return 0
+    print(reason)
+    try:
+        api(
+            repo,
+            "POST",
+            f"/repos/{repo}/issues/{pr_number}/comments",
+            {
+                "body": (
+                    f"⚠️ {reason}\n\n"
+                    "> AGENTS gate table (Self-Merge): নিজের PR নিজে approve/merge করা ব্লক। "
+                    "এটি একটি post-merge signal — ভবিষ্যতে merge অন্য collaborator/queue দিয়ে হবে।"
+                )
+            },
+        )
+    except Exception as exc:  # comment ব্যর্থ gate result বদলাবে না
+        print(f"(comment failed: {exc})", file=sys.stderr)
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="AGENTS Claim/Scope/Collision gate for a PR")
+    ap = argparse.ArgumentParser(description="AGENTS PR gates (claim/scope/collision/verification/discovery/self-merge)")
     ap.add_argument("--pr", type=int, required=True, help="PR number")
     ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPO)
+    ap.add_argument(
+        "--self-merge",
+        action="store_true",
+        help="closed-event Self-Merge Gate mode (default: open-PR gates)",
+    )
     args = ap.parse_args(argv)
+    if args.self_merge:
+        return run_self_merge_check(args.pr, args.repo)
     return run_gate(args.pr, args.repo)
 
 

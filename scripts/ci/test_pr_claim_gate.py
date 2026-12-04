@@ -176,3 +176,72 @@ class TestMirror(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── Verification / Discovery / Self-Merge gates (#617) ──────────────────
+
+
+class TestVerificationGate(unittest.TestCase):
+    def test_missing_section(self):
+        from pr_claim_gate import verification_gate
+        self.assertIn("Verification Gate FAIL", verification_gate("## Summary\nFixes #1"))
+
+    def test_section_without_fence(self):
+        from pr_claim_gate import verification_gate
+        self.assertIsNotNone(verification_gate("## Test Evidence\nall good, trust me"))
+
+    def test_section_with_fence(self):
+        from pr_claim_gate import verification_gate
+        self.assertIsNone(verification_gate("## Test Evidence\n```\n222 passed\n```"))
+
+    def test_bot_exempt(self):
+        from pr_claim_gate import is_exempt_from_evidence
+        self.assertTrue(is_exempt_from_evidence({"user": {"login": "dependabot[bot]"}, "title": "x", "body": ""}))
+        self.assertTrue(is_exempt_from_evidence({"user": {"login": "a"}, "title": "chore(sync): bump", "body": ""}))
+        self.assertTrue(is_exempt_from_evidence({"user": {"login": "a"}, "title": "t",
+                                                 "body": "<!-- cross-repo-sync:pair=abc,src=x#1 -->"}))
+        self.assertFalse(is_exempt_from_evidence({"user": {"login": "agent-1"}, "title": "fix(ci): y", "body": "z"}))
+
+
+class TestDiscoveryGate(unittest.TestCase):
+    def test_combo_same_line_without_ref_fails(self):
+        from pr_claim_gate import discovery_gate
+        body = "## Summary\nWe discovered a bug in the login path.\nFixes #9"
+        self.assertIn("Discovery Disclosure Gate FAIL", discovery_gate(body))
+
+    def test_combo_with_discovery_ref_passes(self):
+        from pr_claim_gate import discovery_gate
+        body = "Discovered a vulnerability in auth.\n\nDiscovery issue: #42"
+        self.assertIsNone(discovery_gate(body))
+
+    def test_marker_and_severity_on_different_lines_pass(self):
+        from pr_claim_gate import discovery_gate
+        body = "The tests found failures.\nThen we fixed the bug."
+        self.assertIsNone(discovery_gate(body))
+
+    def test_no_combo_passes(self):
+        from pr_claim_gate import discovery_gate
+        self.assertIsNone(discovery_gate("Refactors the claim gate. Fixes #617"))
+
+    def test_bengali_marker(self):
+        from pr_claim_gate import discovery_gate
+        self.assertIn("FAIL", discovery_gate("লগিনে একটা vulnerability পাওয়া গেছে"))
+
+
+class TestSelfMerge(unittest.TestCase):
+    def test_self_merge_detected(self):
+        from pr_claim_gate import self_merge_violation
+        pr = {"state": "closed", "merged": True, "number": 5,
+              "user": {"login": "alice"}, "merged_by": {"login": "alice"}}
+        self.assertIsNotNone(self_merge_violation(pr))
+
+    def test_other_merger_ok(self):
+        from pr_claim_gate import self_merge_violation
+        pr = {"state": "closed", "merged": True, "number": 5,
+              "user": {"login": "alice"}, "merged_by": {"login": "bob"}}
+        self.assertIsNone(self_merge_violation(pr))
+
+    def test_closed_not_merged_ok(self):
+        from pr_claim_gate import self_merge_violation
+        pr = {"state": "closed", "merged": False, "user": {"login": "a"}, "merged_by": None}
+        self.assertIsNone(self_merge_violation(pr))
