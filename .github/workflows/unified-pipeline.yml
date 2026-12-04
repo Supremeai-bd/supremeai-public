@@ -130,11 +130,15 @@ jobs:
         run: python3 scripts/ci/update_rank_one_pr.py
 
   warning-summary:
-    name: 'Summarize Workflow Warnings'
-    # Issue #996 P0.5 (পয়েন্ট ৫): পুরো রানের annotation এক পাঠযোগ্য সামারিতে।
+    name: "Summarize Workflow Warnings"
+    # বাংলা মন্তব্য (#1493): read-only observer; কোনো deploy/maintenance gate নয়।
     if: always()
-    needs: [smart-pr-guard, code-quality, codeql]
-    runs-on: ubuntu-latest
+    continue-on-error: true
+    needs: [fail-fast-cancel, auto-update-open-prs, smart-pr-guard, ci-twin-parity, code-quality,
+            codeql, build-web, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix,
+            publish-unified-release, deploy-admin-redirect, pr-landing-decision, sync-cross-repo-patches, server-budget-report]
+    # hierarchy-exception: read-only API reporting uses an isolated hosted runner without production credentials.
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
@@ -142,11 +146,11 @@ jobs:
       contents: read
     steps:
       - name: Checkout trusted default branch
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - name: Summarize source run annotations
+      - name: Summarize source run annotations and log indicators
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.run_id }}
@@ -180,6 +184,7 @@ jobs:
         run: |
           node scripts/smart-pr-guard.mjs
           node scripts/sync-versions.mjs --check
+          node --test scripts/sync-versions.test.mjs
           # বাংলা মন্তব্য: dependency ছাড়াই sync lifecycle regression বিদ্যমান gate-এ চলবে।
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
 
@@ -388,7 +393,15 @@ jobs:
       # বাংলা মন্তব্য: একই native crate-এর polling regression আগে চালিয়ে তারপর installer বানানো হয়।
       - name: Test native relay polling backoff
         shell: bash
-        run: cargo test --manifest-path src-tauri/Cargo.toml --lib polling_tests -- --nocapture
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib polling_tests -- --nocapture
+
+      - name: Test native browser response streaming cap
+        shell: bash
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib bounded_response_tests -- --nocapture
+
+      - name: Test background auth recovery races
+        shell: bash
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib auth_recovery_tests -- --nocapture
 
       - name: Build Tauri NSIS & MSI Installers
         shell: bash
@@ -397,7 +410,7 @@ jobs:
         # বাংলা মন্তব্য: ডাউনলোড-অযোগ্য log থাকলেও শেষ ত্রুটি annotation-এ থাকবে; ব্যর্থ exit code অক্ষুণ্ণ।
         run: |
           set -o pipefail
-          if npm run tauri -- build --config src-tauri/tauri.conf.json 2>&1 | tee "$RUNNER_TEMP/windows-installer-build.log"; then
+          if npm run tauri -- build --config src-tauri/tauri.conf.json -- --locked 2>&1 | tee "$RUNNER_TEMP/windows-installer-build.log"; then
             exit 0
           fi
           node --input-type=module -e "import { readFileSync } from 'node:fs'; const text = readFileSync(process.env.RUNNER_TEMP + '/windows-installer-build.log', 'utf8').slice(-5000); const escaped = text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A'); console.log('::error title=Windows installer build::' + escaped);"
@@ -516,7 +529,7 @@ jobs:
           fi
           chmod +x src-tauri/gen/android/gradlew 2>/dev/null || true
           # বাংলা মন্তব্য: শুধু আধুনিক ৬৪-বিট (arm64-v8a) ডিভাইসের জন্য APK বিল্ড করা হচ্ছে যাতে সাইজ ও বিল্ড টাইম ~৪০% কমে।
-          npm run tauri -- android build --apk --target aarch64 --ci
+          npm run tauri -- android build --apk --target aarch64 --ci -- --locked
 
       - name: Sign Android APK (v2/v3 apksigner for Android 11-15+)
         shell: bash
@@ -525,6 +538,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERIFICATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.verification_only == true && 'true' || 'false' }}
         run: |
           set -euo pipefail
           mkdir -p release-apks
@@ -536,7 +550,12 @@ jobs:
 
           KEYSTORE_PATH="$RUNNER_TEMP/supremeai-release.keystore"
           if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
-            echo "::warning::Android release signing secrets not set — generating ephemeral keystore for direct APK release."
+            # বাংলা মন্তব্য: release-এ নতুন key নিলে installed APK update ভাঙে; শুধু non-publishing verification-এ অনুমতি।
+            if [ "${VERIFICATION_ONLY:-false}" != "true" ]; then
+              echo "::error::Stable Android signing secrets are required for release; refusing an ephemeral certificate."
+              exit 1
+            fi
+            echo "::warning::Verification-only APK uses an ephemeral certificate; never publish or use it to update a release."
             KS_PASS="supremeai-ephemeral-pass"
             KEY_ALIAS="supremeai"
             KEY_PASS="supremeai-ephemeral-pass"

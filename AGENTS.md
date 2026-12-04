@@ -11,10 +11,12 @@
 
 ### Operator Creed (admin — non-negotiable)
 
-- Fastest, lightest, secure, zero-cost — and actually used. Every feature must earn its place.
-- Single source of logic: the same job always follows the same code path. A justified exception ships with a comment explaining why it exists.
-- Find a problem → fix it at the root. No over-engineering.
-- Never hoard defensive copies 'in case something breaks'. Fixing it a hundred times beats creating one layer of speculative waste.
+- Free-Tier, Dynamic & High Performance: পরিবর্তনশীল quota/config live API বা dynamic policy থেকে নিতে হবে (API unavailable হলে অনুমান নয়—UNKNOWN/safe fallback); প্রয়োজনীয় protocol constants-এর কারণ ও source স্পষ্ট থাকবে।
+- Lightweight, DRY & Compatible: কোডবেস অযথা বড় না করা, ডুপ্লিকেট না করা, একই কাজের জন্য এক নিয়ম (ব্যতিক্রমে # বাংলা মন্তব্য:); compatible, supported ও security-patched stable সংস্করণ ব্যবহার।
+- Beneficial-First Cleanup & Practical Resilience: ডিলিট করার আগে beneficial কি না যাচাই করে reuse করা; বাস্তব failure-risk অনুযায়ী বিদ্যমান fallback ও backup-ready থাকা।
+- Root-Cause, Bounded Autonomy & No Infinite Stalls: ভবিষ্যতে যাতে আর না ঘটে সেজন্য রুট থেকে (guard/test সহ) ফিক্স; ঘোষিত scope-এ idempotent recovery এবং lease expiry ও ownership যাচাই করে recover করা।
+- 5-Layer Defense-in-Depth: (১) Rules → (২) Deterministic Hard Guards (authoritative) → (৩) LLM Intelligence → (৪) Tiny AI Gatekeeper (hard denial override নয়) → (৫) Multi-Step Verified Admin।
+- Maximize Existing & Post-Deploy Smoke Check: যা আছে তা আরও ভালোভাবে ব্যবহার, যা নেই তা যুক্ত করে কাজে লাগানো এবং deploy-এর পর আসল লাইভ ফ্লো যাচাই করা।
 
 ---
 
@@ -61,6 +63,12 @@ MCP Tower-এ পূর্ণাঙ্গ GitHub Write/Push টুলস (`githu
 
 ### 14. Knowledge Teaching Duty (বিভিন্ন বিষয়ে সিস্টেমকে শেখানোর দায়িত্ব)
 supremeai বা supremeai-public-এ প্রতিটি বাস্তব কাজ শেষে দায়িত্বপ্রাপ্ত এজেন্ট শিক্ষকের দায়িত্বে বাধ্য — যাচাইকৃত root-cause শিক্ষা, pitfall/guardrail ও reusable pattern বিভিন্ন বিষয়ে (architecture, security, tooling, data-shape, CI, API) সিস্টেমের জ্ঞানভাণ্ডারে জমাতে হবে; খালি হাতে সেশন শেষ নিষিদ্ধ। পথ দুটি: (১) main repo — Rule-13 `ai-decision-record v1` JSON block (PR/issue comment); (২) supremeai-public — JSON knowledge packet ফাইল `knowledge-share/<slug>.json` (fields: agent_name, domain, topic, insight, pitfalls, reusable_pattern, touched_files, source, confidence), যা `scripts/ci/collect_public_knowledge.py` hygiene-guard চালিয়ে `ai_decision_candidates` [pending_verification]-এ stage করে — কখনো সরাসরি verified/promoted নয়। Packet-এ credentials, private user data বা sensitive vulnerability details নিষিদ্ধ — guard পুরো packet ব্লক করবে। Stage করা packet runtime knowledge নয়: অনুমোদিত reviewer promote না করা পর্যন্ত তা promoted/stored বলা যাবে না, এবং উত্তরে কেবল promoted জ্ঞান (recall provenance #id) উদ্ধৃত করা যাবে। (৩) Virtual/External Web AI relay — যাদের লোকাল `gh` CLI বা git অ্যাক্সেস নেই, তারা Control Plane-এর অথেনটিকেটেড `POST /api/admin/decisions/relay` এন্ডপয়েন্টে (`kind`: `decision_record` বা `knowledge_share`) ভ্যালিডেটেড JSON পাঠিয়ে সরাসরি `ai_decision_candidates` (`pending_verification`)-এ স্টেজ করতে পারবে।
+
+### 17. Learn From Mistakes & Systemic Prevention (ভুল থেকে শেখা ও স্থায়ী প্রতিরোধ)
+শুধু নিয়ম লিখে রাখাই যথেষ্ট নয়—প্রতিটি ভুল বা ব্যর্থতা থেকে শিখতে হবে: কীভাবে ও কেন ভুল হলো তা বিশ্লেষণ করে কোড, CI গার্ড বা অটোমেটেড চেক বসাতে হবে যাতে ভবিষ্যতে একই ভুল আর কখনো না ঘটে।
+
+### 15. Right-Sized Issue Scope & Partial-Fix Tracking (সুষম ইস্যু ও আংশিক ফিক্স নীতি)
+নতুন ইস্যু তৈরির সময় খেয়াল রাখতে হবে যেন তা খুব ছোট/তুচ্ছ (১-২ লাইনের অপ্রয়োজনীয় মাইক্রো-টাস্ক) না হয়, আবার খুব বড় বা মাল্টি-সেশন EPIC-ও না হয়। প্রতিটি ইস্যু এমন সুষম (right-sized) হতে হবে যেন তা ১টি স্বয়ংসম্পূর্ণ, অর্থবহ PR-এ (৩-স্তর ভেরিফিকেশনসহ) নির্বিঘ্নে সম্পন্ন ও মার্জ করা যায়। কোনো বড় ইস্যুর আংশিক ফিক্স করলে: (১) ফিক্স করা অংশের জন্য নতুন atomic issue ও PR জমা দিতে হবে, এবং (২) পুরোনো ইস্যুটি ডিলিট না করে শুধু বাকি (unfinished) অংশটুকু রেখে update করতে হবে।
 
 ---
 

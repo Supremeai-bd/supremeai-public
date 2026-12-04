@@ -13,7 +13,8 @@ dist-ssr/
 *.local
 
 # Tauri / Rust
-# বাংলা মন্তব্য: Node রানার থেকে sync-versions.mjs ভার্সন সিঙ্ক করায় স্টেল Cargo.lock যেন নেটিভ Tauri --ci বিল্ড না ভাঙে
+# বাংলা মন্তব্য: tracked Cargo.lock.snapshot.json হলো generated graph-এর একমাত্র source;
+# npm run native:lock checksum যাচাই করে ignored Cargo.lock materialize করে, build --locked থাকে।
 src-tauri/target/
 src-tauri/Cargo.lock
 

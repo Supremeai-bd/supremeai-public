@@ -3,7 +3,12 @@ import crypto from 'crypto';
 import { routeRateLimit } from '../routeRateLimit';
 import { getPlanSpec } from '../../config/plans';
 import type { PlanTier } from '../../types';
-import { hashPassword, parseCookieHeader, verifyPassword } from '../../shared/serverSecurity';
+import {
+  hashPassword,
+  parseCookieHeader,
+  verifyPassword,
+  DEFAULT_SESSION_TTL_MS,
+} from '../../shared/serverSecurity';
 import { loginSchema, refreshSchema, signupSchema, parseBody } from '../validation';
 import type { RbacRole, ServerCustomerRecord, ServerUser } from '../userDirectory';
 import {
@@ -96,6 +101,54 @@ export interface AuthContext {
 }
 
 export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
+  // বাংলা মন্তব্য: P1 #588 #5 — সাইন করা সেশন TTL (DEFAULT_SESSION_TTL_MS = 7d) এর
+  // সাথে ক্লায়েন্টকে দেওয়া expires_in একই হবে (আগে সবসময় ভুল 3600 যাচ্ছিল)।
+  const SESSION_EXPIRES_IN = Math.floor(DEFAULT_SESSION_TTL_MS / 1000);
+
+  // বাংলা মন্তব্য: P1 #588 #8 — per-account lockout: ১৫ মিনিট উইন্ডোতে ৫টি ভুল
+  // পাসওয়ার্ড (লোকাল বা upstream 401/403) → ১৫ মিনিট লক; সফল লগইনে রিসেট।
+  // 5xx/নেটওয়ার্ক ত্রুটি গণনা হয় না (সেগুলো credential failure নয়)।
+  const LOGIN_FAIL_THRESHOLD = 5;
+  const LOGIN_FAIL_WINDOW_MS = 15 * 60_000;
+  const LOGIN_LOCK_MS = 15 * 60_000;
+  const loginFailures = new Map<
+    string,
+    { fails: number; windowStart: number; lockedUntil: number }
+  >();
+
+  const lockedUntilFor = (email: string): number => {
+    const entry = loginFailures.get(email);
+    if (!entry) return 0;
+    const now = Date.now();
+    if (entry.lockedUntil > now) return entry.lockedUntil;
+    if (now - entry.windowStart > LOGIN_FAIL_WINDOW_MS) {
+      loginFailures.delete(email);
+    }
+    return 0;
+  };
+
+  const recordLoginFailure = (email: string): void => {
+    const now = Date.now();
+    let entry = loginFailures.get(email);
+    if (!entry || now - entry.windowStart > LOGIN_FAIL_WINDOW_MS) {
+      entry = { fails: 0, windowStart: now, lockedUntil: 0 };
+      loginFailures.set(email, entry);
+    }
+    entry.fails += 1;
+    if (entry.fails >= LOGIN_FAIL_THRESHOLD) entry.lockedUntil = now + LOGIN_LOCK_MS;
+    if (loginFailures.size > 10_000) {
+      for (const [key, value] of loginFailures) {
+        if (value.lockedUntil < now && now - value.windowStart > LOGIN_FAIL_WINDOW_MS) {
+          loginFailures.delete(key);
+        }
+      }
+    }
+  };
+
+  const clearLoginFailures = (email: string): void => {
+    loginFailures.delete(email);
+  };
+
   const handleLoginRequest = async (req: Request, res: Response) => {
     if (ctx.isIpBlocked(req)) {
       res.status(403).json({ error: 'Access blocked by platform WAF firewall.' });
@@ -112,6 +165,13 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
     }
 
     const cleanEmail = String(rawEmail).trim().toLowerCase();
+    const lockUntil = lockedUntilFor(cleanEmail);
+    if (lockUntil > Date.now()) {
+      res.status(429).json({
+        error: 'Too many failed sign-in attempts. Please wait before trying again.',
+      });
+      return;
+    }
     const user = ctx.usersDb.find((u) => u.email.toLowerCase() === cleanEmail);
     const customerRec = ctx.customerDirectory.find((c) => c.email.toLowerCase() === cleanEmail);
 
@@ -120,7 +180,8 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
       return;
     }
 
-    if (user && verifyPassword(String(password), user.passwordHash)) {
+    if (user && (await verifyPassword(String(password), user.passwordHash))) {
+      clearLoginFailures(cleanEmail);
       const safeUser = ctx.buildSafeAuthUser(user, customerRec);
       const token = ctx.signLocalSessionToken({
         sub: user.id,
@@ -145,7 +206,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
         token,
         access_token: token,
         refresh_token: refreshToken,
-        expires_in: 3600,
+        expires_in: SESSION_EXPIRES_IN,
       });
       return;
     }
@@ -197,6 +258,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
           );
 
           const token = String(upstreamData.access_token || upstreamData.token);
+          clearLoginFailures(cleanEmail);
           const safeUser = {
             id: String(
               remoteUser.id || remoteUser.user_id || upstreamData.user_id || `usr_${Date.now()}`
@@ -277,6 +339,9 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
             : upstreamRes.status === 429
               ? 'Too many sign-in attempts. Please wait a moment and try again.'
               : 'Invalid email address or credentials.');
+        if (upstreamRes.status === 401 || upstreamRes.status === 403) {
+          recordLoginFailure(cleanEmail);
+        }
         res.status(upstreamRes.status || 401).json({ error: String(upstreamErrMsg) });
         return;
       } catch (err: unknown) {
@@ -291,6 +356,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
       }
     }
 
+    recordLoginFailure(cleanEmail);
     res.status(401).json({ error: 'Invalid email address or password.' });
   };
 
@@ -324,6 +390,13 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
     }
 
     const remoteGatewayUrl = resolveBackendOrigin();
+    // বাংলা মন্তব্য: P0 #587 ফাইন্ডিং #1 — gateway কনফিগার থাকা অবস্থায় upstream ব্যর্থ হলে
+    // (network error / 5xx / non-contract status) আর নীরবে ইন-মেমরি usersDb-তে phantom
+    // signup তৈরি হবে না; login-এর মতোই সৎ error ফেরত যাবে। phantom অ্যাকাউন্ট restart-এ
+    // হারিয়ে যায় এবং upstream ফিরলে duplicate identity তৈরি করত। Legacy self-hosted
+    // লোকাল-রেজিস্ট্রেশন রাখতে হলে SUPREMEAI_ALLOW_LOCAL_SIGNUP_FALLBACK=true explicit opt-in।
+    const allowLocalSignupFallback = process.env.SUPREMEAI_ALLOW_LOCAL_SIGNUP_FALLBACK === 'true';
+    let signupUpstreamFailure: { status: number; message: string } | undefined;
     if (remoteGatewayUrl) {
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/register`, {
@@ -396,8 +469,33 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
           });
           return;
         }
-      } catch {
-        // Fall through to persisted local registration
+        // বাংলা মন্তব্য: বাকি non-ok status (5xx/401/403/429…) — পুরনো আচরণে এখান থেকে
+        // silent phantom signup হতো; এখন login-এর মতো সৎ ফরওয়ার্ড করা হয়।
+        signupUpstreamFailure = {
+          status: upstreamRes.status || 502,
+          message: String(
+            upstreamData?.detail ||
+              upstreamData?.error ||
+              upstreamData?.message ||
+              (upstreamRes.status >= 500
+                ? `Registration gateway returned HTTP ${upstreamRes.status}. Please retry in a few seconds.`
+                : 'Registration could not be completed right now.')
+          ),
+        };
+      } catch (err: unknown) {
+        const isAbort =
+          err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
+        signupUpstreamFailure = {
+          status: isAbort ? 504 : 502,
+          message: isAbort
+            ? 'Registration gateway timed out while waking up. Please try again shortly.'
+            : 'Unable to reach registration gateway. Please try again later.',
+        };
+      }
+      // বাংলা মন্তব্য: upstream ব্যর্থ + explicit opt-in না থাকলে সৎ error — phantom নয়।
+      if (signupUpstreamFailure && !allowLocalSignupFallback) {
+        res.status(signupUpstreamFailure.status).json({ error: signupUpstreamFailure.message });
+        return;
       }
     }
 
@@ -410,7 +508,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
       id: `usr_${Date.now()}`,
       name: cleanName,
       email: cleanEmail,
-      passwordHash: hashPassword(String(password)),
+      passwordHash: await hashPassword(String(password)),
       role: rbac.role,
       rbacRole: rbac.rbacRole,
       isAdminEligible: isAdmin,
@@ -476,7 +574,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
       token,
       access_token: token,
       refresh_token: refreshToken,
-      expires_in: 3600,
+      expires_in: SESSION_EXPIRES_IN,
     });
   };
 
@@ -646,8 +744,12 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
   const handleRefreshRequest = async (req: Request, res: Response) => {
     const cookies = parseCookieHeader(req.headers.cookie);
     const parsedRefresh = parseBody(refreshSchema, req, res);
-    const bodyRefreshToken = parsedRefresh.ok ? parsedRefresh.data.refresh_token : undefined;
-    if (!parsedRefresh.ok && !cookies.supremeai_refresh_token) return;
+    // বাংলা মন্তব্য: P1 #588 #3 — parseBody ব্যর্থ হলেই সে 400 পাঠিয়ে ফেলে; তাই এখানে
+    // সাথে সাথে return বাধ্যতামূলক। পুরনো cookie-fallback পথে পরে আবার res.json চলত
+    // (ERR_HTTP_HEADERS_SENT double-send) এবং সেটার আগে refresh token rotate/delete
+    // হয়ে যেত — ক্লায়েন্টের কুকি নিঃশেষ হয়ে যেত।
+    if (!parsedRefresh.ok) return;
+    const bodyRefreshToken = parsedRefresh.data.refresh_token;
     const presented = String(bodyRefreshToken || cookies.supremeai_refresh_token || '').trim();
     const entry = presented ? ctx.activeRefreshTokens.get(presented) : undefined;
 
@@ -720,7 +822,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
       access_token: token,
       refresh_token: rotatedRefreshToken,
       token_type: 'bearer',
-      expires_in: 3600,
+      expires_in: SESSION_EXPIRES_IN,
     });
   };
 

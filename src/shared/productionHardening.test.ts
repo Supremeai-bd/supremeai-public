@@ -105,10 +105,12 @@ test('isSafeGitHubRepoSlug rejects path traversal payloads', () => {
   assert.equal(isSafeGitHubRepoSlug('org/..'), false);
 });
 
-test('password hashing and session token signing roundtrip securely', () => {
-  const hash = hashPassword('ProdReady!2026');
-  assert.equal(verifyPassword('ProdReady!2026', hash), true);
-  assert.equal(verifyPassword('wrong', hash), false);
+test('password hashing and session token signing roundtrip securely', async () => {
+  const hash = await hashPassword('ProdReady!2026');
+  assert.equal(await verifyPassword('ProdReady!2026', hash), true);
+  assert.equal(await verifyPassword('wrong', hash), false);
+  // P1 #588 #9 — plaintext fallback নেই: অ-scrypt stored মান কখনো গ্রহণযোগ্য নয়।
+  assert.equal(await verifyPassword('ProdReady!2026', 'ProdReady!2026'), false);
 
   const secret = 'super-strong-signing-secret-32-chars';
   const now = 1_750_000_000_000;

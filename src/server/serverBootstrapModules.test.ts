@@ -19,6 +19,7 @@ import {
 import { createCustomerDirectorySeed } from './userDirectory';
 import { FEDERATION_PROXY_HOP_HEADERS, registerFederationProxy } from './federationProxy';
 import fs from 'fs';
+import http from 'node:http';
 import os from 'os';
 import path from 'path';
 import { mountFrontend, registerErrorHandler } from './frontendServing';
@@ -124,6 +125,40 @@ describe('server.ts bootstrap modules (split from server.ts)', () => {
       expect(json.upstreamPath).toBe('/api/unknown-surface');
     } finally {
       server.close();
+    }
+  });
+
+  // #587 ফাইন্ডিং #4 — client-supplied XFF/Forwarded spoof upstream-এ পৌঁছাতে পারে না;
+  // strip করে আমাদের যাচাইকৃত req.ip-ই যায়।
+  it('federation proxy strips spoofed x-forwarded-for/forwarded and re-sends the resolved client IP', async () => {
+    const echoServer = http.createServer((req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(req.headers));
+    });
+    await new Promise<void>((resolve) => echoServer.listen(0, '127.0.0.1', resolve));
+    const { port: echoPort } = echoServer.address() as AddressInfo;
+    const app = express();
+    app.use(express.json());
+    registerFederationProxy(app, { gatewayBase: `http://127.0.0.1:${echoPort}` });
+    const server = app.listen(0);
+    try {
+      const { port } = server.address() as AddressInfo;
+      const res = await fetch(`http://127.0.0.1:${port}/api/probe-headers`, {
+        headers: {
+          'x-forwarded-for': '6.6.6.6, 7.7.7.7',
+          forwarded: 'for=6.6.6.6;by=evil',
+          'x-real-ip': '9.9.9.9',
+        },
+      });
+      expect(res.status).toBe(200);
+      const echoed = (await res.json()) as Record<string, string>;
+      // বাংলা মন্তব্য: req.ip (trust proxy unset → socket address) ছাড়া অন্য কিছু যাবে না।
+      expect(echoed['x-forwarded-for']).toBe('127.0.0.1');
+      expect(echoed.forwarded).toBeUndefined();
+      expect(echoed['x-real-ip']).toBeUndefined();
+    } finally {
+      server.close();
+      echoServer.close();
     }
   });
 

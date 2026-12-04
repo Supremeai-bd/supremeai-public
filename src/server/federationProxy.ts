@@ -1,5 +1,6 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import { Readable } from 'stream';
+import { createRateLimiter, normalizeClientIp } from './httpGuards';
 
 /**
  * Federation Living Proxy (fail-open) — the `/api/*` catch-all that forwards every
@@ -24,11 +25,29 @@ export const FEDERATION_PROXY_HOP_HEADERS = new Set([
   'cf-visitor',
   'x-forwarded-proto',
   'x-real-ip',
+  // বাংলা মন্তব্য: P0 #587 ফাইন্ডিং #4 — client-supplied XFF/Forwarded spoof করে upstream
+  // gateway-র rate-limit ও IP-ban বাইপাস বন্ধ। এই দুটি হেডার strip করে নিচে আমাদের
+  // যাচাইকৃত req.ip দিয়ে নতুন করে সেট করা হয়।
+  'x-forwarded-for',
+  'forwarded',
 ]);
 
-export function registerFederationProxy(app: Express, ctx: { gatewayBase: string }): void {
+export function registerFederationProxy(
+  app: Express,
+  ctx: {
+    gatewayBase: string;
+    /** বাংলা মন্তব্য: P1 #588 #7 — per-IP catch-all limiter; টেস্টে ছোট window/max inject করা যায়। */
+    rateLimit?: { windowMs?: number; max?: number };
+  }
+): void {
   const GATEWAY_BASE = ctx.gatewayBase;
-  app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
+  // বাংলা মন্তব্য: P1 #588 #7 — fail-open catch-all-এ per-IP rate limit ছাড়া
+  // অসীম অনুরোধ সরাসরি upstream gateway-তে amplification হত (DoS surface)।
+  const federationRateLimit = createRateLimiter()(
+    ctx.rateLimit?.windowMs ?? 60_000,
+    ctx.rateLimit?.max ?? 120
+  );
+  app.use('/api', federationRateLimit, async (req: Request, res: Response, next: NextFunction) => {
     if (req.path.startsWith('/mock')) {
       next();
       return;
@@ -47,6 +66,13 @@ export function registerFederationProxy(app: Express, ctx: { gatewayBase: string
     if (!upstreamHeaders.accept || upstreamHeaders.accept === '*/*') {
       upstreamHeaders.accept = 'application/json';
     }
+
+    // বাংলা মন্তব্য: spoofable XFF strip হওয়ার পরে upstream-কে সত্য ক্লায়েন্ট-আইপি
+    // (trust-proxy-যাচাইকৃত, normalize-কৃত req.ip) পাঠাই — এতে upstream-এর rate-limit/
+    // IP-ban একই ভিত্তিতে কাজ করে এবং ক্লায়েন্ট নিজের IP বানাতে পারে না।
+    upstreamHeaders['x-forwarded-for'] = normalizeClientIp(
+      req.ip || req.socket?.remoteAddress || 'unknown'
+    );
 
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
     let body: string | undefined;
