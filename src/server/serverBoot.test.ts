@@ -56,6 +56,9 @@ describe('server.ts boot (root entry)', () => {
       output += d.toString();
     });
 
+    // সাক্সেস ও assert-failure — উভয় ক্ষেত্রেই child terminate হবে; তাই
+    // try/catch + sequential shutdown (finally-এ throw নয় — eslint no-unsafe-finally)।
+    let assertionError: unknown = null;
     try {
       const res = await waitForHealth(child, port, 75_000);
       expect(
@@ -68,25 +71,29 @@ describe('server.ts boot (root entry)', () => {
       expect(body.status).toBe('healthy');
       expect(body.app).toBe('SupremeAI Studio');
       expect(String(body.version)).toMatch(/^v\d+/);
-    } finally {
-      const exited = new Promise<number | null>((resolve) => {
-        if (child.exitCode !== null) {
-          resolve(child.exitCode);
-          return;
-        }
-        child.once('exit', (code) => resolve(code));
-      });
-      child.kill('SIGTERM');
-      const code = await Promise.race([
-        exited,
-        new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 15_000)),
-      ]);
-      if (code === 'timeout') {
-        child.kill('SIGKILL');
-        throw new Error(`SIGTERM graceful exit timeout\n--- output ---\n${output}`);
-      }
-      // graceful shutdown hook (server.ts) → exit 0
-      expect(code, `unexpected exit code\n--- output ---\n${output}`).toBe(0);
+    } catch (err) {
+      assertionError = err;
     }
+
+    const exited = new Promise<number | null>((resolve) => {
+      if (child.exitCode !== null) {
+        resolve(child.exitCode);
+        return;
+      }
+      child.once('exit', (code) => resolve(code));
+    });
+    child.kill('SIGTERM');
+    const exitCode = await Promise.race([
+      exited,
+      new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 15_000)),
+    ]);
+    if (exitCode === 'timeout') {
+      child.kill('SIGKILL');
+      if (assertionError) throw assertionError;
+      expect.fail(`SIGTERM graceful exit timeout\n--- output ---\n${output}`);
+    }
+    if (assertionError) throw assertionError;
+    // graceful shutdown hook (server.ts) → exit 0
+    expect(exitCode, `unexpected exit code\n--- output ---\n${output}`).toBe(0);
   }, 95_000);
 });
