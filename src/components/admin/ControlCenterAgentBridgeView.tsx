@@ -30,8 +30,8 @@ export const ControlCenterAgentBridgeView: React.FC = () => {
   const [subTab, setSubTab] = useState<SubTab>('bridge');
 
   useEffect(() => {
-    loadExternalAgentsAndBridge();
-    loadHitlAndPolicies();
+    void loadExternalAgentsAndBridge();
+    void loadHitlAndPolicies();
   }, [loadExternalAgentsAndBridge, loadHitlAndPolicies]);
 
   const handleBridgeAction = (issueNumber: number, action: 'claim' | 'renew' | 'release') => {

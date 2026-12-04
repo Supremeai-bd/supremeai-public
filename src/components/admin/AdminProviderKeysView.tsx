@@ -188,7 +188,7 @@ export const AdminProviderKeysView: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadAllData();
+    void loadAllData();
   }, [loadAllData]);
 
   const handleTestConnection = async (id: string) => {
@@ -212,7 +212,7 @@ export const AdminProviderKeysView: React.FC = () => {
         await loadAllData();
       }
       showBanner(res.success, res.message);
-      fetchAuditRecords();
+      void fetchAuditRecords();
     } catch (err: unknown) {
       showBanner(false, err instanceof Error ? err.message : 'Upstream provider probe failed.');
     } finally {
@@ -238,21 +238,9 @@ export const AdminProviderKeysView: React.FC = () => {
       }
       res = { ...res, providers: mergedProviders ?? [], vaultKeys: mergedVault ?? [] };
       if (res.providers) setProviders(res.providers);
-      if (res.vaultKeys) {
-        setVaultKeys(res.vaultKeys);
-        const avg = res.vaultKeys.length
-          ? Math.round(
-              res.vaultKeys.reduce((sum, k) => sum + k.avgLatencyMs, 0) / res.vaultKeys.length
-            )
-          : 0;
-        setVaultMeta((prev) => ({
-          ...prev,
-          avgVaultLatencyMs: avg,
-          lastSyncedAt: new Date().toISOString(),
-        }));
-      }
+      if (res.vaultKeys) applyVaultKeysSnapshot(res.vaultKeys);
       showBanner(res.success, res.message);
-      fetchAuditRecords();
+      void fetchAuditRecords();
     } catch (err: unknown) {
       showBanner(
         false,
@@ -263,23 +251,25 @@ export const AdminProviderKeysView: React.FC = () => {
     }
   };
 
+  const applyVaultKeysSnapshot = (keys: typeof vaultKeys, syncedAt?: string) => {
+    setVaultKeys(keys);
+    const avg = keys.length
+      ? Math.round(keys.reduce((sum, k) => sum + k.avgLatencyMs, 0) / keys.length)
+      : 0;
+    setVaultMeta((prev) => ({
+      ...prev,
+      avgVaultLatencyMs: avg,
+      lastSyncedAt: syncedAt || new Date().toISOString(),
+    }));
+  };
+
   const handleSyncInfisical = async () => {
     setIsSyncingVault(true);
     try {
       const res = await adminService.syncInfisicalVault();
-      if (res.keys) {
-        setVaultKeys(res.keys);
-        const avg = res.keys.length
-          ? Math.round(res.keys.reduce((sum, k) => sum + k.avgLatencyMs, 0) / res.keys.length)
-          : 0;
-        setVaultMeta((prev) => ({
-          ...prev,
-          avgVaultLatencyMs: avg,
-          lastSyncedAt: res.syncedAt || new Date().toISOString(),
-        }));
-      }
+      if (res.keys) applyVaultKeysSnapshot(res.keys, res.syncedAt);
       showBanner(res.success, res.message);
-      fetchAuditRecords();
+      void fetchAuditRecords();
     } catch (err: unknown) {
       showBanner(
         false,
@@ -295,7 +285,7 @@ export const AdminProviderKeysView: React.FC = () => {
       const updated = await adminService.updateProviderPriority(id, direction);
       if (updated && updated.length > 0) {
         setProviders(updated);
-        fetchAuditRecords();
+        void fetchAuditRecords();
       }
     } catch (error) {
       logger.debug('AdminProviderKeysView: suppressed non-fatal error', error);
@@ -309,7 +299,7 @@ export const AdminProviderKeysView: React.FC = () => {
       setConfirmDeleteId(null);
       await loadAllData();
       showBanner(true, 'Provider key removed from failover chain and Infisical Vault.');
-      fetchAuditRecords();
+      void fetchAuditRecords();
     } catch (err: unknown) {
       showBanner(false, err instanceof Error ? err.message : 'Failed to remove provider key.');
     }
@@ -341,7 +331,8 @@ export const AdminProviderKeysView: React.FC = () => {
       displayName: p.displayName,
       rawKey: '',
       rateLimitTpm: p.rateLimitTpm || '2,000,000 TPM',
-      infisicalPath: p.infisicalPath || `/ai-providers/${String(p.provider || '').toUpperCase()}_API_KEY`,
+      infisicalPath:
+        p.infisicalPath || `/ai-providers/${String(p.provider || '').toUpperCase()}_API_KEY`,
       infisicalEnv: p.infisicalEnv || 'prod',
       region: p.region || 'global-edge',
       priority: p.priority,
@@ -354,7 +345,8 @@ export const AdminProviderKeysView: React.FC = () => {
     setFormState((prev) => ({
       ...prev,
       provider: providerId,
-      infisicalPath: def?.defaultPath || `/ai-providers/${String(providerId || '').toUpperCase()}_API_KEY`,
+      infisicalPath:
+        def?.defaultPath || `/ai-providers/${String(providerId || '').toUpperCase()}_API_KEY`,
       displayName: editingProvider ? prev.displayName : prev.displayName || def?.label || '',
     }));
   };
@@ -412,7 +404,7 @@ export const AdminProviderKeysView: React.FC = () => {
       setIsModalOpen(false);
       setEditingProvider(null);
       await loadAllData();
-      fetchAuditRecords();
+      void fetchAuditRecords();
     } catch (err: unknown) {
       setModalError(err instanceof Error ? err.message : 'Unable to save provider configuration.');
     } finally {
@@ -678,22 +670,9 @@ export const AdminProviderKeysView: React.FC = () => {
                 }))}
                 margin={{ top: 6, right: 12, left: -16, bottom: 0 }}
               >
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke={ADMIN_GRID_STROKE}
-                />
-                <XAxis
-                  dataKey="name"
-                  tick={ADMIN_AXIS_TICK}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={ADMIN_AXIS_TICK_SM}
-                  axisLine={false}
-                  tickLine={false}
-                />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={ADMIN_GRID_STROKE} />
+                <XAxis dataKey="name" tick={ADMIN_AXIS_TICK} axisLine={false} tickLine={false} />
+                <YAxis tick={ADMIN_AXIS_TICK_SM} axisLine={false} tickLine={false} />
                 <Tooltip
                   cursor={ADMIN_TOOLTIP_CURSOR}
                   content={
@@ -954,7 +933,8 @@ export const AdminProviderKeysView: React.FC = () => {
 
                       <td className="py-3.5 px-4 font-mono text-[11px]">
                         <div className="text-slate-700 dark:text-slate-300">
-                          {p.infisicalPath || `/ai-providers/${String(p.provider || '').toUpperCase()}_API_KEY`}
+                          {p.infisicalPath ||
+                            `/ai-providers/${String(p.provider || '').toUpperCase()}_API_KEY`}
                         </div>
                         <div className="text-[10px] text-slate-400 mt-0.5">
                           env: {p.infisicalEnv || 'prod'} · v{p.vaultVersion || 1}

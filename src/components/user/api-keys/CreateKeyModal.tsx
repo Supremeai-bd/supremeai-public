@@ -139,7 +139,7 @@ export const CreateKeyModal: React.FC<CreateKeyModalProps> = ({
 
   const handleCopy = () => {
     if (!generatedKeySecret) return;
-    navigator.clipboard.writeText(generatedKeySecret);
+    void navigator.clipboard.writeText(generatedKeySecret).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

@@ -26,7 +26,7 @@ export const ProviderRadar: React.FC = () => {
         if (active) setIsLoading(false);
       }
     };
-    load();
+    void load();
     return () => {
       active = false;
     };
@@ -53,10 +53,7 @@ export const ProviderRadar: React.FC = () => {
       {isLoading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
           {[1, 2, 3, 4, 5].map((i) => (
-            <div
-              key={i}
-              className="h-28 rounded-xl border theme-admin-subtle animate-pulse"
-            />
+            <div key={i} className="h-28 rounded-xl border theme-admin-subtle animate-pulse" />
           ))}
         </div>
       ) : providers.length === 0 ? (
@@ -118,7 +115,9 @@ export const ProviderRadar: React.FC = () => {
                           color: dotHex,
                         },
                       ]}
-                      hint={isMuted ? 'Click button to unmute provider' : 'Click button to mute route'}
+                      hint={
+                        isMuted ? 'Click button to unmute provider' : 'Click button to mute route'
+                      }
                     />
                   </div>
                 )}

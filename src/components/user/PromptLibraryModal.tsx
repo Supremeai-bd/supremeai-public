@@ -80,7 +80,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
   });
 
   const handleCopy = (id: string, text: string) => {
-    navigator.clipboard.writeText(text);
+    void navigator.clipboard.writeText(text).catch(() => {});
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
   };

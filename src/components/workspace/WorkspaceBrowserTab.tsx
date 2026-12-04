@@ -316,7 +316,7 @@ export const WorkspaceBrowserTab: React.FC = () => {
   // Automatically fetch initial webpage on mount if in idle state
   useEffect(() => {
     if (browserStatus === 'idle' && browserUrl) {
-      navigateBrowser(browserUrl);
+      void navigateBrowser(browserUrl);
     }
   }, [browserStatus, browserUrl, navigateBrowser]);
 
@@ -330,7 +330,7 @@ export const WorkspaceBrowserTab: React.FC = () => {
         const href = typeof data.href === 'string' ? data.href.trim() : '';
         if (!href) return;
         if (href.startsWith('http://') || href.startsWith('https://') || href.startsWith('/')) {
-          navigateBrowser(href);
+          void navigateBrowser(href);
         }
         return;
       }
@@ -441,7 +441,7 @@ export const WorkspaceBrowserTab: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!urlInput.trim()) return;
-    navigateBrowser(urlInput);
+    void navigateBrowser(urlInput);
   };
 
   const canGoBack = browserHistoryIndex > 0;
