@@ -32,10 +32,7 @@ import { useChatStore } from '../../stores/useChatStore';
 import { toast } from '../../stores/useToastStore';
 import { useI18n } from '../../utils/i18n';
 import { classifyCodeLanguage, isShellCommandLanguage } from '../../utils/artifactStreamParser';
-import {
-  applyRuntimeCspNonceToHtml,
-  transpileForPreview,
-} from '../../utils/cspPreviewCompiler';
+import { applyRuntimeCspNonceToHtml, transpileForPreview } from '../../utils/cspPreviewCompiler';
 import { transformCodeForBrowserPreview } from '../../utils/previewCodeTransform';
 import { publishPreviewArtifact } from '../../utils/previewShare';
 import { EXTERNAL_URLS } from '../../config/externalUrls';

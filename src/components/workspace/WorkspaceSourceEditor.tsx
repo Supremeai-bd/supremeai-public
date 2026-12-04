@@ -4,6 +4,8 @@ import { Annotation, Compartment, EditorState } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { indentWithTab } from '@codemirror/commands';
 import { languages } from '@codemirror/language-data';
+import { useThemeStore } from '../../stores/useThemeStore';
+import { workspaceEditorTheme, type EditorScheme } from './workspaceEditorTheme';
 
 export interface WorkspaceSourceEditorHandle {
   focus: () => void;
@@ -15,23 +17,12 @@ interface Props {
   placeholder: string;
   onChange: (value: string) => void;
   onSave: () => void;
+  /** না দিলে app-এর resolved light/dark scheme অনুসরণ করে। */
+  colorScheme?: EditorScheme;
 }
 
 // বাংলা মন্তব্য: বাইরের preview/file update-কে user edit হিসেবে ফেরত পাঠাব না।
 const externalUpdate = Annotation.define<boolean>();
-const theme = EditorView.theme(
-  {
-    '&': { height: '100%', backgroundColor: '#060910', color: '#cffafe', fontSize: '12px' },
-    '.cm-scroller': { overflow: 'auto', fontFamily: 'inherit' },
-    '.cm-content': { padding: '12px 0', caretColor: '#67e8f9' },
-    '.cm-gutters': { backgroundColor: '#080c15', color: '#64748b', borderColor: '#1e293b' },
-    '&.cm-focused': { outline: 'none' },
-    '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#162132' },
-    '.cm-panels': { backgroundColor: '#0b101b', color: '#e2e8f0' },
-  },
-  { dark: true }
-);
-
 export const WorkspaceSourceEditor = forwardRef<WorkspaceSourceEditorHandle, Props>(
   function WorkspaceSourceEditor(props, ref) {
     const host = useRef<HTMLDivElement>(null);
@@ -40,6 +31,10 @@ export const WorkspaceSourceEditor = forwardRef<WorkspaceSourceEditorHandle, Pro
     latest.current = props;
     const language = useRef(new Compartment());
     const hint = useRef(new Compartment());
+    const themeSlot = useRef(new Compartment());
+    const appScheme = useThemeStore((s) => s.resolvedScheme);
+    const scheme: EditorScheme = props.colorScheme ?? (appScheme === 'dark' ? 'dark' : 'light');
+    const initialScheme = useRef(scheme);
 
     useImperativeHandle(ref, () => ({ focus: () => view.current?.focus() }), []);
 
@@ -51,7 +46,7 @@ export const WorkspaceSourceEditor = forwardRef<WorkspaceSourceEditorHandle, Pro
           doc: latest.current.value,
           extensions: [
             basicSetup,
-            theme,
+            themeSlot.current.of(workspaceEditorTheme(initialScheme.current)),
             EditorState.tabSize.of(2),
             EditorView.contentAttributes.of({ 'aria-label': 'Code editor' }),
             hint.current.of(placeholder(latest.current.placeholder)),
@@ -100,6 +95,13 @@ export const WorkspaceSourceEditor = forwardRef<WorkspaceSourceEditorHandle, Pro
     }, [props.placeholder]);
 
     useEffect(() => {
+      // বাংলা মন্তব্য: OS/app theme বদলালে editor remount ছাড়াই (undo history অক্ষত) palette বদল।
+      view.current?.dispatch({
+        effects: themeSlot.current.reconfigure(workspaceEditorTheme(scheme)),
+      });
+    }, [scheme]);
+
+    useEffect(() => {
       const editor = view.current;
       let cancelled = false;
       // বাংলা মন্তব্য: শুধু সক্রিয় ভাষার parser ডাউনলোড; দ্রুত tab/language switch-এ পুরোনো ফল বাতিল।
@@ -125,6 +127,12 @@ export const WorkspaceSourceEditor = forwardRef<WorkspaceSourceEditorHandle, Pro
       };
     }, [props.language]);
 
-    return <div ref={host} className="h-full min-h-0 flex-1 overflow-hidden" />;
+    return (
+      <div
+        ref={host}
+        data-editor-scheme={scheme}
+        className="h-full min-h-0 flex-1 overflow-hidden"
+      />
+    );
   }
 );

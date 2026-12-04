@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ChatThread } from '../ChatThread';
+import { ChatContextChip } from '../chat/ChatContextChip';
 import { ChatEmptyState } from '../chat/ChatEmptyState';
 import { ChatInput } from '../ChatInput';
 import { GuestOnboardingCard } from '../chat/GuestOnboardingCard';
@@ -214,7 +215,7 @@ export const AppChatWorkspace: React.FC<AppChatWorkspaceProps> = ({
               !sidebarOpen ? 'pl-14' : ''
             }`}
           >
-            {(currentSession?.parentSessionId || currentSession?.projectId) && (
+            {currentSession?.parentSessionId || currentSession?.projectId ? (
               <div className="pointer-events-auto min-w-0">
                 <Suspense fallback={null}>
                   <ChatBreadcrumb
@@ -228,11 +229,24 @@ export const AppChatWorkspace: React.FC<AppChatWorkspaceProps> = ({
                   />
                 </Suspense>
               </div>
+            ) : (
+              hasMessages && (
+                <div className="pointer-events-auto min-w-0 flex-1 basis-0">
+                  <ChatContextChip
+                    title={currentSession?.title}
+                    activeModel={activeModel}
+                    isGeneratingTitle={
+                      !!currentSession?.id && generatingTitleIds.includes(currentSession.id)
+                    }
+                  />
+                </div>
+              )
             )}
 
             <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap justify-end shrink-0 ml-auto">
               <PWAInstallButton />
-              {isGuest && (
+              {/* বাংলা মন্তব্য (#512): sidebar খোলা থাকলে তার footer-ই একমাত্র primary login CTA। */}
+              {isGuest && !sidebarOpen && (
                 <button
                   type="button"
                   onClick={() => onOpenAuthModal('Settings & Full Workspace')}
@@ -445,40 +459,49 @@ export const AppChatWorkspace: React.FC<AppChatWorkspaceProps> = ({
           </div>
 
           {isChatEmpty ? (
-            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto chat-scroll-clean px-4 py-6 flex flex-col">
-              <div className="my-auto w-full flex flex-col items-center">
-                <ChatEmptyState
-                  activeRole={activeRole}
-                  activeModel={activeModel}
-                  userName={isGuest ? 'Guest' : displayUserName}
-                />
-                {!isGuest && (
-                  <div className="w-full px-2 mt-3">
-                    <Suspense fallback={null}>
-                      <MorningBriefingCard visible userName={displayUserName} />
-                    </Suspense>
-                  </div>
-                )}
-                {isGuest && (
-                  <div className="w-full px-2 mt-3">
-                    <GuestOnboardingCard
-                      visible
-                      onTryVoice={() => onToggleJarvis()}
-                      onTryCode={() =>
-                        window.dispatchEvent(
-                          new CustomEvent('supremeai-insert-chat-prompt', {
-                            detail: {
-                              text: 'Generate a full-stack starter app with authentication, a dashboard and tests.',
-                              focus: true,
-                            },
-                          })
-                        )
-                      }
-                    />
-                  </div>
-                )}
-                {renderPendingComposerCards('w-full px-2 mb-3')}
-                <div className="workspace-input-container mt-2">
+            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto chat-scroll-clean px-4 pt-6 pb-3 sm:pb-6 flex flex-col">
+              {/*
+               * বাংলা মন্তব্য (#512 thumb reach): মোবাইলে hero মাঝখানে, composer নিচে (আগে মাঝখানে ভাসত,
+               * নিচে ~200px ফাঁকা)। sm+ এ আগের মতো hero + composer একসাথে কেন্দ্রে।
+               */}
+              <div
+                data-testid="chat-empty-layout"
+                className="flex-1 sm:flex-none sm:my-auto w-full flex flex-col items-center"
+              >
+                <div className="my-auto sm:my-0 w-full flex flex-col items-center chat-hero-legibility">
+                  <ChatEmptyState
+                    activeRole={activeRole}
+                    activeModel={activeModel}
+                    userName={isGuest ? 'Guest' : displayUserName}
+                  />
+                  {!isGuest && (
+                    <div className="w-full px-2 mt-3">
+                      <Suspense fallback={null}>
+                        <MorningBriefingCard visible userName={displayUserName} />
+                      </Suspense>
+                    </div>
+                  )}
+                  {isGuest && (
+                    <div className="w-full px-2 mt-3">
+                      <GuestOnboardingCard
+                        visible
+                        onTryVoice={() => onToggleJarvis()}
+                        onTryCode={() =>
+                          window.dispatchEvent(
+                            new CustomEvent('supremeai-insert-chat-prompt', {
+                              detail: {
+                                text: 'Generate a full-stack starter app with authentication, a dashboard and tests.',
+                                focus: true,
+                              },
+                            })
+                          )
+                        }
+                      />
+                    </div>
+                  )}
+                  {renderPendingComposerCards('w-full px-2 mb-3')}
+                </div>
+                <div data-testid="chat-empty-composer" className="workspace-input-container mt-2">
                   <ChatInput {...sharedChatInputProps} />
                 </div>
               </div>

@@ -880,27 +880,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {isGuest ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInlineLoginOpen((v) => !v);
-                    setInlineError('');
-                  }}
-                  className="flex items-center gap-1.5 text-left min-w-0 group cursor-pointer"
-                  title={t.signInSignUp}
+                {/* বাংলা মন্তব্য (#512): এটি শুধু status — নিচের বোতামই একমাত্র primary sign-in CTA। */}
+                <div
+                  data-testid="sidebar-guest-status"
+                  className="flex items-center gap-1.5 text-left min-w-0"
                 >
-                  <span className="w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center text-[11px] font-semibold shrink-0">
+                  <span
+                    aria-hidden="true"
+                    className="w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center text-[11px] font-semibold shrink-0"
+                  >
                     G
                   </span>
                   <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate group-hover:text-[var(--theme-accent)] transition-colors">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate">
                       {t.guestPreview}
                     </div>
                     <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                      {inlineLoginOpen ? 'Direct Sign In' : 'Click to sign in directly'}
+                      {t.guestSessionLimited}
                     </div>
                   </div>
-                </button>
+                </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"

@@ -25,14 +25,8 @@ import {
   SANDBOX_RUNTIME_LABELS,
   type SandboxRuntime,
 } from '../../utils/sandboxLanguage';
-import {
-  buildPyodideSandboxHtml,
-  isPythonRuntimeLang,
-} from '../../utils/pyodideRunner';
-import {
-  applyRuntimeCspNonceToHtml,
-  transpileForPreview,
-} from '../../utils/cspPreviewCompiler';
+import { buildPyodideSandboxHtml, isPythonRuntimeLang } from '../../utils/pyodideRunner';
+import { applyRuntimeCspNonceToHtml, transpileForPreview } from '../../utils/cspPreviewCompiler';
 import { transformCodeForBrowserPreview } from '../../utils/previewCodeTransform';
 import { safeStorage } from '../../utils/safeStorage';
 
@@ -57,7 +51,6 @@ export const SANDBOX_SNIPPETS_STORAGE_KEY = 'supremeai_sandbox_snippets_v1';
 const SANDBOX_TIMEOUT_MS = 4500;
 
 export function loadSavedSandboxSnippets(): SavedSandboxSnippet[] {
-  
   try {
     const raw = safeStorage.getItem(SANDBOX_SNIPPETS_STORAGE_KEY);
     if (!raw) return [];
@@ -97,13 +90,13 @@ export function saveSandboxSnippet(
     existingIdx >= 0
       ? list.map((item, i) => (i === existingIdx ? nextItem : item))
       : [nextItem, ...list.slice(0, 24)];
-  
-    try {
-      safeStorage.setItem(SANDBOX_SNIPPETS_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota errors
-    }
-  
+
+  try {
+    safeStorage.setItem(SANDBOX_SNIPPETS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+
   return next;
 }
 
@@ -112,7 +105,7 @@ export function deleteSandboxSnippet(
   id: string
 ): SavedSandboxSnippet[] {
   const next = list.filter((s) => s.id !== id);
-  
+
   try {
     safeStorage.setItem(SANDBOX_SNIPPETS_STORAGE_KEY, JSON.stringify(next));
   } catch {
@@ -390,10 +383,7 @@ function buildRawEphemeralSandboxHtml(
       .replace(/export\s+(const|let|var|function|class|type|interface)\s+/g, '$1 ');
 
     const wrappedSource = `const { useState, useEffect, useRef, useMemo, useCallback } = React;\n${cleanedCode}\nif (typeof __DefaultExport__ !== "undefined" && typeof ReactDOM !== "undefined") { ReactDOM.createRoot(document.getElementById("sandbox-root")).render(React.createElement(__DefaultExport__)); }`;
-    const transpiledUmd = transpileForPreview(
-      wrappedSource,
-      runtime === 'tsx' ? 'tsx' : 'ts'
-    );
+    const transpiledUmd = transpileForPreview(wrappedSource, runtime === 'tsx' ? 'tsx' : 'ts');
     const umdScriptBody = transpiledUmd.ok
       ? escapeScriptClose(transpiledUmd.code)
       : `throw new Error(${JSON.stringify(transpiledUmd.error)});`;
