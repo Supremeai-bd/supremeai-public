@@ -87,6 +87,47 @@ describe('Sidebar chat search (replaces the All Conversations tab)', () => {
     expect(screen.queryByTestId('sidebar-search-results')).toBeNull();
   });
 
+  it('asks for accessible confirmation before deleting a conversation (#512)', () => {
+    const props = renderSidebar([session('d1', 'Budget notes', 'numbers', 100)]);
+    const deleteBtn = screen.getByRole('button', { name: 'Delete conversation' });
+    deleteBtn.focus();
+    fireEvent.click(deleteBtn);
+
+    // বাংলা মন্তব্য: ক্লিকেই মুছে যায় না — আগে dialog, focus নিরাপদ Cancel-এ।
+    expect(props.onDeleteSession).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete this conversation?' });
+    expect(dialog.textContent).toContain('Budget notes');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(props.onDeleteSession).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(deleteBtn);
+
+    fireEvent.click(deleteBtn);
+    const confirmBtn = screen
+      .getAllByRole('button', { name: 'Delete conversation' })
+      .find((el) => screen.getByRole('alertdialog').contains(el))!;
+    fireEvent.click(confirmBtn);
+    expect(props.onDeleteSession).toHaveBeenCalledWith('d1');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('gives chat-row actions at least 24px targets and grows them for touch (#512)', () => {
+    renderSidebar([session('t1', 'Touch row', 'hi', 100)], { onTogglePinSession: vi.fn() });
+    const group = screen.getByRole('group', { name: 'Conversation actions' });
+    const buttons = Array.from(group.querySelectorAll('button'));
+    expect(buttons).toHaveLength(3);
+    for (const btn of buttons) {
+      expect(btn.className).toContain('size-6');
+      expect(btn.className).toContain('pointer-coarse:size-8');
+      expect(btn.getAttribute('aria-label')).toBeTruthy();
+    }
+    expect(
+      screen.getByRole('button', { name: 'Pin conversation' }).getAttribute('aria-pressed')
+    ).toBe('false');
+  });
+
   it('lists every chat via "Show all" instead of a separate page', () => {
     const many = Array.from({ length: 30 }, (_, i) => session(`s${i}`, `Chat ${i}`, 'x', i));
     renderSidebar(many);

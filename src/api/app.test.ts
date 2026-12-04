@@ -33,6 +33,7 @@ describe('createApiApp â€” route registry', () => {
     expect(listApiPaths(createApiApp())).toEqual([
       '/api/admin/mcp-models',
       '/api/auth/captcha-config',
+      '/api/chat/title',
       '/api/feedback',
       '/api/health',
       '/api/i18n/:lang',

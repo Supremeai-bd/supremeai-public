@@ -7,7 +7,9 @@
  * সরাসরি `@hono/node-server`-এর `serve()` ব্যবহার করা যাবে।
  *
  * ⚠️ ক্রম গুরুত্বপূর্ণ: এটা `express.json()`-এর **আগে** mount করতে হবে,
- * নইলে body stream আগেই পড়া হয়ে যায় আর Hono খালি body পায়।
+ * নইলে body stream আগেই পড়া হয়ে যায় আর Hono খালি body পায়। কিন্তু body-না-পড়া
+ * guard (write-flood rate-limit) Hono-র **আগে** থাকতে হবে — নইলে Hono রুটগুলো সেই
+ * সুরক্ষা ছাড়াই চলে (Issue #591 অডিটে পাওয়া ফাঁক)। WAF IP-blocklist `isBlocked` দিয়ে আসে।
  */
 
 import type { Express, Request, Response } from 'express';
@@ -22,7 +24,14 @@ export interface MountApiOptions {
   getPlatformConfig?: ApiDeps['getPlatformConfig'];
   /** ডিফল্ট `process.env` — হ্যান্ডলার `readEnv()` দিয়ে পড়ে। */
   env?: ApiBindings;
+  /**
+   * বাংলা মন্তব্য: Node-এর in-memory WAF IP-blocklist। Express রুটগুলো আগে থেকেই
+   * `isIpBlocked` দেখত; Hono-তে সরানো রুট যেন সেই সুরক্ষা না হারায়, তাই mount-স্তরে।
+   */
+  isBlocked?: (req: Request) => boolean;
 }
+
+export const WAF_BLOCKED_ERROR = 'Request rejected by platform WAF IP blacklist.';
 
 export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): string[] {
   // বাংলা মন্তব্য: callback না থাকলেও Node-এর canonical source রাখা; Edge-এর source আলাদা থাকে।
@@ -39,6 +48,10 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
 
   const listener = getRequestListener((request) => api.fetch(request, env));
   app.all(paths, (req: Request, res: Response) => {
+    if (options.isBlocked?.(req)) {
+      res.status(403).json({ error: WAF_BLOCKED_ERROR });
+      return;
+    }
     // বাংলা মন্তব্য: listener নিজেই error ধরে 500 দেয়; promise ফেলে রাখা নিরাপদ
     void listener(req, res);
   });

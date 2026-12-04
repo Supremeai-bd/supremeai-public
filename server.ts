@@ -153,17 +153,18 @@ async function startServer() {
     next();
   });
 
-  // Unified Hono API (src/api, shared with Edge) — mounted before express.json() so raw body stream stays intact
-  mountApiOnExpress(app, {
-    fetchGatewayJson: (p, t) => fetchGatewayJson(p, t),
-    getPlatformConfig: () => ({ ...platformConfig, featureFlags: runtimeFeatureFlags }),
-  });
   const makeRateLimit = createRateLimiter();
-  // বাংলা মন্তব্য: P1 #588 #7 — express.json-এর আগে write-method flood প্রতিরোধ (GET/SSE অক্ষত)।
+  // বাংলা মন্তব্য: P1 #588 #7 + #591 — Hono mount ও express.json-এর আগে write-method flood প্রতিরোধ (GET/SSE অক্ষত)।
   const bodyWriteLimiter = makeRateLimit(60_000, 60);
   app.use('/api', (req, res, next) =>
     req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' ? next() : bodyWriteLimiter(req, res, next)
   );
+  // Unified Hono API (src/api, shared with Edge) — after the write limiter + WAF, before express.json() (raw body intact)
+  mountApiOnExpress(app, {
+    fetchGatewayJson: (p, t) => fetchGatewayJson(p, t),
+    getPlatformConfig: () => ({ ...platformConfig, featureFlags: runtimeFeatureFlags }),
+    isBlocked: (req) => isIpBlocked(req),
+  });
   app.use(express.json({ limit: '15mb' }));
   app.use(['/api/chat', '/api/v1/chat', '/api/v1/stream/chat'], makeRateLimit(60_000, 60));
   app.use(
