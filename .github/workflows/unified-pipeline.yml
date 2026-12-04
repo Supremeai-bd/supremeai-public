@@ -242,6 +242,34 @@ jobs:
           quality=$?
           exit $(( budget || quality ))
 
+      - name: i18n key parity (check-i18n)
+        # বাংলা মন্তব্য (#629): en/bn key-parity + hardcoded `=== 'bn'` scan — এখনও
+        # কোনো workflow-এ চলত না। Local run সবুজ (১৩৭৯=১৩৭৯) বলে সরাসরি enforce।
+        run: node scripts/check-i18n.mjs
+
+      - name: Prettier on PR-changed code files (incremental format gate)
+        # বাংলা মন্তব্য (#629): full `prettier --check .` = ২৭৬ legacy file লাল + churn।
+        # তাই format-on-touch র্যাচেট: শুধু এই PR-এর changed code files পরিষ্কার থাকবে।
+        # yml/md এখন বাদ (legacy non-compliant) — পরবর্তী increment।
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -uo pipefail
+          base="${{ github.event.pull_request.base.sha }}"
+          git fetch --no-tags --depth=1 origin "$base"
+          mapfile -t files < <(git diff --name-only --diff-filter=ACMR "$base" HEAD -- \
+            '*.ts' '*.tsx' '*.js' '*.mjs' '*.cjs' '*.css' '*.json' \
+            ':!package-lock.json' ':!*.min.js')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No changed formatable code files — skip."
+            exit 0
+          fi
+          echo "Checking: ${files[*]}"
+          if ! npx prettier --check "${files[@]}"; then
+            echo "::error::Prettier check failed. Run: npx prettier --write ${files[*]}"
+            exit 1
+          fi
+
       - name: Upload quality reports
         if: always()
         uses: actions/upload-artifact@v6
