@@ -43,6 +43,11 @@ import { resolveBackendOrigin } from '../backendOrigin';
 
 type CustomerEntry = ServerCustomerRecord;
 
+// বাংলা মন্তব্য (#649): unknown-email login path এই dummy hash-এ verifyPassword
+// চালায় — scrypt খরচ known-user path-এর সমান হয় (timing equalization)।
+// Format = serverSecurity.verifyPassword contract: `scrypt:<salt>:<hex of 64 bytes>`।
+const DUMMY_PASSWORD_HASH = `scrypt:login-timing-equalizer:${'ab'.repeat(64)}`;
+
 /** RBAC verdict returned by server.ts `resolveRbacUserProfile`. */
 interface RbacUserProfile {
   isAdminEligible: boolean;
@@ -229,7 +234,18 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
       return;
     }
 
-    if (!user) {
+    // বাংলা মন্তব্য (#649): local পাসওয়ার্ড ভুল হলেও (user থাকলেও) এখন একই
+    // federation attempt চলে — নইলে unknown-email = network-slow / known-email =
+    // instant-401 হয়ে timing ও status-class (401 vs 502/504) দিয়ে user
+    // enumeration সম্ভব হয়। unknown path-ও সমান scrypt খরচ টানে (DUMMY hash)।
+    if (user) {
+      // known-user wrong password: lockout count এখনই (gateway 5xx-তেও থাকে;
+      // নইলে outage-সময় brute-force অগণিত)। unknown email upstream 401/403-এ গোনে।
+      recordLoginFailure(cleanEmail);
+    } else {
+      await verifyPassword(String(password), DUMMY_PASSWORD_HASH);
+    }
+    {
       const remoteGatewayUrl = resolveBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/login`, {
@@ -359,7 +375,9 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
             : upstreamRes.status === 429
               ? 'Too many sign-in attempts. Please wait a moment and try again.'
               : 'Invalid email address or credentials.');
-        if (upstreamRes.status === 401 || upstreamRes.status === 403) {
+        if ((upstreamRes.status === 401 || upstreamRes.status === 403) && !user) {
+          // unknown-email এখানেই গোনা হয়; known-user আগেই গুনে ফেলেছে —
+          // double-count হলে একই প্রচেষ্টায় দুইবার গোনা হয় (lockout-DoS asymmetry)।
           recordLoginFailure(cleanEmail);
         }
         res.status(upstreamRes.status || 401).json({ error: String(upstreamErrMsg) });
@@ -375,9 +393,6 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
         return;
       }
     }
-
-    recordLoginFailure(cleanEmail);
-    res.status(401).json({ error: 'Invalid email address or password.' });
   };
 
   const handleSignupRequest = async (req: Request, res: Response) => {
