@@ -812,28 +812,41 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
 
     if (!entry && presented && !presented.startsWith('rt_')) {
       const remoteGatewayUrl = resolveBackendOrigin();
-      try {
-        const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/refresh`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            ...(req.headers.cookie ? { Cookie: String(req.headers.cookie) } : {}),
-          },
-          body: JSON.stringify({ refresh_token: presented }),
-          signal: AbortSignal.timeout(9000),
-        });
-        const upstreamData = asUpstreamJson(await upstreamRes.json().catch(() => null));
-        if (upstreamRes.ok && upstreamData && (upstreamData.access_token || upstreamData.token)) {
-          const upstreamSetCookie = upstreamRes.headers.get('set-cookie');
-          if (upstreamSetCookie) res.append('Set-Cookie', upstreamSetCookie);
-          const nextRefresh = upstreamData.refresh_token || upstreamData.refreshToken;
-          if (nextRefresh) ctx.setRefreshTokenCookie(req, res, String(nextRefresh));
-          res.json(upstreamData);
-          return;
+      if (remoteGatewayUrl) {
+        try {
+          const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/refresh`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              ...(req.headers.cookie ? { Cookie: String(req.headers.cookie) } : {}),
+            },
+            body: JSON.stringify({ refresh_token: presented }),
+            signal: AbortSignal.timeout(9000),
+          });
+          const upstreamData = asUpstreamJson(await upstreamRes.json().catch(() => null));
+          if (upstreamRes.ok && upstreamData && (upstreamData.access_token || upstreamData.token)) {
+            const remoteUser = asUpstreamJson(upstreamData.user) ?? upstreamData;
+            const remoteEmail = upstreamString(remoteUser.email)?.trim().toLowerCase();
+            const remoteCustomer = remoteEmail
+              ? ctx.customerDirectory.find((c) => c.email.toLowerCase() === remoteEmail)
+              : undefined;
+            if (remoteCustomer?.status === 'suspended') {
+              res
+                .status(403)
+                .json({ error: 'This account has been suspended by a platform administrator.' });
+              return;
+            }
+            const upstreamSetCookie = upstreamRes.headers.get('set-cookie');
+            if (upstreamSetCookie) res.append('Set-Cookie', upstreamSetCookie);
+            const nextRefresh = upstreamData.refresh_token || upstreamData.refreshToken;
+            if (nextRefresh) ctx.setRefreshTokenCookie(req, res, String(nextRefresh));
+            res.json(upstreamData);
+            return;
+          }
+        } catch {
+          // Fall through to 401
         }
-      } catch {
-        // Fall through to 401
       }
     }
 

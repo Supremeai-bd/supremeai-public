@@ -57,10 +57,7 @@ export interface AdminPlatformContext {
   auditRecords: unknown[];
   SUPPORTED_MODELS: Record<string, unknown>;
   activeAdminSessions: Map<string, number>;
-  signLocalSessionToken: (
-    payload: Record<string, unknown>,
-    ttlMs: number,
-  ) => string;
+  signLocalSessionToken: (payload: Record<string, unknown>, ttlMs: number) => string;
   isHttpsRequest: (req: Request) => boolean;
   persistPlatformState: () => void;
   resolveAuditActor: (req?: Request, explicitActor?: unknown) => string;
@@ -69,7 +66,7 @@ export interface AdminPlatformContext {
     action: string,
     resource: string,
     details: string,
-    req?: Request,
+    req?: Request
   ) => unknown;
 }
 
@@ -102,7 +99,7 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
           iat: Date.now(),
           role: 'admin',
         },
-        ADMIN_SESSION_TTL_MS,
+        ADMIN_SESSION_TTL_MS
       );
       ctx.activeAdminSessions.set(adminToken, Date.now() + ADMIN_SESSION_TTL_MS);
       res.cookie('supremeai_admin_session', adminToken, {
@@ -142,12 +139,29 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
       ctx.platformConfig.maintenanceMessage = body.maintenanceMessage as string;
       changedFields.push('maintenanceMessage');
     }
-    if (body.announcementBanner && typeof body.announcementBanner === 'object') {
+    if (
+      body.announcementBanner &&
+      typeof body.announcementBanner === 'object' &&
+      !Array.isArray(body.announcementBanner)
+    ) {
+      const rawBanner = body.announcementBanner as Record<string, unknown>;
+      const bannerPatch: Record<string, unknown> = {};
+      if (typeof rawBanner.active === 'boolean') bannerPatch.active = rawBanner.active;
+      if (typeof rawBanner.message === 'string') bannerPatch.message = rawBanner.message;
+      if (
+        rawBanner.level === 'info' ||
+        rawBanner.level === 'warning' ||
+        rawBanner.level === 'critical'
+      ) {
+        bannerPatch.level = rawBanner.level;
+      }
       ctx.platformConfig.announcementBanner = {
         ...(ctx.platformConfig.announcementBanner as unknown as Record<string, unknown>),
-        ...(body.announcementBanner as Record<string, unknown>),
+        ...bannerPatch,
       } as Record<string, unknown> & { active: boolean };
-      changedFields.push(`banner(${(ctx.platformConfig.announcementBanner as { active: boolean }).active ? 'active' : 'off'})`);
+      changedFields.push(
+        `banner(${(ctx.platformConfig.announcementBanner as { active: boolean }).active ? 'active' : 'off'})`
+      );
     }
     if (typeof body.allowNewSignups === 'boolean') {
       ctx.platformConfig.allowNewSignups = body.allowNewSignups as boolean;
@@ -168,7 +182,7 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
         'PLATFORM_CONFIG_UPDATE',
         'Platform Control Plane',
         `Updated: ${changedFields.join(', ')}`,
-        req,
+        req
       );
     }
 
@@ -225,7 +239,7 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
     const integrations = {
       supabaseConfigured: Boolean(
         (process.env.SUPABASE_URL?.trim() || process.env.VITE_SUPABASE_URL?.trim()) &&
-          process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+        process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
       ),
       infisicalConfigured: Boolean(
         process.env.INFISICAL_PROJECT_ID?.trim() && process.env.INFISICAL_TOKEN?.trim()
@@ -293,13 +307,14 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
         enabled,
       }));
       res.json({ flags, flagsRecord: ctx.runtimeFeatureFlags });
-    },
+    }
   );
 
   app.post(
     ['/api/admin/feature-flags', '/api/v1/admin/feature-flags'],
     (req: Request, res: Response) => {
-      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const body =
+        req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
       const updatesMap = new Map<string, boolean>();
       const isSafeFlagKey = (k: string): boolean =>
         k !== '__proto__' &&
@@ -339,7 +354,7 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
           'FEATURE_FLAG_TOGGLE',
           'Runtime Flags',
           `Updated ${summary}`,
-          req,
+          req
         );
       }
 
@@ -354,7 +369,7 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
         flagsRecord: ctx.runtimeFeatureFlags,
         platformConfig: ctx.platformConfig,
       });
-    },
+    }
   );
 
   // POST /api/admin/models/policy - Enable/disable models and restrict min tier
@@ -373,8 +388,8 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
 
     const policiesMap = new Map<string, { enabled: boolean; minTier: PlanTier }>(
       Object.entries(
-        ctx.platformConfig.modelPolicies as Record<string, { enabled: boolean; minTier: PlanTier }>,
-      ),
+        ctx.platformConfig.modelPolicies as Record<string, { enabled: boolean; minTier: PlanTier }>
+      )
     );
     const prev = policiesMap.get(canonicalModelId) || {
       enabled: true,
@@ -396,7 +411,7 @@ export function registerAdminPlatformRoutes(app: Express, ctx: AdminPlatformCont
       'MODEL_POLICY_UPDATE',
       `Model: ${modelId}`,
       `enabled=${(ctx.platformConfig.modelPolicies as Record<string, { enabled: boolean; minTier: PlanTier }>)[modelId as string].enabled}, minTier=${(ctx.platformConfig.modelPolicies as Record<string, { enabled: boolean; minTier: PlanTier }>)[modelId as string].minTier}`,
-      req,
+      req
     );
 
     res.json({ success: true, modelPolicies: ctx.platformConfig.modelPolicies });

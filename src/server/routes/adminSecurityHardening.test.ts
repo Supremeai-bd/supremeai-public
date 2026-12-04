@@ -77,7 +77,9 @@ describe('Admin & Auth root-cause security hardening', () => {
           customerDirectory: [],
           blockedIps: [],
           auditRecords: [],
-          SUPPORTED_MODELS: { 'supreme-spark': { provider: 'google', upstreamId: 'gemini-2.5-flash' } },
+          SUPPORTED_MODELS: {
+            'supreme-spark': { provider: 'google', upstreamId: 'gemini-2.5-flash' },
+          },
           activeAdminSessions: new Map(),
           signLocalSessionToken: () => 'signed-admin-tok',
           isHttpsRequest: () => false,
@@ -144,7 +146,12 @@ describe('Admin & Auth root-cause security hardening', () => {
     const upstreamTokenAdminCache = new Map([
       [
         tokHash,
-        { email: 'admin@supremeai.bd', isAdmin: true, tier: 'Enterprise' as const, expiresAt: Date.now() + 60_000 },
+        {
+          email: 'admin@supremeai.bd',
+          isAdmin: true,
+          tier: 'Enterprise' as const,
+          expiresAt: Date.now() + 60_000,
+        },
       ],
     ]);
 
@@ -179,7 +186,9 @@ describe('Admin & Auth root-cause security hardening', () => {
           }),
           signLocalSessionToken: () => 'tok_local.demo',
           verifyLocalSessionToken: (t) =>
-            revokedTokens.has(t) ? null : { sub: 'usr_1', email: 'user@supremeai.bd', iat: Date.now(), role: 'user' },
+            revokedTokens.has(t)
+              ? null
+              : { sub: 'usr_1', email: 'user@supremeai.bd', iat: Date.now(), role: 'user' },
           issueLocalRefreshToken: () => 'rt_next',
           setRefreshTokenCookie: () => {},
           setAdminSessionCookie: () => {},
@@ -216,6 +225,73 @@ describe('Admin & Auth root-cause security hardening', () => {
         expect(activeAdminSessions.has('tok_local.demo')).toBe(false);
         expect(activeRefreshTokens.has('rt_demo')).toBe(false);
         expect(upstreamTokenAdminCache.has(tokHash)).toBe(false);
+      }
+    );
+  });
+
+  it('allowlists announcementBanner fields on POST /api/admin/config and ignores invalid types or extra keys', async () => {
+    const platformConfig = {
+      maintenanceMode: false,
+      maintenanceMessage: 'Maintenance active',
+      announcementBanner: {
+        active: false,
+        message: 'Systems normal',
+        level: 'info' as 'info' | 'warning' | 'critical',
+      },
+      allowNewSignups: true,
+      defaultModelId: 'supreme-spark',
+      modelPolicies: { 'supreme-spark': { enabled: true, minTier: 'Free' as const } },
+    };
+    const runtimeFeatureFlags: Record<string, boolean> = { maintenance_mode: false };
+
+    await withServer(
+      (app) => {
+        registerAdminPlatformRoutes(app, {
+          get platformConfig() {
+            return platformConfig;
+          },
+          set platformConfig(_v) {
+            /* mutated by reference */
+          },
+          get runtimeFeatureFlags() {
+            return runtimeFeatureFlags;
+          },
+          set runtimeFeatureFlags(_v) {
+            /* unused */
+          },
+          customerDirectory: [],
+          blockedIps: [],
+          auditRecords: [],
+          SUPPORTED_MODELS: {
+            'supreme-spark': { provider: 'google', upstreamId: 'gemini-2.5-flash' },
+          },
+          activeAdminSessions: new Map(),
+          signLocalSessionToken: () => 'signed',
+          isHttpsRequest: () => false,
+          persistPlatformState: vi.fn(),
+          resolveAuditActor: () => 'admin@supremeai.bd',
+          recordAudit: vi.fn(),
+        });
+      },
+      async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/admin/config`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            announcementBanner: {
+              active: true,
+              message: null,
+              level: 'bogus',
+              injected: 'evil',
+            },
+          }),
+        });
+        expect(res.status).toBe(200);
+        const banner = platformConfig.announcementBanner as Record<string, unknown>;
+        expect(banner.active).toBe(true);
+        expect(banner.message).toBe('Systems normal');
+        expect(banner.level).toBe('info');
+        expect('injected' in banner).toBe(false);
       }
     );
   });
