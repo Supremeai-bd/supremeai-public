@@ -18,10 +18,7 @@ import {
   safeEdgeFetch,
   verifyUpstreamSession,
 } from '../../_lib/edgeHelpers';
-import {
-  createSlidingWindowRateLimiter,
-  extractClientIp,
-} from '../../../src/shared/requestGuard';
+import { createSlidingWindowRateLimiter, extractClientIp } from '../../../src/shared/requestGuard';
 
 interface PagesContext {
   request: Request;
@@ -84,7 +81,10 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   const session = await verifyUpstreamSession(request, upstreamOrigin);
   if (session.unavailable) {
     return new Response(
-      JSON.stringify({ error: 'Session check is temporarily unavailable. Please retry.', code: 'session_check_unavailable' }),
+      JSON.stringify({
+        error: 'Session check is temporarily unavailable. Please retry.',
+        code: 'session_check_unavailable',
+      }),
       { status: 503, headers: jsonHeaders }
     );
   }
@@ -109,7 +109,10 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       }),
       {
         status: 429,
-        headers: { ...Object.fromEntries(jsonHeaders.entries()), 'Retry-After': String(limit.retryAfterSec) },
+        headers: {
+          ...Object.fromEntries(jsonHeaders.entries()),
+          'Retry-After': String(limit.retryAfterSec),
+        },
       }
     );
   }
@@ -216,10 +219,10 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   const upstreamMethod = payload.method || 'GET';
   const isRpc = payload.mode === 'rpc';
 
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 14000);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 14000);
 
+  try {
     const vaultCookieHeader = (
       payload.cookie ||
       request.headers.get('X-Vault-Cookie') ||
@@ -488,5 +491,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       }),
       { status: 502, headers: jsonHeaders }
     );
+  } finally {
+    clearTimeout(timer);
   }
 }

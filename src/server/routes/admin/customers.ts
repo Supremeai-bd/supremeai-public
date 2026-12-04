@@ -1,8 +1,5 @@
 import type { Express, Request, Response } from 'express';
-import {
-  isSupabaseAdminConfigured,
-  resolveSupabaseAdminCredentials,
-} from '../../supabaseRest';
+import { isSupabaseAdminConfigured, resolveSupabaseAdminCredentials } from '../../supabaseRest';
 import { getPlanSpec } from '../../../config/plans';
 import type { PlanTier } from '../../../types';
 
@@ -73,7 +70,7 @@ export interface AdminCustomersContext {
     action: string,
     resource: string,
     details: string,
-    req?: Request,
+    req?: Request
   ) => unknown;
 }
 
@@ -83,7 +80,10 @@ const fetchSupabaseLiveUsers = async (): Promise<ServerCustomerRecord[] | null> 
   const { url, key } = creds;
   const headers = { apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json' };
   try {
-    const safeSupabaseProbe = async (label: string, targetUrl: string): Promise<globalThis.Response | null> => {
+    const safeSupabaseProbe = async (
+      label: string,
+      targetUrl: string
+    ): Promise<globalThis.Response | null> => {
       try {
         return await fetch(targetUrl, {
           headers,
@@ -112,7 +112,9 @@ const fetchSupabaseLiveUsers = async (): Promise<ServerCustomerRecord[] | null> 
       : [];
     const byEmail = new Map<string, Record<string, unknown>>();
     for (const c of Array.isArray(custRows) ? custRows : []) {
-      const em = String(c.email || '').trim().toLowerCase();
+      const em = String(c.email || '')
+        .trim()
+        .toLowerCase();
       if (em) byEmail.set(em, c);
     }
 
@@ -140,11 +142,9 @@ const fetchSupabaseLiveUsers = async (): Promise<ServerCustomerRecord[] | null> 
           `User ${idx + 1}`,
         email,
         tier: String(cust?.tier || appMeta.tier || meta.plan || 'Free') as PlanTier,
-        status: (
-          u.banned_until
-            ? 'suspended'
-            : String(cust?.status || 'active')
-        ) as ServerCustomerRecord['status'],
+        status: (u.banned_until
+          ? 'suspended'
+          : String(cust?.status || 'active')) as ServerCustomerRecord['status'],
         mrr: Number(cust?.mrr ?? 0) || 0,
         tokensUsed: Number(cust?.tokens_used ?? appMeta.tokens_used ?? 0) || 0,
         tokenLimit: Number(cust?.token_limit ?? appMeta.token_limit ?? 0) || 0,
@@ -154,9 +154,7 @@ const fetchSupabaseLiveUsers = async (): Promise<ServerCustomerRecord[] | null> 
         ),
         lastActive: String(
           cust?.last_active ||
-            (u.last_sign_in_at
-              ? new Date(String(u.last_sign_in_at)).toLocaleDateString()
-              : 'Never')
+            (u.last_sign_in_at ? new Date(String(u.last_sign_in_at)).toLocaleDateString() : 'Never')
         ),
         githubHandle: cust?.github_handle ? String(cust.github_handle) : undefined,
         region: String(cust?.region || meta.region || 'Global'),
@@ -239,15 +237,14 @@ export function registerAdminCustomerRoutes(app: Express, ctx: AdminCustomersCon
         typeof body.tokenLimit === 'number'
           ? (body.tokenLimit as number)
           : planSpec.monthlyTokensLimit,
-      connectedRepos:
-        typeof body.connectedRepos === 'number' ? (body.connectedRepos as number) : 0,
+      connectedRepos: typeof body.connectedRepos === 'number' ? (body.connectedRepos as number) : 0,
       joinedDate: new Date().toISOString().slice(0, 10),
       lastActive: 'Just now',
       githubHandle: body.githubHandle as string | undefined,
       region: (body.region as string) || 'Global',
       isDeveloperEligible: Boolean(body.isDeveloperEligible || body.isAdminEligible),
       isAdminEligible: Boolean(
-        body.isAdminEligible || body.rbacRole === 'admin' || body.rbacRole === 'super_admin',
+        body.isAdminEligible || body.rbacRole === 'admin' || body.rbacRole === 'super_admin'
       ),
       rbacRole:
         (body.rbacRole as RbacRole) ||
@@ -259,7 +256,7 @@ export function registerAdminCustomerRoutes(app: Express, ctx: AdminCustomersCon
       'CUSTOMER_CREATE',
       `Customer: ${newCust.email}`,
       `Created ${newCust.tier} account (${newCust.status})`,
-      req,
+      req
     );
     res.json({ success: true, customer: newCust, customers: ctx.customerDirectory });
   });
@@ -272,48 +269,100 @@ export function registerAdminCustomerRoutes(app: Express, ctx: AdminCustomersCon
       return;
     }
     const updates: Record<string, unknown> = (req.body as Record<string, unknown>) || {};
-    ctx.customerDirectory[idx] = { ...ctx.customerDirectory[idx], ...(updates as Partial<ServerCustomerRecord>) };
+    const validRbacRoles = new Set<RbacRole>(['admin', 'super_admin', 'developer', 'user']);
+    const patch: Partial<ServerCustomerRecord> = {};
+    if (typeof updates.name === 'string') patch.name = updates.name.trim();
+    if (typeof updates.email === 'string') patch.email = updates.email.trim().toLowerCase();
+    if (updates.tier === 'Free' || updates.tier === 'Pro' || updates.tier === 'Enterprise') {
+      patch.tier = updates.tier;
+    }
     if (
-      typeof updates.isDeveloperEligible === 'boolean' ||
-      typeof updates.isAdminEligible === 'boolean' ||
-      typeof updates.rbacRole === 'string'
+      updates.status === 'active' ||
+      updates.status === 'past_due' ||
+      updates.status === 'suspended'
     ) {
-      const targetEmail = ctx.customerDirectory[idx].email.toLowerCase();
-      const nextAdmin =
-        typeof updates.isAdminEligible === 'boolean'
-          ? (updates.isAdminEligible as boolean)
-          : updates.rbacRole === 'admin' || updates.rbacRole === 'super_admin'
-            ? true
+      patch.status = updates.status;
+    }
+    if (typeof updates.mrr === 'number' && Number.isFinite(updates.mrr)) patch.mrr = updates.mrr;
+    if (typeof updates.tokensUsed === 'number' && Number.isFinite(updates.tokensUsed)) {
+      patch.tokensUsed = updates.tokensUsed;
+    }
+    if (typeof updates.tokenLimit === 'number' && Number.isFinite(updates.tokenLimit)) {
+      patch.tokenLimit = updates.tokenLimit;
+    }
+    if (typeof updates.connectedRepos === 'number' && Number.isFinite(updates.connectedRepos)) {
+      patch.connectedRepos = updates.connectedRepos;
+    }
+    if (typeof updates.joinedDate === 'string') patch.joinedDate = updates.joinedDate;
+    if (typeof updates.lastActive === 'string') patch.lastActive = updates.lastActive;
+    if (typeof updates.githubHandle === 'string' || updates.githubHandle === undefined) {
+      if ('githubHandle' in updates) patch.githubHandle = updates.githubHandle;
+    }
+    if (typeof updates.region === 'string') patch.region = updates.region;
+    if (typeof updates.isDeveloperEligible === 'boolean') {
+      patch.isDeveloperEligible = updates.isDeveloperEligible;
+    }
+    if (typeof updates.isAdminEligible === 'boolean') {
+      patch.isAdminEligible = updates.isAdminEligible;
+    }
+    if (typeof updates.rbacRole === 'string' && validRbacRoles.has(updates.rbacRole as RbacRole)) {
+      patch.rbacRole = updates.rbacRole as RbacRole;
+    }
+
+    const nextAdmin =
+      typeof patch.isAdminEligible === 'boolean'
+        ? patch.isAdminEligible
+        : patch.rbacRole === 'admin' || patch.rbacRole === 'super_admin'
+          ? true
+          : patch.rbacRole === 'user' || patch.rbacRole === 'developer'
+            ? false
             : undefined;
+
+    if (typeof nextAdmin === 'boolean') {
+      patch.isAdminEligible = nextAdmin;
+      if (nextAdmin) {
+        patch.isDeveloperEligible = true;
+      }
+    }
+
+    const previousEmail = ctx.customerDirectory[idx].email.toLowerCase();
+    ctx.customerDirectory[idx] = { ...ctx.customerDirectory[idx], ...patch };
+    if (
+      typeof patch.isDeveloperEligible === 'boolean' ||
+      typeof nextAdmin === 'boolean' ||
+      typeof patch.rbacRole === 'string'
+    ) {
+      const targetEmail = previousEmail;
       // Reassignment via setter — keeps server.ts `let usersDb` binding in sync.
-      ctx.usersDb = ctx.usersDb.map((u) =>
-        u.email.toLowerCase() === targetEmail
-          ? {
-              ...u,
-              ...(typeof updates.isDeveloperEligible === 'boolean'
-                ? { isDeveloperEligible: updates.isDeveloperEligible as boolean }
-                : {}),
-              ...(typeof nextAdmin === 'boolean'
-                ? {
-                    isAdminEligible: nextAdmin,
-                    role: nextAdmin ? 'admin' : 'user',
-                    rbacRole: nextAdmin ? 'admin' : u.isDeveloperEligible ? 'developer' : 'user',
-                    isDeveloperEligible: nextAdmin || u.isDeveloperEligible,
-                  }
-                : {}),
-              ...(typeof updates.rbacRole === 'string'
-                ? { rbacRole: updates.rbacRole as RbacRole }
-                : {}),
-            }
-          : u,
-      );
+      ctx.usersDb = ctx.usersDb.map((u) => {
+        if (u.email.toLowerCase() !== targetEmail) return u;
+        const nextDev =
+          typeof patch.isDeveloperEligible === 'boolean'
+            ? patch.isDeveloperEligible
+            : u.isDeveloperEligible;
+        return {
+          ...u,
+          ...(typeof patch.isDeveloperEligible === 'boolean'
+            ? { isDeveloperEligible: patch.isDeveloperEligible }
+            : {}),
+          ...(typeof nextAdmin === 'boolean'
+            ? {
+                isAdminEligible: nextAdmin,
+                role: nextAdmin ? 'admin' : 'user',
+                rbacRole: nextAdmin ? 'admin' : nextDev ? 'developer' : 'user',
+                isDeveloperEligible: nextAdmin || nextDev,
+              }
+            : {}),
+          ...(typeof patch.rbacRole === 'string' ? { rbacRole: patch.rbacRole } : {}),
+        };
+      });
     }
     ctx.recordAudit(
       ctx.resolveAuditActor(req, updates.actor),
       'CUSTOMER_UPDATE',
       `Customer: ${ctx.customerDirectory[idx].email}`,
-      `Updated ${Object.keys(updates).join(', ')}`,
-      req,
+      `Updated ${Object.keys(patch).join(', ')}`,
+      req
     );
     res.json({
       success: true,
@@ -335,7 +384,7 @@ export function registerAdminCustomerRoutes(app: Express, ctx: AdminCustomersCon
       'CUSTOMER_DELETE',
       `Customer: ${target.email}`,
       'Removed customer record from platform directory',
-      req,
+      req
     );
     res.json({ success: true, customers: ctx.customerDirectory });
   });
