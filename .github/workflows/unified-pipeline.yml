@@ -473,11 +473,13 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          VERIFICATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.verification_only == true && 'true' || 'false' }}
+          VERIFICATION_ONLY: ${{ ((github.event_name == 'workflow_dispatch' && inputs.verification_only == true) || github.event_name == 'schedule') && 'true' || 'false' }}
         run: |
           set -euo pipefail
           # বাংলা মন্তব্য: ~৭ মিনিট Rust/Gradle বিল্ডের পরে নয়, শুরুতেই secrets যাচাই — একই নীতি,
           # শুধু আগে ব্যর্থ হয়। নিচের Sign ধাপের চেক defence-in-depth হিসেবে থাকছে।
+          # বাংলা মন্তব্য: schedule-স্মোক রান (Issue #290) কখনো পাবলিশ করে না (publish জব শুধু v* ট্যাগ/dispatch+publish_release),
+          # তাই secrets না থাকলেও এফেমেরাল সার্টিফিকেট+warning-এ স্মোক সম্পন্ন হয় — সাপ্তাহিক লাল main বন্ধ হয় (run 47362754501, #1669)।
           MISSING=()
           for key in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             if [ -z "${!key:-}" ]; then MISSING+=("$key"); fi
@@ -605,7 +607,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          VERIFICATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.verification_only == true && 'true' || 'false' }}
+          VERIFICATION_ONLY: ${{ ((github.event_name == 'workflow_dispatch' && inputs.verification_only == true) || github.event_name == 'schedule') && 'true' || 'false' }}
         run: |
           set -euo pipefail
           mkdir -p release-apks
