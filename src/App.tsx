@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { clearSavedMemoriesCache, userMemoryService } from './services/userMemoryService';
 import { decodeArtifactSharePayload } from './utils/previewShare';
 import { Sidebar } from './components/Sidebar';
 import { useLiveVoiceSession } from './hooks/useLiveVoiceSession';
+import { useCloseOnMobileBreakpoint } from './hooks/useCloseOnMobileBreakpoint';
 import { jarvisService, isJarvisModeEnabled, subscribeJarvisMode } from './services/jarvisService';
 import { shouldRouteToAutonomousAgent } from './shared/agentTypes';
 import { isAuthorizedAdminEmail } from './services/authService';
@@ -142,6 +143,9 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 900 : true
   );
+  // বাংলা মন্তব্য (#512): desktop→mobile resize/orientation-এ drawer বন্ধ (fresh mobile আগেই বন্ধ)।
+  const closeSidebarOnMobile = useCallback(() => setSidebarOpen(false), []);
+  useCloseOnMobileBreakpoint(closeSidebarOnMobile);
   const [isLiveVoiceOpen, setIsLiveVoiceOpen] = useState(false);
   const [jarvisEnabled, setJarvisEnabled] = useState(() => isJarvisModeEnabled());
   useEffect(() => subscribeJarvisMode(setJarvisEnabled), []);

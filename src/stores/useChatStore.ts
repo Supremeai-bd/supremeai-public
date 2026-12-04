@@ -284,7 +284,21 @@ export const useChatStore = create<ChatState>((set, get) => {
       const filtered = sessions.filter((s) => s.id !== id);
 
       // Asynchronously delete from remote server persistence
-      conversationService.deleteConversation(id).catch(() => {});
+      // বাংলা মন্তব্য (#512): deleteConversation() কখনো reject করে না, ব্যর্থ হলে `false` দেয় —
+      // আগের `.catch(() => {})` তাই কিছুই ধরত না এবং ব্যর্থতা নীরব থাকত (sync-এর পর chat
+      // ফিরে আসত)। এখন signed-in ব্যবহারকারীকে স্পষ্ট warning; guest-এর remote copy নেই।
+      // Retry/outbox persistence #432-এর scope — এখানে duplicate backend lane নয়।
+      const hasRemoteSession = !!safeStorage.getItem('supremeai_access_token');
+      void conversationService
+        .deleteConversation(id)
+        .catch(() => false)
+        .then((ok) => {
+          if (ok || !hasRemoteSession) return;
+          const tr = getTranslation(
+            normalizeSupportedLanguage(useCustomerStore.getState().userSettings.language || 'en')
+          );
+          toast.warning(tr.chatDeleteSyncFailedTitle, tr.chatDeleteSyncFailedMessage);
+        });
 
       if (filtered.length === 0) {
         const fallback: ChatSession = {

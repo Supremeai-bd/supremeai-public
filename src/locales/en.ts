@@ -1496,6 +1496,23 @@ export const EN_DICT = {
   cpCritical: 'critical',
   cpWarning: 'warning',
   cpSearchBtn: 'Search',
+  // Issue #512 — accessible confirmation dialog + chat-row actions
+  dialogCancel: 'Cancel',
+  dialogConfirmAction: 'Confirm Action',
+  dialogExecuting: 'Executing...',
+  dialogCloseConfirmation: 'Close confirmation',
+  sidebarChatActions: 'Conversation actions',
+  sidebarPinChat: 'Pin conversation',
+  sidebarUnpinChat: 'Unpin conversation',
+  sidebarRenameChat: 'Rename conversation',
+  sidebarDeleteChat: 'Delete conversation',
+  sidebarDeleteChatTitle: 'Delete this conversation?',
+  sidebarDeleteChatDescription:
+    '"{title}" and all of its messages will be removed from this device and your synced history. This cannot be undone.',
+  sidebarDeleteChatConfirm: 'Delete conversation',
+  chatDeleteSyncFailedTitle: 'Cloud delete failed',
+  chatDeleteSyncFailedMessage:
+    'Removed on this device, but the server copy could not be deleted. It may reappear after sync — please try again later.',
 };
 
 export type TranslationKeys = keyof typeof EN_DICT;

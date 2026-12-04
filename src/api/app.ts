@@ -38,6 +38,7 @@ import { createFeedbackRoutes } from './routes/feedback';
 import { createPasskeyRoutes } from './routes/passkey';
 import { createMcpMemoryRoutes } from './routes/mcpMemory';
 import { createMcpModelRegistryRoutes } from './routes/mcpModelRegistry';
+import { createChatTitleRoutes } from './routes/chatTitle';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -84,6 +85,7 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createPasskeyRoutes(deps));
   app.route('/', createMcpMemoryRoutes(deps));
   app.route('/', createMcpModelRegistryRoutes(deps));
+  app.route('/', createChatTitleRoutes(deps));
 
   return app;
 }
