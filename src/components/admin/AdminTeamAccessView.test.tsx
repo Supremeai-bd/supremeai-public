@@ -64,5 +64,7 @@ describe('AdminTeamAccessView', () => {
     vi.spyOn(adminTeamService, 'list').mockRejectedValue(new Error('Team store not linked'));
     render(<AdminTeamAccessView />);
     expect((await screen.findByRole('alert')).textContent).toContain('Team store not linked');
+    // #582: প্রথম লোডই ব্যর্থ, কোনো ডেটা নেই → UNKNOWN (DEGRADED-এর "ফলব্যাক দেখানো হচ্ছে" মিথ্যা হত)
+    expect(screen.getByTestId('data-source-badge')).toHaveAttribute('data-source', 'unknown');
   });
 });

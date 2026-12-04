@@ -196,14 +196,15 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
     const user = ctx.usersDb.find((u) => u.email.toLowerCase() === cleanEmail);
     const customerRec = ctx.customerDirectory.find((c) => c.email.toLowerCase() === cleanEmail);
 
-    if (customerRec?.status === 'suspended') {
-      res
-        .status(403)
-        .json({ error: 'This account has been suspended by a platform administrator.' });
-      return;
-    }
-
     if (user && (await verifyPassword(String(password), user.passwordHash))) {
+      // বাংলা মন্তব্য (#663): suspended-403 এখন password-প্রমাণের পরে — আগে
+      // wrong-password probe-এই suspended email প্রকাশ হতো (#649-এর uniformity ফাঁক)।
+      if (customerRec?.status === 'suspended') {
+        res
+          .status(403)
+          .json({ error: 'This account has been suspended by a platform administrator.' });
+        return;
+      }
       clearLoginFailures(cleanEmail);
       const safeUser = ctx.buildSafeAuthUser(user, customerRec);
       const token = ctx.signLocalSessionToken({
@@ -257,6 +258,15 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
 
         const upstreamData = asUpstreamJson(await upstreamRes.json().catch(() => null));
         if (upstreamRes.ok && upstreamData && (upstreamData.access_token || upstreamData.token)) {
+          // বাংলা মন্তব্য (#663): upstream সফল হলেও suspended হলে session নয় —
+          // local user না থাকলে (gateway mode / usersDb restart) এটাই একমাত্র
+          // enforcement gate; password-ভুল হলে এখানে আসবেই না (uniform 401/502 path)।
+          if (customerRec?.status === 'suspended') {
+            res
+              .status(403)
+              .json({ error: 'This account has been suspended by a platform administrator.' });
+            return;
+          }
           const remoteUser = asUpstreamJson(upstreamData.user) ?? upstreamData;
           const upstreamAdminEmails: string[] = [
             ...upstreamStringList(upstreamData.adminEmails),

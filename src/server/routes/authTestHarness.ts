@@ -10,7 +10,7 @@
  * একই user-এর একাধিক login-এ token map overwrite হওয়া যাবে না।
  */
 import type { AuthContext } from './auth';
-import type { ServerUser } from '../userDirectory';
+import type { ServerCustomerRecord, ServerUser } from '../userDirectory';
 
 export function buildUser(id: string, email: string, passwordHash: string): ServerUser {
   return {
@@ -47,10 +47,10 @@ function safeUserBase(user: ServerUser) {
   };
 }
 
-export function buildCtx(users: ServerUser[]): AuthContext {
+export function buildCtx(users: ServerUser[], customers: ServerCustomerRecord[] = []): AuthContext {
   return {
     get customerDirectory() {
-      return [];
+      return customers;
     },
     get usersDb() {
       return users;
