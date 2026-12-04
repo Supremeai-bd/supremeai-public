@@ -3,6 +3,15 @@ import mistyFjordsBg from '../assets/images/bg_misty_fjords_1794588925307.jpg';
 import emeraldHighlandsBg from '../assets/images/bg_emerald_highlands_1794588925886.jpg';
 import amberCanyonBg from '../assets/images/bg_amber_canyon_1794588925843.jpg';
 import obsidianPeaksBg from '../assets/images/bg_obsidian_peaks_1794588927192.jpg';
+import {
+  PHOTO_PACK_ADMIN_GLASS,
+  PHOTO_PACK_BACKDROPS,
+  PHOTO_PACK_CHAT_TOKENS,
+  PHOTO_PACK_READABILITY_FLOOR,
+  PHOTO_PACK_THEMES,
+  type PhotoPackThemeId,
+} from './themePresetsPhotoPack';
+import type { ThemeAutoRotate } from './themeAutoRotate';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ResolvedColorScheme = 'light' | 'dark';
@@ -21,7 +30,9 @@ export type LiveThemeId =
   | 'aurora-borealis'
   | 'oceanic-horizon'
   | 'solar-meadow'
-  | 'cyber-studio';
+  | 'cyber-studio'
+  // বাংলা: Photo Pack (themePresetsPhotoPack.ts) — celestial-lake, sahara-sun, agent-orbit, neural-core
+  | PhotoPackThemeId;
 
 export interface ThemeAccentTokens {
   accent: string;
@@ -149,6 +160,15 @@ export interface ThemeSpecificOptions {
   dawnSunbeams?: boolean;
   // Studio Neural
   neuralMesh?: boolean;
+  // Celestial Lake
+  celestialSky?: 'meteor-shower' | 'moon-halo' | 'twinkle';
+  lakeRipple?: 'calm' | 'lively' | 'off';
+  // Golden Sahara
+  saharaWind?: 'drifting-sand' | 'sandstorm' | 'heat-shimmer';
+  // Agent Orbit
+  orbitPulse?: 'data-packets' | 'holo-rings' | 'calm-bokeh';
+  // Neural Core
+  neuralCoreEffect?: 'synapse-fire' | 'data-stream' | 'scan-pulse';
 }
 
 export const DEFAULT_THEME_OPTIONS: ThemeSpecificOptions = {
@@ -167,6 +187,11 @@ export const DEFAULT_THEME_OPTIONS: ThemeSpecificOptions = {
   oceanWaveEnergy: 'rolling',
   dawnSunbeams: true,
   neuralMesh: true,
+  celestialSky: 'meteor-shower',
+  lakeRipple: 'calm',
+  saharaWind: 'drifting-sand',
+  orbitPulse: 'data-packets',
+  neuralCoreEffect: 'synapse-fire',
 };
 
 export interface LiveThemeDefinition {
@@ -200,6 +225,8 @@ export interface ThemePersistedConfig {
   surfaceTone: SurfaceTone;
   scrimIntensity: ScrimIntensity;
   themeOptions: ThemeSpecificOptions;
+  /** Auto-changing theme (themeAutoRotate.ts); পুরোনো সেভ/রিমোট কনফিগে না থাকলে 'off'। */
+  autoRotate: ThemeAutoRotate;
 }
 
 export interface DomThemeMotionOptions {
@@ -469,6 +496,8 @@ export const LIVE_THEMES: LiveThemeDefinition[] = [
       },
     },
   },
+  PHOTO_PACK_THEMES['celestial-lake'],
+  PHOTO_PACK_THEMES['sahara-sun'],
   {
     id: 'nebula',
     name: 'Nebula',
@@ -775,9 +804,12 @@ export const LIVE_THEMES: LiveThemeDefinition[] = [
       },
     },
   },
+  PHOTO_PACK_THEMES['agent-orbit'],
+  PHOTO_PACK_THEMES['neural-core'],
 ];
 
 export const THEME_BACKDROP_CONFIGS: Record<LiveThemeId, ThemeBackdropConfig> = {
+  ...PHOTO_PACK_BACKDROPS,
   'alpine-dunes': {
     aesthetic: 'arctic-crystalline',
     baseGradient: {
@@ -1313,6 +1345,7 @@ export const THEME_CHAT_TOKENS: Record<
   LiveThemeId,
   { light: ThemeChatTokens; dark: ThemeChatTokens }
 > = {
+  ...PHOTO_PACK_CHAT_TOKENS,
   'alpine-dunes': {
     light: {
       textPrimary: '#191714',
@@ -1643,6 +1676,7 @@ const THEME_ADMIN_GLASS: Record<
     dark: { card: string; subtle: string; header: string; border: string };
   }
 > = {
+  ...PHOTO_PACK_ADMIN_GLASS,
   'alpine-dunes': {
     light: {
       card: 'rgba(246, 250, 255, 0.20)',
@@ -1814,6 +1848,7 @@ export const ADMIN_GLASS_READABILITY_FLOOR: Partial<
   'emerald-highlands': { dark: 0.6 },
   'amber-canyon': { light: 0.76, dark: 0.58 },
   'midnight-peaks': { light: 0.62, dark: 0.58 },
+  ...PHOTO_PACK_READABILITY_FLOOR,
 };
 
 /** `rgba(r, g, b, a)`-এর alpha অন্তত `minAlpha` করে; অন্য ফরম্যাট অপরিবর্তিত। */

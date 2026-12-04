@@ -12,6 +12,7 @@ import {
 import { toast } from '../../stores/useToastStore';
 import type { LiveThemeDefinition, ThemeSpecificOptions } from '../../data/themePresets';
 import {
+  AUTO_ROTATE_CHOICES,
   MOTION_SPEED_CHOICES,
   readChoice,
   readToggle,
@@ -110,6 +111,7 @@ export const ThemeAppearanceControls: React.FC<{ variant?: 'full' | 'compact' }>
   const surfaceTone = useThemeStore((s) => s.surfaceTone);
   const scrimIntensity = useThemeStore((s) => s.scrimIntensity);
   const themeOptions = useThemeStore((s) => s.themeOptions);
+  const autoRotate = useThemeStore((s) => s.autoRotate);
   const osPrefersDark = useThemeStore((s) => s.osPrefersDark);
   const isDirty = useThemeStore(
     (s) => s.previewSnapshot !== null && !isThemeConfigEqual(s.previewSnapshot, s)
@@ -123,6 +125,7 @@ export const ThemeAppearanceControls: React.FC<{ variant?: 'full' | 'compact' }>
   const setSurfaceTone = useThemeStore((s) => s.setSurfaceTone);
   const setScrimIntensity = useThemeStore((s) => s.setScrimIntensity);
   const updateThemeOptions = useThemeStore((s) => s.updateThemeOptions);
+  const setAutoRotate = useThemeStore((s) => s.setAutoRotate);
 
   const isDark = resolvedScheme === 'dark';
   const isAnimating = useThemeStore(selectThemeMotionEnabled);
@@ -218,6 +221,29 @@ export const ThemeAppearanceControls: React.FC<{ variant?: 'full' | 'compact' }>
         menuPlacement={placement}
         testId="theme-select"
       />
+
+      <div className="space-y-1">
+        <OptionSelect
+          label={t.themeAutoRotateLabel}
+          value={autoRotate}
+          options={AUTO_ROTATE_CHOICES.map((c) => ({
+            value: c.value,
+            label: t[c.labelKey],
+            description: c.descKey ? t[c.descKey] : undefined,
+          }))}
+          onChange={setAutoRotate}
+          menuPlacement={placement}
+          testId="theme-auto-rotate"
+        />
+        {autoRotate !== 'off' && (
+          <p
+            data-testid="theme-auto-rotate-hint"
+            className="text-[11px] text-slate-500 dark:text-slate-400"
+          >
+            {t.themeAutoRotateHint}
+          </p>
+        )}
+      </div>
 
       <div
         data-testid="theme-smart-auto"

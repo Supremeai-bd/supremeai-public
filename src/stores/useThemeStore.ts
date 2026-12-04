@@ -20,9 +20,11 @@ import {
   type ThemePersistedConfig,
   type ThemeSpecificOptions,
 } from '../data/themePresets';
+import { isThemeAutoRotate, type ThemeAutoRotate } from '../data/themeAutoRotate';
 import { safeStorage } from '../utils/safeStorage';
 
 export * from '../data/themePresets';
+export * from '../data/themeAutoRotate';
 
 const THEME_STORAGE_KEY = 'supremeai_studio_theme_v3';
 
@@ -49,6 +51,7 @@ const loadPersistedConfig = (): PersistedThemeConfig => {
     surfaceTone: 'adaptive',
     scrimIntensity: 'balanced',
     themeOptions: { ...DEFAULT_THEME_OPTIONS },
+    autoRotate: 'off',
   };
 
   try {
@@ -78,6 +81,7 @@ const loadPersistedConfig = (): PersistedThemeConfig => {
             ? parsed.themeOptions
             : {}),
         },
+        autoRotate: isThemeAutoRotate(parsed.autoRotate) ? parsed.autoRotate : 'off',
       };
     }
   } catch {
@@ -122,14 +126,13 @@ const pickPersistable = (s: PersistedThemeConfig): PersistedThemeConfig => ({
   surfaceTone: s.surfaceTone,
   scrimIntensity: s.scrimIntensity,
   themeOptions: { ...s.themeOptions },
+  autoRotate: s.autoRotate,
 });
 
 export const isThemeConfigEqual = (a: PersistedThemeConfig, b: PersistedThemeConfig): boolean =>
   JSON.stringify(pickPersistable(a)) === JSON.stringify(pickPersistable(b));
 
 let themeTransitionTimer: ReturnType<typeof setTimeout> | null = null;
-
-
 
 export const applyThemeToDom = (
   resolvedScheme: ResolvedColorScheme,
@@ -243,6 +246,7 @@ interface ThemeStoreState {
   surfaceTone: SurfaceTone;
   scrimIntensity: ScrimIntensity;
   themeOptions: ThemeSpecificOptions;
+  autoRotate: ThemeAutoRotate;
   prefersReducedMotion: boolean;
   lastSyncedAt: number | null;
   accentTokens: ThemeAccentTokens;
@@ -259,6 +263,13 @@ interface ThemeStoreState {
   setThemeMode: (mode: ThemeMode) => void;
   cycleThemeMode: () => void;
   setLiveTheme: (theme: LiveThemeId) => void;
+  /** Auto-changing theme mode; 'off' = ইউজারের বাছা থিমই থাকে। */
+  setAutoRotate: (mode: ThemeAutoRotate) => void;
+  /**
+   * Rotation hook-এর জন্য: থিম বদলায় ও লোকালি সেভ করে, কিন্তু সার্ভারে PATCH পাঠায় না —
+   * slot deterministic, তাই অন্য ডিভাইস নিজেই একই থিম হিসাব করে নেয়।
+   */
+  applyAutoRotatedTheme: (theme: LiveThemeId) => void;
   setLiveMotion: (enabled: boolean) => void;
   setOverrideReducedMotion: (override: boolean) => void;
   setMotionSpeed: (speed: MotionSpeed) => void;
@@ -303,6 +314,7 @@ const persistFromState = (s: ThemeStoreState) => {
     surfaceTone: s.surfaceTone,
     scrimIntensity: s.scrimIntensity,
     themeOptions: s.themeOptions,
+    autoRotate: s.autoRotate,
   };
   savePersistedConfig(payload);
   schedulePreferencesPatch({ theme_config: payload });
@@ -320,6 +332,27 @@ export const selectThemeMotionEnabled = (
 ): boolean =>
   computeIsAnimating(state.liveMotion, state.prefersReducedMotion, state.overrideReducedMotion);
 
+/** থিম বদলের সাধারণ অংশ: DOM-এ প্রয়োগ + পরের state (persist করা caller-এর দায়িত্ব)। */
+const buildThemeSwitchState = (state: ThemeStoreState, liveTheme: LiveThemeId): ThemeStoreState => {
+  const resolvedScheme = resolveSmartScheme(liveTheme, state.osPrefersDark);
+  applyThemeToDom(resolvedScheme, 'system', liveTheme, true, state.surfaceTone, {
+    motionSpeed: state.motionSpeed,
+    isAnimating: computeIsAnimating(
+      state.liveMotion,
+      state.prefersReducedMotion,
+      state.overrideReducedMotion
+    ),
+  });
+  return {
+    ...state,
+    themeMode: 'system',
+    liveTheme,
+    resolvedScheme,
+    accentTokens: getThemeTokens(liveTheme, resolvedScheme),
+    lastSyncedAt: Date.now(),
+  };
+};
+
 export const useThemeStore = create<ThemeStoreState>((set, get) => ({
   themeMode: initialConfig.themeMode,
   osPrefersDark: initialOsDark,
@@ -331,6 +364,7 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
   surfaceTone: initialConfig.surfaceTone,
   scrimIntensity: initialConfig.scrimIntensity,
   themeOptions: initialConfig.themeOptions,
+  autoRotate: initialConfig.autoRotate,
   prefersReducedMotion: initialReducedMotion,
   lastSyncedAt: Date.now(),
   accentTokens: getThemeTokens(initialConfig.liveTheme, initialResolved),
@@ -392,25 +426,22 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
   },
 
   setLiveTheme: (liveTheme) => {
-    const state = get();
-    const resolvedScheme = resolveSmartScheme(liveTheme, state.osPrefersDark);
-    applyThemeToDom(resolvedScheme, 'system', liveTheme, true, state.surfaceTone, {
-      motionSpeed: state.motionSpeed,
-      isAnimating: computeIsAnimating(
-        state.liveMotion,
-        state.prefersReducedMotion,
-        state.overrideReducedMotion
-      ),
-    });
-    const nextState = {
-      ...state,
-      themeMode: 'system' as const,
-      liveTheme,
-      resolvedScheme,
-      accentTokens: getThemeTokens(liveTheme, resolvedScheme),
-      lastSyncedAt: Date.now(),
-    };
+    const nextState = buildThemeSwitchState(get(), liveTheme);
     persistFromState(nextState);
+    set(nextState);
+  },
+
+  setAutoRotate: (autoRotate) => {
+    const nextState = { ...get(), autoRotate };
+    persistFromState(nextState);
+    set({ autoRotate });
+  },
+
+  applyAutoRotatedTheme: (liveTheme) => {
+    const state = get();
+    if (state.previewSnapshot || state.liveTheme === liveTheme) return;
+    const nextState = buildThemeSwitchState(state, liveTheme);
+    savePersistedConfig(pickPersistable(nextState));
     set(nextState);
   },
 
@@ -548,6 +579,7 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
         ? remote.themeOptions
         : {}),
     };
+    const autoRotate = isThemeAutoRotate(remote.autoRotate) ? remote.autoRotate : state.autoRotate;
 
     const resolvedScheme = resolveSmartScheme(liveTheme, state.osPrefersDark);
 
@@ -560,6 +592,7 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
       surfaceTone,
       scrimIntensity,
       themeOptions,
+      autoRotate,
     };
     if (state.previewSnapshot) {
       // বাংলা: প্রিভিউ চলছে — স্ক্রিন বদলাবো না; Undo করলে এই নতুন সেভ-করা থিমে ফিরবে।
@@ -586,6 +619,7 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
       surfaceTone,
       scrimIntensity,
       themeOptions,
+      autoRotate,
     };
     savePersistedConfig(payload);
     set({

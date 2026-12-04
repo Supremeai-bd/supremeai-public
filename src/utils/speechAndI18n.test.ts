@@ -299,7 +299,7 @@ describe('SupremeAI 6-model color mapping', () => {
 });
 
 describe('Theme-adaptive transparent chat tokens', () => {
-  it('provides non-empty contrasting chat text and sheer surface tokens for all 11 themes in light and dark modes', () => {
+  it('provides non-empty contrasting chat text and sheer surface tokens for all live themes in light and dark modes', () => {
     for (const theme of LIVE_THEMES) {
       const light = getThemeChatTokens(theme.id, 'light');
       const dark = getThemeChatTokens(theme.id, 'dark');

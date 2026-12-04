@@ -38,6 +38,7 @@ import {
   textDirectionFor,
 } from './utils/appLanguage';
 import { useOsThemeSync } from './hooks/useOsThemeSync';
+import { useThemeAutoRotate } from './hooks/useThemeAutoRotate';
 import { LiveScreenBackdrop } from './components/theme/LiveScreenBackdrop';
 import type { ChatAttachment, UserProject } from './types';
 import { useI18n } from './utils/i18n';
@@ -53,6 +54,7 @@ import { safeStorage } from './utils/safeStorage';
 // বাংলা মন্তব্য: SupremeAI Studio রুট অ্যাপ্লিকেশন শেল — লাইভ সিঙ্ক, JARVIS/Voice ব্রিজ, চ্যাট ওয়ার্কস্পেস ও সাব-ভিউ রাউটার সমন্বয় করে।
 export default function App() {
   useOsThemeSync();
+  useThemeAutoRotate();
   useAutoUpdater();
 
   useEffect(() => {

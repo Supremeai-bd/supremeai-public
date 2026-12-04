@@ -115,6 +115,27 @@ describe('smart theme-based Auto', () => {
     expect(useThemeStore.getState().resolvedScheme).toBe('dark');
   });
 
+  it('auto-rotated themes stay local (no PATCH) and are ignored while previewing', () => {
+    useThemeStore.getState().setLiveTheme(LIGHT.id);
+    useThemeStore.getState().beginThemePreview();
+    useThemeStore.getState().applyAutoRotatedTheme(DARK.id);
+    expect(useThemeStore.getState().liveTheme).toBe(LIGHT.id);
+    useThemeStore.getState().undoThemePreview();
+    useThemeStore.getState().applyAutoRotatedTheme(DARK.id);
+    expect(useThemeStore.getState().liveTheme).toBe(DARK.id);
+    expect(useThemeStore.getState().resolvedScheme).toBe('dark');
+    expect(JSON.parse(localStorage.getItem('supremeai_studio_theme_v3')!).liveTheme).toBe(DARK.id);
+  });
+
+  it('remote autoRotate is validated; unknown values keep the current mode', () => {
+    useThemeStore.getState().applyRemoteThemeConfig({ autoRotate: 'daily' });
+    expect(useThemeStore.getState().autoRotate).toBe('daily');
+    useThemeStore.getState().applyRemoteThemeConfig({ autoRotate: 'weekly' as unknown as 'daily' });
+    expect(useThemeStore.getState().autoRotate).toBe('daily');
+    useThemeStore.getState().setAutoRotate('off');
+    expect(JSON.parse(localStorage.getItem('supremeai_studio_theme_v3')!).autoRotate).toBe('off');
+  });
+
   it('remote sync during a preview updates the Undo target, not the screen', () => {
     useThemeStore.getState().beginThemePreview();
     useThemeStore.getState().setLiveTheme(DARK.id);
@@ -124,7 +145,7 @@ describe('smart theme-based Auto', () => {
     expect(useThemeStore.getState().liveTheme).toBe(LIGHT.id);
   });
 
-  it('uses high-contrast opposing-temperature neutral inks (zero same-hue washout), ultra-transparent cards, and WCAG AAA contrast across all 11 themes', () => {
+  it('uses high-contrast opposing-temperature neutral inks (zero same-hue washout), ultra-transparent cards, and WCAG AAA contrast across all live themes', () => {
     for (const theme of LIVE_THEMES) {
       for (const scheme of ['light', 'dark'] as const) {
         const ui = getThemeUiTokens(theme.id, scheme, 'adaptive');

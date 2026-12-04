@@ -8,6 +8,11 @@ import {
   MOTION_SPEED_MULTIPLIER,
   getThemeBackdropConfig,
 } from '../../stores/useThemeStore';
+import {
+  isPhotoPackTheme,
+  PhotoPackEffectsCanvas,
+  photoPackEffectFor,
+} from './PhotoPackEffectsCanvas';
 
 interface LiveScreenBackdropProps {
   isEmpty?: boolean;
@@ -1300,7 +1305,11 @@ const FjordWaterRippleCanvas: React.FC<{
   animate: boolean;
   speedMul: number;
   intensity: 'calm' | 'lively' | 'off';
-}> = ({ photoSrc, isDark, animate, speedMul, intensity }) => {
+  /** ছবির কোন উচ্চতা (0–1) থেকে পানি শুরু — Celestial Lake-এ দিগন্ত একটু নিচে। */
+  waterStart?: number;
+  /** রাতের ছবিতে (Celestial Lake) ব্যাকড্রপের nocturnal ফিল্টারের সাথে মিলিয়ে উজ্জ্বলতা। */
+  nocturnal?: boolean;
+}> = ({ photoSrc, isDark, animate, speedMul, intensity, waterStart = 0.56, nocturnal = false }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const speedMulRef = useRef(speedMul);
   speedMulRef.current = speedMul;
@@ -1353,8 +1362,8 @@ const FjordWaterRippleCanvas: React.FC<{
         cropX = (img.naturalWidth - cropW) * 0.5;
       }
 
-      const waterStartSrcY = cropY + cropH * 0.56;
-      const waterSrcH = cropH * 0.44;
+      const waterStartSrcY = cropY + cropH * waterStart;
+      const waterSrcH = cropH * (1 - waterStart);
 
       ctx.clearRect(0, 0, W, H);
 
@@ -1424,7 +1433,7 @@ const FjordWaterRippleCanvas: React.FC<{
       img.removeEventListener('load', onLoad);
       window.cancelAnimationFrame(rafId);
     };
-  }, [photoSrc, isDark, animate, intensity]);
+  }, [photoSrc, isDark, animate, intensity, waterStart]);
 
   if (intensity === 'off') return null;
 
@@ -1433,9 +1442,11 @@ const FjordWaterRippleCanvas: React.FC<{
       ref={canvasRef}
       className="block w-full h-full pointer-events-none"
       style={{
-        filter: isDark
-          ? 'brightness(0.56) contrast(1.14) saturate(0.85)'
-          : 'brightness(1.02) contrast(1.03) saturate(1.04)',
+        filter: nocturnal
+          ? 'brightness(0.88) contrast(1.08) saturate(1.04)'
+          : isDark
+            ? 'brightness(0.56) contrast(1.14) saturate(0.85)'
+            : 'brightness(1.02) contrast(1.03) saturate(1.04)',
       }}
     />
   );
@@ -1492,6 +1503,26 @@ const MIST_PRESETS: Partial<Record<LiveThemeId, MistPreset>> = {
     rgbLight: '255, 244, 224',
     rgbDark: '251, 146, 60',
     count: 10,
+  },
+  'celestial-lake': {
+    yMin: 0.5,
+    yMax: 0.62,
+    speedScale: 0.7,
+    opacityLight: 0.3,
+    opacityDark: 0.2,
+    rgbLight: '224, 231, 255',
+    rgbDark: '165, 180, 252',
+    count: 8,
+  },
+  'sahara-sun': {
+    yMin: 0.44,
+    yMax: 0.62,
+    speedScale: 1.2,
+    opacityLight: 0.3,
+    opacityDark: 0.18,
+    rgbLight: '255, 237, 213',
+    rgbDark: '251, 191, 36',
+    count: 9,
   },
   'midnight-peaks': {
     yMin: 0.5,
@@ -1840,6 +1871,29 @@ export const LiveScreenBackdrop: React.FC<LiveScreenBackdropProps> = ({
             </div>
           )}
 
+          {/* Celestial Lake: চাঁদ-ছায়াপথের প্রতিবিম্বে মৃদু ঢেউ */}
+          {liveTheme === 'celestial-lake' && !imgFailed && (
+            <div
+              className="absolute inset-x-0 top-[57%] bottom-0 overflow-hidden"
+              style={{
+                WebkitMaskImage:
+                  'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.9) 16%, rgba(0,0,0,1) 100%)',
+                maskImage:
+                  'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.9) 16%, rgba(0,0,0,1) 100%)',
+              }}
+            >
+              <FjordWaterRippleCanvas
+                photoSrc={photoSrc}
+                isDark={isDark}
+                animate={shouldAnimate}
+                speedMul={speedMul}
+                intensity={themeOptions.lakeRipple || 'calm'}
+                waterStart={0.57}
+                nocturnal
+              />
+            </div>
+          )}
+
           {/* Live Procedural Drifting Mist Canvas */}
           <AtmosphericMistCanvas
             themeId={liveTheme}
@@ -1850,22 +1904,37 @@ export const LiveScreenBackdrop: React.FC<LiveScreenBackdropProps> = ({
             puffCount={backdropConfig.particleDensity.secondaryCount}
           />
 
-          {/* Theme-Specific Photo Atmospheric Particles (Snow, Fireflies, Rain, Dust/Sunbeams, Shooting Stars) */}
-          <PhotoAtmosphereCanvas
-            themeId={liveTheme}
-            isDark={isDark}
-            animate={shouldAnimate}
-            speedMul={speedMul}
-            snowIntensity={themeOptions.snowIntensity || 'gentle'}
-            forestEffect={themeOptions.forestEffect || 'fireflies'}
-            canyonEffect={themeOptions.canyonEffect || 'heat-dust'}
-            midnightSky={themeOptions.midnightSky || 'shooting-stars'}
-            particleCount={backdropConfig.particleDensity.count}
-            glowIntensity={backdropConfig.particleDensity.glowIntensity}
-          />
+          {/* Photo Pack: Celestial Lake / Golden Sahara / Agent Orbit / Neural Core */}
+          {isPhotoPackTheme(liveTheme) && (
+            <PhotoPackEffectsCanvas
+              themeId={liveTheme}
+              effect={photoPackEffectFor(liveTheme, themeOptions)}
+              isDark={isDark}
+              animate={shouldAnimate}
+              speedMul={speedMul}
+              particleCount={backdropConfig.particleDensity.count}
+              glowIntensity={backdropConfig.particleDensity.glowIntensity}
+            />
+          )}
 
-          {/* Static fallback star markers when dark */}
-          {isDark && liveTheme !== 'midnight-peaks' && (
+          {/* Theme-Specific Photo Atmospheric Particles (Snow, Fireflies, Rain, Dust/Sunbeams, Shooting Stars) */}
+          {!isPhotoPackTheme(liveTheme) && (
+            <PhotoAtmosphereCanvas
+              themeId={liveTheme}
+              isDark={isDark}
+              animate={shouldAnimate}
+              speedMul={speedMul}
+              snowIntensity={themeOptions.snowIntensity || 'gentle'}
+              forestEffect={themeOptions.forestEffect || 'fireflies'}
+              canyonEffect={themeOptions.canyonEffect || 'heat-dust'}
+              midnightSky={themeOptions.midnightSky || 'shooting-stars'}
+              particleCount={backdropConfig.particleDensity.count}
+              glowIntensity={backdropConfig.particleDensity.glowIntensity}
+            />
+          )}
+
+          {/* Static fallback star markers when dark (Photo Pack নিজের আকাশ/আলো নিজেই আঁকে) */}
+          {isDark && liveTheme !== 'midnight-peaks' && !isPhotoPackTheme(liveTheme) && (
             <div className="absolute inset-0">
               {STAR_POSITIONS.map((star, idx) => (
                 <span

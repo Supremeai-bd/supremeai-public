@@ -23,6 +23,7 @@ describe('ThemeAppearanceControls', () => {
       surfaceTone: 'adaptive',
       scrimIntensity: 'balanced',
       themeOptions: { ...DEFAULT_THEME_OPTIONS },
+      autoRotate: 'off',
       previewSnapshot: null,
     });
     localStorage.clear();
@@ -135,6 +136,38 @@ describe('ThemeAppearanceControls', () => {
     const s = useThemeStore.getState();
     expect(s.liveMotion).toBe(true);
     expect(s.overrideReducedMotion).toBe(true);
+  });
+
+  it('auto-change theme is previewed like other settings and saved with Save', () => {
+    render(<ThemeAppearanceControls />);
+    expect(screen.queryByTestId('theme-auto-rotate-hint')).toBeNull();
+    pick('theme-auto-rotate', 'time-of-day');
+    expect(useThemeStore.getState().autoRotate).toBe('time-of-day');
+    expect(screen.getByTestId('theme-auto-rotate-hint')).toBeTruthy();
+    expect(screen.getByTestId('theme-preview-bar')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('theme-preview-save'));
+    expect(JSON.parse(localStorage.getItem('supremeai_studio_theme_v3')!).autoRotate).toBe(
+      'time-of-day'
+    );
+  });
+
+  it('closing without Save reverts the auto-change choice', () => {
+    render(<ThemeAppearanceControls />);
+    pick('theme-auto-rotate', 'hourly');
+    cleanup();
+    expect(useThemeStore.getState().autoRotate).toBe('off');
+  });
+
+  it('every Photo Pack theme exposes its own effect picker with valid defaults', () => {
+    for (const id of ['celestial-lake', 'sahara-sun', 'agent-orbit', 'neural-core'] as const) {
+      const groups = themeOptionGroupsFor(id);
+      expect(groups.length, id).toBeGreaterThan(0);
+      for (const g of groups) {
+        if (g.kind !== 'choice') continue;
+        expect(g.choices.map((c) => c.value)).toContain(g.defaultValue);
+        expect((DEFAULT_THEME_OPTIONS as Record<string, unknown>)[g.key]).toBe(g.defaultValue);
+      }
+    }
   });
 
   it('renders the live preview only in the full (Settings) variant', () => {
