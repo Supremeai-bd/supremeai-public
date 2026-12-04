@@ -150,7 +150,9 @@ const TARGET = 'server.ts';
 // 646 → 617 after extracting the process/server lifecycle (listen, graceful shutdown,
 //         SIGTERM/SIGINT, uncaughtException hooks) to src/server/serverLifecycle.ts —
 //         needed so format-on-touch Prettier could reflow server.ts without growing it.
-const BUDGET = 617;
+// 617 → 613 after moving /api/llm-gateway/latency to the unified Hono registry
+//         (src/api/routes/llmLatency.ts) and deleting src/server/routes/llmLatency.ts (#591).
+const BUDGET = 613;
 
 // বাংলা মন্তব্য: server.ts-এর পাশাপাশি বড় মনোলিথ ফ্রন্টএন্ড ফাইলগুলোর পুনঃবৃদ্ধি রোধে স্ট্রাকচারাল লাইন-বাজেট র‍্যাচেট (#377)
 const FRONTEND_BUDGETS = [

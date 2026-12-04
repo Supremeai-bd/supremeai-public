@@ -22,6 +22,7 @@ export interface MountApiOptions {
   fetch?: ApiDeps['fetch'];
   fetchGatewayJson?: ApiDeps['fetchGatewayJson'];
   getPlatformConfig?: ApiDeps['getPlatformConfig'];
+  getLlmLatencySnapshot?: ApiDeps['getLlmLatencySnapshot'];
   /** ডিফল্ট `process.env` — হ্যান্ডলার `readEnv()` দিয়ে পড়ে। */
   env?: ApiBindings;
   /**
@@ -41,6 +42,7 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       fetch: options.fetch,
       fetchGatewayJson: options.fetchGatewayJson ?? (async () => null),
       getPlatformConfig: options.getPlatformConfig,
+      getLlmLatencySnapshot: options.getLlmLatencySnapshot,
     });
   const env = options.env ?? (process.env as ApiBindings);
   const paths = listApiPaths(api);

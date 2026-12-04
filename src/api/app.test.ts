@@ -39,6 +39,7 @@ describe('createApiApp â€” route registry', () => {
       '/api/i18n/:lang',
       '/api/i18n/languages',
       '/api/internal/alerts',
+      '/api/llm-gateway/latency',
       '/api/mcp/memory',
       '/api/models',
       '/api/packages',
@@ -55,6 +56,7 @@ describe('createApiApp â€” route registry', () => {
       '/api/user/mcp-sync/clients/:id',
       '/api/user/mcp-sync/policy',
       '/api/user/mcp-sync/slug',
+      '/api/v1/llm-gateway/latency',
     ]);
   });
 
