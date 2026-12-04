@@ -1,0 +1,23 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "frontend",
+  "topic": "Making an orphaned full-page view reachable: the 4-place tab wiring in supremeai-public (VideoStudioView)",
+  "insight": "The Video Studio (src/components/video/VideoStudioView.tsx, 1127 lines, merged in #675/#678) was complete, but no tab rendered it, so users could not reach it. A user tab in this repo needs four coordinated edits: (1) SUBVIEW_TITLES plus the localized map in src/config/navigationTabs.ts, which makes it routable via ?tab= and gives it a header title. (2) A React.lazy import and an `activeTab === '<id>'` branch in src/components/app/AppSubviewRouter.tsx. navigationTabs.test.ts parses that source and fails if a routable tab has no render branch, or vice versa. (3) An entry point in Sidebar.tsx, inside the collapsible Workspace group to avoid option overload. (4) The USER_PAGES list in AppCommandPalette.tsx for Ctrl+K. The view pulls in three.js, so the lazy import keeps it out of the main bundle (it builds as its own ~69 kB chunk).",
+  "pitfalls": [
+    "Adding the tab only to the Sidebar: without SUBVIEW_TITLES the ?tab= deep link and the routability tests break",
+    "A static import of a three.js view in AppSubviewRouter: it bloats the initial bundle, so always use React.lazy",
+    "Hardcoding the label: add an en and bn locale key (subviewVideoStudio) and keep check-i18n parity",
+    "Touching AppCommandPalette.tsx makes the Prettier gate check the whole file, so run prettier --write on it; the unrelated reflow is expected"
+  ],
+  "reusable_pattern": "grep -rn \"'ai-memory'\" src shows every place a user tab is registered. Mirror each one for the new tab id, then run npx vitest run src/config src/components/app src/components/Sidebar.test.tsx and npx vite build to confirm the lazy chunk.",
+  "touched_files": [
+    "src/config/navigationTabs.ts",
+    "src/components/app/AppSubviewRouter.tsx",
+    "src/components/Sidebar.tsx",
+    "src/components/AppCommandPalette.tsx",
+    "src/locales/en.ts",
+    "src/locales/bn.ts"
+  ],
+  "source": "supremeai-public backlog item 'VideoStudioView needs navigation wiring' (2026-12-04). Verified with vitest (86 tests across config, app and Sidebar, including a new Sidebar test), tsc, eslint, check-i18n 1469=1469 and vite build",
+  "confidence": 0.88
+}

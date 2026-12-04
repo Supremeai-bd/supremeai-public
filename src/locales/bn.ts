@@ -141,6 +141,7 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   guestFriendlyName: 'বন্ধু',
   // Subview Titles
   subviewProjects: 'আমার প্রজেক্টস',
+  subviewVideoStudio: 'ভিডিও স্টুডিও',
   subviewApiKeys: 'API কী ও প্রোভাইডার',
   subviewKnowledge: 'নলেজ বেস',
   subviewBoostLimit: 'লিমিট বাড়ান — নিজের ফ্রি AI কী যোগ করুন',

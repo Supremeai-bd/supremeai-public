@@ -55,6 +55,18 @@ describe('Sidebar chat search (replaces the All Conversations tab)', () => {
     expect(screen.queryByText('Team & Members')).toBeNull();
   });
 
+  it('opens the Video Studio from the Workspace group and marks it active', () => {
+    // বাংলা মন্তব্য: আগে VideoStudioView-এর কোনো রুট/লিংক ছিল না — স্টুডিও অদৃশ্য ছিল।
+    const props = renderSidebar([]);
+    fireEvent.click(screen.getByText('Workspace'));
+    fireEvent.click(screen.getByTestId('sidebar-video-studio'));
+    expect(props.onSelectTab).toHaveBeenCalledWith('video-studio');
+    cleanup();
+    renderSidebar([], { activeTab: 'video-studio' });
+    fireEvent.click(screen.getByText('Workspace'));
+    expect(screen.getByTestId('sidebar-video-studio').className).toContain('font-medium');
+  });
+
   it('has no All Conversations tab button', () => {
     renderSidebar([]);
     expect(screen.queryByText('All Conversations')).toBeNull();
