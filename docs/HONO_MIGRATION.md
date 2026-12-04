@@ -28,6 +28,7 @@ src/api/node.ts           → Node: Express-এ mount (@hono/node-server)
    - Edge-এর CORS থাকে `honoAdapter`-এ।
    - Edge-এর security header থাকে `functions/_middleware.ts`-এ।
    - Node-এর security header, metrics আর rate-limit `server.ts`-এর middleware-এ থাকে। Hono mount হয় এগুলোর পরে, `express.json()`-এর **আগে**।
+   - ⚠️ (#591 অডিট) body-না-পড়া guard — `/api` write-flood limiter (#588) — অবশ্যই `mountApiOnExpress`-এর **আগে** রাখতে হবে; আগে এটা পরে ছিল, ফলে Hono-তে সরানো সব POST রুট Node-এ এই সুরক্ষা ছাড়াই চলত। Node-এর WAF IP-blocklist `mountApiOnExpress({ isBlocked })` দিয়ে প্রতিটি Hono পাথে প্রয়োগ হয় (403)। রুট-নির্দিষ্ট Express `routeRateLimit` Hono-তে সরানোর সময় এই global limiter-ই তার জায়গা নেয় — কড়া সীমা দরকার হলে PR-এ লিখে আলাদা guard যোগ করো।
 4. **দুই কপির আচরণ আলাদা হলে কড়াটা রাখতে হবে**, আর সেটা PR-এ লিখে দিতে হবে।
 
 ## একটা রুট-গ্রুপ সরানোর ধাপ
@@ -64,7 +65,8 @@ src/api/node.ts           → Node: Express-এ mount (@hono/node-server)
 | `/api/mcp/memory`, `/api/user/mcp-sync/*` | ২ (`[[path]].ts`) | Hono অটো-মাউন্ট | ✅ Hono (`routes/mcpMemory.ts`); Streamable HTTP Remote MCP + Cross-AI মেমরি লাইভ সিঙ্ক (`#208`) |
 | `/api/admin/mcp-models`, `/api/admin/mcp-models/:id` | `admin/[[path]].ts` ডেলিগেট | Hono অটো-মাউন্ট | ✅ Hono (`routes/mcpModelRegistry.ts`); Supabase `mcp_model_registry` DB-backed Admin CRUD |
 | `/api/tts`, `/api/tts/edge` | ৪৫৮ | `routes/tts.ts` | ⏳ |
-| `/api/chat`, `/api/chat/title`, `/api/intent/analyze`, `/api/transcribe` | ৫৮৪ | `routes/media.ts`, `routes/stream.ts` | ⏳ (SSE: `streamSSE`) |
+| `POST /api/chat/title` | ১০৩ → ১ | `routes/media.ts`-এর অংশ (মুছে ফেলা) | ✅ Hono (`routes/chatTitle.ts`); Node-এর কড়া ভ্যালিডেশন (400) ও sanitizer + Edge-এর thin core-gateway LLM relay — Node আর public রিপো থেকে সরাসরি Gemini SDK কল করে না; 64 KiB body সীমা (413), 4s LLM deadline, deterministic heuristic fallback, no-store, 405 |
+| `/api/chat`, `/api/intent/analyze`, `/api/transcribe` | ৫৭০ | `routes/media.ts`, `routes/stream.ts` | ⏳ (SSE: `streamSSE`) |
 | `/api/api-keys/*`, `/api/user/team/*` | ২৬৩ | `routes/apiKeys.ts`, `routes/team.ts` | ⏳ |
 | `/api/auth/totp/*`, `/api/auth/verify-2fa` | ৪৮৭ | `routes/authTotp.ts` | ⏳ নিরাপত্তা-সংবেদনশীল, আলাদা PR |
 | `/api/git/oauth/*` | ৩৪১ | `routes/gitOauth.ts` | ⏳ |

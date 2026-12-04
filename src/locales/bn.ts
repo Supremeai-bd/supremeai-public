@@ -1475,4 +1475,21 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   cpCritical: 'জরুরি',
   cpWarning: 'সতর্কতা',
   cpSearchBtn: 'খুঁজুন',
+  // Issue #512 — accessible confirmation dialog + chat-row actions
+  dialogCancel: 'বাতিল',
+  dialogConfirmAction: 'নিশ্চিত করুন',
+  dialogExecuting: 'চলছে...',
+  dialogCloseConfirmation: 'নিশ্চিতকরণ বন্ধ করুন',
+  sidebarChatActions: 'কথোপকথনের অপশন',
+  sidebarPinChat: 'কথোপকথন পিন করুন',
+  sidebarUnpinChat: 'পিন সরান',
+  sidebarRenameChat: 'কথোপকথনের নাম বদলান',
+  sidebarDeleteChat: 'কথোপকথন মুছুন',
+  sidebarDeleteChatTitle: 'এই কথোপকথন মুছবেন?',
+  sidebarDeleteChatDescription:
+    '"{title}" ও এর সব মেসেজ এই ডিভাইস ও আপনার সিঙ্ক করা হিস্ট্রি থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।',
+  sidebarDeleteChatConfirm: 'কথোপকথন মুছুন',
+  chatDeleteSyncFailedTitle: 'ক্লাউড থেকে মোছা যায়নি',
+  chatDeleteSyncFailedMessage:
+    'এই ডিভাইস থেকে মুছেছে, কিন্তু সার্ভারের কপি মোছা যায়নি। সিঙ্কের পর আবার দেখা যেতে পারে — পরে আবার চেষ্টা করুন।',
 };

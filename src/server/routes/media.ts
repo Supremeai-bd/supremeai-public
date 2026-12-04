@@ -10,16 +10,19 @@ import {
 
 /**
  * AI Media & Intent — `POST /api/transcribe` + `POST /api/avatar/analyze-face` +
- * `POST /api/chat/title` + `POST /api/intent/analyze`
+ * `POST /api/intent/analyze`
+ *
+ * (`POST /api/chat/title` এখন unified Hono route — `src/api/routes/chatTitle.ts`;
+ *  Node ও Edge দুই রানটাইমে একই কপি। docs/HONO_MIGRATION.md দেখো।)
  *
  * WHY THIS FILE EXISTS
- *   Four AI-powered endpoints (transcribe, face-trait extraction, title
- *   generation, intent orchestration) lived inline in `server.ts` (~400 lines).
+ *   AI-powered endpoints (transcribe, face-trait extraction, intent
+ *   orchestration) lived inline in `server.ts` (~400 lines).
  *   Cohesive (all are stateless Gemini calls with similar auth/WAF guards)
  *   and have no other consumer. Moving them keeps the monolith shrinking.
  *
  * CONTRACT WITH server.ts
- *   - All 4 POST handlers are OWNED here (no other route reads their state).
+ *   - The remaining 3 POST handlers are OWNED here (no other route reads their state).
  *   - `isIpBlocked` + `platformConfig` injected via ctx (closures over WAF +
  *     maintenance flag).
  *   - `GoogleGenAI`, `Type` imported directly.
@@ -51,7 +54,8 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
 
       if (ctx.platformConfig.maintenanceMode) {
         res.status(503).json({
-          error: ctx.platformConfig.maintenanceMessage || 'Platform is currently in maintenance mode.',
+          error:
+            ctx.platformConfig.maintenanceMessage || 'Platform is currently in maintenance mode.',
         });
         return;
       }
@@ -87,7 +91,8 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
         return;
       }
 
-      const language = typeof req.body?.language === 'string' ? req.body.language.trim() : undefined;
+      const language =
+        typeof req.body?.language === 'string' ? req.body.language.trim() : undefined;
       const startMs = Date.now();
       const outcome = await executeSttProviderCascade({
         audio: normalized.value,
@@ -122,7 +127,8 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
       }
       if (ctx.platformConfig.maintenanceMode) {
         res.status(503).json({
-          error: ctx.platformConfig.maintenanceMessage || 'Platform is currently in maintenance mode.',
+          error:
+            ctx.platformConfig.maintenanceMessage || 'Platform is currently in maintenance mode.',
         });
         return;
       }
@@ -219,131 +225,6 @@ export function registerMediaRoutes(app: Express, ctx: MediaContext): void {
     } catch (err: unknown) {
       console.warn('Face analysis fallback triggered:', err instanceof Error ? err.message : err);
       res.json({ fallback: true, faceFound: false });
-    }
-  });
-
-  // Concise Automatic Chat Session Title Generator (gemini-2.5-pro + deterministic fallback)
-  app.post('/api/chat/title', mediaRateLimit, async (req: Request, res: Response) => {
-    try {
-      if (ctx.isIpBlocked(req)) {
-        res.status(403).json({ error: 'Request rejected by platform WAF IP blacklist.' });
-        return;
-      }
-
-      const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
-      const attachmentName =
-        typeof req.body?.attachmentName === 'string' ? req.body.attachmentName.trim() : '';
-      const attachmentMimeType =
-        typeof req.body?.attachmentMimeType === 'string' ? req.body.attachmentMimeType.trim() : '';
-
-      if (!rawMessage && !attachmentName) {
-        res.status(400).json({ error: 'message or attachmentName is required.' });
-        return;
-      }
-
-      const stripEdgeChars = (value: string, chars: string, leading: boolean, trailing: boolean): string => {
-        let start = 0;
-        let end = value.length;
-        if (leading) {
-          while (start < end && chars.includes(value[start])) start++;
-        }
-        if (trailing) {
-          while (end > start && chars.includes(value[end - 1])) end--;
-        }
-        return value.slice(start, end);
-      };
-
-      const sanitizeTitle = (raw: string): string => {
-        const line =
-          raw
-            .slice(0, 400)
-            .split(/\r?\n/)
-            .map((l) => l.trim())
-            .find((l) => l.length > 0) || '';
-        let cleaned = line
-          .replace(/^(?:title|topic|subject|summary|chat\s*title)\s*[:\-–—]\s*/i, '')
-          .replace(/^[#>*\-\d.)\s]+/, '')
-          .replace(/[`*_~"]/g, '');
-        cleaned = stripEdgeChars(cleaned, "'‘’“”", true, true)
-          .replace(/\s+/g, ' ');
-        cleaned = stripEdgeChars(cleaned, '.?!:;,-–—', false, true).trim();
-        if (cleaned.length > 46) {
-          const sliced = cleaned.slice(0, 46);
-          const lastSpace = sliced.lastIndexOf(' ');
-          cleaned = stripEdgeChars(
-            lastSpace >= 24 ? sliced.slice(0, lastSpace) : sliced,
-            '.?!:;,-–—',
-            false,
-            true
-          ).trim();
-        }
-        return cleaned;
-      };
-
-      const buildFallbackTitle = (): string => {
-        if (!rawMessage && attachmentName) {
-          const base = attachmentName
-            .replace(/\.[^/.]+$/, '')
-            .replace(/[_-]+/g, ' ')
-            .trim();
-          const prefix = attachmentMimeType.startsWith('image/') ? 'Image' : 'File';
-          return sanitizeTitle(`${prefix}: ${base || attachmentName}`) || 'File Analysis';
-        }
-        const cleanedText = rawMessage
-          .replace(/```[\s\S]*?```/g, ' ')
-          .replace(/https?:\/\/([^\s/]+)[^\s]*/gi, '$1')
-          .replace(/^(?:hey|hi|hello|please|can you|could you|help me|how do i|what is)\s+/i, '')
-          .replace(/\s+/g, ' ')
-          .trim();
-        const words = cleanedText.split(/\s+/).filter(Boolean).slice(0, 6);
-        return sanitizeTitle(words.join(' ')) || 'New Conversation';
-      };
-
-      const fallbackTitle = buildFallbackTitle();
-      const activeApiKey = process.env.GEMINI_API_KEY?.trim() || '';
-      if (!activeApiKey || activeApiKey === 'MY_GEMINI_API_KEY') {
-        res.json({ title: fallbackTitle, source: 'heuristic' });
-        return;
-      }
-
-      const ai = new GoogleGenAI({
-        apiKey: activeApiKey,
-        httpOptions: {
-          apiVersion: 'v1beta',
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      });
-
-      const promptSnippet = rawMessage.slice(0, 800);
-      const userPrompt = attachmentName
-        ? `User message: "${promptSnippet || '(No text)'}"\nAttachment: ${attachmentName} (${attachmentMimeType || 'file'})`
-        : `User message: "${promptSnippet}"`;
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-pro',
-        contents: userPrompt,
-        config: {
-          thinkingConfig: { thinkingBudget: 128 },
-          systemInstruction:
-            'Generate a concise, relevant, scannable chat sidebar title (2 to 5 words, max 42 characters) capturing the core topic or task of the user message. Return ONLY the plain-text title in Title Case, with no quotation marks, no markdown, no emojis, and no trailing punctuation.',
-        },
-      });
-
-      const aiTitle = sanitizeTitle(response.text || '');
-      res.json({
-        title: aiTitle || fallbackTitle,
-        source: aiTitle ? 'gemini' : 'heuristic',
-      });
-    } catch (err: unknown) {
-      console.warn('Chat title generation fallback:', err instanceof Error ? err.message : err);
-      const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
-      const words = rawMessage.replace(/\s+/g, ' ').split(' ').filter(Boolean).slice(0, 5);
-      res.json({
-        title: words.join(' ').slice(0, 42) || 'New Conversation',
-        source: 'heuristic',
-      });
     }
   });
 
