@@ -466,6 +466,45 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v5
 
+      - name: Preflight Android Release Signing Secrets (fail fast)
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERIFICATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.verification_only == true && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          # বাংলা মন্তব্য: ~৭ মিনিট Rust/Gradle বিল্ডের পরে নয়, শুরুতেই secrets যাচাই — একই নীতি,
+          # শুধু আগে ব্যর্থ হয়। নিচের Sign ধাপের চেক defence-in-depth হিসেবে থাকছে।
+          MISSING=()
+          for key in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!key:-}" ]; then MISSING+=("$key"); fi
+          done
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            if [ "${VERIFICATION_ONLY:-false}" = "true" ]; then
+              echo "::warning::Signing secrets missing (${MISSING[*]}); verification-only run will use an ephemeral certificate."
+              exit 0
+            fi
+            echo "::error title=Android signing secrets missing::Missing repository secrets: ${MISSING[*]}. Add them in Settings > Secrets and variables > Actions (see docs/ANDROID-RELEASE-SIGNING.md) or re-run with verification_only=true."
+            exit 1
+          fi
+          PREFLIGHT_KS="$RUNNER_TEMP/preflight.keystore"
+          trap 'rm -f "$PREFLIGHT_KS"' EXIT
+          if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$PREFLIGHT_KS" 2>/dev/null || [ ! -s "$PREFLIGHT_KS" ]; then
+            echo "::error title=Android keystore invalid::ANDROID_KEYSTORE_BASE64 is not valid base64 of a keystore file."
+            exit 1
+          fi
+          # বাংলা মন্তব্য: ভুল password/alias-ও এখনই ধরা পড়ে (runner-এ keytool আগে থেকেই থাকে)।
+          if command -v keytool >/dev/null 2>&1; then
+            if ! keytool -list -keystore "$PREFLIGHT_KS" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null 2>&1; then
+              echo "::error title=Android keystore mismatch::Keystore could not be opened with ANDROID_KEYSTORE_PASSWORD or does not contain alias ANDROID_KEY_ALIAS."
+              exit 1
+            fi
+          fi
+          echo "Android release signing secrets present and keystore verified."
+
       - name: Setup Node.js 24 (npm cache)
         uses: actions/setup-node@v5
         with:
