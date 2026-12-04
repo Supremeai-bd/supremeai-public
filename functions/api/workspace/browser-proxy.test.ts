@@ -41,7 +41,7 @@ describe('functions/api/workspace/browser-proxy — edge SSRF & timer hardening'
 
   it('blocks private network and cloud metadata targets with 403', async () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input).startsWith(BACKEND_ORIGIN)) {
+      if (new URL(String(input)).origin === BACKEND_ORIGIN) {
         return new Response(JSON.stringify({ id: 'u1', email: 'u@example.com' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -62,7 +62,7 @@ describe('functions/api/workspace/browser-proxy — edge SSRF & timer hardening'
   it('clears the 14s abort timer when the proxied upstream fetch rejects (502)', async () => {
     vi.useFakeTimers();
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input).startsWith(BACKEND_ORIGIN)) {
+      if (new URL(String(input)).origin === BACKEND_ORIGIN) {
         return new Response(JSON.stringify({ id: 'u1', email: 'u@example.com' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },

@@ -182,7 +182,7 @@ describe('functions/api/[[path]] — same-origin reverse proxy (#589 #11)', () =
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       urls.push(url);
-      if (url.startsWith(GATEWAY_ORIGIN)) {
+      if (new URL(url).origin === GATEWAY_ORIGIN) {
         return new Response('unmatched', {
           status: 404,
           headers: { 'X-Edge-Gateway-Unmatched': '1' },
@@ -219,7 +219,7 @@ describe('functions/api/[[path]] — same-origin reverse proxy (#589 #11)', () =
       globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         urls.push(url);
-        if (url.startsWith(PRIMARY_ORIGIN)) {
+        if (new URL(url).origin === PRIMARY_ORIGIN) {
           return new Response('down', { status: primaryStatus });
         }
         return new Response(JSON.stringify({ live: true }), {
@@ -278,7 +278,7 @@ describe('functions/api/[[path]] — same-origin reverse proxy (#589 #11)', () =
 
     // Edge gateway unmatched -> core origin redirect must ALSO be stripped to same-origin
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input).startsWith(GATEWAY_ORIGIN)) {
+      if (new URL(String(input)).origin === GATEWAY_ORIGIN) {
         return new Response('unmatched', {
           status: 404,
           headers: { 'X-Edge-Gateway-Unmatched': '1' },
