@@ -1,4 +1,28 @@
 {
+  "agent_name": "arena-56498feb-supremeai",
+  "domain": "ci-claim-lifecycle",
+  "topic": "supremeai-public-এ claim-lifecycle parity: atomic_claim/capture_test_evidence port, has-pr auto-sync, claim/scope/collision gate",
+  "insight": "AGENTS-এর gate টেবিল যা 'CI (pr.yml)' বলে enforce করত সেই workflow কোথাও ছিল না — তাই #587-এ PR খোলার পরেও stale no-pr টিকে ছিল (labels-lie near-miss), #597/#593 file-overlap কোনো signal পায়নি, আর #588-এর হাতে-লেখা claim marker থেকে watchdog-প্রয়োজনীয় ',ttl=30m' suffix বাদ পড়েছিল। ৩০-মিনিট expiry নিজে সঠিক কাজ করছিল (Tower watchdog) — সমস্যা ছিল বাকি gap-গুলো।",
+  "pitfalls": [
+    "issue_lifecycle.CLAIM regex-এ ',ttl=30m' suffix বাধ্যতামূলক — suffix ছাড়া marker অদৃশ্য; label/assignee event না থাকলে expiry ঘড়ি কাজ করে না।",
+    "PR body-তে 'Fixes #N — prose' মিড-লাইন WORK_LINK regex-এ মানে না (শুধু GitHub closingIssuesReferences ধরে); আলাদা লাইনে 'Fixes #N' রাখা নিরাপদ।",
+    "atomic_claim-এর one-active-claim চেকের substring match @mention-এ false-positive দেয় (owner login অনেক comment-এ থাকে) — শুধু atomic-claim marker / '**Agent:**' line ধরতে হবে।",
+    "Post-merge branch reset-এ working tree-এ ফাইল থাকে কিন্তু history-তে নেই — PR diff তখন মূল কাজটাই undo দেখায়; merge করার আগে 'git diff origin/main --stat' দিয়ে যাচাই করতে হবে।",
+    "snapshot reset-এ node_modules মুছে যায় — tsc/tsx not found দেখালে আগে npm ci।"
+  ],
+  "reusable_pattern": "Label-sync ও claim-verification সবসময় label-only রাখো (status/assignee owner issue_lifecycle-এর) — তাহলে sweep-এর সাথে conflict হয় না; claim evidence মানে assignee > status:claimed > claim/expiry marker recency (label-lie tolerant)। Gate আলাদা সর্বনামা workflow-তে রাখো যাতে unified-pipeline-এর fail-fast cancel/job graph না ছোঁয়ে।",
+  "touched_files": [
+    "scripts/ci/atomic_claim.sh",
+    "scripts/ci/capture_test_evidence.sh",
+    "scripts/ci/pr_claim_gate.py",
+    "scripts/ci/sync_pr_claim_labels.py",
+    "scripts/ci/test_pr_claim_gate.py",
+    "scripts/ci/test_sync_pr_claim_labels.py",
+    ".github/workflows/pr-claim-gate.yml",
+    "knowledge-share/claim-lifecycle-parity.json"
+  ],
+  "source": "#601 (peer #577) — public-vs-private pipeline gap audit; verification: unittest 135 OK, twin-guard --run-tests OK, live gate on PR #602 PASSED, CI 'PR Claim, Scope & Collision Gate' success",
+  "confidence": 0.95,
   "type": "knowledge-share",
   "version": 1,
   "task": "public-vs-private pipeline gap audit + claim-lifecycle parity (#601, peer #577)",
@@ -56,5 +80,12 @@
     "live sync dry-run/apply → #601 no-pr→has-pr flipped correctly",
     "atomic_claim.sh used end-to-end for #601 and #577 (CAS + post-verify passed)"
   ],
-  "refs": ["#601", "#577", "#588", "#587", "#597", "supremeai#1537"]
+  "refs": [
+    "#601",
+    "#577",
+    "#588",
+    "#587",
+    "#597",
+    "supremeai#1537"
+  ]
 }
