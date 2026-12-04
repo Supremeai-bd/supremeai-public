@@ -3,6 +3,7 @@ import { PlatformConfig, ModelPolicy, AnnouncementBanner } from '../types';
 import { adminService } from '../services/adminService';
 import { toast } from './useToastStore';
 import { DEFAULT_MODEL_ID, DEFAULT_MODEL_POLICIES } from '../shared/platformCatalog';
+import { getFederationAgeMs, getFederationData } from '../services/federationBridge';
 
 // বাংলা মন্তব্য: ডিফল্ট মডেল ও পলিসি এখন ক্যানোনিকাল কন্ট্রাক্ট থেকে লোড হয় যাতে সব প্ল্যাটফর্মে একই আচরণ থাকে
 const DEFAULT_CONFIG: PlatformConfig = {
@@ -30,6 +31,14 @@ const DEFAULT_CONFIG: PlatformConfig = {
 interface PlatformState {
   config: PlatformConfig;
   isLoaded: boolean;
+  /**
+   * বাংলা মন্তব্য (#582): কনফিগ ডেটা আসলে কবে সার্ভার থেকে এসেছিল (epoch ms)।
+   * federation ক্যাশ থেকে এলে ক্যাশের fetchedAt — "এইমাত্র লোড" নয়, যাতে পুরনো
+   * ক্যাশকে নতুন LIVE বলা না হয়। null = কখনো লাইভ আসেনি (ডিফল্ট দেখানো হচ্ছে)।
+   */
+  loadedAt: number | null;
+  /** শেষ fetch ব্যর্থ হলে কারণ — Admin ব্যাজ DEGRADED/UNKNOWN দেখায় */
+  loadError: string | null;
   isSaving: boolean;
   dismissedBannerMessage: string | null;
 
@@ -49,6 +58,8 @@ interface PlatformState {
 export const usePlatformStore = create<PlatformState>((set, get) => ({
   config: DEFAULT_CONFIG,
   isLoaded: false,
+  loadedAt: null,
+  loadError: null,
   isSaving: false,
   dismissedBannerMessage: null,
 
@@ -56,10 +67,22 @@ export const usePlatformStore = create<PlatformState>((set, get) => ({
     try {
       const remote = await adminService.fetchPlatformConfig();
       if (remote && remote.featureFlags) {
-        set({ config: remote, isLoaded: true });
+        const now = Date.now();
+        const fedAge = getFederationData('platform-config')
+          ? getFederationAgeMs('platform-config', now)
+          : null;
+        set({
+          config: remote,
+          isLoaded: true,
+          loadedAt: fedAge === null ? now : now - fedAge,
+          loadError: null,
+        });
+      } else {
+        set({ loadError: 'platform config response missing featureFlags' });
       }
-    } catch {
-      // Keep safe defaults if backend is still starting up
+    } catch (err: unknown) {
+      // Keep safe defaults if backend is still starting up — কিন্তু চুপচাপ নয়, ব্যাজে কারণ যায়
+      set({ loadError: err instanceof Error ? err.message : 'platform config unavailable' });
     }
   },
 
@@ -79,7 +102,15 @@ export const usePlatformStore = create<PlatformState>((set, get) => ({
           : {}),
       };
       const next = await adminService.updatePlatformConfig(payload);
-      set({ config: next, isSaving: false, dismissedBannerMessage: null });
+      // বাংলা মন্তব্য: সেভের রেসপন্স সার্ভারের পূর্ণ কনফিগ — তাই এটা নতুন লাইভ ডেটা
+      set({
+        config: next,
+        isSaving: false,
+        dismissedBannerMessage: null,
+        isLoaded: true,
+        loadedAt: Date.now(),
+        loadError: null,
+      });
       toast.success('Platform Policy Saved', 'Changes are live across all workspaces.');
     } catch (err: unknown) {
       set({ isSaving: false });
