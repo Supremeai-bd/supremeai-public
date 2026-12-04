@@ -1,0 +1,37 @@
+{
+  "agent_name": "arena-56498feb-supremeai",
+  "domain": "ci-pr-gates",
+  "topic": "AGENTS gate table-র বাকি rows কীভাবে stdlib + বিদ্যমান workflow-এ enforce করা যায় (Verification, Discovery Disclosure, Self-Merge, Branch Creation Guard)",
+  "insight": "প্রতিটি gate row-কে ভাঙো: (১) pure decision function (input → reason string), (২) REST orchestration, (৩) workflow wiring — তাহলে unittest offline-এ cover হয়। Verification Gate-এ bot/auto-sync exempt না হলে প্রতিটা cross-repo sync PR লাল হয়; Discovery Gate strict whole-body regex না রেখে একই লাইনে marker+severity combo ধরলে false-positive অনেকটা কমে; Self-Merge শুধু post-hoc signal (merge আর un-merge করা যায় না) — job fail + comment দিয়ে visibility। Branch guard destructive বলে fail-open: positive confirmation (issue 404/closed/no-claim) ছাড়া branch মোছে না, আর admin/write actors advisory।",
+  "pitfalls": [
+    "Python re-এ \\b Bengali মাত্রা (Mn category, যেমন ে/া যা \\w নয়) এর পরে মিলে না — বাংলা alternation-এ trailing \\b রাখতে হবে না।",
+    "on: create workflow কেবল default branch-এর workflow file থেকে চলে — নতুন guard PR merge-এর আগে কখনো trigger হবে না (pre-merge live test সম্ভব নয়; unit tests-ই evidence)।",
+    "github.event.ref create event-এ refs/heads/ prefix ছাড়া শুধু branch name — strip করে নিতে হবে।",
+    "gh pr create চালানোর আগে local branch remote-এ push থাকা বাধ্যতামূলক নাহলে 'must first push' error।",
+    "gate নিজেকেই যাচাই করে — নিজের PR-এ '## Test Evidence' না থাকলে gate fail করে (dogfood: ঠিক যেভাবে চাই)।"
+  ],
+  "reusable_pattern": "Gate = pure fn (testable) + api orchestration + thin workflow job; destructive self-heal সবসময় fail-open (verification error-এ action বন্ধ) এবং privileged actors-কে advisory রাখো।",
+  "touched_files": [
+    "scripts/ci/pr_claim_gate.py",
+    "scripts/ci/test_pr_claim_gate.py",
+    ".github/workflows/pr-claim-gate.yml",
+    "scripts/ci/branch_creation_guard.py",
+    "scripts/ci/test_branch_creation_guard.py",
+    ".github/workflows/branch-creation-guard.yml",
+    "knowledge-share/pr-gate-family.json"
+  ],
+  "source": "#617 (PR #618) — AGENTS gate table rows 92/95/100/102 enforcement; previous tranche #601 (Claim/Scope/Collision)",
+  "confidence": 0.9,
+  "type": "knowledge-share",
+  "version": 1,
+  "task": "pr.yml gate family: Verification, Discovery Disclosure, Self-Merge, Branch Creation Guard",
+  "date": "2026-12-04",
+  "source_issue": "#617",
+  "verification": [
+    "unittest discover: 168 tests OK (33 new)",
+    "verify_ci_parity_twins.py --run-tests OK",
+    "live gate on PR #618: claim/scope/collision/discovery OK + Verification correctly FAIL (missing Test Evidence pre-body-fix)",
+    "yaml parse of both workflows OK"
+  ],
+  "refs": ["#617", "#601", "#346"]
+}
