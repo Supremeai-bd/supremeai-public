@@ -32,6 +32,12 @@ export interface UseDataSourceOptions {
   demoReason?: string;
   /** এর বেশি পুরনো হলে degraded ধরা হবে (ডিফল্ট ৫ মিনিট) */
   staleAfterMs?: number;
+  /**
+   * বাংলা মন্তব্য: ভিউ এখন কোনো ডেটা দেখাচ্ছে কি না। `false` + error হলে স্ক্রিনে
+   * ফলব্যাক ডেটাই নেই — তখন "DEGRADED (ফলব্যাক দেখানো হচ্ছে)" বলা মিথ্যা, তাই UNKNOWN।
+   * না দিলে আগের আচরণ (error → degraded) অপরিবর্তিত।
+   */
+  hasData?: boolean;
 }
 
 const DEFAULT_STALE_MS = 5 * 60 * 1000;
@@ -43,6 +49,7 @@ export function useDataSource(options: UseDataSourceOptions): DataSourceState {
     error,
     demoReason,
     staleAfterMs = DEFAULT_STALE_MS,
+    hasData,
   } = options;
 
   // বাংলা মন্তব্য: বয়স দেখাতে ঘড়ি দরকার। ৩০ সেকেন্ডে একবার আপডেট — প্রতি রেন্ডারে নয়,
@@ -64,6 +71,14 @@ export function useDataSource(options: UseDataSourceOptions): DataSourceState {
         reason:
           demoReason ??
           'মক মোড চালু (VITE_USE_MOCK বা রানটাইম override) — সার্ভার API কল হয়নি, src/data/* এর নমুনা দেখানো হচ্ছে।',
+      };
+    }
+
+    if (error && hasData === false) {
+      return {
+        source: 'unknown',
+        isMock,
+        reason: `লাইভ API ব্যর্থ: ${error} — কোনো ডেটা দেখানো হচ্ছে না।`,
       };
     }
 
@@ -106,7 +121,66 @@ export function useDataSource(options: UseDataSourceOptions): DataSourceState {
       isMock,
       reason: 'লাইভ সার্ভার API থেকে প্রাপ্ত (টাইমস্ট্যাম্প নেই)।',
     };
-  }, [loaded, lastUpdatedMs, error, demoReason, staleAfterMs, now]);
+  }, [loaded, lastUpdatedMs, error, demoReason, staleAfterMs, now, hasData]);
+}
+
+export interface LabeledDataSource {
+  /** ব্যবহারকারীকে দেখানোর মতো উৎসের নাম (যেমন "Audit trail") */
+  label: string;
+  state: DataSourceState;
+}
+
+const SOURCE_SEVERITY: Record<DataSourceKind, number> = {
+  live: 0,
+  unknown: 1,
+  degraded: 2,
+  demo: 3,
+};
+
+/**
+ * বাংলা মন্তব্য: একাধিক উৎস মিলিয়ে বানানো ভিউয়ের (যেমন Logs) জন্য একটাই সৎ ব্যাজ।
+ * নিয়ম "সবচেয়ে খারাপটা জেতে": একটাও DEMO হলে DEMO, নাহলে কোনোটা DEGRADED হলে
+ * DEGRADED, নাহলে কোনোটা এখনো না এলে UNKNOWN, সব LIVE হলেই কেবল LIVE। আংশিক লাইভকে
+ * কখনো পুরো LIVE বলা হয় না — reason-এ ঠিক কোন উৎসগুলো সমস্যায়, তার নাম থাকে।
+ * বয়স = সবচেয়ে পুরনো লাইভ উৎসের বয়স (তালিকার সবচেয়ে বাসি অংশটাই সত্যিকার বয়স)।
+ */
+export function combineDataSources(parts: readonly LabeledDataSource[]): DataSourceState {
+  if (parts.length === 0) {
+    return { source: 'unknown', isMock: false, reason: 'কোনো ডেটা-উৎস নেই।' };
+  }
+  const worst = parts.reduce((acc, p) => Math.max(acc, SOURCE_SEVERITY[p.state.source]), 0);
+  const kind = (Object.keys(SOURCE_SEVERITY) as DataSourceKind[]).find(
+    (k) => SOURCE_SEVERITY[k] === worst
+  ) as DataSourceKind;
+  const isMock = parts.some((p) => p.state.isMock);
+  const ages = parts
+    .map((p) => p.state.ageMs)
+    .filter((a): a is number => typeof a === 'number' && Number.isFinite(a));
+  const ageMs = ages.length ? Math.max(...ages) : undefined;
+
+  if (kind === 'live') {
+    return {
+      source: 'live',
+      isMock,
+      ageMs,
+      reason: `সব ${parts.length}টি উৎস লাইভ: ${parts.map((p) => p.label).join(', ')}।`,
+    };
+  }
+
+  const offenders = parts.filter((p) => p.state.source === kind);
+  const okCount = parts.filter((p) => p.state.source === 'live').length;
+  return {
+    source: kind,
+    isMock,
+    ageMs: kind === 'demo' ? undefined : ageMs,
+    reason: [
+      `${parts.length}টির মধ্যে ${okCount}টি উৎস লাইভ।`,
+      // একই কারণ (যেমন মক মোড) ৭ বার লেখা অর্থহীন — এক লাইনে সব উৎসের নাম
+      ...(new Set(offenders.map((p) => p.state.reason)).size === 1
+        ? [`${offenders.map((p) => p.label).join(', ')}: ${offenders[0].state.reason}`]
+        : offenders.map((p) => `${p.label}: ${p.state.reason}`)),
+    ].join('\n'),
+  };
 }
 
 export default useDataSource;

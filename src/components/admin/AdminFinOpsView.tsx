@@ -28,6 +28,8 @@ import {
   ADMIN_TOOLTIP_CURSOR,
   AdminChartTooltip,
 } from './AdminChartTooltip';
+import { DataSourceBadge } from '../common/DataSourceBadge';
+import { useDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Admin → AI & Providers → Usage Limits (FinOps)।
@@ -65,6 +67,10 @@ export const AdminFinOpsView: React.FC = () => {
     globalDailyTokens: '',
   });
   const [loadError, setLoadError] = useState<string | null>(null);
+  // বাংলা মন্তব্য (#582): ব্যাজের সত্য = শেষ সফল লাইভ লোড; ব্যর্থ রিফ্রেশে পুরনো ডেটা থাকলে DEGRADED,
+  // কোনো ডেটাই না থাকলে UNKNOWN। ব্যর্থ রিফ্রেশ এই সময় বদলায় না,
+  // তাই পুরনো ডেটাকে নতুন বলা যায় না।
+  const [syncedAt, setSyncedAt] = useState<number | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const timers = useRef<Partial<Record<FinOpsLimitKey, number>>>({});
   const dirty = useRef<Set<FinOpsLimitKey>>(new Set());
@@ -81,6 +87,7 @@ export const AdminFinOpsView: React.FC = () => {
         return out;
       });
       setLoadError(null);
+      setSyncedAt(Date.now());
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, t.foLoadError));
     }
@@ -147,6 +154,13 @@ export const AdminFinOpsView: React.FC = () => {
   const globalPct =
     usage && globalCap > 0 ? Math.min(100, Math.round((usage.globalTokens / globalCap) * 100)) : 0;
 
+  const dataSource = useDataSource({
+    loaded: state !== null,
+    lastUpdatedMs: syncedAt,
+    error: loadError,
+    hasData: state !== null,
+  });
+
   return (
     <div
       className="flex-1 overflow-y-auto px-6 py-8 max-w-6xl mx-auto space-y-6 text-slate-800 dark:text-slate-200"
@@ -154,9 +168,16 @@ export const AdminFinOpsView: React.FC = () => {
     >
       <div className="border-b border-slate-200/80 dark:border-slate-800 pb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {t.foTitle}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {t.foTitle}
+            </h1>
+            <DataSourceBadge
+              source={dataSource.source}
+              reason={dataSource.reason}
+              ageMs={dataSource.ageMs}
+            />
+          </div>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t.foSubtitle}</p>
         </div>
         {saving && <Loader2 className="w-4 h-4 animate-spin text-slate-400" aria-label="saving" />}
@@ -293,10 +314,14 @@ export const AdminFinOpsView: React.FC = () => {
                             content={
                               <AdminChartTooltip
                                 titleFormatter={(_l, items) => {
-                                  const first = items[0]?.payload as { fullUser?: string } | undefined;
+                                  const first = items[0]?.payload as
+                                    { fullUser?: string } | undefined;
                                   return first?.fullUser ?? 'User';
                                 }}
-                                valueFormatter={(val) => [formatTokens(Number(val ?? 0)), 'Tokens today']}
+                                valueFormatter={(val) => [
+                                  formatTokens(Number(val ?? 0)),
+                                  'Tokens today',
+                                ]}
                               />
                             }
                           />
@@ -309,9 +334,7 @@ export const AdminFinOpsView: React.FC = () => {
                               return (
                                 <Cell
                                   key={u.userId}
-                                  fill={
-                                    pct >= 0.9 ? '#f43f5e' : pct >= 0.7 ? '#f59e0b' : '#2563eb'
-                                  }
+                                  fill={pct >= 0.9 ? '#f43f5e' : pct >= 0.7 ? '#f59e0b' : '#2563eb'}
                                 />
                               );
                             })}

@@ -33,6 +33,8 @@ import {
   ADMIN_LINE_CURSOR,
   AdminChartTooltip,
 } from './AdminChartTooltip';
+import { DataSourceBadge } from '../common/DataSourceBadge';
+import { useDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Admin → Deploy & CI → Backups।
@@ -70,11 +72,16 @@ export const AdminBackupsView: React.FC = () => {
   const [state, setState] = useState<BackupState | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // বাংলা মন্তব্য (#582): ব্যাজের সত্য = শেষ সফল লাইভ লোড; ব্যর্থ রিফ্রেশে পুরনো ডেটা থাকলে DEGRADED,
+  // কোনো ডেটাই না থাকলে UNKNOWN। ব্যর্থ রিফ্রেশ এই সময় বদলায় না,
+  // তাই পুরনো ডেটাকে নতুন বলা যায় না।
+  const [syncedAt, setSyncedAt] = useState<number | undefined>(undefined);
 
   const load = useCallback(async () => {
     try {
       setState(await adminBackupService.getState());
       setLoadError(null);
+      setSyncedAt(Date.now());
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, t.bkLoadError));
     } finally {
@@ -125,6 +132,16 @@ export const AdminBackupsView: React.FC = () => {
       ]
     : [];
 
+  const dataSource = useDataSource({
+    loaded: state !== null,
+    lastUpdatedMs: syncedAt,
+    error: loadError,
+    hasData: state !== null,
+    // বাংলা মন্তব্য: পোলিং ৫ মিনিটে — ডিফল্ট ৫-মিনিট stale সীমায় প্রতি চক্রে মিথ্যা DEGRADED ঝলকাত।
+    // দুটো পোল মিস হলে তবেই stale।
+    staleAfterMs: 2 * REFRESH_MS,
+  });
+
   return (
     <div
       className="flex-1 overflow-y-auto px-6 py-8 max-w-6xl mx-auto space-y-6 text-slate-800 dark:text-slate-200"
@@ -132,9 +149,16 @@ export const AdminBackupsView: React.FC = () => {
     >
       <div className="border-b border-slate-200/80 dark:border-slate-800 pb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {t.bkTitle}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {t.bkTitle}
+            </h1>
+            <DataSourceBadge
+              source={dataSource.source}
+              reason={dataSource.reason}
+              ageMs={dataSource.ageMs}
+            />
+          </div>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t.bkSubtitle}</p>
         </div>
         {health && (

@@ -15,6 +15,8 @@ import {
   formatPrice,
 } from '../../services/creditPackageService';
 import { isBanglaAppLanguage } from '../../utils/appLanguage';
+import { DataSourceBadge } from '../common/DataSourceBadge';
+import { useDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Admin → Users → Plans & Packages।
@@ -65,6 +67,10 @@ export const AdminPackagesView: React.FC = () => {
 
   const [packages, setPackages] = useState<CreditPackage[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // বাংলা মন্তব্য (#582): ব্যাজের সত্য = শেষ সফল লাইভ লোড; ব্যর্থ রিফ্রেশে পুরনো ডেটা থাকলে DEGRADED,
+  // কোনো ডেটাই না থাকলে UNKNOWN। পোলিং নেই (একবার লোড + পরিবর্তনের পর রিলোড),
+  // তাই বয়স দেখানো হয়, কিন্তু শুধু সময়ের কারণে DEGRADED নয়।
+  const [syncedAt, setSyncedAt] = useState<number | undefined>(undefined);
   /** `null` = form closed, `'new'` = adding, otherwise the id being edited. */
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -74,6 +80,7 @@ export const AdminPackagesView: React.FC = () => {
     try {
       setPackages(await creditPackageService.listAll());
       setLoadError(null);
+      setSyncedAt(Date.now());
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, 'Could not load packages.'));
     }
@@ -316,6 +323,14 @@ export const AdminPackagesView: React.FC = () => {
     </form>
   );
 
+  const dataSource = useDataSource({
+    loaded: packages !== null,
+    lastUpdatedMs: syncedAt,
+    error: loadError,
+    hasData: packages !== null,
+    staleAfterMs: Infinity,
+  });
+
   return (
     <div
       className="flex-1 overflow-y-auto px-6 py-8 max-w-5xl mx-auto space-y-6 text-slate-800 dark:text-slate-200"
@@ -323,9 +338,16 @@ export const AdminPackagesView: React.FC = () => {
     >
       <div className="border-b border-slate-200/80 dark:border-slate-800 pb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {L('প্ল্যান ও প্যাকেজ', 'Plans & Packages')}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {L('প্ল্যান ও প্যাকেজ', 'Plans & Packages')}
+            </h1>
+            <DataSourceBadge
+              source={dataSource.source}
+              reason={dataSource.reason}
+              ageMs={dataSource.ageMs}
+            />
+          </div>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             {L(
               'ইউজারের "Boost my limit" পেজের পেইড অংশে যা দেখায় — নাম, ক্রেডিট আর দাম এখান থেকেই ঠিক হয়।',

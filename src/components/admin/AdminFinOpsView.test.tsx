@@ -83,6 +83,8 @@ describe('AdminFinOpsView', () => {
     vi.spyOn(adminFinOpsService, 'getState').mockRejectedValue(new Error('core unreachable'));
     render(<AdminFinOpsView />);
     expect(await screen.findByRole('alert')).toHaveTextContent('core unreachable');
+    // #582: প্রথম লোডই ব্যর্থ, কোনো ডেটা নেই → UNKNOWN (DEGRADED-এর "ফলব্যাক দেখানো হচ্ছে" মিথ্যা হত)
+    expect(screen.getByTestId('data-source-badge')).toHaveAttribute('data-source', 'unknown');
   });
 });
 

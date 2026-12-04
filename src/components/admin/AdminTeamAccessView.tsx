@@ -28,6 +28,8 @@ import {
   ADMIN_TOOLTIP_CURSOR,
   AdminChartTooltip,
 } from './AdminChartTooltip';
+import { DataSourceBadge } from '../common/DataSourceBadge';
+import { useDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Team & Access — আসল Supabase ইউজার, রোল আর সাসপেন্ড।
@@ -53,8 +55,14 @@ export const AdminTeamAccessView: React.FC = () => {
   const [summary, setSummary] = useState<TeamSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // বাংলা মন্তব্য (#582): ব্যাজের সত্য = শেষ সফল লাইভ লোড; ব্যর্থ রিফ্রেশে পুরনো ডেটা থাকলে DEGRADED,
+  // কোনো ডেটাই না থাকলে UNKNOWN। পোলিং নেই (একবার লোড + পরিবর্তনের পর রিলোড),
+  // তাই বয়স দেখানো হয়, কিন্তু শুধু সময়ের কারণে DEGRADED নয়।
+  const [syncedAt, setSyncedAt] = useState<number | undefined>(undefined);
   const [search, setSearch] = useState('');
-  const [segmentFilter, setSegmentFilter] = useState<'all' | 'admins' | 'active' | 'invited' | 'suspended'>('all');
+  const [segmentFilter, setSegmentFilter] = useState<
+    'all' | 'admins' | 'active' | 'invited' | 'suspended'
+  >('all');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<TeamRole>('user');
   const [inviting, setInviting] = useState(false);
@@ -73,6 +81,7 @@ export const AdminTeamAccessView: React.FC = () => {
       setMembers(res.members);
       setSummary(res.summary);
       setLoadError(null);
+      setSyncedAt(Date.now());
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, t.teamLoadError));
     } finally {
@@ -192,15 +201,30 @@ export const AdminTeamAccessView: React.FC = () => {
     },
   ];
 
+  const dataSource = useDataSource({
+    loaded: summary !== null,
+    lastUpdatedMs: syncedAt,
+    error: loadError,
+    hasData: summary !== null,
+    staleAfterMs: Infinity,
+  });
+
   return (
     <div
       className="flex-1 overflow-y-auto px-6 py-8 max-w-6xl mx-auto space-y-6 text-slate-800 dark:text-slate-200"
       data-testid="admin-team-access"
     >
       <div className="border-b border-slate-200/80 dark:border-slate-800 pb-5">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          {t.teamTitle}
-        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            {t.teamTitle}
+          </h1>
+          <DataSourceBadge
+            source={dataSource.source}
+            reason={dataSource.reason}
+            ageMs={dataSource.ageMs}
+          />
+        </div>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t.teamSubtitle}</p>
       </div>
 
@@ -278,14 +302,24 @@ export const AdminTeamAccessView: React.FC = () => {
             >
               <BarChart
                 data={[
-                  { key: 'admins', label: t.teamStatAdmins, value: summary.admins, color: '#6366f1' },
+                  {
+                    key: 'admins',
+                    label: t.teamStatAdmins,
+                    value: summary.admins,
+                    color: '#6366f1',
+                  },
                   {
                     key: 'active',
                     label: t.teamStatusActive,
                     value: members.filter((m) => m.status === 'active').length,
                     color: '#10b981',
                   },
-                  { key: 'invited', label: t.teamStatInvited, value: summary.invited, color: '#0ea5e9' },
+                  {
+                    key: 'invited',
+                    label: t.teamStatInvited,
+                    value: summary.invited,
+                    color: '#0ea5e9',
+                  },
                   {
                     key: 'suspended',
                     label: t.teamStatSuspended,
@@ -295,17 +329,8 @@ export const AdminTeamAccessView: React.FC = () => {
                 ]}
                 margin={{ top: 4, right: 12, left: -24, bottom: 0 }}
               >
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke={ADMIN_GRID_STROKE}
-                />
-                <XAxis
-                  dataKey="label"
-                  tick={ADMIN_AXIS_TICK}
-                  axisLine={false}
-                  tickLine={false}
-                />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={ADMIN_GRID_STROKE} />
+                <XAxis dataKey="label" tick={ADMIN_AXIS_TICK} axisLine={false} tickLine={false} />
                 <YAxis
                   allowDecimals={false}
                   tick={ADMIN_AXIS_TICK_SM}
@@ -316,7 +341,10 @@ export const AdminTeamAccessView: React.FC = () => {
                   cursor={ADMIN_TOOLTIP_CURSOR}
                   content={
                     <AdminChartTooltip
-                      valueFormatter={(val) => [`${Number(val ?? 0).toLocaleString()} members`, 'Count']}
+                      valueFormatter={(val) => [
+                        `${Number(val ?? 0).toLocaleString()} members`,
+                        'Count',
+                      ]}
                       footerHint="Click bar to filter segment"
                     />
                   }
@@ -344,7 +372,9 @@ export const AdminTeamAccessView: React.FC = () => {
                       key={entry.key}
                       cursor="pointer"
                       fill={entry.color}
-                      fillOpacity={segmentFilter === 'all' || segmentFilter === entry.key ? 0.95 : 0.3}
+                      fillOpacity={
+                        segmentFilter === 'all' || segmentFilter === entry.key ? 0.95 : 0.3
+                      }
                     />
                   ))}
                 </Bar>
