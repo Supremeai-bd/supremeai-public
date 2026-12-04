@@ -13,6 +13,16 @@
 4. পরিবর্তন কমিট করুন এবং স্পষ্ট কমিট মেসেজ লিখুন।
 5. একটি Pull Request (PR) তৈরি করুন।
 
+## CI যাচাই (PR-তে স্বয়ংক্রিয়, #590 #18/#19)
+
+`unified-pipeline.yml` প্রতিটি PR-এ নিচেরগুলো চালায় — লোকালি আগে চালিয়ে দেখে নিন:
+
+- **i18n key parity:** `node scripts/check-i18n.mjs` — en/bn key-সমানুপাত + hardcoded `=== 'bn'` scan।
+- **Prettier (changed files only):** `npx prettier --check <আপনার পরিবর্তিত ফাইল>`; ঠিক করতে `npx prettier --write <ফাইল>`। (Full-repo `prettier --check .` এখনও legacy ফাইলে লাল — সেটা আলাদা ratchet।)
+- **Coverage gate:** `npm run test:coverage` — path-group thresholds (সহ auth* ও global ratchet) পার না হলে CI লাল; threshold কখনো কমানো যায় না, শুধু ধাপে ধাপে বাড়ানো যায়।
+- **Lint + types:** `npx eslint .` (error = CI লাল, warning = Job Summary) ও `npx tsc -p tsconfig.json --noEmit`। `@typescript-eslint/no-floating-promises` এখন type-aware: `src/server/**`-তে error, বাকি client code-তে warn (#590 #21)।
+- **PR claim/scope gate:** PR body-তে `Fixes #N` + `## Test Evidence` ফেন্স থাকতে হবে; ছোঁয়া ফাইলগুলো claim comment-এর `Touching files`-এ ঘোষণা করা থাকবে।
+
 ## নিয়ম ও নীতি
 
 - সমস্ত পিআর ও ডিসকাশনে বাংলা/বাংলিশের ব্যবহার অগ্রাধিকার পাবে।

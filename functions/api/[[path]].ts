@@ -193,10 +193,22 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     responseHeaders.delete('connection');
     responseHeaders.delete('keep-alive');
 
-    // Keep any upstream redirects same-origin so the Render URL is not exposed to the browser
+    // Keep any upstream redirects same-origin (including failover origins) so raw backend URLs are not exposed
     const location = responseHeaders.get('location');
-    if (location && location.startsWith(upstreamOrigin)) {
-      responseHeaders.set('location', location.slice(upstreamOrigin.length) || '/');
+    if (location) {
+      const upstreamOrigins = Array.from(
+        new Set([upstreamOrigin, coreOrigin, FALLBACK_UPSTREAM_ORIGIN])
+      );
+      const matchedOrigin = upstreamOrigins.find(
+        (origin) =>
+          location === origin ||
+          location.startsWith(`${origin}/`) ||
+          location.startsWith(`${origin}?`) ||
+          location.startsWith(`${origin}#`)
+      );
+      if (matchedOrigin) {
+        responseHeaders.set('location', location.slice(matchedOrigin.length) || '/');
+      }
     }
 
     // Normalize CORS headers for allowlisted origins without arbitrary reflection

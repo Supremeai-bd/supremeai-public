@@ -69,7 +69,9 @@ export function registerWorkspaceBrowserProxyRoutes(
       req.method === 'POST' &&
       typeof (reqBody as Record<string, unknown>).method === 'string' &&
       String((reqBody as Record<string, unknown>).method).trim()
-        ? String((reqBody as Record<string, unknown>).method).trim().toUpperCase()
+        ? String((reqBody as Record<string, unknown>).method)
+            .trim()
+            .toUpperCase()
         : req.method === 'POST'
           ? 'POST'
           : 'GET';
@@ -123,10 +125,9 @@ export function registerWorkspaceBrowserProxyRoutes(
 
     const displayUrl = isLocalRelative ? `${parsed.pathname}${parsed.search}` : parsed.toString();
     const startTime = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 14000);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 14000);
-
       const vaultCookieHeader = (bodyCookie || req.header('x-vault-cookie') || '').trim();
       const upstreamHeaders: Record<string, string> = {
         'User-Agent':
@@ -396,6 +397,8 @@ export function registerWorkspaceBrowserProxyRoutes(
         error: `Could not load ${displayUrl}: ${msg}`,
         url: displayUrl,
       });
+    } finally {
+      clearTimeout(timer);
     }
   });
 }

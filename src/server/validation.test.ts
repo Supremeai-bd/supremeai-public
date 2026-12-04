@@ -69,11 +69,35 @@ describe('src/server/validation.ts', () => {
   });
 
   describe('signupSchema', () => {
-    it('enforces a minimum password length', () => {
+    // (#668) server-side policy = client-এর একই validateSignupPassword (#424):
+    // ১২+ char + lower/upper/digit/symbol। আগের min(8) ছাড়া 'longenough' পাস হতো।
+    it('enforces the shared 12-char class policy (rejects each missing class)', () => {
       expect(signupSchema.safeParse({ email: 'a@b.co', password: 'short' }).success).toBe(false);
+      // ১০ অক্ষর, শুধু lowercase — পুরনো min(8)-এ pass, নতুন policy-তে fail
       expect(signupSchema.safeParse({ email: 'a@b.co', password: 'longenough' }).success).toBe(
-        true
+        false
       );
+      // length ok, upper নেই
+      expect(signupSchema.safeParse({ email: 'a@b.co', password: 'alllowercase12!' }).success).toBe(
+        false
+      );
+      // length ok, digit নেই
+      expect(signupSchema.safeParse({ email: 'a@b.co', password: 'NoDigitsHere!!' }).success).toBe(
+        false
+      );
+      // length ok, symbol নেই
+      expect(signupSchema.safeParse({ email: 'a@b.co', password: 'NoSymbolsHere12' }).success).toBe(
+        false
+      );
+      // সব class + length
+      expect(
+        signupSchema.safeParse({ email: 'a@b.co', password: 'CorrectHorse!2026' }).success
+      ).toBe(true);
+    });
+
+    it('policy lives on signup only — loginSchema still accepts legacy weak passwords', () => {
+      expect(loginSchema.safeParse({ email: 'a@b.co', password: 'x' }).success).toBe(true);
+      expect(loginSchema.safeParse({ email: 'a@b.co', password: 'longenough' }).success).toBe(true);
     });
   });
 
