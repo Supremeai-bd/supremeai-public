@@ -31,7 +31,7 @@ All four SupremeAI surfaces (**Web**, **Windows Desktop**, **Android APK**, and 
 ├── packages/
 │   ├── contracts/               # Canonical model catalog, 11 theme tokens, and sync protocol schema
 │   └── vscode-extension/        # Integrated VS Code sidebar & inline code assistant (.vsix)
-├── server.ts                    # Express + Vite Bootstrap (~1,036 lines; enforced <=1,056 via check-server-budget.mjs)
+├── server.ts                    # Express + Vite Bootstrap (644 lines; enforced <=646 via check-server-budget.mjs, budget only tightens)
 ├── src/api/                     # Shared Hono unified API mounted on both Express (src/api/node.ts) and Cloudflare Pages
 ├── src/server/                  # Modular API routes (routes/*, routes/admin/*, routes/workspace/*), wsBridge.ts, redisStore.ts
 ├── functions/                   # Cloudflare Pages Functions Edge API mirror + SSRF/CORS/session guards
