@@ -29,7 +29,7 @@ import {
   AdminChartTooltip,
 } from './AdminChartTooltip';
 import { DataSourceBadge } from '../common/DataSourceBadge';
-import { useDataSource } from '../../hooks/useDataSource';
+import { useLastLoadDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Admin → AI & Providers → Usage Limits (FinOps)।
@@ -67,10 +67,10 @@ export const AdminFinOpsView: React.FC = () => {
     globalDailyTokens: '',
   });
   const [loadError, setLoadError] = useState<string | null>(null);
-  // বাংলা মন্তব্য (#582): ব্যাজের সত্য = শেষ সফল লাইভ লোড; ব্যর্থ রিফ্রেশে পুরনো ডেটা থাকলে DEGRADED,
-  // কোনো ডেটাই না থাকলে UNKNOWN। ব্যর্থ রিফ্রেশ এই সময় বদলায় না,
-  // তাই পুরনো ডেটাকে নতুন বলা যায় না।
-  const [syncedAt, setSyncedAt] = useState<number | undefined>(undefined);
+  const { dataSource, markLoaded } = useLastLoadDataSource({
+    hasData: state !== null,
+    error: loadError,
+  });
   const [saving, setSaving] = useState(false);
   const timers = useRef<Partial<Record<FinOpsLimitKey, number>>>({});
   const dirty = useRef<Set<FinOpsLimitKey>>(new Set());
@@ -87,11 +87,11 @@ export const AdminFinOpsView: React.FC = () => {
         return out;
       });
       setLoadError(null);
-      setSyncedAt(Date.now());
+      markLoaded();
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, t.foLoadError));
     }
-  }, [t]);
+  }, [t, markLoaded]);
 
   useEffect(() => {
     void load();
@@ -153,13 +153,6 @@ export const AdminFinOpsView: React.FC = () => {
   const globalCap = settings?.globalDailyTokens ?? 0;
   const globalPct =
     usage && globalCap > 0 ? Math.min(100, Math.round((usage.globalTokens / globalCap) * 100)) : 0;
-
-  const dataSource = useDataSource({
-    loaded: state !== null,
-    lastUpdatedMs: syncedAt,
-    error: loadError,
-    hasData: state !== null,
-  });
 
   return (
     <div

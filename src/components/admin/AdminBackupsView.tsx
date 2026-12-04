@@ -34,7 +34,7 @@ import {
   AdminChartTooltip,
 } from './AdminChartTooltip';
 import { DataSourceBadge } from '../common/DataSourceBadge';
-import { useDataSource } from '../../hooks/useDataSource';
+import { useLastLoadDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Admin → Deploy & CI → Backups।
@@ -72,22 +72,24 @@ export const AdminBackupsView: React.FC = () => {
   const [state, setState] = useState<BackupState | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // বাংলা মন্তব্য (#582): ব্যাজের সত্য = শেষ সফল লাইভ লোড; ব্যর্থ রিফ্রেশে পুরনো ডেটা থাকলে DEGRADED,
-  // কোনো ডেটাই না থাকলে UNKNOWN। ব্যর্থ রিফ্রেশ এই সময় বদলায় না,
-  // তাই পুরনো ডেটাকে নতুন বলা যায় না।
-  const [syncedAt, setSyncedAt] = useState<number | undefined>(undefined);
+  const { dataSource, markLoaded } = useLastLoadDataSource({
+    hasData: state !== null,
+    error: loadError,
+    // পোলিং ৫ মিনিটে; ডিফল্ট ৫-মিনিট সীমায় প্রতি চক্রে মিথ্যা DEGRADED ঝলকাত
+    staleAfterMs: 2 * REFRESH_MS,
+  });
 
   const load = useCallback(async () => {
     try {
       setState(await adminBackupService.getState());
       setLoadError(null);
-      setSyncedAt(Date.now());
+      markLoaded();
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, t.bkLoadError));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, markLoaded]);
 
   useEffect(() => {
     void load();
@@ -131,16 +133,6 @@ export const AdminBackupsView: React.FC = () => {
         { label: t.bkEncryption, value: state.encryption, icon: <Lock className="w-4 h-4" /> },
       ]
     : [];
-
-  const dataSource = useDataSource({
-    loaded: state !== null,
-    lastUpdatedMs: syncedAt,
-    error: loadError,
-    hasData: state !== null,
-    // বাংলা মন্তব্য: পোলিং ৫ মিনিটে — ডিফল্ট ৫-মিনিট stale সীমায় প্রতি চক্রে মিথ্যা DEGRADED ঝলকাত।
-    // দুটো পোল মিস হলে তবেই stale।
-    staleAfterMs: 2 * REFRESH_MS,
-  });
 
   return (
     <div

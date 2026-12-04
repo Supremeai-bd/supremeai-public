@@ -20,7 +20,7 @@ import {
 import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
 import { WebAuthnPasskeysCard } from './governance/WebAuthnPasskeysCard';
 import { DataSourceBadge } from '../common/DataSourceBadge';
-import { useDataSource } from '../../hooks/useDataSource';
+import { useLastLoadDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Admin → Users → Sessions।
@@ -44,20 +44,20 @@ export const AdminSessionsView: React.FC = () => {
   const { t } = useI18n();
   const [state, setState] = useState<AdminSessionsState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // বাংলা মন্তব্য (#582): ব্যাজের সত্য = শেষ সফল লাইভ লোড; ব্যর্থ রিফ্রেশে পুরনো ডেটা থাকলে DEGRADED,
-  // কোনো ডেটাই না থাকলে UNKNOWN। ব্যর্থ রিফ্রেশ এই সময় বদলায় না,
-  // তাই পুরনো ডেটাকে নতুন বলা যায় না।
-  const [syncedAt, setSyncedAt] = useState<number | undefined>(undefined);
+  const { dataSource, markLoaded } = useLastLoadDataSource({
+    hasData: state !== null,
+    error: loadError,
+  });
 
   const load = useCallback(async () => {
     try {
       setState(await adminSessionService.getState());
       setLoadError(null);
-      setSyncedAt(Date.now());
+      markLoaded();
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, t.ssLoadError));
     }
-  }, [t]);
+  }, [t, markLoaded]);
 
   useEffect(() => {
     void load();
@@ -107,13 +107,6 @@ export const AdminSessionsView: React.FC = () => {
   };
 
   const summary = state?.summary;
-
-  const dataSource = useDataSource({
-    loaded: state !== null,
-    lastUpdatedMs: syncedAt,
-    error: loadError,
-    hasData: state !== null,
-  });
 
   return (
     <div

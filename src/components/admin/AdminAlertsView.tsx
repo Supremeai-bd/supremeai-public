@@ -16,7 +16,7 @@ import {
 import { timeAgo } from './AdminSessionsView';
 import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
 import { DataSourceBadge } from '../common/DataSourceBadge';
-import { useDataSource } from '../../hooks/useDataSource';
+import { useLastLoadDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Admin → System → Alerts।
@@ -40,10 +40,10 @@ export const AdminAlertsView: React.FC = () => {
   const { t } = useI18n();
   const [state, setState] = useState<AlertsState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // বাংলা মন্তব্য (#582): ব্যাজের সত্য = শেষ সফল লাইভ লোড; ব্যর্থ রিফ্রেশে পুরনো ডেটা থাকলে DEGRADED,
-  // কোনো ডেটাই না থাকলে UNKNOWN। ব্যর্থ রিফ্রেশ এই সময় বদলায় না,
-  // তাই পুরনো ডেটাকে নতুন বলা যায় না।
-  const [syncedAt, setSyncedAt] = useState<number | undefined>(undefined);
+  const { dataSource, markLoaded } = useLastLoadDataSource({
+    hasData: state !== null,
+    error: loadError,
+  });
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [kind, setKind] = useState<AlertChannelKind>('telegram');
@@ -57,11 +57,11 @@ export const AdminAlertsView: React.FC = () => {
     try {
       setState(await adminAlertService.getState());
       setLoadError(null);
-      setSyncedAt(Date.now());
+      markLoaded();
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, t.alLoadError));
     }
-  }, [t]);
+  }, [t, markLoaded]);
 
   useEffect(() => {
     void load();
@@ -167,13 +167,6 @@ export const AdminAlertsView: React.FC = () => {
   };
 
   const openCount = state?.events.filter((e) => !e.acknowledgedAt).length ?? 0;
-
-  const dataSource = useDataSource({
-    loaded: state !== null,
-    lastUpdatedMs: syncedAt,
-    error: loadError,
-    hasData: state !== null,
-  });
 
   return (
     <div

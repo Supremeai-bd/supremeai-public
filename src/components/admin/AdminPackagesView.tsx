@@ -16,7 +16,7 @@ import {
 } from '../../services/creditPackageService';
 import { isBanglaAppLanguage } from '../../utils/appLanguage';
 import { DataSourceBadge } from '../common/DataSourceBadge';
-import { useDataSource } from '../../hooks/useDataSource';
+import { useLastLoadDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Admin → Users → Plans & Packages।
@@ -67,10 +67,11 @@ export const AdminPackagesView: React.FC = () => {
 
   const [packages, setPackages] = useState<CreditPackage[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // বাংলা মন্তব্য (#582): ব্যাজের সত্য = শেষ সফল লাইভ লোড; ব্যর্থ রিফ্রেশে পুরনো ডেটা থাকলে DEGRADED,
-  // কোনো ডেটাই না থাকলে UNKNOWN। পোলিং নেই (একবার লোড + পরিবর্তনের পর রিলোড),
-  // তাই বয়স দেখানো হয়, কিন্তু শুধু সময়ের কারণে DEGRADED নয়।
-  const [syncedAt, setSyncedAt] = useState<number | undefined>(undefined);
+  const { dataSource, markLoaded } = useLastLoadDataSource({
+    hasData: packages !== null,
+    error: loadError,
+    staleAfterMs: Infinity, // একবার লোড + এডিটের পর রিলোড — পোলিং নেই
+  });
   /** `null` = form closed, `'new'` = adding, otherwise the id being edited. */
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -80,11 +81,11 @@ export const AdminPackagesView: React.FC = () => {
     try {
       setPackages(await creditPackageService.listAll());
       setLoadError(null);
-      setSyncedAt(Date.now());
+      markLoaded();
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, 'Could not load packages.'));
     }
-  }, []);
+  }, [markLoaded]);
 
   useEffect(() => {
     void load();
@@ -322,14 +323,6 @@ export const AdminPackagesView: React.FC = () => {
       </div>
     </form>
   );
-
-  const dataSource = useDataSource({
-    loaded: packages !== null,
-    lastUpdatedMs: syncedAt,
-    error: loadError,
-    hasData: packages !== null,
-    staleAfterMs: Infinity,
-  });
 
   return (
     <div

@@ -29,7 +29,7 @@ import {
   AdminChartTooltip,
 } from './AdminChartTooltip';
 import { DataSourceBadge } from '../common/DataSourceBadge';
-import { useDataSource } from '../../hooks/useDataSource';
+import { useLastLoadDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Team & Access — আসল Supabase ইউজার, রোল আর সাসপেন্ড।
@@ -55,10 +55,11 @@ export const AdminTeamAccessView: React.FC = () => {
   const [summary, setSummary] = useState<TeamSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // বাংলা মন্তব্য (#582): ব্যাজের সত্য = শেষ সফল লাইভ লোড; ব্যর্থ রিফ্রেশে পুরনো ডেটা থাকলে DEGRADED,
-  // কোনো ডেটাই না থাকলে UNKNOWN। পোলিং নেই (একবার লোড + পরিবর্তনের পর রিলোড),
-  // তাই বয়স দেখানো হয়, কিন্তু শুধু সময়ের কারণে DEGRADED নয়।
-  const [syncedAt, setSyncedAt] = useState<number | undefined>(undefined);
+  const { dataSource, markLoaded } = useLastLoadDataSource({
+    hasData: summary !== null,
+    error: loadError,
+    staleAfterMs: Infinity, // একবার লোড + এডিটের পর রিলোড — পোলিং নেই
+  });
   const [search, setSearch] = useState('');
   const [segmentFilter, setSegmentFilter] = useState<
     'all' | 'admins' | 'active' | 'invited' | 'suspended'
@@ -81,13 +82,13 @@ export const AdminTeamAccessView: React.FC = () => {
       setMembers(res.members);
       setSummary(res.summary);
       setLoadError(null);
-      setSyncedAt(Date.now());
+      markLoaded();
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, t.teamLoadError));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, markLoaded]);
 
   useEffect(() => {
     void load();
@@ -200,14 +201,6 @@ export const AdminTeamAccessView: React.FC = () => {
       icon: <UserX className="w-4 h-4" />,
     },
   ];
-
-  const dataSource = useDataSource({
-    loaded: summary !== null,
-    lastUpdatedMs: syncedAt,
-    error: loadError,
-    hasData: summary !== null,
-    staleAfterMs: Infinity,
-  });
 
   return (
     <div

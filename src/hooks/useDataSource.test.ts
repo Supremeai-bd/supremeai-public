@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { env } from '../config/env';
-import { combineDataSources, useDataSource, type DataSourceState } from './useDataSource';
+import {
+  combineDataSources,
+  useDataSource,
+  useLastLoadDataSource,
+  type DataSourceState,
+} from './useDataSource';
 
 // বাংলা মন্তব্য (#582): ব্যাজের সিদ্ধান্ত-নিয়মের সরাসরি টেস্ট — এতদিন hook-টার নিজস্ব টেস্ট ছিল না।
 const originalMock = env.isMockEnabled;
@@ -61,6 +66,23 @@ describe('useDataSource', () => {
     env.isMockEnabled = true;
     const { result } = renderHook(() => useDataSource({ loaded: true, lastUpdatedMs: Date.now() }));
     expect(result.current.source).toBe('demo');
+  });
+});
+
+describe('useLastLoadDataSource', () => {
+  it('is LIVE only after markLoaded, and a later failure keeps the old stamp → DEGRADED', () => {
+    env.isMockEnabled = false;
+    const { result, rerender } = renderHook(
+      (p: { hasData: boolean; error: string | null }) => useLastLoadDataSource(p),
+      { initialProps: { hasData: false, error: null } }
+    );
+    expect(result.current.dataSource.source).toBe('unknown');
+    rerender({ hasData: true, error: null });
+    act(() => result.current.markLoaded());
+    expect(result.current.dataSource.source).toBe('live');
+    expect(typeof result.current.dataSource.ageMs).toBe('number');
+    rerender({ hasData: true, error: 'db down' });
+    expect(result.current.dataSource.source).toBe('degraded');
   });
 });
 

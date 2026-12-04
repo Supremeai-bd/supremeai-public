@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { env } from '../config/env';
 import type { DataSourceKind } from '../components/common/DataSourceBadge';
 
@@ -122,6 +122,38 @@ export function useDataSource(options: UseDataSourceOptions): DataSourceState {
       reason: 'লাইভ সার্ভার API থেকে প্রাপ্ত (টাইমস্ট্যাম্প নেই)।',
     };
   }, [loaded, lastUpdatedMs, error, demoReason, staleAfterMs, now, hasData]);
+}
+
+export interface LastLoadSourceOptions {
+  /** স্ক্রিনে এখন ডেটা আছে কি না (যেমন `state !== null`) */
+  hasData: boolean;
+  /** শেষ লোডের ব্যর্থতা — না থাকলে null */
+  error: string | null;
+  /** পোলিং-এর হার অনুযায়ী stale সীমা; একবার-লোড ভিউতে `Infinity` (বয়স দেখায়, সময়ে DEGRADED নয়) */
+  staleAfterMs?: number;
+}
+
+/**
+ * বাংলা মন্তব্য (#582): নিজে fetch করা admin ভিউয়ের জন্য এক জায়গার নিয়ম — ব্যাজের সত্য
+ * = শেষ **সফল** লাইভ লোডের সময়। `markLoaded()` শুধু সফল রেসপন্সের পথে ডাকতে হবে;
+ * ব্যর্থ রিফ্রেশ সময়টা বদলায় না, তাই পুরনো ডেটাকে নতুন বলা যায় না। ব্যর্থতায় ডেটা থাকলে
+ * DEGRADED, কোনো ডেটাই না থাকলে UNKNOWN (`hasData`)।
+ */
+export function useLastLoadDataSource(options: LastLoadSourceOptions): {
+  dataSource: DataSourceState;
+  markLoaded: () => void;
+} {
+  const { hasData, error, staleAfterMs } = options;
+  const [syncedAt, setSyncedAt] = useState<number | undefined>(undefined);
+  const markLoaded = useCallback(() => setSyncedAt(Date.now()), []);
+  const dataSource = useDataSource({
+    loaded: hasData,
+    lastUpdatedMs: syncedAt,
+    error,
+    hasData,
+    staleAfterMs,
+  });
+  return { dataSource, markLoaded };
 }
 
 export interface LabeledDataSource {
