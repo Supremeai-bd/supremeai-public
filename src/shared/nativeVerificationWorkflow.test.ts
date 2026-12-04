@@ -235,6 +235,90 @@ describe('Android release certificate policy', () => {
   });
 });
 
+// বাংলা মন্তব্য: preflight ধাপ ভারী বিল্ডের আগে secrets যাচাই করে — mocked keytool দিয়ে আসল shell চালাই।
+describe('Android signing preflight (fail fast)', () => {
+  const job = section('  build-android-tauri-apk:', '  build-vscode-vsix:');
+  const step = section(
+    '      - name: Preflight Android Release Signing Secrets',
+    '      - name: Setup Node.js 24'
+  );
+  const preflightScript = step.split('        run: |\n')[1].replace(/^ {10}/gm, '');
+  const complete = {
+    ANDROID_KEYSTORE_BASE64: 'a2V5c3RvcmU=',
+    ANDROID_KEYSTORE_PASSWORD: 'store-pass',
+    ANDROID_KEY_ALIAS: 'supremeai',
+    ANDROID_KEY_PASSWORD: 'key-pass',
+  };
+
+  function preflight(overrides: Record<string, string>, keytoolExit = 0) {
+    const dir = mkdtempSync(join(tmpdir(), 'android-preflight-test-'));
+    try {
+      mkdirSync(join(dir, 'bin'));
+      writeFileSync(join(dir, 'bin/keytool'), `#!/bin/bash\nexit ${keytoolExit}\n`);
+      chmodSync(join(dir, 'bin/keytool'), 0o755);
+      return spawnSync('bash', ['-c', preflightScript], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ...complete,
+          VERIFICATION_ONLY: 'false',
+          ...overrides,
+          RUNNER_TEMP: dir,
+          PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+        },
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('runs right after checkout, before any toolchain setup or build', () => {
+    const order = [
+      '      - name: Checkout Repository',
+      '      - name: Preflight Android Release Signing Secrets',
+      '      - name: Setup Node.js 24',
+      '      - name: Initialize & Build Tauri v2 Android Release APK',
+      '      - name: Sign Android APK',
+    ].map((name) => job.indexOf(name));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(step).toContain(
+      "github.event_name == 'workflow_dispatch' && inputs.verification_only == true"
+    );
+  });
+
+  it('names every missing secret and fails a release run', () => {
+    const result = preflight({ ANDROID_KEYSTORE_BASE64: '', ANDROID_KEY_PASSWORD: '' });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('Android signing secrets missing');
+    expect(result.stdout).toContain('ANDROID_KEYSTORE_BASE64 ANDROID_KEY_PASSWORD');
+  });
+
+  it('only warns in the non-publishing verification lane', () => {
+    const result = preflight({ ANDROID_KEY_ALIAS: '', VERIFICATION_ONLY: 'true' });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('::warning::');
+  });
+
+  it('rejects a keystore that is not valid base64', () => {
+    const result = preflight({ ANDROID_KEYSTORE_BASE64: '%%%not-base64%%%' });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('Android keystore invalid');
+  });
+
+  it('rejects a wrong password or alias via keytool', () => {
+    const result = preflight({}, 1);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('Android keystore mismatch');
+  });
+
+  it('passes when all four secrets are present and the keystore opens', () => {
+    const result = preflight({});
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('keystore verified');
+  });
+});
+
 // বাংলা মন্তব্য: CodeQL-এর নিরাপত্তা পরীক্ষা এক pipeline-এর মালিকানায় থাকবে; ট্রিগার বাদ যাবে না।
 describe('Unified CodeQL workflow ownership', () => {
   it('has exactly one workflow performing CodeQL initialization and analysis', () => {

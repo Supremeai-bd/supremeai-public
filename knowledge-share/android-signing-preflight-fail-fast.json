@@ -1,0 +1,20 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ci-native-release",
+  "topic": "Android APK release builds failing at 'Sign Android APK' after ~7 minutes: missing signing secrets, not broken code — move the same policy check to a fail-fast preflight",
+  "insight": "From 2026-12-03 every release dispatch of the unified pipeline failed at 'Sign Android APK' with 'Stable Android signing secrets are required for release; refusing an ephemeral certificate.' The npm, Rust, Gradle and APK build steps all succeeded. PR #570 had correctly banned ephemeral keys for releases, because each throwaway key breaks in-place updates on phones. Until then, v2.5.4 and earlier had been silently signed with a throwaway key: the run's check-run annotations show the ephemeral-key warning. The four ANDROID_KEY* repository secrets were simply never configured. The real fix is an admin task (create a stable keystore and add the secrets). The code improvement is to run the identical policy right after checkout and verify the keystore with keytool -list, so a misconfiguration fails in about 10 seconds with the missing secret names instead of after 7 minutes of runner time.",
+  "pitfalls": [
+    "Weakening the no-ephemeral-key guard to make the build green: it would publish APKs that cannot update installed apps",
+    "Assuming earlier green releases prove the secrets exist: the old workflow fell back to an ephemeral key with only a warning",
+    "Removing the signing-step check after adding the preflight: keep both as defence in depth",
+    "For PKCS12 keystores the key password must equal the store password, or apksigner fails late"
+  ],
+  "reusable_pattern": "Find which step failed with gh api repos/<r>/actions/runs/<id>/jobs (steps[].conclusion), then read the reason with gh api repos/<r>/check-runs/<job-id>/annotations, because raw job logs are often unreachable. When a late step only validates configuration, add an equivalent preflight step right after checkout and test the real shell script from the workflow with mocked tools in vitest.",
+  "touched_files": [
+    ".github/workflows/unified-pipeline.yml",
+    "src/shared/nativeVerificationWorkflow.test.ts",
+    "docs/ANDROID-RELEASE-SIGNING.md"
+  ],
+  "source": "Analysis of supremeai-public unified-pipeline runs 47362754501, 47325349755 and 47309991423 (failed) against 46920319673 (v2.5.4, signed with an ephemeral key). Verified locally with vitest on nativeVerificationWorkflow.test.ts: 24 tests passed, 6 of them new",
+  "confidence": 0.86
+}
