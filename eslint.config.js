@@ -58,6 +58,8 @@ export default tseslint.config(
       'no-empty': ['warn', { allowEmptyCatch: true }],
 
       // --- no floating promises in server code ---
+      // (#590 #21) type-aware block নিচে tsconfig-covered production code-তে error;
+      // এখানে 'off' থাকে কারণ tests/functions-এর জন্য type info নেই।
       '@typescript-eslint/no-floating-promises': 'off',
 
       // --- ESLint 10 opinionated rules that flag intentional idioms ---
@@ -130,6 +132,32 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': 'off',
       'no-restricted-globals': 'off',
       'no-restricted-properties': 'off',
+    },
+  },
+
+  // (#590 #21) Type-aware floating-promise enforcement — ঠিক tsconfig-covered
+  // production code-র জন্য (tests/functions-এ type info নেই, তাই ওখানে 'off')।
+  // ignoreVoid: true — intentional `void somePromise()` idiom আগের মতো চলবে।
+  // বাংলা মন্তব্য: client-side-এ legacy ৭৯টা site আছে (mass-violation → warn,
+  // config-এর নিজের নীতি); src/server একদম পরিষ্কাব বলে সেখানে error।
+  {
+    files: ['src/**/*.{ts,tsx}', 'server.ts', 'vite.config.ts'],
+    ignores: ['**/*.test.{ts,tsx}', 'src/test/**'],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': ['warn', { ignoreVoid: true }],
+    },
+  },
+  {
+    files: ['src/server/**/*.{ts,tsx}', 'server.ts'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: true }],
     },
   }
 );
