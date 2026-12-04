@@ -1,0 +1,25 @@
+name: Post-Merge Watch
+# (#627) সর্বশেষ main-এর CI run লাল হলে ci-failure issue alert। কোনো push event নেই।
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions:
+  actions: read
+  issues: write
+concurrency:
+  group: post-merge-watch
+  cancel-in-progress: true
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Watch latest main CI run
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/ci/post_merge_watch.py
