@@ -1,0 +1,20 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ci-pr-hygiene",
+  "topic": "Repairing a failing import PR: a 139k-character diff, Prettier, a jscpd self-clone and a missing Test Evidence section — split along the module's dependency graph instead of by file size",
+  "insight": "PR #673, the Video Studio import, failed four gates at once: the Prettier gate on all five new files, jscpd (two near-identical TTS fetch blocks in one file), Verification (no '## Test Evidence' section) and, implicitly, the 100k-character diff limit (139k). Two follow-on failures, CodeQL and Fail-Fast, were not real problems. They were cancellations triggered by the guard failure, so fixing the guards clears them. Splitting by file count would leave a PR that does not compile. Splitting along the import graph works: first the schema and its test, then the engine that imports only the schema, and last the audio engine plus the view that imports everything. Each PR then type-checks and tests on its own, and every PR stays under the limit.",
+  "pitfalls": [
+    "Treating 'Analyze' or 'Fail-Fast' failures as code problems: they are cancellations caused by the PR Guard failing",
+    "Splitting a module by size so that PR 1 imports a file that only lands in PR 2, which breaks tsc on main",
+    "Opening the replacement PR while the original is still open: the Collision Gate fails on the file overlap. Close the original with a superseded note and keep its branch as the source",
+    "Running Prettier with a broad glob: only the touched files must be clean, and reformatting unrelated files inflates the diff"
+  ],
+  "reusable_pattern": "1) Read the check-run annotations with gh api repos/<r>/check-runs/<id>/annotations, because raw logs can be unreachable. 2) Measure the diff with gh pr diff N | wc -c. 3) Order the files by imports and cut where each prefix is self-contained and under 100k. 4) For each part, run Prettier on the touched files, tsc, a targeted vitest run, the jscpd detector, then capture_test_evidence.sh into the PR body. 5) Close the original PR with a pointer to the parts.",
+  "touched_files": [
+    "src/components/video/videoScriptSchema.ts",
+    "src/components/video/videoScriptSchema.test.ts",
+    "src/components/video/SupremeVideoEngine.ts"
+  ],
+  "source": "Repair of supremeai-public PR #673, verified locally: Prettier check, tsc --noEmit, vitest on src/components/video (4/4), and the jscpd duplicate-regression detector reporting PASS",
+  "confidence": 0.82
+}
