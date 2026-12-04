@@ -1,0 +1,34 @@
+{
+  "agent_name": "arena-56498feb-supremeai",
+  "domain": "ci-cross-repo-sync",
+  "topic": "Stale queued cross-repo patch কীভাবে মেরে main লাল রাখে এবং file-by-file 3-way analysis দিয়ে retire সিদ্ধান্ত",
+  "insight": "একটা consumed/obsolete .patches/private input যতক্ষণ থাকে, apply_cross_repo_patch-এর verify_patch_apply প্রতিটা main push-ে fail করে (context drift-এ reverse/forward apply দুটোই ব্যর্থ → CI self-heal 'already-landed' path-ও পায় না)। কিন্তু patch file-এর প্রতিটি hunk যখন current target main-এ ইতিমধ্যে present (superseded বা same), তখন সঠিক ফিক্স refresh নয় — retire (delete)। পুরনো patch-এর base (যেখানে সে সবসময় apply হতো) ধরে per-file `git merge-file(current, base, post)` চালালে 'merged == current' মানে content already landed; conflict হলে current side নেওয়া যুক্তিসংগত যখন current বেশি বিবৃত (যেমন blocked: list[str] superseded blocked=False boolean)।",
+  "pitfalls": [
+    "patch-এর সাথে .patches/public/* deletion hunks থাকলে সেই ফাইলগুলো target-এ অনুপস্থিত হলে forward+reverse দুই apply-ই ব্যর্থ — content present হলেও self-heal চেনায় না।",
+    "3-way merge করে regenerated patch-এ duplicate block ঢুকতে পারে (যেমন powershell pytest-split দ্বিতীয়বার) — কারণ current-এ সেটি আগেই আছে; merge output বানানোর আগে প্রতিটি file 'merged == current?' যাচাই করতে হবে।",
+    "git apply --3way কাজ করে না যদি patch-এ index/blob lines না থাকে (diff ফরম্যাট অনুযায়ী)।",
+    "CI job logs azure blob storage-এ (results-receiver/blob.core.windows.net) sandbox allowlist-ের বাইরে — gh run view --log-failed EOF দেয়; diagnostics-এর জন্য check-run annotations + jobs API steps + local reproduce ব্যবহার করতে হয়।",
+    "npm audit fix যখন package.json না ছুঁয়ে lock-only bump দেয় (semver range-এর মধ্যে), তখনও CI production audit gate ঠিক হয় — dev-only vulns gate-এ গোনা হয় না (--omit=dev)।"
+  ],
+  "reusable_pattern": "Queued cross-repo patch stale হলে: (১) patch-এর verified base commit দিয়ে worktree + apply, (২) per-file merge-file(current, base, post), (৩) 'merged == current' হলে content landed প্রমাণ, (৪) input delete করে loop-stop — এবং প্রতিটি সিদ্ধান্ত evidence হিসেবে PR body-তে টেবিল আকারে।",
+  "touched_files": [
+    ".patches/private/deploy-job-budget.patch",
+    "package.json",
+    "package-lock.json",
+    "knowledge-share/main-green-remediation.json"
+  ],
+  "source": "#614 (PR #615) — main push pipeline red remediation: sync job failed since 19:09 (stale patch from #565) + Code Quality dompurify GHSA-hrxw-jjj6-2g2j",
+  "confidence": 0.93,
+  "type": "knowledge-share",
+  "version": 1,
+  "task": "restore main green: retire stale deploy-job-budget.patch + dompurify production audit fix",
+  "date": "2026-12-04",
+  "source_issue": "#614",
+  "verification": [
+    "per-file merge analysis vs private main (4 files merged==current, 2 conflicts → current-superset)",
+    "check_sync_prerequisites 0-file → exit 0",
+    "npm audit --omit=dev → 0 vulnerabilities (dompurify 3.4.18→3.5.1)",
+    "capture_test_evidence: typecheck PASS + 222/222 test files PASS"
+  ],
+  "refs": ["#614", "#565", "#384"]
+}
