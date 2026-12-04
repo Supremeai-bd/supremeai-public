@@ -54,6 +54,7 @@ import {
   executeFreeVisionCascade,
 } from './src/server/geminiVision';
 import { buildDurableAuditRow } from './src/server/auditPayload';
+import { createResolveAuditActor } from './src/server/auditActor';
 import {
   createRateLimiter,
   isHttpsRequest,
@@ -157,9 +158,13 @@ async function startServer() {
     fetchGatewayJson: (p, t) => fetchGatewayJson(p, t),
     getPlatformConfig: () => ({ ...platformConfig, featureFlags: runtimeFeatureFlags }),
   });
-  app.use(express.json({ limit: '15mb' }));
-
   const makeRateLimit = createRateLimiter();
+  // বাংলা মন্তব্য: P1 #588 #7 — express.json-এর আগে write-method flood প্রতিরোধ (GET/SSE অক্ষত)।
+  const bodyWriteLimiter = makeRateLimit(60_000, 60);
+  app.use('/api', (req, res, next) =>
+    req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' ? next() : bodyWriteLimiter(req, res, next)
+  );
+  app.use(express.json({ limit: '15mb' }));
   app.use(['/api/chat', '/api/v1/chat', '/api/v1/stream/chat'], makeRateLimit(60_000, 60));
   app.use(
     [
@@ -221,17 +226,7 @@ async function startServer() {
     requireAuthMiddleware,
   } = identity;
 
-  const resolveAuditActor = (req?: Request, explicitActor?: unknown): string => {
-    const authHeader = String(req?.headers?.authorization || '').trim();
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    const verifiedPayload = verifyLocalSessionToken(token);
-    const sessionUserId = token ? activeAuthSessions.get(token) : undefined;
-    const matchedUser = sessionUserId ? usersDb.find((u) => u.id === sessionUserId) : undefined;
-    if (typeof explicitActor === 'string' && explicitActor.trim()) return explicitActor.trim();
-    if (matchedUser?.email) return matchedUser.email;
-    if (verifiedPayload?.email) return verifiedPayload.email;
-    return 'system-operator';
-  };
+  const resolveAuditActor = createResolveAuditActor({ verifySessionToken: verifyLocalSessionToken, activeAuthSessions, activeAdminSessions, getUsersDb: () => usersDb });
 
   const recordAudit = (
     actor: string,
@@ -607,7 +602,7 @@ async function startServer() {
     console.log(`SupremeAI Studio Server listening on http://0.0.0.0:${PORT}`);
   });
 
-  const shutdown = async () => {
+  const shutdown = async (exitCode = 0) => {
     try {
       server.close();
       if (viteServerPromise) {
@@ -615,9 +610,12 @@ async function startServer() {
         await vite?.close();
       }
     } finally {
-      process.exit(0);
+      process.exit(exitCode);
     }
   };
+
+  // বাংলা মন্তব্য: P1 #588 #10 — uncaughtException-এ graceful shutdown (exit 1; 3s পর force-exit)।
+  fatalShutdown = (exitCode) => { setTimeout(() => process.exit(exitCode), 3_000); void shutdown(exitCode); };
 
   process.once('SIGTERM', () => {
     void shutdown();
@@ -627,12 +625,17 @@ async function startServer() {
   });
 }
 
+// বাংলা মন্তব্য: P1 #588 #10 — graceful shutdown hook; না থাকলে exit(1)।
+let fatalShutdown: ((exitCode: number) => void) | null = null;
+
 process.on('unhandledRejection', (reason) => {
   console.error('[Process] Unhandled promise rejection:', reason);
 });
 
 process.on('uncaughtException', (error) => {
   console.error('[Process] Uncaught exception:', error);
+  console.error('[Process] Graceful shutdown initiated after uncaught exception (exit code 1).');
+  if (fatalShutdown) fatalShutdown(1); else process.exit(1);
 });
 
 startServer().catch((error) => {
