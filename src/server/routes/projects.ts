@@ -64,81 +64,91 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     res.json({ projects: userProjectsStore.filter((p) => (p.ownerEmail || '') === owner) });
   });
 
-  app.get('/api/v1/projects/github-status', projectsRateLimit, async (req: Request, res: Response) => {
-    const callerOwner = await ctx.resolveAuthenticatedEmail(req).catch(() => null);
-    const repoUrl = String(req.query.repoUrl || '').trim();
-    const branch = String(req.query.branch || 'main').trim() || 'main';
-    const projectId = String(req.query.projectId || '').trim();
-    const parsed = parseGitHubRepoSlug(repoUrl);
-    const checkedAt = Date.now();
-    if (
-      !parsed ||
-      !SAFE_GH_PART.test(parsed.owner) ||
-      !SAFE_GH_PART.test(parsed.repo) ||
-      parsed.owner.includes('..') ||
-      parsed.repo.includes('..')
-    ) {
-      res.json({ buildStatus: 'unknown', checkedAt });
-      return;
-    }
+  app.get(
+    '/api/v1/projects/github-status',
+    projectsRateLimit,
+    async (req: Request, res: Response) => {
+      const callerOwner = await ctx.resolveAuthenticatedEmail(req).catch(() => null);
+      if (!callerOwner) {
+        res.status(401).json({ error: 'Authentication is required.' });
+        return;
+      }
+      const repoUrl = String(req.query.repoUrl || '').trim();
+      const branch = String(req.query.branch || 'main').trim() || 'main';
+      const projectId = String(req.query.projectId || '').trim();
+      const parsed = parseGitHubRepoSlug(repoUrl);
+      const checkedAt = Date.now();
+      if (
+        !parsed ||
+        !SAFE_GH_PART.test(parsed.owner) ||
+        !SAFE_GH_PART.test(parsed.repo) ||
+        parsed.owner.includes('..') ||
+        parsed.repo.includes('..')
+      ) {
+        res.json({ buildStatus: 'unknown', checkedAt });
+        return;
+      }
 
-    const clientToken =
-      typeof req.headers['x-github-token'] === 'string' ? req.headers['x-github-token'].trim() : '';
-    const serverToken =
-      process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim() || '';
-    const token = clientToken || serverToken;
-    const headers: Record<string, string> = {
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'SupremeAI-Studio-Projects',
-    };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+      const clientToken =
+        typeof req.headers['x-github-token'] === 'string'
+          ? req.headers['x-github-token'].trim()
+          : '';
+      const serverToken =
+        process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim() || '';
+      const token = clientToken || serverToken;
+      const headers: Record<string, string> = {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'SupremeAI-Studio-Projects',
+      };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
 
-    try {
-      const ghRunsUrl = new URL(
-        `/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/actions/runs`,
-        'https://api.github.com'
-      );
-      ghRunsUrl.searchParams.set('branch', branch);
-      ghRunsUrl.searchParams.set('per_page', '1');
-      const ghRes = await fetch(ghRunsUrl.toString(), {
-        headers,
-        signal: AbortSignal.timeout(4500),
-      });
-      if (!ghRes.ok) {
+      try {
+        const ghRunsUrl = new URL(
+          `/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/actions/runs`,
+          'https://api.github.com'
+        );
+        ghRunsUrl.searchParams.set('branch', branch);
+        ghRunsUrl.searchParams.set('per_page', '1');
+        const ghRes = await fetch(ghRunsUrl.toString(), {
+          headers,
+          signal: AbortSignal.timeout(4500),
+        });
+        if (!ghRes.ok) {
+          res.json({
+            buildStatus: 'unknown',
+            buildUrl: `${parsed.normalizedUrl}/actions`,
+            checkedAt,
+          });
+          return;
+        }
+        const data = (await ghRes.json()) as {
+          workflow_runs?: Array<{ status?: string; conclusion?: string | null; html_url?: string }>;
+        };
+        const latestRun = Array.isArray(data.workflow_runs) ? data.workflow_runs[0] : undefined;
+        const buildStatus = mapWorkflowRunToBuildStatus(latestRun);
+        const buildUrl = latestRun?.html_url || `${parsed.normalizedUrl}/actions`;
+
+        if (projectId && callerOwner) {
+          const target = userProjectsStore.find(
+            (p) => p.id === projectId && (p.ownerEmail || '') === callerOwner
+          );
+          if (target) {
+            target.buildStatus = buildStatus;
+            target.buildUrl = buildUrl;
+            target.lastBuildCheckedAt = checkedAt;
+          }
+        }
+
+        res.json({ buildStatus, buildUrl, checkedAt });
+      } catch {
         res.json({
           buildStatus: 'unknown',
           buildUrl: `${parsed.normalizedUrl}/actions`,
           checkedAt,
         });
-        return;
       }
-      const data = (await ghRes.json()) as {
-        workflow_runs?: Array<{ status?: string; conclusion?: string | null; html_url?: string }>;
-      };
-      const latestRun = Array.isArray(data.workflow_runs) ? data.workflow_runs[0] : undefined;
-      const buildStatus = mapWorkflowRunToBuildStatus(latestRun);
-      const buildUrl = latestRun?.html_url || `${parsed.normalizedUrl}/actions`;
-
-      if (projectId && callerOwner) {
-        const target = userProjectsStore.find(
-          (p) => p.id === projectId && (p.ownerEmail || '') === callerOwner
-        );
-        if (target) {
-          target.buildStatus = buildStatus;
-          target.buildUrl = buildUrl;
-          target.lastBuildCheckedAt = checkedAt;
-        }
-      }
-
-      res.json({ buildStatus, buildUrl, checkedAt });
-    } catch {
-      res.json({
-        buildStatus: 'unknown',
-        buildUrl: `${parsed.normalizedUrl}/actions`,
-        checkedAt,
-      });
     }
-  });
+  );
 
   app.post('/api/v1/projects', projectsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);

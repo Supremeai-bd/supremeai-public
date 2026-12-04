@@ -1,7 +1,20 @@
+import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { routeRateLimit } from '../routeRateLimit';
 import { getPlanSpec } from '../../config/plans';
 import type { PlanTier } from '../../types';
+
+const INVITABLE_ROLES = new Set<'Developer' | 'Reviewer' | 'Viewer'>([
+  'Developer',
+  'Reviewer',
+  'Viewer',
+]);
+const PATCHABLE_ROLES = new Set<'Owner' | 'Developer' | 'Reviewer' | 'Viewer'>([
+  'Owner',
+  'Developer',
+  'Reviewer',
+  'Viewer',
+]);
 
 /**
  * User Team Management — `GET/POST/PATCH/DELETE /api/user/team*`
@@ -53,17 +66,12 @@ export function registerTeamRoutes(app: Express, ctx: TeamContext): void {
 
   const teamRateLimit = routeRateLimit(120);
 
-  app.get('/api/user/team', teamRateLimit, async (req: Request, res: Response) => {
-    const email = await ctx.resolveAuthenticatedEmail(req);
-    if (!email) {
-      res.status(401).json({ error: 'Authentication is required.' });
-      return;
-    }
+  const resolveTierAndMembers = (rawEmail: string) => {
+    const email = rawEmail.trim().toLowerCase();
     const customer = ctx.customerDirectory.find((c) => c.email.toLowerCase() === email);
     const matchedUser = ctx.usersDb.find((u) => u.email.toLowerCase() === email);
     const tier: PlanTier = customer?.tier || matchedUser?.plan || 'Free';
     const maxSeats = getPlanSpec(tier).maxSeats;
-
     let members = userTeamStore.filter((m) => (userTeamOwner.get(m.id) || '') === email);
     if (members.length === 0) {
       const displayName = matchedUser?.name || customer?.name || email.split('@')[0];
@@ -81,21 +89,31 @@ export function registerTeamRoutes(app: Express, ctx: TeamContext): void {
       userTeamOwner.set(ownerId, email);
       members = userTeamStore.filter((m) => (userTeamOwner.get(m.id) || '') === email);
     }
+    return { email, tier, maxSeats, members };
+  };
+
+  app.get('/api/user/team', teamRateLimit, async (req: Request, res: Response) => {
+    const rawEmail = await ctx.resolveAuthenticatedEmail(req);
+    if (!rawEmail) {
+      res.status(401).json({ error: 'Authentication is required.' });
+      return;
+    }
+    const { members, maxSeats, tier } = resolveTierAndMembers(rawEmail);
     res.json({ members, maxSeats, tier });
   });
 
   app.post('/api/user/team', teamRateLimit, async (req: Request, res: Response) => {
-    const reqEmail = await ctx.resolveAuthenticatedEmail(req);
-    if (!reqEmail) {
+    const rawEmail = await ctx.resolveAuthenticatedEmail(req);
+    if (!rawEmail) {
       res.status(401).json({ error: 'Authentication is required.' });
       return;
     }
-    const customer = ctx.customerDirectory.find((c) => c.email.toLowerCase() === reqEmail);
-    const matchedUser = ctx.usersDb.find((u) => u.email.toLowerCase() === reqEmail);
-    const tier: PlanTier = customer?.tier || matchedUser?.plan || 'Pro';
-    const maxSeats = getPlanSpec(tier).maxSeats;
-
-    const orgMembers = userTeamStore.filter((m) => (userTeamOwner.get(m.id) || '') === reqEmail);
+    const {
+      email: reqEmail,
+      tier,
+      maxSeats,
+      members: orgMembers,
+    } = resolveTierAndMembers(rawEmail);
     if (orgMembers.length >= maxSeats) {
       res.status(403).json({ error: `Team seat limit (${maxSeats}) reached for ${tier} tier.` });
       return;
@@ -104,7 +122,17 @@ export function registerTeamRoutes(app: Express, ctx: TeamContext): void {
     const email = String(req.body?.email || '')
       .trim()
       .toLowerCase();
-    const role = (req.body?.role || 'Developer') as 'Developer' | 'Reviewer' | 'Viewer';
+    const rawRole = req.body?.role === undefined ? 'Developer' : req.body.role;
+    if (
+      typeof rawRole !== 'string' ||
+      !INVITABLE_ROLES.has(rawRole as 'Developer' | 'Reviewer' | 'Viewer')
+    ) {
+      res
+        .status(400)
+        .json({ error: 'Invalid team invite role. Allowed: Developer, Reviewer, Viewer.' });
+      return;
+    }
+    const role = rawRole as 'Developer' | 'Reviewer' | 'Viewer';
     if (!email || !email.includes('@')) {
       res.status(400).json({ error: 'Valid invite email is required.' });
       return;
@@ -116,7 +144,7 @@ export function registerTeamRoutes(app: Express, ctx: TeamContext): void {
     const namePart = email.split('@')[0];
     const displayName = namePart.charAt(0).toUpperCase() + namePart.slice(1);
     const member = {
-      id: `member_${Date.now()}`,
+      id: `member_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
       name: displayName,
       email,
       avatar: displayName.charAt(0).toUpperCase(),
@@ -136,19 +164,37 @@ export function registerTeamRoutes(app: Express, ctx: TeamContext): void {
   });
 
   app.patch('/api/user/team/:id', teamRateLimit, async (req: Request, res: Response) => {
-    const owner = await ctx.resolveAuthenticatedEmail(req);
-    if (!owner) {
+    const rawOwner = await ctx.resolveAuthenticatedEmail(req);
+    if (!rawOwner) {
       res.status(401).json({ error: 'Authentication is required.' });
       return;
     }
+    const owner = rawOwner.trim().toLowerCase();
     const member = userTeamStore.find((m) => m.id === req.params.id);
     if (!member || (userTeamOwner.get(member.id) || '') !== owner) {
       res.status(404).json({ error: 'Team member not found' });
       return;
     }
     const role = req.body?.role;
-    if (role === 'Owner' || role === 'Developer' || role === 'Reviewer' || role === 'Viewer') {
-      member.role = role;
+    if (role !== undefined) {
+      if (
+        typeof role !== 'string' ||
+        !PATCHABLE_ROLES.has(role as 'Owner' | 'Developer' | 'Reviewer' | 'Viewer')
+      ) {
+        res.status(400).json({ error: 'Invalid team role.' });
+        return;
+      }
+      const nextRole = role as 'Owner' | 'Developer' | 'Reviewer' | 'Viewer';
+      if (member.role === 'Owner' && nextRole !== 'Owner') {
+        const ownerCount = userTeamStore.filter(
+          (m) => (userTeamOwner.get(m.id) || '') === owner && m.role === 'Owner'
+        ).length;
+        if (ownerCount <= 1) {
+          res.status(400).json({ error: 'Cannot demote the last workspace owner.' });
+          return;
+        }
+      }
+      member.role = nextRole;
     }
     res.json({
       success: true,
@@ -158,11 +204,12 @@ export function registerTeamRoutes(app: Express, ctx: TeamContext): void {
   });
 
   app.delete('/api/user/team/:id', teamRateLimit, async (req: Request, res: Response) => {
-    const owner = await ctx.resolveAuthenticatedEmail(req);
-    if (!owner) {
+    const rawOwner = await ctx.resolveAuthenticatedEmail(req);
+    if (!rawOwner) {
       res.status(401).json({ error: 'Authentication is required.' });
       return;
     }
+    const owner = rawOwner.trim().toLowerCase();
     const target = userTeamStore.find((m) => m.id === req.params.id);
     if (!target || (userTeamOwner.get(target.id) || '') !== owner) {
       res.status(404).json({ error: 'Team member not found' });
