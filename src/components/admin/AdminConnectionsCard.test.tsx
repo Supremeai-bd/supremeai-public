@@ -45,4 +45,11 @@ describe('AdminConnectionsCard', () => {
     fireEvent.click(screen.getByText('Open related page →'));
     expect(onNavigateTab).toHaveBeenCalledWith('provider-keys');
   });
+
+  it('links to the multi-account Integrations registry', () => {
+    const onNavigateTab = vi.fn();
+    render(<AdminConnectionsCard onNavigateTab={onNavigateTab} />);
+    fireEvent.click(screen.getByTestId('admin-connections-manage-accounts'));
+    expect(onNavigateTab).toHaveBeenCalledWith('integrations');
+  });
 });

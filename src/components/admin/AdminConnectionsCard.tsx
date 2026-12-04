@@ -2,6 +2,7 @@ import React from 'react';
 import { CheckCircle2, CircleAlert, CircleSlash, PlugZap, RefreshCw } from 'lucide-react';
 import { useAdminHealthStore } from '../../stores/useAdminHealthStore';
 import type { AdminConnectionStatus } from '../../utils/adminHealthSummary';
+import { useI18n } from '../../utils/i18n';
 
 /**
  * বাংলা মন্তব্য: "সংযোগ" কার্ড — কোন ইন্টিগ্রেশন সত্যিই কাজ করছে (Infisical, Supabase, GitHub,
@@ -29,6 +30,7 @@ const STATUS_STYLE: Record<AdminConnectionStatus['status'], { label: string; cls
 };
 
 export const AdminConnectionsCard: React.FC<AdminConnectionsCardProps> = ({ onNavigateTab }) => {
+  const { t } = useI18n();
   const connections = useAdminHealthStore((s) => s.connections);
   const isRefreshing = useAdminHealthStore((s) => s.isRefreshing);
   const refreshAll = useAdminHealthStore((s) => s.refreshAll);
@@ -51,6 +53,16 @@ export const AdminConnectionsCard: React.FC<AdminConnectionsCardProps> = ({ onNa
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {onNavigateTab && (
+            <button
+              type="button"
+              data-testid="admin-connections-manage-accounts"
+              onClick={() => onNavigateTab('integrations')}
+              className="text-[11px] font-medium text-cyan-600 dark:text-cyan-400 hover:underline cursor-pointer"
+            >
+              {t.irManageAccounts}
+            </button>
+          )}
           {connections && (
             <span className="text-[11px] font-mono text-slate-500 tabular-nums">
               {okCount}/{connections.length} connected
