@@ -9,6 +9,7 @@ from pr_claim_gate import (
     claim_evidence,
     collision_overlaps,
     extract_issue_refs,
+    is_bridge_workorder,
     is_mirror_issue,
     parse_touching_files,
     scope_violations,
@@ -18,8 +19,9 @@ from pr_claim_gate import (
 REPO = "Supremeai-bd/supremeai-public"
 
 
-def _issue(labels=(), assignees=(), body=""):
+def _issue(labels=(), assignees=(), body="", title=""):
     return {
+        "title": title,
         "labels": [{"name": x} for x in labels],
         "assignees": [{"login": x} for x in assignees],
         "body": body,
@@ -172,6 +174,29 @@ class TestMirror(unittest.TestCase):
 
     def test_strip_noise(self):
         self.assertNotIn("code", strip_noise("```\ncode\n```\nreal"))
+
+
+class TestBridgeWorkorder(unittest.TestCase):
+    def test_bridge_queued_label(self):
+        self.assertTrue(is_bridge_workorder(_issue(labels=["bridge:queued", "status:unclaimed"])))
+
+    def test_bridge_title_prefix(self):
+        self.assertTrue(
+            is_bridge_workorder(
+                _issue(title="🌉 Bridge Work Order — test(server,workspace): finding #12")
+            )
+        )
+
+    def test_legacy_body_markers(self):
+        self.assertTrue(is_bridge_workorder(_issue(body="<!-- bridge-work-order -->")))
+        self.assertTrue(is_bridge_workorder(_issue(body="Workorder: bridge-123")))
+
+    def test_regular_issue_not_bridge_workorder(self):
+        self.assertFalse(
+            is_bridge_workorder(
+                _issue(title="fix(server): regular issue", labels=["P1-high"], body="normal body")
+            )
+        )
 
 
 if __name__ == "__main__":
