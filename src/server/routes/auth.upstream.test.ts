@@ -247,7 +247,11 @@ describe('signup phantom-fallback hardening (#587 finding #1)', () => {
     const res = await realFetch(`${localBase}/api/auth/signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'New User', email: 'New@Example.com', password: 'pw12345678' }),
+      body: JSON.stringify({
+        name: 'New User',
+        email: 'New@Example.com',
+        password: 'NewUser!Pass123',
+      }),
     });
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   }
@@ -395,7 +399,7 @@ describe('signup success, upstream refresh & local token rotation (#589 #14)', (
       body: JSON.stringify({
         name: 'Ayesha',
         email: 'Ayesha@Example.com',
-        password: 'pw-strong-1234',
+        password: 'Pw-Strong-1234!',
       }),
     });
     const body = (await res.json()) as {
@@ -423,7 +427,7 @@ describe('signup success, upstream refresh & local token rotation (#589 #14)', (
     const blockedRes = await realFetch(`${rotBase}/api/auth/signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'A', email: 'a@example.com', password: 'pw12345678' }),
+      body: JSON.stringify({ name: 'A', email: 'a@example.com', password: 'NewUser!Pass123' }),
     });
     expect(blockedRes.status).toBe(403);
 
@@ -432,7 +436,7 @@ describe('signup success, upstream refresh & local token rotation (#589 #14)', (
     const pausedRes = await realFetch(`${rotBase}/api/auth/signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'A', email: 'a@example.com', password: 'pw12345678' }),
+      body: JSON.stringify({ name: 'A', email: 'a@example.com', password: 'NewUser!Pass123' }),
     });
     expect(pausedRes.status).toBe(403);
 
@@ -451,7 +455,7 @@ describe('signup success, upstream refresh & local token rotation (#589 #14)', (
     const dupRes = await realFetch(`${rotBase}/api/auth/signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Dup', email: 'DUP@example.com', password: 'pw12345678' }),
+      body: JSON.stringify({ name: 'Dup', email: 'DUP@example.com', password: 'NewUser!Pass123' }),
     });
     expect(dupRes.status).toBe(409);
     expect(upstreamCalls).toHaveLength(0);

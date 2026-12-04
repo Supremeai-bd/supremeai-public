@@ -7,6 +7,9 @@
  *    at least one lowercase ASCII letter, uppercase ASCII letter, digit, and symbol.
  *
  * Login flows must NOT invoke this validator so legacy accounts can still sign in.
+ *
+ * Server-side: `signupSchema` (src/server/validation.ts, #668) এখন এই একই
+ * function ব্যবহার করে — client ও API একই নিয়মে আটকে, single source of truth।
  */
 
 export const MIN_SIGNUP_PASSWORD_LENGTH = 12;
