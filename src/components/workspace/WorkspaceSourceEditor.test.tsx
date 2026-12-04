@@ -5,6 +5,7 @@ import { foldAll, foldedRanges, syntaxTree } from '@codemirror/language';
 import { undo } from '@codemirror/commands';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceSourceEditor, type WorkspaceSourceEditorHandle } from './WorkspaceSourceEditor';
+import { useThemeStore } from '../../stores/useThemeStore';
 
 const defaults = {
   value: 'const answer = 42;',
@@ -131,5 +132,30 @@ describe('WorkspaceSourceEditor real CodeMirror integration', () => {
     const destroy = vi.spyOn(editor(), 'destroy');
     unmount();
     expect(destroy).toHaveBeenCalledOnce();
+  });
+});
+
+// বাংলা মন্তব্য (#512): editor আর hardcoded dark নয় — app scheme অনুসরণ, remount ছাড়া (undo/doc অক্ষত)।
+describe('WorkspaceSourceEditor light/dark theme', () => {
+  it('follows the app scheme live without recreating the editor', () => {
+    useThemeStore.setState({ resolvedScheme: 'light' });
+    const { container } = render(<WorkspaceSourceEditor {...defaults} />);
+    const host = container.querySelector('[data-editor-scheme]')!;
+    const before = editor();
+    expect(host).toHaveAttribute('data-editor-scheme', 'light');
+
+    act(() => useThemeStore.setState({ resolvedScheme: 'dark' }));
+    expect(host).toHaveAttribute('data-editor-scheme', 'dark');
+    expect(editor()).toBe(before);
+    expect(before.state.facet(EditorView.darkTheme)).toBe(true);
+
+    act(() => useThemeStore.setState({ resolvedScheme: 'light' }));
+    expect(before.state.facet(EditorView.darkTheme)).toBe(false);
+  });
+
+  it('honours an explicit colorScheme override', () => {
+    useThemeStore.setState({ resolvedScheme: 'light' });
+    render(<WorkspaceSourceEditor {...defaults} colorScheme="dark" />);
+    expect(editor().state.facet(EditorView.darkTheme)).toBe(true);
   });
 });

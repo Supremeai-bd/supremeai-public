@@ -488,7 +488,7 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
           <>
             {message.researchReport && <ResearchReportViewer report={message.researchReport} />}
             <div
-              className="markdown-body text-xs leading-relaxed chat-theme-text font-sans"
+              className="markdown-body chat-theme-text font-sans"
               dangerouslySetInnerHTML={{
                 __html: DOMPurify.sanitize(renderedContent, {
                   ADD_ATTR: ['target', 'rel', 'display'],

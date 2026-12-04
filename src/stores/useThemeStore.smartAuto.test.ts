@@ -5,7 +5,11 @@ import {
   resolveSmartScheme,
   useThemeStore,
 } from './useThemeStore';
-import { getThemeTokens, getThemeUiTokens } from '../data/themePresets';
+import {
+  ADMIN_GLASS_READABILITY_FLOOR,
+  getThemeTokens,
+  getThemeUiTokens,
+} from '../data/themePresets';
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
@@ -122,8 +126,15 @@ describe('smart theme-based Auto', () => {
         const primaryRgb = hexToRgb(ui.uiTextPrimary);
         const mutedRgb = hexToRgb(ui.uiTextMuted);
 
-        // Card surfaces should feel seamlessly transparent like the Chat tab
-        const maxAlpha = theme.id === 'midnight-peaks' && scheme === 'light' ? 0.55 : 0.3;
+        // Card surfaces should feel seamlessly transparent like the Chat tab — unless the rendered
+        // scenic-photo measurement (#512) set a readability floor for this theme/scheme.
+        // বাংলা মন্তব্য: flat backdrop-এ মাপা contrast photo-র উপর মিথ্যা আশ্বাস দিত; floor-এর বেশি নয়।
+        const floor = ADMIN_GLASS_READABILITY_FLOOR[theme.id]?.[scheme];
+        const maxAlpha = floor
+          ? floor
+          : theme.id === 'midnight-peaks' && scheme === 'light'
+            ? 0.55
+            : 0.3;
         expect(cardRgba[3], `${theme.id} (${scheme}) card alpha`).toBeLessThanOrEqual(maxAlpha);
 
         // Primary ink must stay crisp low-chroma neutral (chroma <= 28) — never same-hue orange/green washout

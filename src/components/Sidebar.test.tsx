@@ -270,3 +270,23 @@ describe('Sidebar chat search (replaces the All Conversations tab)', () => {
     }
   });
 });
+
+// বাংলা মন্তব্য (#512): sidebar খোলা থাকলে guest footer-এ একটিই primary sign-in CTA; status row trigger নয়।
+describe('Sidebar guest footer login CTA', () => {
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+  });
+
+  it('renders the guest identity as status text and a single Sign In / Sign Up button', () => {
+    renderSidebar([], { isGuest: true });
+    const status = screen.getByTestId('sidebar-guest-status');
+    expect(status.tagName).toBe('DIV');
+    expect(status).toHaveTextContent('Limited guest session');
+    expect(screen.queryByText('Click to sign in directly')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /sign in \/ sign up/i })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /sign in \/ sign up/i }));
+    expect(screen.getByPlaceholderText('Email address')).toBeInTheDocument();
+  });
+});
