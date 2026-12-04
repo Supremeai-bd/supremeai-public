@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { routeRateLimit } from '../routeRateLimit';
+import { resolveSupabaseAdminCredentials } from '../supabaseRest';
 
 /**
  * Persistent Local Conversations API — `GET/POST /api/v1/conversations*`
@@ -51,10 +52,12 @@ interface StoredConversation {
 
 export interface ConversationsContext {
   resolveAuthenticatedEmail: (req: Request) => Promise<string | null>;
+  /** Optional override for persisted local conversations directory (defaults to `.studio-data`). */
+  dataDir?: string;
 }
 
 export function registerConversationsRoutes(app: Express, ctx: ConversationsContext): void {
-  const studioDataDir = path.join(process.cwd(), '.studio-data');
+  const studioDataDir = ctx.dataDir ?? path.join(process.cwd(), '.studio-data');
   const conversationPersistFile = path.join(studioDataDir, 'conversations.json');
   const expressConversationStore = new Map<string, StoredConversation>();
 
@@ -94,11 +97,7 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
 
   loadExpressConversations();
 
-  const CONV_SB_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
-    .trim()
-    .replace(/\/$/, '');
-  const CONV_SB_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  const convSupabaseConfigured = () => Boolean(CONV_SB_URL && CONV_SB_KEY);
+  const convSupabaseConfigured = () => resolveSupabaseAdminCredentials() !== null;
   const convSb = (value: string) => encodeURIComponent(value);
   const convSupabaseRest = async (
     pathAndQuery: string,
@@ -106,11 +105,13 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
     body?: unknown,
     prefer = 'return=representation'
   ): Promise<Array<Record<string, unknown>> | null> => {
-    const res = await fetch(`${CONV_SB_URL}/rest/v1/${pathAndQuery}`, {
+    const creds = resolveSupabaseAdminCredentials();
+    if (!creds) throw new Error('Supabase admin credentials not configured');
+    const res = await fetch(`${creds.url}/rest/v1/${pathAndQuery}`, {
       method,
       headers: {
-        apikey: CONV_SB_KEY,
-        Authorization: `Bearer ${CONV_SB_KEY}`,
+        apikey: creds.key,
+        Authorization: `Bearer ${creds.key}`,
         'Content-Type': 'application/json',
         Prefer: prefer,
       },
@@ -188,8 +189,14 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
         return;
       } catch (err) {
         // বাংলা মন্তব্য: Supabase ব্যর্থ হলে লোকাল ফলব্যাকে যাওয়ার আগে ওয়ার্নিং ও হেডার যুক্ত করা হচ্ছে
-        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]/g, ' ');
-        console.warn('[conversations] Supabase GET /conversations failed, falling back to local store:', safeErrMsg);
+        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(
+          /[\r\n]/g,
+          ' '
+        );
+        console.warn(
+          '[conversations] Supabase GET /conversations failed, falling back to local store:',
+          safeErrMsg
+        );
         res.setHeader('X-SupremeAI-Storage', 'local-fallback');
       }
     }
@@ -220,10 +227,11 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
         `conv_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`
     );
     const existingConv = expressConversationStore.get(id);
-    if (existingConv && existingConv.ownerEmail && existingConv.ownerEmail !== owner) {
+    if (existingConv && (existingConv.ownerEmail || '') !== owner) {
       res.status(403).json({ error: 'Cannot overwrite another user conversation.' });
       return;
     }
+    const preservedMessages = existingConv?.messages || [];
     const nowIso = new Date().toISOString();
     if (convSupabaseConfigured()) {
       try {
@@ -247,7 +255,7 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
           created_at: nowIso,
           updated_at: nowIso,
           model: modelVal,
-          messages: existingConv?.messages || [],
+          messages: preservedMessages,
           ownerEmail: owner,
         });
         persistExpressConversations();
@@ -258,23 +266,45 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
           created_at: nowIso,
           updated_at: nowIso,
           model: modelVal,
-          messages: [],
+          messages: preservedMessages,
           storage: 'supabase',
         });
         return;
       } catch (err) {
-        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]/g, ' ');
-        console.warn('[conversations] Supabase POST /conversations failed, falling back to local store:', safeErrMsg);
+        if (err instanceof Error && err.message.includes('HTTP 409')) {
+          const existingRows = await convSupabaseRest(
+            `conversations?select=owner_email&id=eq.${convSb(id)}&limit=1`,
+            'GET'
+          ).catch(() => null);
+          const remoteOwner =
+            Array.isArray(existingRows) && existingRows[0]
+              ? String(existingRows[0].owner_email || '').toLowerCase()
+              : '';
+          if (remoteOwner !== owner.toLowerCase()) {
+            res.status(403).json({ error: 'Cannot overwrite another user conversation.' });
+            return;
+          }
+          res.status(409).json({ error: 'Conversation already exists.' });
+          return;
+        }
+        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(
+          /[\r\n]/g,
+          ' '
+        );
+        console.warn(
+          '[conversations] Supabase POST /conversations failed, falling back to local store:',
+          safeErrMsg
+        );
         res.setHeader('X-SupremeAI-Storage', 'local-fallback');
       }
     }
     const conv: StoredConversation = {
       id,
       title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : 'New Chat',
-      created_at: nowIso,
+      created_at: existingConv?.created_at || nowIso,
       updated_at: nowIso,
       model: typeof body.model === 'string' ? body.model : 'supreme-spark',
-      messages: [],
+      messages: preservedMessages,
       ownerEmail: owner,
     };
     expressConversationStore.set(id, conv);
@@ -282,220 +312,262 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
     res.status(201).json(conv);
   });
 
-  app.get('/api/v1/conversations/:id/messages', conversationsRateLimit, async (req: Request, res: Response) => {
-    const owner = await ctx.resolveAuthenticatedEmail(req);
-    if (!owner) {
-      res.status(401).json({ error: 'Authentication is required.' });
-      return;
-    }
-    if (convSupabaseConfigured()) {
-      try {
-        const convRows = await convSupabaseRest(
-          `conversations?id=eq.${convSb(req.params.id)}&select=owner_email`,
-          'GET',
-          undefined,
-          'return=minimal'
-        );
-        const convRow = Array.isArray(convRows) ? convRows[0] : null;
-        if (!convRow || convRow.owner_email !== owner) {
-          res.json({ messages: [] });
-          return;
-        }
-        const msgs = await convSupabaseRest(
-          `conversation_messages?conversation_id=eq.${convSb(req.params.id)}&select=id,role,content,created_at&order=created_at.asc`,
-          'GET',
-          undefined,
-          'return=minimal'
-        );
-        res.setHeader('X-SupremeAI-Storage', 'supabase');
-        res.json({ messages: Array.isArray(msgs) ? msgs : [] });
+  app.get(
+    '/api/v1/conversations/:id/messages',
+    conversationsRateLimit,
+    async (req: Request, res: Response) => {
+      const owner = await ctx.resolveAuthenticatedEmail(req);
+      if (!owner) {
+        res.status(401).json({ error: 'Authentication is required.' });
         return;
-      } catch (err) {
-        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]/g, ' ');
-        console.warn('[conversations] Supabase GET /messages failed, falling back to local store:', safeErrMsg);
-        res.setHeader('X-SupremeAI-Storage', 'local-fallback');
       }
-    }
-    const conv = expressConversationStore.get(req.params.id);
-    if (!conv || (conv.ownerEmail || '') !== owner) {
-      res.json({ messages: [] });
-      return;
-    }
-    res.json({ messages: conv.messages || [] });
-  });
-
-  app.post('/api/v1/conversations/:id/messages', conversationsRateLimit, async (req: Request, res: Response) => {
-    const owner = await ctx.resolveAuthenticatedEmail(req);
-    if (!owner) {
-      res.status(401).json({ error: 'Authentication is required.' });
-      return;
-    }
-    if (convSupabaseConfigured()) {
-      try {
-        const convRows = await convSupabaseRest(
-          `conversations?id=eq.${convSb(req.params.id)}&select=owner_email`,
-          'GET',
-          undefined,
-          'return=minimal'
-        );
-        const convRow = Array.isArray(convRows) ? convRows[0] : null;
-        if (!convRow || convRow.owner_email !== owner) {
-          res.status(404).json({ error: 'Conversation not found' });
+      if (convSupabaseConfigured()) {
+        try {
+          const convRows = await convSupabaseRest(
+            `conversations?id=eq.${convSb(req.params.id)}&select=owner_email`,
+            'GET',
+            undefined,
+            'return=minimal'
+          );
+          const convRow = Array.isArray(convRows) ? convRows[0] : null;
+          if (!convRow || convRow.owner_email !== owner) {
+            res.json({ messages: [] });
+            return;
+          }
+          const msgs = await convSupabaseRest(
+            `conversation_messages?conversation_id=eq.${convSb(req.params.id)}&select=id,role,content,created_at&order=created_at.asc`,
+            'GET',
+            undefined,
+            'return=minimal'
+          );
+          res.setHeader('X-SupremeAI-Storage', 'supabase');
+          res.json({ messages: Array.isArray(msgs) ? msgs : [] });
           return;
+        } catch (err) {
+          const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(
+            /[\r\n]/g,
+            ' '
+          );
+          console.warn(
+            '[conversations] Supabase GET /messages failed, falling back to local store:',
+            safeErrMsg
+          );
+          res.setHeader('X-SupremeAI-Storage', 'local-fallback');
         }
-        const nowIso = new Date().toISOString();
-        const newMsg = {
-          id: String(req.body?.id || `msg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`),
-          conversation_id: req.params.id,
-          role: req.body?.role === 'assistant' ? 'assistant' : 'user',
-          content: String(req.body?.content || ''),
-          created_at: nowIso,
-        };
-        await convSupabaseRest('conversation_messages', 'POST', [newMsg]);
-        await convSupabaseRest(`conversations?id=eq.${convSb(req.params.id)}`, 'PATCH', {
-          updated_at: nowIso,
-        });
-        const localConv = expressConversationStore.get(req.params.id);
-        if (localConv && (localConv.ownerEmail || '') === owner) {
-          localConv.messages.push({
+      }
+      const conv = expressConversationStore.get(req.params.id);
+      if (!conv || (conv.ownerEmail || '') !== owner) {
+        res.json({ messages: [] });
+        return;
+      }
+      res.json({ messages: conv.messages || [] });
+    }
+  );
+
+  app.post(
+    '/api/v1/conversations/:id/messages',
+    conversationsRateLimit,
+    async (req: Request, res: Response) => {
+      const owner = await ctx.resolveAuthenticatedEmail(req);
+      if (!owner) {
+        res.status(401).json({ error: 'Authentication is required.' });
+        return;
+      }
+      if (convSupabaseConfigured()) {
+        try {
+          const convRows = await convSupabaseRest(
+            `conversations?id=eq.${convSb(req.params.id)}&select=owner_email`,
+            'GET',
+            undefined,
+            'return=minimal'
+          );
+          const convRow = Array.isArray(convRows) ? convRows[0] : null;
+          if (!convRow || convRow.owner_email !== owner) {
+            res.status(404).json({ error: 'Conversation not found' });
+            return;
+          }
+          const nowIso = new Date().toISOString();
+          const newMsg = {
+            id: String(
+              req.body?.id || `msg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`
+            ),
+            conversation_id: req.params.id,
+            role: req.body?.role === 'assistant' ? 'assistant' : 'user',
+            content: String(req.body?.content || ''),
+            created_at: nowIso,
+          };
+          await convSupabaseRest('conversation_messages', 'POST', [newMsg]);
+          await convSupabaseRest(`conversations?id=eq.${convSb(req.params.id)}`, 'PATCH', {
+            updated_at: nowIso,
+          });
+          const localConv = expressConversationStore.get(req.params.id);
+          if (localConv && (localConv.ownerEmail || '') === owner) {
+            localConv.messages.push({
+              id: newMsg.id,
+              role: newMsg.role as 'user' | 'assistant',
+              content: newMsg.content,
+              created_at: newMsg.created_at,
+            });
+            localConv.updated_at = nowIso;
+            persistExpressConversations();
+          }
+          res.setHeader('X-SupremeAI-Storage', 'supabase');
+          res.status(201).json({
             id: newMsg.id,
-            role: newMsg.role as 'user' | 'assistant',
+            role: newMsg.role,
             content: newMsg.content,
             created_at: newMsg.created_at,
           });
-          localConv.updated_at = nowIso;
-          persistExpressConversations();
-        }
-        res.setHeader('X-SupremeAI-Storage', 'supabase');
-        res.status(201).json({
-          id: newMsg.id,
-          role: newMsg.role,
-          content: newMsg.content,
-          created_at: newMsg.created_at,
-        });
-        return;
-      } catch (err) {
-        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]/g, ' ');
-        console.warn('[conversations] Supabase POST /messages failed, falling back to local store:', safeErrMsg);
-        res.setHeader('X-SupremeAI-Storage', 'local-fallback');
-      }
-    }
-    const conv = expressConversationStore.get(req.params.id);
-    if (!conv || (conv.ownerEmail || '') !== owner) {
-      res.status(404).json({ error: 'Conversation not found' });
-      return;
-    }
-    const body = req.body || {};
-    const newMsg = {
-      id: String(body.id || `msg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`),
-      role: body.role === 'assistant' ? ('assistant' as const) : ('user' as const),
-      content: String(body.content || ''),
-      created_at: new Date().toISOString(),
-    };
-    conv.messages.push(newMsg);
-    conv.updated_at = new Date().toISOString();
-    persistExpressConversations();
-    res.status(201).json(newMsg);
-  });
-
-  app.patch('/api/v1/conversations/:id', conversationsRateLimit, async (req: Request, res: Response) => {
-    const owner = await ctx.resolveAuthenticatedEmail(req);
-    if (!owner) {
-      res.status(401).json({ error: 'Authentication is required.' });
-      return;
-    }
-    if (convSupabaseConfigured()) {
-      try {
-        const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
-        if (typeof req.body?.title === 'string') patch.title = req.body.title.trim();
-        const rows = await convSupabaseRest(
-          `conversations?id=eq.${convSb(req.params.id)}&owner_email=eq.${convSb(owner)}`,
-          'PATCH',
-          patch
-        );
-        const updated = Array.isArray(rows) ? rows[0] : null;
-        if (!updated) {
-          res.status(404).json({ error: 'Conversation not found' });
           return;
+        } catch (err) {
+          const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(
+            /[\r\n]/g,
+            ' '
+          );
+          console.warn(
+            '[conversations] Supabase POST /messages failed, falling back to local store:',
+            safeErrMsg
+          );
+          res.setHeader('X-SupremeAI-Storage', 'local-fallback');
         }
-        const localConv = expressConversationStore.get(req.params.id);
-        if (localConv && (localConv.ownerEmail || '') === owner) {
-          if (typeof patch.title === 'string') localConv.title = patch.title;
-          localConv.updated_at = String(patch.updated_at);
-          persistExpressConversations();
-        }
-        res.setHeader('X-SupremeAI-Storage', 'supabase');
-        res.json(updated);
-        return;
-      } catch (err) {
-        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]/g, ' ');
-        console.warn('[conversations] Supabase PATCH /conversations/:id failed, falling back to local store:', safeErrMsg);
-        res.setHeader('X-SupremeAI-Storage', 'local-fallback');
       }
+      const conv = expressConversationStore.get(req.params.id);
+      if (!conv || (conv.ownerEmail || '') !== owner) {
+        res.status(404).json({ error: 'Conversation not found' });
+        return;
+      }
+      const body = req.body || {};
+      const newMsg = {
+        id: String(body.id || `msg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`),
+        role: body.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+        content: String(body.content || ''),
+        created_at: new Date().toISOString(),
+      };
+      conv.messages.push(newMsg);
+      conv.updated_at = new Date().toISOString();
+      persistExpressConversations();
+      res.status(201).json(newMsg);
     }
-    const conv = expressConversationStore.get(req.params.id);
-    if (!conv || (conv.ownerEmail || '') !== owner) {
-      res.status(404).json({ error: 'Conversation not found' });
-      return;
-    }
-    if (typeof req.body?.title === 'string') {
-      conv.title = req.body.title.trim();
-    }
-    conv.updated_at = new Date().toISOString();
-    persistExpressConversations();
-    res.json(conv);
-  });
+  );
 
-  app.delete('/api/v1/conversations/:id', conversationsRateLimit, async (req: Request, res: Response) => {
-    const owner = await ctx.resolveAuthenticatedEmail(req);
-    if (!owner) {
-      res.status(401).json({ error: 'Authentication is required.' });
-      return;
-    }
-    if (convSupabaseConfigured()) {
-      try {
-        const convRows = await convSupabaseRest(
-          `conversations?id=eq.${convSb(req.params.id)}&select=owner_email`,
-          'GET',
-          undefined,
-          'return=minimal'
-        );
-        const convRow = Array.isArray(convRows) ? convRows[0] : null;
-        if (!convRow || convRow.owner_email !== owner) {
-          res.json({ success: true, deleted: false });
-          return;
-        }
-        await convSupabaseRest(
-          `conversation_messages?conversation_id=eq.${convSb(req.params.id)}`,
-          'DELETE',
-          undefined,
-          'return=minimal'
-        );
-        await convSupabaseRest(
-          `conversations?id=eq.${convSb(req.params.id)}&owner_email=eq.${convSb(owner)}`,
-          'DELETE',
-          undefined,
-          'return=minimal'
-        );
-        if (expressConversationStore.delete(req.params.id)) {
-          persistExpressConversations();
-        }
-        res.setHeader('X-SupremeAI-Storage', 'supabase');
-        res.json({ success: true, deleted: true });
+  app.patch(
+    '/api/v1/conversations/:id',
+    conversationsRateLimit,
+    async (req: Request, res: Response) => {
+      const owner = await ctx.resolveAuthenticatedEmail(req);
+      if (!owner) {
+        res.status(401).json({ error: 'Authentication is required.' });
         return;
-      } catch (err) {
-        const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]/g, ' ');
-        console.warn('[conversations] Supabase DELETE /conversations/:id failed, falling back to local store:', safeErrMsg);
-        res.setHeader('X-SupremeAI-Storage', 'local-fallback');
       }
+      if (convSupabaseConfigured()) {
+        try {
+          const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+          if (typeof req.body?.title === 'string') patch.title = req.body.title.trim();
+          const rows = await convSupabaseRest(
+            `conversations?id=eq.${convSb(req.params.id)}&owner_email=eq.${convSb(owner)}`,
+            'PATCH',
+            patch
+          );
+          const updated = Array.isArray(rows) ? rows[0] : null;
+          if (!updated) {
+            res.status(404).json({ error: 'Conversation not found' });
+            return;
+          }
+          const localConv = expressConversationStore.get(req.params.id);
+          if (localConv && (localConv.ownerEmail || '') === owner) {
+            if (typeof patch.title === 'string') localConv.title = patch.title;
+            localConv.updated_at = String(patch.updated_at);
+            persistExpressConversations();
+          }
+          res.setHeader('X-SupremeAI-Storage', 'supabase');
+          res.json(updated);
+          return;
+        } catch (err) {
+          const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(
+            /[\r\n]/g,
+            ' '
+          );
+          console.warn(
+            '[conversations] Supabase PATCH /conversations/:id failed, falling back to local store:',
+            safeErrMsg
+          );
+          res.setHeader('X-SupremeAI-Storage', 'local-fallback');
+        }
+      }
+      const conv = expressConversationStore.get(req.params.id);
+      if (!conv || (conv.ownerEmail || '') !== owner) {
+        res.status(404).json({ error: 'Conversation not found' });
+        return;
+      }
+      if (typeof req.body?.title === 'string') {
+        conv.title = req.body.title.trim();
+      }
+      conv.updated_at = new Date().toISOString();
+      persistExpressConversations();
+      res.json(conv);
     }
-    const conv = expressConversationStore.get(req.params.id);
-    if (!conv || (conv.ownerEmail || '') !== owner) {
-      res.json({ success: true, deleted: false });
-      return;
+  );
+
+  app.delete(
+    '/api/v1/conversations/:id',
+    conversationsRateLimit,
+    async (req: Request, res: Response) => {
+      const owner = await ctx.resolveAuthenticatedEmail(req);
+      if (!owner) {
+        res.status(401).json({ error: 'Authentication is required.' });
+        return;
+      }
+      if (convSupabaseConfigured()) {
+        try {
+          const convRows = await convSupabaseRest(
+            `conversations?id=eq.${convSb(req.params.id)}&select=owner_email`,
+            'GET',
+            undefined,
+            'return=minimal'
+          );
+          const convRow = Array.isArray(convRows) ? convRows[0] : null;
+          if (!convRow || convRow.owner_email !== owner) {
+            res.json({ success: true, deleted: false });
+            return;
+          }
+          await convSupabaseRest(
+            `conversation_messages?conversation_id=eq.${convSb(req.params.id)}`,
+            'DELETE',
+            undefined,
+            'return=minimal'
+          );
+          await convSupabaseRest(
+            `conversations?id=eq.${convSb(req.params.id)}&owner_email=eq.${convSb(owner)}`,
+            'DELETE',
+            undefined,
+            'return=minimal'
+          );
+          if (expressConversationStore.delete(req.params.id)) {
+            persistExpressConversations();
+          }
+          res.setHeader('X-SupremeAI-Storage', 'supabase');
+          res.json({ success: true, deleted: true });
+          return;
+        } catch (err) {
+          const safeErrMsg = (err instanceof Error ? err.message : String(err)).replace(
+            /[\r\n]/g,
+            ' '
+          );
+          console.warn(
+            '[conversations] Supabase DELETE /conversations/:id failed, falling back to local store:',
+            safeErrMsg
+          );
+          res.setHeader('X-SupremeAI-Storage', 'local-fallback');
+        }
+      }
+      const conv = expressConversationStore.get(req.params.id);
+      if (!conv || (conv.ownerEmail || '') !== owner) {
+        res.json({ success: true, deleted: false });
+        return;
+      }
+      expressConversationStore.delete(req.params.id);
+      persistExpressConversations();
+      res.json({ success: true, deleted: true });
     }
-    expressConversationStore.delete(req.params.id);
-    persistExpressConversations();
-    res.json({ success: true, deleted: true });
-  });
+  );
 }
