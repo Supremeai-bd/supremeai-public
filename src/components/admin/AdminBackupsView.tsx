@@ -33,6 +33,8 @@ import {
   ADMIN_LINE_CURSOR,
   AdminChartTooltip,
 } from './AdminChartTooltip';
+import { DataSourceBadge } from '../common/DataSourceBadge';
+import { useLastLoadDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Admin → Deploy & CI → Backups।
@@ -70,17 +72,24 @@ export const AdminBackupsView: React.FC = () => {
   const [state, setState] = useState<BackupState | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const { dataSource, markLoaded } = useLastLoadDataSource({
+    hasData: state !== null,
+    error: loadError,
+    // পোলিং ৫ মিনিটে; ডিফল্ট ৫-মিনিট সীমায় প্রতি চক্রে মিথ্যা DEGRADED ঝলকাত
+    staleAfterMs: 2 * REFRESH_MS,
+  });
 
   const load = useCallback(async () => {
     try {
       setState(await adminBackupService.getState());
       setLoadError(null);
+      markLoaded();
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, t.bkLoadError));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, markLoaded]);
 
   useEffect(() => {
     void load();
@@ -132,9 +141,16 @@ export const AdminBackupsView: React.FC = () => {
     >
       <div className="border-b border-slate-200/80 dark:border-slate-800 pb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {t.bkTitle}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {t.bkTitle}
+            </h1>
+            <DataSourceBadge
+              source={dataSource.source}
+              reason={dataSource.reason}
+              ageMs={dataSource.ageMs}
+            />
+          </div>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t.bkSubtitle}</p>
         </div>
         {health && (

@@ -27,6 +27,10 @@ import {
   ADMIN_TOOLTIP_CURSOR,
   AdminChartTooltip,
 } from './AdminChartTooltip';
+import { DataSourceBadge } from '../common/DataSourceBadge';
+import { combineDataSources, useDataSource } from '../../hooks/useDataSource';
+import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
+import { useControlCenterDomainSource } from '../../hooks/useControlCenterDomainSource';
 
 /**
  * বাংলা মন্তব্য: সব প্রোভাইডার ও সার্ভিসের লগ এক জায়গায় — লেভেল (Error/Warning/Info), সোর্স,
@@ -66,6 +70,40 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ onNavigateTab }) =
   const healthSnapshot = useControlCenterStore((s) => s.healthSnapshot);
   const { providers, deployments, isRefreshing, refreshAll, lastRefreshedAt } =
     useAdminHealthStore();
+
+  // বাংলা মন্তব্য (#582): এই ভিউ ৭টা আলাদা উৎস মিলিয়ে বানানো। প্রতিটার নিজস্ব সত্য
+  // (admin কালেকশন সিঙ্ক, control-plane serviceHealth, health store) আলাদা করে মেপে
+  // "সবচেয়ে খারাপটা জেতে" নিয়মে একটা ব্যাজ — আংশিক লাইভকে পুরো LIVE বলা হয় না।
+  const mcpSource = useAdminCollectionSource('mcpServices');
+  const securitySource = useAdminCollectionSource('security');
+  const auditSource = useAdminCollectionSource('audit');
+  const swarmSource = useAdminCollectionSource('swarm');
+  const alertSource = useControlCenterDomainSource('serviceHealth');
+  const healthRefreshed = lastRefreshedAt !== null;
+  // health store ব্যর্থতায় null রাখে (ফলব্যাক নয়) — রিফ্রেশের পরও null মানে ওই উৎস আসেনি
+  const providerSource = useDataSource({
+    loaded: healthRefreshed && providers !== null,
+    lastUpdatedMs: lastRefreshedAt ?? undefined,
+    error: healthRefreshed && providers === null ? 'AI provider key status unavailable' : null,
+  });
+  const deploySource = useDataSource({
+    loaded: healthRefreshed && deployments !== null,
+    lastUpdatedMs: lastRefreshedAt ?? undefined,
+    error: healthRefreshed && deployments === null ? 'deployment status unavailable' : null,
+  });
+  const dataSource = useMemo(
+    () =>
+      combineDataSources([
+        { label: 'Service logs', state: mcpSource },
+        { label: 'Health alerts', state: alertSource },
+        { label: 'Deploys', state: deploySource },
+        { label: 'AI provider keys', state: providerSource },
+        { label: 'Security', state: securitySource },
+        { label: 'Audit trail', state: auditSource },
+        { label: 'Agent workers', state: swarmSource },
+      ]),
+    [mcpSource, alertSource, deploySource, providerSource, securitySource, auditSource, swarmSource]
+  );
 
   const [level, setLevel] = useState<AdminLogLevel | 'all'>('all');
   const [source, setSource] = useState<AdminLogSource | 'all'>('all');
@@ -169,6 +207,11 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ onNavigateTab }) =
           <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
             {warnCount} warnings
           </span>
+          <DataSourceBadge
+            source={dataSource.source}
+            reason={dataSource.reason}
+            ageMs={dataSource.ageMs}
+          />
           <span className="text-xs text-slate-500">
             {allLogs.length} entries · updated {formatRelativeTime(lastRefreshedAt)}
           </span>
@@ -220,15 +263,21 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ onNavigateTab }) =
             </div>
 
             <div className="h-32 w-full">
-              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 128 }}>
-                <BarChart data={levelChartData} margin={{ top: 6, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tick={ADMIN_AXIS_TICK}
-                    axisLine={false}
-                    tickLine={false}
+              <ResponsiveContainer
+                width="100%"
+                height="100%"
+                initialDimension={{ width: 420, height: 128 }}
+              >
+                <BarChart
+                  data={levelChartData}
+                  margin={{ top: 6, right: 10, left: -20, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke={ADMIN_GRID_STROKE}
+                    vertical={false}
                   />
+                  <XAxis dataKey="label" tick={ADMIN_AXIS_TICK} axisLine={false} tickLine={false} />
                   <YAxis
                     allowDecimals={false}
                     tick={ADMIN_AXIS_TICK_SM}
@@ -239,7 +288,10 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ onNavigateTab }) =
                     cursor={ADMIN_TOOLTIP_CURSOR}
                     content={
                       <AdminChartTooltip
-                        valueFormatter={(val) => [`${Number(val ?? 0).toLocaleString()} events`, 'Entries']}
+                        valueFormatter={(val) => [
+                          `${Number(val ?? 0).toLocaleString()} events`,
+                          'Entries',
+                        ]}
                         footerHint="Click bar to filter severity"
                       />
                     }
@@ -320,9 +372,20 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ onNavigateTab }) =
             </div>
 
             <div className="h-32 w-full">
-              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 128 }}>
-                <BarChart data={sourceChartData} margin={{ top: 6, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
+              <ResponsiveContainer
+                width="100%"
+                height="100%"
+                initialDimension={{ width: 420, height: 128 }}
+              >
+                <BarChart
+                  data={sourceChartData}
+                  margin={{ top: 6, right: 10, left: -20, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke={ADMIN_GRID_STROKE}
+                    vertical={false}
+                  />
                   <XAxis
                     dataKey="label"
                     tick={ADMIN_AXIS_TICK_SM}
@@ -339,7 +402,10 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ onNavigateTab }) =
                     cursor={ADMIN_TOOLTIP_CURSOR}
                     content={
                       <AdminChartTooltip
-                        valueFormatter={(val) => [`${Number(val ?? 0).toLocaleString()} logs`, 'Volume']}
+                        valueFormatter={(val) => [
+                          `${Number(val ?? 0).toLocaleString()} logs`,
+                          'Volume',
+                        ]}
                         footerHint="Click bar to isolate source"
                       />
                     }

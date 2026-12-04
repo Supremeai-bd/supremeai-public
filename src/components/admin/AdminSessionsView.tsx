@@ -19,6 +19,8 @@ import {
 } from '../../services/adminSessionService';
 import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
 import { WebAuthnPasskeysCard } from './governance/WebAuthnPasskeysCard';
+import { DataSourceBadge } from '../common/DataSourceBadge';
+import { useLastLoadDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Admin → Users → Sessions।
@@ -42,15 +44,20 @@ export const AdminSessionsView: React.FC = () => {
   const { t } = useI18n();
   const [state, setState] = useState<AdminSessionsState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const { dataSource, markLoaded } = useLastLoadDataSource({
+    hasData: state !== null,
+    error: loadError,
+  });
 
   const load = useCallback(async () => {
     try {
       setState(await adminSessionService.getState());
       setLoadError(null);
+      markLoaded();
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, t.ssLoadError));
     }
-  }, [t]);
+  }, [t, markLoaded]);
 
   useEffect(() => {
     void load();
@@ -107,9 +114,16 @@ export const AdminSessionsView: React.FC = () => {
       data-testid="admin-sessions"
     >
       <div className="border-b border-slate-200/80 dark:border-slate-800 pb-5">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          {t.ssTitle}
-        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            {t.ssTitle}
+          </h1>
+          <DataSourceBadge
+            source={dataSource.source}
+            reason={dataSource.reason}
+            ageMs={dataSource.ageMs}
+          />
+        </div>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t.ssSubtitle}</p>
       </div>
 
@@ -191,7 +205,11 @@ export const AdminSessionsView: React.FC = () => {
                               title: user.email || user.userId,
                               subtitle: `${clientLabel(s)}${s.ip ? ` · ${s.ip}` : ''}`,
                               status: s.mfa ? 'ok' : 'warning',
-                              statusLabel: s.current ? 'Current Session' : s.mfa ? 'MFA Verified' : 'Active Session',
+                              statusLabel: s.current
+                                ? 'Current Session'
+                                : s.mfa
+                                  ? 'MFA Verified'
+                                  : 'Active Session',
                               sourceTab: 'sessions',
                               sourceKind: 'live',
                               metrics: [

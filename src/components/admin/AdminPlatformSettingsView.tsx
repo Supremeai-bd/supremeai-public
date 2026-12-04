@@ -8,6 +8,8 @@ import { useI18n } from '../../utils/i18n';
 import { AdminConnectionsCard } from './AdminConnectionsCard';
 import { guardAdminAction } from '../../utils/adminGuard';
 import { DbFeatureFlagsRolloutCard } from './governance/DbFeatureFlagsRolloutCard';
+import { DataSourceBadge } from '../common/DataSourceBadge';
+import { useDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: প্ল্যাটফর্মের সব গুরুত্বপূর্ণ সেটিং এক জায়গায় — মেইনটেন্যান্স লক, ঘোষণা ব্যানার,
@@ -25,6 +27,25 @@ export const AdminPlatformSettingsView: React.FC<AdminPlatformSettingsViewProps>
   const { t } = useI18n();
   const { config, isLoaded, isSaving, updateConfig, updateModelPolicy, toggleFeatureFlag } =
     usePlatformStore();
+  const loadedAt = usePlatformStore((s) => s.loadedAt);
+  const loadError = usePlatformStore((s) => s.loadError);
+  const fetchConfig = usePlatformStore((s) => s.fetchConfig);
+
+  // বাংলা মন্তব্য (#582): আগে শুধু "Synced"/"Local defaults" লেখা ছিল — বয়স বা ব্যর্থতার কারণ নেই।
+  // এখন ব্যাজ বলে কনফিগ কবে সার্ভার থেকে এসেছে; লাইভ না এলে ডিফল্ট দেখানো হচ্ছে, সেটাও স্পষ্ট।
+  const dataSource = useDataSource({
+    loaded: isLoaded,
+    lastUpdatedMs: loadedAt ?? undefined,
+    error: loadError,
+    hasData: isLoaded,
+    // কনফিগ একবার লোড হয় (ও সেভের পর আপডেট) — পোলিং নেই, তাই বয়স দেখাই, সময়ে DEGRADED নয়
+    staleAfterMs: Infinity,
+  });
+
+  // ট্যাব খুললে একবার নতুন করে আনো — পুরনো ক্যাশ নিয়ে সেটিং বদলানো ঝুঁকিপূর্ণ
+  useEffect(() => {
+    void fetchConfig();
+  }, [fetchConfig]);
   const [maintenanceMessage, setMaintenanceMessage] = useState(config.maintenanceMessage);
   const [bannerMessage, setBannerMessage] = useState(config.announcementBanner.message);
   const [bannerLevel, setBannerLevel] = useState<'info' | 'warning' | 'critical'>(
@@ -62,9 +83,22 @@ export const AdminPlatformSettingsView: React.FC<AdminPlatformSettingsViewProps>
                 </h2>
                 <p className="text-[11px] text-slate-400">{t.ovServerEnforcedHint}</p>
               </div>
-              <span className="text-[11px] font-mono text-slate-400">
-                {isSaving ? 'Saving…' : isLoaded ? 'Synced' : 'Local defaults'}
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {isSaving && (
+                  <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    Saving…
+                  </span>
+                )}
+                <DataSourceBadge
+                  source={dataSource.source}
+                  reason={
+                    isLoaded
+                      ? dataSource.reason
+                      : `${dataSource.reason} সার্ভার কনফিগ না আসা পর্যন্ত লোকাল ডিফল্ট দেখানো হচ্ছে।`
+                  }
+                  ageMs={dataSource.ageMs}
+                />
+              </div>
             </div>
 
             {/* Maintenance Mode */}

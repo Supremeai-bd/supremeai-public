@@ -15,6 +15,8 @@ import {
 } from '../../services/adminAlertService';
 import { timeAgo } from './AdminSessionsView';
 import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
+import { DataSourceBadge } from '../common/DataSourceBadge';
+import { useLastLoadDataSource } from '../../hooks/useDataSource';
 
 /**
  * বাংলা মন্তব্য: Admin → System → Alerts।
@@ -38,6 +40,10 @@ export const AdminAlertsView: React.FC = () => {
   const { t } = useI18n();
   const [state, setState] = useState<AlertsState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const { dataSource, markLoaded } = useLastLoadDataSource({
+    hasData: state !== null,
+    error: loadError,
+  });
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [kind, setKind] = useState<AlertChannelKind>('telegram');
@@ -51,10 +57,11 @@ export const AdminAlertsView: React.FC = () => {
     try {
       setState(await adminAlertService.getState());
       setLoadError(null);
+      markLoaded();
     } catch (err) {
       setLoadError(adminWriteErrorMessage(err, t.alLoadError));
     }
-  }, [t]);
+  }, [t, markLoaded]);
 
   useEffect(() => {
     void load();
@@ -167,9 +174,16 @@ export const AdminAlertsView: React.FC = () => {
       data-testid="admin-alerts"
     >
       <div className="border-b border-slate-200/80 dark:border-slate-800 pb-5">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          {t.alTitle}
-        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            {t.alTitle}
+          </h1>
+          <DataSourceBadge
+            source={dataSource.source}
+            reason={dataSource.reason}
+            ageMs={dataSource.ageMs}
+          />
+        </div>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t.alSubtitle}</p>
       </div>
 
