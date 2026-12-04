@@ -7,6 +7,7 @@ import {
 } from '../../supabaseRest';
 import { registerAdminIncidentRoutes } from './incidents';
 import { registerAdminDbGovernanceRoutes } from './dbGovernance';
+import type { AdminAuditContext } from './customers';
 
 /**
  * Admin System — live Supabase schema parity + live LLM gateway routes + incidents + DB governance
@@ -16,16 +17,7 @@ import { registerAdminDbGovernanceRoutes } from './dbGovernance';
  * লাইভ Supabase PostgREST OpenAPI, `mcp_model_registry` এবং প্রকৃত গেটওয়ে ট্রাফিক সংযুক্ত করা হয়েছে।
  */
 
-export interface AdminSystemContext {
-  resolveAuditActor: (req?: Request, explicitActor?: unknown) => string;
-  recordAudit: (
-    actor: string,
-    action: string,
-    resource: string,
-    details: string,
-    req?: Request
-  ) => unknown;
-}
+export type AdminSystemContext = AdminAuditContext;
 
 interface SchemaParityEntry {
   id: string;
@@ -371,7 +363,13 @@ export function registerAdminSystemRoutes(app: Express, ctx: AdminSystemContext)
       res.status(404).json({ error: 'Gateway route not found' });
       return;
     }
-    const newPrice = Number((req.body as Record<string, unknown>)?.customerPricePer1M);
+    const rawPrice = (req.body as Record<string, unknown>)?.customerPricePer1M;
+    const isMissingOrBool =
+      rawPrice === null ||
+      rawPrice === undefined ||
+      typeof rawPrice === 'boolean' ||
+      (typeof rawPrice === 'string' && !rawPrice.trim());
+    const newPrice = isMissingOrBool ? Number.NaN : Number(rawPrice);
     if (!Number.isFinite(newPrice) || newPrice < 0) {
       res.status(400).json({ error: 'Valid non-negative customerPricePer1M required' });
       return;

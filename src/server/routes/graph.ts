@@ -153,38 +153,45 @@ export function registerGraphRoutes(app: Express, ctx: GraphContext): void {
       return;
     }
 
-    const graph = await buildStudioTopologyGraph();
-    if (startSkill === endSkill) {
-      res.json({ path: [startSkill] });
-      return;
-    }
-
-    const adj = new Map<string, string[]>();
-    for (const n of graph.nodes) adj.set(n.id, []);
-    for (const e of graph.edges) {
-      adj.get(e.source)?.push(e.target);
-      adj.get(e.target)?.push(e.source);
-    }
-
-    const queue: string[][] = [[startSkill]];
-    const visited = new Set<string>([startSkill]);
-    let foundPath: string[] = [];
-
-    while (queue.length > 0) {
-      const currentPath = queue.shift()!;
-      const tail = currentPath[currentPath.length - 1];
-      if (tail === endSkill) {
-        foundPath = currentPath;
-        break;
+    try {
+      const graph = await buildStudioTopologyGraph();
+      const adj = new Map<string, string[]>();
+      for (const n of graph.nodes) adj.set(n.id, []);
+      if (!adj.has(startSkill) || !adj.has(endSkill)) {
+        res.json({ path: [] });
+        return;
       }
-      for (const neighbor of adj.get(tail) || []) {
-        if (!visited.has(neighbor)) {
-          visited.add(neighbor);
-          queue.push([...currentPath, neighbor]);
+      if (startSkill === endSkill) {
+        res.json({ path: [startSkill] });
+        return;
+      }
+      for (const e of graph.edges) {
+        adj.get(e.source)?.push(e.target);
+        adj.get(e.target)?.push(e.source);
+      }
+
+      const queue: string[][] = [[startSkill]];
+      const visited = new Set<string>([startSkill]);
+      let foundPath: string[] = [];
+
+      while (queue.length > 0) {
+        const currentPath = queue.shift()!;
+        const tail = currentPath[currentPath.length - 1];
+        if (tail === endSkill) {
+          foundPath = currentPath;
+          break;
+        }
+        for (const neighbor of adj.get(tail) || []) {
+          if (!visited.has(neighbor)) {
+            visited.add(neighbor);
+            queue.push([...currentPath, neighbor]);
+          }
         }
       }
-    }
 
-    res.json({ path: foundPath });
+      res.json({ path: foundPath });
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to build graph' });
+    }
   });
 }

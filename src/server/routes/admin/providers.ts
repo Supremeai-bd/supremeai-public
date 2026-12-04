@@ -1,6 +1,8 @@
+import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import type { InfisicalVaultKeyEntry, ProviderMeshEntry } from '../../providerRegistry';
+import type { AdminAuditContext } from './customers';
 
 /**
  * Admin Providers & Infisical Vault — provider mesh + Infisical secrets
@@ -29,7 +31,7 @@ import type { InfisicalVaultKeyEntry, ProviderMeshEntry } from '../../providerRe
 
 type ProviderMeshItem = ProviderMeshEntry;
 
-export interface AdminProvidersContext {
+export interface AdminProvidersContext extends AdminAuditContext {
   providerMesh: ProviderMeshEntry[];
   infisicalExtraVaultKeys: InfisicalVaultKeyEntry[];
   PROVIDER_KEY_ENV: Record<string, string>;
@@ -37,23 +39,33 @@ export interface AdminProvidersContext {
   maskServerSecret: (val: string) => string;
   probeProviderUpstream: (
     provider: string,
-    apiKey: string,
-  ) => Promise<{ status: 'healthy' | 'degraded' | 'unhealthy' | 'untested'; latencyMs: number; message: string }>;
+    apiKey: string
+  ) => Promise<{
+    status: 'healthy' | 'degraded' | 'unhealthy' | 'untested';
+    latencyMs: number;
+    message: string;
+  }>;
   buildInfisicalVaultKeys: () => unknown[];
-  resolveAuditActor: (req?: Request, explicitActor?: unknown) => string;
-  recordAudit: (
-    actor: string,
-    action: string,
-    resource: string,
-    details: string,
-    req?: Request,
-  ) => unknown;
 }
 
 export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersContext): void {
+  const safeProbeUpstream = async (
+    provider: string,
+    apiKey: string
+  ): Promise<{ status: ProviderMeshItem['status']; latencyMs: number; message: string }> => {
+    try {
+      return await ctx.probeProviderUpstream(provider, apiKey);
+    } catch (err: unknown) {
+      return {
+        status: 'degraded',
+        latencyMs: 0,
+        message: err instanceof Error ? err.message : 'Upstream probe failed.',
+      };
+    }
+  };
   app.get('/api/admin/providers', (_req: Request, res: Response) => {
     const hasInfisicalLive = Boolean(
-      process.env.INFISICAL_TOKEN?.trim() && process.env.INFISICAL_PROJECT_ID?.trim(),
+      process.env.INFISICAL_TOKEN?.trim() && process.env.INFISICAL_PROJECT_ID?.trim()
     );
     const totalSecrets = ctx.buildInfisicalVaultKeys().length;
     res.json({
@@ -96,14 +108,16 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
     const cleanName = String(displayName).trim();
     const cleanKey = String(rawKey).trim();
     const nextPriority =
-      typeof priority === 'number' && (priority as number) > 0 ? (priority as number) : ctx.providerMesh.length + 1;
+      typeof priority === 'number' && Number.isFinite(priority) && priority > 0
+        ? priority
+        : ctx.providerMesh.length + 1;
 
     // বাংলা মন্তব্য: হার্ডকোডেড ভুয়া ল্যাটেন্সির বদলে নতুন কী যোগ করার সাথে সাথে লাইভ আপস্ট্রিম প্রোব চালানো হয়
     let probeStatus: ProviderMeshItem['status'] = 'untested';
     let measuredLatency = 0;
     let lastCheckedLabel = 'Added (pending live probe)';
     if (cleanProvider !== 'google_ai_studio' && cleanProvider !== 'vertex_ai') {
-      const probe = await ctx.probeProviderUpstream(cleanProvider, cleanKey);
+      const probe = await safeProbeUpstream(cleanProvider, cleanKey);
       probeStatus = probe.status;
       measuredLatency = probe.latencyMs;
       lastCheckedLabel = `${new Date().toLocaleTimeString()} (${probe.status.toUpperCase()}: ${probe.message})`;
@@ -111,7 +125,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
 
     const defaultPath = `/ai-providers/${cleanProvider.toUpperCase()}_API_KEY`;
     const newProvider: ProviderMeshItem = {
-      id: `prov_${cleanProvider}_${Date.now().toString(36)}`,
+      id: `prov_${cleanProvider}_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
       provider: cleanProvider,
       displayName: cleanName,
       maskedKey: ctx.maskServerSecret(cleanKey),
@@ -141,7 +155,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
       'PROVIDER_KEY_ADDED',
       newProvider.displayName,
       `Added ${cleanProvider} key to Infisical path ${newProvider.infisicalPath} (${newProvider.infisicalEnv})`,
-      req,
+      req
     );
 
     res.status(201).json({ success: true, provider: newProvider, providers: ctx.providerMesh });
@@ -191,8 +205,8 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
       target.vaultVersion = (target.vaultVersion || 1) + 1;
       target.lastChecked = 'Secret rotated & synced';
     }
-    if (typeof priority === 'number' && (priority as number) > 0) {
-      target.priority = priority as number;
+    if (typeof priority === 'number' && Number.isFinite(priority) && priority > 0) {
+      target.priority = priority;
       ctx.providerMesh.sort((a, b) => a.priority - b.priority);
       ctx.providerMesh.forEach((p, i) => {
         p.priority = i + 1;
@@ -204,7 +218,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
       'PROVIDER_KEY_UPDATED',
       target.displayName,
       `Updated provider config / Infisical path ${target.infisicalPath} (v${target.vaultVersion})`,
-      req,
+      req
     );
 
     res.json({ success: true, provider: target, providers: ctx.providerMesh });
@@ -228,7 +242,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
       'PROVIDER_KEY_REMOVED',
       target.displayName,
       `Removed provider key from failover chain and Infisical path ${target.infisicalPath}`,
-      req,
+      req
     );
 
     res.json({ success: true, providers: ctx.providerMesh });
@@ -244,7 +258,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
 
     const envKeyName = ctx.PROVIDER_KEY_ENV[target.provider];
     const activeKey = envKeyName ? process.env[envKeyName]?.trim() || '' : '';
-    let probeStatus: 'healthy' | 'degraded' | 'unhealthy' | 'untested' = 'untested';
+    let probeStatus: 'healthy' | 'degraded' | 'unhealthy' | 'untested';
     let measuredLatency: number;
     let message = 'No API key configured; provider not verified.';
 
@@ -257,7 +271,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
         'PROVIDER_PROBE',
         target.displayName,
         `untested: ${message}`,
-        req,
+        req
       );
       res.json({
         success: false,
@@ -290,8 +304,8 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
       }
       measuredLatency = Math.max(1, Date.now() - startedAt);
     } else {
-      const result = await ctx.probeProviderUpstream(target.provider, activeKey);
-      probeStatus = result.status as typeof probeStatus;
+      const result = await safeProbeUpstream(target.provider, activeKey);
+      probeStatus = result.status;
       measuredLatency = result.latencyMs;
       message = result.message;
     }
@@ -299,7 +313,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
     target.status = probeStatus;
     target.latencyMs = measuredLatency;
     target.avgLatencyMs = Math.round(
-      (target.avgLatencyMs || measuredLatency) * 0.7 + measuredLatency * 0.3,
+      (target.avgLatencyMs || measuredLatency) * 0.7 + measuredLatency * 0.3
     );
     target.p95LatencyMs = Math.round(target.avgLatencyMs * 1.55);
     target.lastChecked = `${new Date().toLocaleTimeString()} (${probeStatus.toUpperCase()})`;
@@ -310,7 +324,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
       'PROVIDER_PROBE',
       target.displayName,
       `${probeStatus} (${measuredLatency}ms): ${message}`,
-      req,
+      req
     );
     res.json({
       success: probeStatus === 'healthy',
@@ -354,13 +368,13 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
           target.latencyMs = Math.max(1, Date.now() - startedAt);
         }
       } else {
-        const result = await ctx.probeProviderUpstream(target.provider, activeKey);
-        target.status = result.status as ProviderMeshItem['status'];
+        const result = await safeProbeUpstream(target.provider, activeKey);
+        target.status = result.status;
         target.latencyMs = result.latencyMs;
       }
 
       target.avgLatencyMs = Math.round(
-        (target.avgLatencyMs || target.latencyMs) * 0.65 + target.latencyMs * 0.35,
+        (target.avgLatencyMs || target.latencyMs) * 0.65 + target.latencyMs * 0.35
       );
       target.p95LatencyMs = Math.round(target.avgLatencyMs * 1.5);
       target.lastChecked = `${new Date().toLocaleTimeString()} (${target.status.toUpperCase()})`;
@@ -374,7 +388,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
       'PROVIDER_PROBE_ALL',
       'All Provider Keys',
       `Real upstream probe: ${healthyCount}/${probedCount} healthy, ${ctx.providerMesh.length - probedCount} untested (no key)`,
-      req,
+      req
     );
 
     res.json({
@@ -387,6 +401,10 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
 
   app.post('/api/admin/providers/priority', (req: Request, res: Response) => {
     const { providerId, direction } = (req.body as Record<string, unknown>) || {};
+    if (direction !== 'up' && direction !== 'down') {
+      res.status(400).json({ error: 'direction must be "up" or "down".' });
+      return;
+    }
     const sorted = [...ctx.providerMesh].sort((a, b) => a.priority - b.priority);
     const idx = sorted.findIndex((p) => p.id === providerId);
     if (idx === -1) {
@@ -407,7 +425,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
         'PROVIDER_PRIORITY_UPDATE',
         sorted[swapIdx].displayName,
         `Updated failover priority to #${swapIdx + 1}`,
-        req,
+        req
       );
     }
     res.json({ success: true, providers: ctx.providerMesh });
@@ -417,12 +435,14 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
   app.get('/api/admin/infisical/vault-keys', (_req: Request, res: Response) => {
     const vaultKeys = ctx.buildInfisicalVaultKeys();
     const hasInfisicalLive = Boolean(
-      process.env.INFISICAL_TOKEN?.trim() && process.env.INFISICAL_PROJECT_ID?.trim(),
+      process.env.INFISICAL_TOKEN?.trim() && process.env.INFISICAL_PROJECT_ID?.trim()
     );
     const avgVaultLatencyMs = vaultKeys.length
       ? Math.round(
-          (vaultKeys as Array<{ avgLatencyMs: number }>).reduce((acc, k) => acc + k.avgLatencyMs, 0) /
-            vaultKeys.length,
+          (vaultKeys as Array<{ avgLatencyMs: number }>).reduce(
+            (acc, k) => acc + k.avgLatencyMs,
+            0
+          ) / vaultKeys.length
         )
       : 0;
 
@@ -430,7 +450,8 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
       vaultEngine: 'Infisical Secrets Vault',
       mode: hasInfisicalLive ? 'infisical-live-api' : 'local-env',
       totalKeys: vaultKeys.length,
-      healthyCount: (vaultKeys as Array<{ status: string }>).filter((k) => k.status === 'healthy').length,
+      healthyCount: (vaultKeys as Array<{ status: string }>).filter((k) => k.status === 'healthy')
+        .length,
       avgVaultLatencyMs,
       lastSyncedAt: new Date().toISOString(),
       keys: vaultKeys,
@@ -455,7 +476,7 @@ export function registerAdminProvidersRoutes(app: Express, ctx: AdminProvidersCo
       'INFISICAL_VAULT_SYNC',
       'Infisical Secrets Manager',
       `Synchronized ${vaultKeys.length} API key secrets across prod/staging/dev`,
-      req,
+      req
     );
     res.json({
       success: true,
