@@ -8,18 +8,51 @@
 import type { NextFunction, Request, Response } from 'express';
 import { resolveAndCheckProxyTarget } from '../shared/serverSecurity';
 
+// বাংলা মন্তব্য (#620): forwarded-header evidence কেবল নিজের ভেতরের (loopback/private)
+// proxy peer থেকে এলেই গ্রহণযোগ্য — সরাসরি পাবলিক client `X-Forwarded-Proto: https`
+// দিয়ে HSTS/Secure-cookie সিদ্ধান্ত বদলাতে পারবে না। Origin/Referer কখনোই transport
+// প্রমাণ নয় (পাতার origin = যেকোনো ব্রাউজার ক্লায়েন্ট বানাতে পারে) — সে শাখা বাদ।
+const isTrustedProxyPeer = (raw: string | undefined): boolean => {
+  const ip = normalizeClientIp(raw);
+  if (!ip) return false;
+  if (ip === '::1' || ip === '127.0.0.1') return true;
+  // IPv4 private / link-local / CGNAT / loopback range
+  if (/^10\./.test(ip)) return true;
+  if (/^192\.168\./.test(ip)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) return true;
+  if (/^169\.254\./.test(ip)) return true;
+  if (/^127\./.test(ip)) return true;
+  if (/^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./.test(ip)) return true;
+  // IPv6 ULA (fc00::/7) ও link-local (fe80::/10)
+  if (/^f[cd][0-9a-f]{2}:/i.test(ip)) return true;
+  if (/^fe[89ab][0-9a-f]:/i.test(ip)) return true;
+  return false;
+};
+
+// প্রথম comma-token হিসেবে নেওয়া হয় ('https, http' → 'http' নয়, 'https'); exact match।
+const firstHeaderToken = (value: string | undefined): string =>
+  String(value || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+
+// Forwarded header-এর প্রথম element-এ proto=https কিনা (exact, substring নয়)।
+const forwardedProtoIsHttps = (value: string | undefined): boolean => {
+  const firstElement = String(value || '').split(',')[0].toLowerCase();
+  return /(?:^|;)\s*proto=https\s*(?:;|$)/.test(firstElement.trim());
+};
+
 export const isHttpsRequest = (req: Request): boolean => {
-  const protoHeader = String(req.header('x-forwarded-proto') || '').toLowerCase();
-  const forwardedHeader = String(req.header('forwarded') || '').toLowerCase();
-  const originHeader = String(req.header('origin') || '').toLowerCase();
-  const refererHeader = String(req.header('referer') || '').toLowerCase();
-  return (
-    req.secure ||
-    protoHeader.includes('https') ||
-    forwardedHeader.includes('proto=https') ||
-    originHeader.startsWith('https://') ||
-    refererHeader.startsWith('https://')
-  );
+  const socket = req.socket as { encrypted?: boolean; remoteAddress?: string } | undefined;
+  // 1) direct TLS socket — অকাট্য প্রমাণ
+  if (socket?.encrypted === true) return true;
+  // 2) Express trust-proxy hop-validated req.secure (TRUST_PROXY_HOPS config)
+  if (req.secure === true) return true;
+  // 3) শুধু নির্ভরযোগ্য (loopback/private) proxy peer থেকে আসা forwarded header
+  if (!isTrustedProxyPeer(socket?.remoteAddress)) return false;
+  if (firstHeaderToken(req.header('x-forwarded-proto')) === 'https') return true;
+  if (forwardedProtoIsHttps(req.header('forwarded'))) return true;
+  return false;
 };
 
 // SSRF-hardened outbound fetch helper: validates hostname + resolved DNS IPs on initial request and every redirect hop
