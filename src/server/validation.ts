@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
+import { validateSignupPassword } from '../utils/passwordPolicy';
 
 /**
  * Request-body validation helpers built on Zod.
@@ -116,7 +117,18 @@ export const loginSchema = z.object({
 export const signupSchema = z.object({
   name: z.string().trim().max(120).optional(),
   email: emailField,
-  password: z.string().min(8, 'Password must be at least 8 characters.').max(1024),
+  // (#668) server-side signup policy — client AuthPage-এর একই
+  // `validateSignupPassword` (১২+ char, lower/upper/digit/symbol, #424)। আগে শুধু
+  // min(8) ছিল, তাই HTTP client দিয়ে policy bypass করা যেত; loginSchema-তে
+  // policy জানতেই হবে না (legacy অ্যাকাউন্ট লগইন চালিয়ে যাবে)।
+  password: z
+    .string()
+    .min(1, 'Password is required.')
+    .max(1024, 'Password is too long.')
+    .refine((value) => validateSignupPassword(value).valid, {
+      message:
+        'Password must be at least 12 characters and include uppercase, lowercase, number, and symbol.',
+    }),
 });
 
 export const refreshSchema = z.object({
