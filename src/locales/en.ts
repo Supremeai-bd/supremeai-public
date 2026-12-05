@@ -1594,6 +1594,32 @@ export const EN_DICT = {
   irStError: 'Error',
   irStUntested: 'Not verified',
   irManageAccounts: 'Manage accounts →',
+  ocTitle: 'Ops Config',
+  ocSubtitle:
+    'Operational timeouts, TTLs & retries, API key vault health, web-learning policy and AI routing (Phase 3 SSOT)',
+  ocRefresh: 'Refresh',
+  ocConfigs: 'Operational configs (timeouts / TTLs / schedules / retries)',
+  ocRuntimeNote:
+    'A change applies to the running gateway process only. It resets on restart and is not shared with other instances; edit operational_configs.json for a permanent change.',
+  ocEmpty: 'No operational configs were returned.',
+  ocVault: 'API key vault',
+  ocPresent: 'present',
+  ocMissing: 'missing',
+  ocWebPolicy: 'Web-learning policy',
+  ocStrict: 'Strict mode (SSRF-safe; only allow-listed sources)',
+  ocStandard: 'Standard mode',
+  ocAllow: 'Allow',
+  ocBlock: 'Block',
+  ocRouting: 'AI routing',
+  ocTask: 'Task',
+  ocProvider: 'Provider',
+  ocModel: 'Model',
+  ocFallback: 'Fallback',
+  ocSave: 'Save',
+  ocSaved: 'Ops config updated',
+  ocSaveError: 'Could not update the config value',
+  ocLoadError: 'Could not load this section',
+  ocConfirmTitle: 'Change an operational config value?',
 };
 
 export type TranslationKeys = keyof typeof EN_DICT;

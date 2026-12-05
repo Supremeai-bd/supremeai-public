@@ -1,0 +1,137 @@
+diff --git a/core/operational_configs.py b/core/operational_configs.py
+index f5d02aa..2834dc3 100644
+--- a/core/operational_configs.py
++++ b/core/operational_configs.py
+@@ -136,7 +136,24 @@ def get_retry(name: str) -> int:
+ 
+ 
+ def all_configs() -> dict[str, dict[str, Any]]:
+-    return {c: dict(vals) for c, vals in _registry().items()}
++    """বাংলা মন্তব্য: কার্যকর মান (env override সহ) — আগে কাঁচা registry ফেরত দিত, ফলে অ্যাডমিন
++    Ops Config-এ সেভ করার পর রিলোডে পুরনো মান দেখাত, যদিও get_config() নতুন মান ব্যবহার করত।"""
++    return {c: {k: get_config(c, k) for k in vals} for c, vals in _registry().items()}
++
++
++def coerce_override(category: str, key: str, value: Any) -> int | float:
++    """বাংলা মন্তব্য: অ্যাডমিন override-এর মান যাচাই করে key-এর নিজস্ব টাইপে রূপান্তর।
++
++    bool বাদ (Python-এ True একটি int), ঋণাত্মক বাদ, আর int key-তে ভগ্নাংশ বাদ — আগে
++    `2.5` env-এ বসত, get_config()-এর int("2.5") নীরবে ব্যর্থ হয়ে পুরনো মান ফিরত অথচ
++    endpoint `updated: True` বলত। অজানা category/key → ValueError (get_config থেকে)।
++    """
++    current = get_config(category, key)
++    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
++        raise ValueError("Value must be a non-negative number")
++    if isinstance(current, int) and not float(value).is_integer():
++        raise ValueError(f"{category}.{key} must be a whole number")
++    return type(current)(value)
+ 
+ 
+ def invalidate_cache() -> None:
+diff --git a/gateway/service/frontend_compat.py b/gateway/service/frontend_compat.py
+index e4ecc52..1574778 100644
+--- a/gateway/service/frontend_compat.py
++++ b/gateway/service/frontend_compat.py
+@@ -1671,18 +1671,17 @@ async def fe_admin_operational_config_set(request: Request):
+     category = body.get("category")
+     key = body.get("key")
+     value = body.get("value")
+-    from core.operational_configs import get_config, invalidate_cache
++    from core.operational_configs import coerce_override, get_config, invalidate_cache
+ 
+     try:
+-        current = get_config(category, key)  # validates category/key exists
++        # বাংলা মন্তব্য: category/key যাচাই + টাইপ-সঠিক মান (bool/ঋণাত্মক/int-key-এ ভগ্নাংশ → 422)।
++        coerced = coerce_override(str(category), str(key), value)
+     except ValueError as exc:
+         raise HTTPException(status_code=422, detail=str(exc))
+-    if not isinstance(value, (int, float)) or value < 0:
+-        raise HTTPException(status_code=422, detail="Value must be a non-negative number")
+-    # Persist via env-style override (runtime cache refresh)
++    # Runtime override for this process only (resets on restart; not shared across instances).
+     import os
+ 
+-    os.environ[f"OPS_{str(key).upper()}"] = str(value)
++    os.environ[f"OPS_{str(key).upper()}"] = str(coerced)
+     invalidate_cache()
+     return {"category": category, "key": key, "value": get_config(category, key), "updated": True}
+ 
+diff --git a/tests/unit/test_operational_configs_overrides.py b/tests/unit/test_operational_configs_overrides.py
+new file mode 100644
+index 0000000..02e8d1e
+--- /dev/null
++++ b/tests/unit/test_operational_configs_overrides.py
+@@ -0,0 +1,73 @@
++"""বাংলা মন্তব্য: Ops Config override — অ্যাডমিন সেভের পর তালিকায় নতুন মান দেখা যায় ও ভুল টাইপ ধরা পড়ে।"""
++from __future__ import annotations
++
++import os
++
++import pytest
++
++from core import operational_configs as oc
++
++
++@pytest.fixture(autouse=True)
++def _clean(monkeypatch):
++    monkeypatch.delenv("OPS_HTTP_REQUEST_S", raising=False)
++    oc.invalidate_cache()
++    yield
++    os.environ.pop("OPS_HTTP_REQUEST_S", None)  # set endpoint লেখে সরাসরি os.environ-এ
++    oc.invalidate_cache()
++
++
++def test_all_configs_reflects_env_override(monkeypatch):
++    base = oc.all_configs()["timeouts"]["http_request_s"]
++    monkeypatch.setenv("OPS_HTTP_REQUEST_S", str(base + 7))
++    assert oc.all_configs()["timeouts"]["http_request_s"] == base + 7
++    assert oc.get_config("timeouts", "http_request_s") == base + 7
++
++
++def test_all_configs_without_override_matches_registry():
++    assert oc.all_configs()["retry"] == oc.get_config("retry")
++
++
++def test_coerce_override_keeps_key_type():
++    assert oc.coerce_override("timeouts", "http_request_s", 45.0) == 45
++    assert isinstance(oc.coerce_override("timeouts", "http_request_s", 45.0), int)
++
++
++@pytest.mark.parametrize("bad", [2.5, -1, True, "30", None])
++def test_coerce_override_rejects_invalid_values(bad):
++    with pytest.raises(ValueError):
++        oc.coerce_override("timeouts", "http_request_s", bad)
++
++
++@pytest.mark.parametrize("category,key", [("nope", "http_request_s"), ("timeouts", "nope")])
++def test_coerce_override_rejects_unknown_keys(category, key):
++    with pytest.raises(ValueError):
++        oc.coerce_override(category, key, 5)
++
++
++def _client():
++    fastapi = pytest.importorskip("fastapi")
++    from fastapi.testclient import TestClient
++
++    try:
++        from gateway.service import frontend_compat as fc
++    except ImportError as exc:  # pragma: no cover - gateway deps optional in light lanes
++        pytest.skip(f"gateway import unavailable: {exc}")
++    app = fastapi.FastAPI()
++    app.include_router(fc.router)
++    app.dependency_overrides[fc.require_github_admin] = lambda: None
++    return TestClient(app)
++
++
++def test_set_endpoint_then_list_shows_new_value():
++    client = _client()
++    res = client.post("/api/admin/operational-configs/set", json={"category": "timeouts", "key": "http_request_s", "value": 41})
++    assert res.status_code == 200 and res.json()["value"] == 41
++    listed = client.get("/api/admin/operational-configs").json()["configs"]
++    assert listed["timeouts"]["http_request_s"] == 41
++
++
++@pytest.mark.parametrize("value", [2.5, True, -3])
++def test_set_endpoint_rejects_invalid_values(value):
++    res = _client().post("/api/admin/operational-configs/set", json={"category": "timeouts", "key": "http_request_s", "value": value})
++    assert res.status_code == 422
