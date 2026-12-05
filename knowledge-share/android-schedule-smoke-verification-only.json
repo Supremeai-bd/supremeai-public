@@ -1,0 +1,16 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ci",
+  "topic": "Keeping the weekly Android native smoke build green without weakening the release no-ephemeral-key signing policy",
+  "insight": "After the fail-fast signing preflight (#687), the build-android-tauri-apk job refuses to run without the four ANDROID_KEY* secrets unless VERIFICATION_ONLY is true. That job also runs on the weekly schedule smoke lane (Issue #290), where VERIFICATION_ONLY was false, so main would go red every Monday until an admin adds the secrets. A scheduled run can never publish: publish-unified-release requires a refs/tags/v* ref or workflow_dispatch with publish_release, and is the only consumer of the release-android-apk artifact. Treating event_name == 'schedule' as verification-only (ephemeral certificate plus a ::warning) is therefore safe, and the tag/dispatch release lanes keep the hard gate from #570.",
+  "pitfalls": [
+    "Skipping the Android job on schedule hides real native build regressions that the smoke lane exists to catch",
+    "Relaxing the Sign gate for all lanes lets releases ship APKs signed with an ephemeral key, which breaks in-place updates (#570)",
+    "Both the preflight step and the Sign step read VERIFICATION_ONLY, so change both expressions together",
+    "When adopting another author's open PR from a different branch, cherry-pick it to keep authorship, then close the original as superseded with a link"
+  ],
+  "reusable_pattern": "Before allowing a weaker path on a CI lane, trace every consumer of the artifact it produces (grep the artifact name and the publish job's if:). If no consumer can run on that event, the relaxation cannot leak into a release.",
+  "touched_files": [".github/workflows/unified-pipeline.yml"],
+  "source": "Adopted from PR #696 (bridge lane, Refs private #1669) after review on 2026-12-05. Verified with js-yaml parse, the publish-unified-release if: condition (line ~719) and the release-android-apk artifact consumers; full vitest 258 files / 1563 tests passing",
+  "confidence": 0.9
+}
