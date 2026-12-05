@@ -17,6 +17,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -134,6 +135,31 @@ def is_already_applied(target_dir: Path, patch_path: Path) -> bool:
         return False
 
 
+_GITHUB_AUTH_HEADER_KEY = "http.https://github.com/.extraheader"
+
+
+def token_push_env(token: str) -> dict[str, str]:
+    """বাংলা মন্তব্য: source repo-তে push PAT (GH_TOKEN) দিয়ে — checkout-এর read-only GITHUB_TOKEN দিয়ে নয়।
+
+    কারণ: unified-pipeline-এ workflow-level `contents: read`, আর actions/checkout সেই token
+    `http.https://github.com/.extraheader`-এ রেখে দেয় — ফলে cleanup branch push 403 খেত এবং
+    c4a1c9f থেকে main-এর Sync job টানা লাল ছিল। এখানে env-config দিয়ে (git ≥ 2.31) আগে
+    ওই header-list খালি করা হয়, তারপর PAT header বসে। token কখনো argv/URL-এ যায় না, তাই
+    CalledProcessError-এর বার্তায় বা log-এ ফাঁস হয় না।
+    """
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    env = dict(os.environ)
+    n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    env.update({
+        "GIT_CONFIG_COUNT": str(n + 2),
+        f"GIT_CONFIG_KEY_{n}": _GITHUB_AUTH_HEADER_KEY,
+        f"GIT_CONFIG_VALUE_{n}": "",  # empty value resets checkout's persisted header
+        f"GIT_CONFIG_KEY_{n + 1}": _GITHUB_AUTH_HEADER_KEY,
+        f"GIT_CONFIG_VALUE_{n + 1}": f"AUTHORIZATION: basic {basic}",
+    })
+    return env
+
+
 def create_source_cleanup_pr(
     source_repo: str,
     applied_patches: list[Path],
@@ -188,7 +214,7 @@ def create_source_cleanup_pr(
     )
     try:
         subprocess.run(["git", "commit", "-m", commit_msg], cwd=src, check=True)
-        subprocess.run(["git", "push", "-u", "origin", branch_name], cwd=src, check=True)
+        subprocess.run(["git", "push", "-u", "origin", branch_name], cwd=src, check=True, env=token_push_env(token))
     except subprocess.CalledProcessError as exc:
         print(f"  [cleanup-error] git commit/push failed: {exc}")
         return False

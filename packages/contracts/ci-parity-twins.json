@@ -11,16 +11,14 @@
         "def create_source_cleanup_pr",
         "def sync_branch_name"
       ],
-      "sha256": "521bd49258ee0cbc5e9ba3a3b4932758504732d55f19aa1d1a499372a99e54df",
-      "normalized_lf_sha256": "521bd49258ee0cbc5e9ba3a3b4932758504732d55f19aa1d1a499372a99e54df"
+      "sha256": "cafa19e968d9a7f8144a5daf52801b12f9035455233612cbfadc371954724c30",
+      "normalized_lf_sha256": "cafa19e968d9a7f8144a5daf52801b12f9035455233612cbfadc371954724c30"
     },
     {
       "path": "scripts/ci/create_cross_repo_patch.py",
       "mode": "exact-twin",
       "rationale": "Rule 10 patch generator shared byte-identically across both repositories",
-      "required_symbols": [
-        "def main"
-      ],
+      "required_symbols": ["def main"],
       "sha256": "38fd281fd392588c874ecb4c2241b9ba2de73624dd334b6c1658b8ca950380dd",
       "normalized_lf_sha256": "38fd281fd392588c874ecb4c2241b9ba2de73624dd334b6c1658b8ca950380dd"
     },
@@ -28,9 +26,7 @@
       "path": "scripts/ci/detect_new_duplicates.py",
       "mode": "directional-twin",
       "rationale": "Issue #990 zero-new-clone PR gate with per-repo ignore surface",
-      "required_symbols": [
-        "def main"
-      ],
+      "required_symbols": ["def main"],
       "sha256": "b7fa1ea492c020a808657fe355d2d41c54c5e58ca62f9b5581c6f902091ea66c",
       "normalized_lf_sha256": "b7fa1ea492c020a808657fe355d2d41c54c5e58ca62f9b5581c6f902091ea66c"
     },
@@ -38,19 +34,15 @@
       "path": "scripts/ci/test_apply_cross_repo_patch.py",
       "mode": "exact-twin",
       "rationale": "Rule 10 patch lifecycle unit test suite shared byte-identically across both repositories",
-      "required_symbols": [
-        "unittest"
-      ],
-      "sha256": "a73022c087c3c009fd7fc2cce60494e8da1655057a32a08da2464ebe507bc607",
-      "normalized_lf_sha256": "a73022c087c3c009fd7fc2cce60494e8da1655057a32a08da2464ebe507bc607"
+      "required_symbols": ["unittest"],
+      "sha256": "d4882bc4e570460cfc8da2ce73f69c6e652968a60ddfaf4ec114d6e9af5bb77d",
+      "normalized_lf_sha256": "d4882bc4e570460cfc8da2ce73f69c6e652968a60ddfaf4ec114d6e9af5bb77d"
     },
     {
       "path": "scripts/ci/workflow_annotation_summary.py",
       "mode": "exact-twin",
       "rationale": "Issue #996 P0.5 GitHub Actions workflow warning/annotation aggregator",
-      "required_symbols": [
-        "def main"
-      ],
+      "required_symbols": ["def main"],
       "sha256": "8e142dc61f3495531c4e12e0e97bec6dc4fe2deb512d1dd1fb218dd1b5c9c83e",
       "normalized_lf_sha256": "8e142dc61f3495531c4e12e0e97bec6dc4fe2deb512d1dd1fb218dd1b5c9c83e"
     }
