@@ -166,8 +166,7 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
   const requiresStepUp = safetyMode === 'dry-run-hitl';
   const hasVerifiedStepUp = Boolean(stepUpSession && getActiveStepUpSession());
   const canExecuteLive =
-    !isReadOnly &&
-    (!requiresStepUp || (hasVerifiedStepUp && idempotencyKey.trim().length >= 8));
+    !isReadOnly && (!requiresStepUp || (hasVerifiedStepUp && idempotencyKey.trim().length >= 8));
 
   const handleVerifyStepUp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -199,7 +198,13 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
       data-testid="control-center-safety-gate-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
     >
-      <div className="w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden text-slate-800 dark:text-slate-200">
+      {/* বাংলা মন্তব্য (#585): স্ক্রিন রিডার ও E2E যেন এটিকে শিরোনামসহ modal dialog হিসেবে চেনে */}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="safety-gate-title"
+        className="w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden text-slate-800 dark:text-slate-200"
+      >
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5">
             {pendingGate.riskLevel === 'critical' ? (
@@ -208,7 +213,10 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
               <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             )}
             <div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              <h3
+                id="safety-gate-title"
+                className="text-sm font-semibold text-slate-900 dark:text-white"
+              >
                 {pendingGate.title}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -268,7 +276,8 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
                         Step-Up Verified ({stepUpSession.method.toUpperCase()})
                       </div>
                       <div className="text-[11px] opacity-80 font-mono tabular-nums">
-                        Held in memory only · expires in {formatCountdown(stepUpSession.expiresAt, nowMs)}
+                        Held in memory only · expires in{' '}
+                        {formatCountdown(stepUpSession.expiresAt, nowMs)}
                       </div>
                     </div>
                   </div>
@@ -330,6 +339,7 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <input
                       data-testid="step-up-code-input"
+                      aria-label={verifyMethod === 'totp' ? 'Authenticator code' : 'Admin passkey'}
                       type={verifyMethod === 'passkey' ? 'password' : 'text'}
                       inputMode={verifyMethod === 'totp' ? 'numeric' : 'text'}
                       autoComplete="one-time-code"
@@ -370,10 +380,14 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label
+                    htmlFor="safety-gate-reason"
+                    className="block font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  >
                     Operator Reason (Audit Trail)
                   </label>
                   <input
+                    id="safety-gate-reason"
                     type="text"
                     value={operatorReason}
                     onChange={(e) => setOperatorReason(e.target.value)}
@@ -382,10 +396,14 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label
+                    htmlFor="safety-gate-idempotency"
+                    className="block font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  >
                     Idempotency Key
                   </label>
                   <input
+                    id="safety-gate-idempotency"
                     type="text"
                     value={idempotencyKey}
                     onChange={(e) => setIdempotencyKey(e.target.value)}

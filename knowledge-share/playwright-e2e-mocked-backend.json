@@ -1,0 +1,29 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "testing",
+  "topic": "Deterministic Playwright E2E for login / chat / admin against the deployed bundle with a browser-level mocked backend",
+  "insight": "The E2E job reuses build-web's release-web-bundle (dist/ built with --base=/) and serves it with vite preview, so it tests what actually deploys and never rebuilds. Every same-origin /api call is answered by a MockApi in e2e/fixtures.ts. Every other origin is aborted, so no secret or live backend is needed. Running desktop and mobile projects exposed a real bug: the app has two login surfaces (the sidebar inline form on desktop, the AuthPage dialog on mobile). The dialog's onLoginSuccess hard-coded setActiveTab('chat'), so admins landed in the console from one form and in chat from the other. Writing role-based locators also exposed accessibility gaps (labels not linked to inputs, dialogs without role/aria-modal, errors without role=alert); these were fixed in the same PR.",
+  "pitfalls": [
+    "Playwright fixtures are lazy: a mock fixture that a test does not destructure is never installed and requests reach the real server. Mark the mock fixture { auto: true }",
+    "A built PWA registers a service worker whose fetches bypass page.route; set use.serviceWorkers = 'block'",
+    "getByLabel matches substrings of aria-labels too (a 'Save timeouts.x' button matches 'timeouts.x'); use { exact: true }",
+    "Desktop and mobile can render different components for the same action; write helpers that detect the surface (inline form vs dialog) instead of assuming one",
+    "Playwright's browser CDN may be unreachable in sandboxes; locally, @sparticuz/chromium from npm plus its al2023 libs on LD_LIBRARY_PATH works through PLAYWRIGHT_CHROMIUM_EXECUTABLE. CI uses npx playwright install --with-deps chromium"
+  ],
+  "reusable_pattern": "Prove each E2E assertion can fail: temporarily break the guarded behaviour (for example, call the save directly instead of guardAdminAction), rebuild, confirm the spec goes red, then restore.",
+  "touched_files": [
+    "playwright.config.ts",
+    "e2e/fixtures.ts",
+    "e2e/login.spec.ts",
+    "e2e/chat.spec.ts",
+    "e2e/admin.spec.ts",
+    ".github/workflows/unified-pipeline.yml",
+    "src/App.tsx",
+    "src/components/app/AppGlobalModals.tsx",
+    "src/components/auth/AuthPage.tsx",
+    "src/components/Sidebar.tsx",
+    "src/components/admin/ControlCenterSafetyGateModal.tsx"
+  ],
+  "source": "Issue #585 (private #1545), implemented 2026-12-05. 12 specs x 2 projects = 24 tests, 48/48 passing with --repeat-each=2 locally on Chromium 158; the Safety Gate spec was mutation-checked (bypassing guardAdminAction turns it red)",
+  "confidence": 0.85
+}

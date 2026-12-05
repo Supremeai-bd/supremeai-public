@@ -944,6 +944,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {inlineLoginOpen ? (
                 <form
                   onSubmit={(e) => void handleInlineGuestLogin(e)}
+                  aria-label="Sign in"
                   className="p-2 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white/85 dark:bg-slate-950/80 space-y-1.5"
                 >
                   <input
@@ -951,6 +952,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     required
                     autoFocus
                     autoComplete="username"
+                    aria-label="Email address"
                     value={inlineEmail}
                     onChange={(e) => setInlineEmail(e.target.value)}
                     placeholder="Email address"
@@ -961,6 +963,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       type={showInlinePassword ? 'text' : 'password'}
                       required
                       autoComplete="current-password"
+                      aria-label="Password"
                       value={inlinePassword}
                       onChange={(e) => setInlinePassword(e.target.value)}
                       placeholder="Password"
@@ -980,7 +983,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </button>
                   </div>
                   {inlineError && (
-                    <p className="text-[10px] text-rose-500 dark:text-rose-400 px-0.5">
+                    <p role="alert" className="text-[10px] text-rose-500 dark:text-rose-400 px-0.5">
                       {inlineError}
                     </p>
                   )}
