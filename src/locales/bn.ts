@@ -1598,4 +1598,6 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   ocSaveError: 'কনফিগের মান হালনাগাদ করা যায়নি',
   ocLoadError: 'এই অংশটি লোড করা যায়নি',
   ocConfirmTitle: 'অপারেশনাল কনফিগের মান বদলাবেন?',
+  toastDismiss: 'নোটিফিকেশন বন্ধ করুন',
+  toastRegionLabel: 'নোটিফিকেশন',
 };

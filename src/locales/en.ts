@@ -1620,6 +1620,8 @@ export const EN_DICT = {
   ocSaveError: 'Could not update the config value',
   ocLoadError: 'Could not load this section',
   ocConfirmTitle: 'Change an operational config value?',
+  toastDismiss: 'Dismiss notification',
+  toastRegionLabel: 'Notifications',
 };
 
 export type TranslationKeys = keyof typeof EN_DICT;

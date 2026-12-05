@@ -1,0 +1,20 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "accessibility",
+  "topic": "Toast notifications must sit in a persistent live region to be announced",
+  "insight": "ToastContainer returned null while empty and rendered plain divs, so screen readers announced no toast at all: not 'Signed in', and not even 'Sign In Failed'. Its close button was an unnamed 18px icon. A Playwright scan for visible buttons without an accessible name found it on every page that showed a toast. The container is now always mounted as a named polite live region; error toasts use role=alert and others role=status; the dismiss button has an i18n aria-label and a 26px padded target.",
+  "pitfalls": [
+    "A live region created together with its first content is often not announced; mount the region empty and insert into it",
+    "Use role=alert only for errors; making every toast assertive interrupts the user constantly",
+    "Global getByRole('alert') queries in tests can now match error toasts; scope them to the surface under test"
+  ],
+  "reusable_pattern": "In an E2E run, evaluate all visible buttons and list those whose aria-label, text and title are all empty; it is a cheap, app-wide accessibility smoke check.",
+  "touched_files": [
+    "src/components/common/ToastContainer.tsx",
+    "src/components/common/ToastContainer.test.tsx",
+    "src/locales/en.ts",
+    "src/locales/bn.ts"
+  ],
+  "source": "Public #512 tracker (P2 accessibility), 2026-12-05. 3 new unit tests; full vitest 260 files / 1572 tests and Playwright 26/26 green",
+  "confidence": 0.9
+}

@@ -1,11 +1,11 @@
 import React from 'react';
 import { CheckCircle2, AlertTriangle, AlertCircle, Info, X } from 'lucide-react';
 import { useToastStore, ToastItem, ToastType } from '../../stores/useToastStore';
+import { useI18n } from '../../utils/i18n';
 
 export const ToastContainer: React.FC = () => {
   const { toasts, removeToast } = useToastStore();
-
-  if (toasts.length === 0) return null;
+  const { t: tr } = useI18n();
 
   const getToastIcon = (type: ToastType) => {
     switch (type) {
@@ -34,10 +34,19 @@ export const ToastContainer: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none">
+    // বাংলা মন্তব্য (#512): live region সবসময় mount থাকে, যাতে স্ক্রিন রিডার নতুন toast ঘোষণা করে
+    // (খালি অবস্থায় null দিলে প্রথম toast-এর সাথেই region তৈরি হতো এবং অনেক রিডার সেটি এড়িয়ে যেত)।
+    // ত্রুটি toast `role="alert"` (তৎক্ষণাৎ), বাকিগুলো polite।
+    <div
+      role="region"
+      aria-label={tr.toastRegionLabel}
+      aria-live="polite"
+      className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none"
+    >
       {toasts.map((t: ToastItem) => (
         <div
           key={t.id}
+          role={t.type === 'error' ? 'alert' : 'status'}
           className={`pointer-events-auto flex items-start gap-3 p-3.5 rounded-2xl border shadow-xl backdrop-blur-md text-xs animate-in slide-in-from-bottom-2 duration-200 transition-all ${getToastStyle(
             t.type
           )}`}
@@ -54,7 +63,9 @@ export const ToastContainer: React.FC = () => {
           <button
             type="button"
             onClick={() => removeToast(t.id)}
-            className="text-slate-400 hover:text-white p-0.5 rounded transition-colors cursor-pointer"
+            aria-label={tr.toastDismiss}
+            title={tr.toastDismiss}
+            className="text-slate-400 hover:text-white p-1.5 -m-1 rounded transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
