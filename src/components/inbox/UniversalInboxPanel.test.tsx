@@ -36,15 +36,16 @@ const stubAdapter = (
 });
 
 describe('UniversalInboxPanel — All Chats ও সোশ্যাল/মেসেজিং চ্যানেল', () => {
-  it('Gmail, Telegram, WhatsApp, Messenger ও Instagram সব চ্যানেল ফিল্টার দেখায়', () => {
+  it('Gmail, Telegram, WhatsApp, Messenger ও Instagram সব চ্যানেল একটাই টপ ট্যাব বারে দেখায় এবং ডুপ্লিকেট ফিল্টার রো থাকে না', () => {
     render(<UniversalInboxPanel />);
     for (const id of ['all', 'gmail', 'telegram', 'whatsapp', 'messenger', 'instagram']) {
-      expect(screen.getByTestId(`inbox-filter-${id}`)).toBeInTheDocument();
+      expect(screen.getByTestId(`inbox-tab-${id}`)).toBeInTheDocument();
     }
+    expect(screen.queryByTestId('inbox-channel-filters')).toBeNull();
     expect(screen.queryByText(/Local Desktop\/APK Sandbox Required/)).toBeNull();
   });
 
-  it('All Chats ট্যাবে SupremeAI + Telegram + WhatsApp সব প্ল্যাটফর্মের চ্যাট একসাথে দেখায় এবং ফিল্টার করে', async () => {
+  it('All Chats ট্যাবে SupremeAI + Telegram + WhatsApp সব প্ল্যাটফর্মের চ্যাট একসাথে দেখায় এবং টপ ট্যাব দিয়ে ফিল্টার করে', async () => {
     useChatStore.setState({
       sessions: [
         {
@@ -92,11 +93,19 @@ describe('UniversalInboxPanel — All Chats ও সোশ্যাল/মেস�
     const openChat = vi.fn();
     render(<UniversalInboxPanel onOpenChat={openChat} />);
 
-    // Defaults to "All Chats" combining SupremeAI + external channels
+    // Defaults to "All Chats" combining SupremeAI + external channels in one unified tab bar
     expect(screen.getByTestId('inbox-all-chats-view')).toBeInTheDocument();
-    expect(screen.getByTestId('inbox-source-all')).toBeInTheDocument();
-    expect(screen.getByTestId('inbox-source-ai')).toBeInTheDocument();
-    expect(screen.getByTestId('inbox-source-external')).toBeInTheDocument();
+    for (const id of [
+      'all',
+      'supremeai',
+      'gmail',
+      'telegram',
+      'whatsapp',
+      'messenger',
+      'instagram',
+    ]) {
+      expect(screen.getByTestId(`inbox-tab-${id}`)).toBeInTheDocument();
+    }
 
     await waitFor(() => {
       expect(screen.getByTestId('inbox-entry-ai:s-1')).toBeInTheDocument();
@@ -104,14 +113,14 @@ describe('UniversalInboxPanel — All Chats ও সোশ্যাল/মেস�
       expect(screen.getByTestId('inbox-entry-ext:whatsapp:whatsapp:202')).toBeInTheDocument();
     });
 
-    // Filtering to Telegram shows only Telegram message
-    fireEvent.click(screen.getByTestId('inbox-filter-telegram'));
+    // Filtering to Telegram via top tab shows only Telegram message
+    fireEvent.click(screen.getByTestId('inbox-tab-telegram'));
     expect(screen.getByTestId('inbox-entry-ext:telegram:telegram:101')).toBeInTheDocument();
     expect(screen.queryByTestId('inbox-entry-ext:whatsapp:whatsapp:202')).toBeNull();
     expect(screen.queryByTestId('inbox-entry-ai:s-1')).toBeNull();
 
-    // Filtering back to SupremeAI lets user open the AI chat directly
-    fireEvent.click(screen.getByTestId('inbox-filter-supremeai'));
+    // Filtering to AI Chats via top tab lets user open the AI chat directly
+    fireEvent.click(screen.getByTestId('inbox-tab-supremeai'));
     expect(screen.getByTestId('inbox-entry-ai:s-1')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('inbox-open-ai-chat-btn'));
     expect(openChat).toHaveBeenCalledWith('s-1');
@@ -119,7 +128,7 @@ describe('UniversalInboxPanel — All Chats ও সোশ্যাল/মেস�
 
   it('কোনো চ্যানেলে এখনো মেসেজ না থাকলে সৎ সিঙ্ক বার্তা দেখায় (কোনো ভুয়া মেসেজ নয়)', () => {
     render(<UniversalInboxPanel />);
-    fireEvent.click(screen.getByTestId('inbox-filter-whatsapp'));
+    fireEvent.click(screen.getByTestId('inbox-tab-whatsapp'));
     expect(screen.getByTestId('inbox-channel-empty-whatsapp')).toBeInTheDocument();
   });
 });
