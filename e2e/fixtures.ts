@@ -42,6 +42,8 @@ export class MockApi {
     retry: { max_attempts: 3 },
   };
   stepUpCode = '123456';
+  /** খালি না হলে `/api/auth/captcha-config` Turnstile চালু বলে জানায় (#714)। */
+  captchaSiteKey = '';
   private sessions = new Map<string, string>();
 
   callsTo(path: string, method?: string): ApiCall[] {
@@ -88,7 +90,7 @@ export class MockApi {
       case 'POST /api/v1/auth/guest':
         return json(200, { access_token: 'guest-token-e2e', expires_in: 3600 });
       case 'GET /api/auth/captcha-config':
-        return json(200, { siteKey: '' });
+        return json(200, { enabled: Boolean(this.captchaSiteKey), siteKey: this.captchaSiteKey });
       case 'GET /api/platform/config':
         return json(200, { maintenanceMode: false, allowNewSignups: true });
       case 'GET /api/i18n/languages':

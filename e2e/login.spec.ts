@@ -55,4 +55,17 @@ test.describe('login', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   });
+
+  // বাংলা মন্তব্য (#714): Turnstile চালু থাকলে CTA ডায়ালগ খোলে, আর টোকেন ছাড়া কোনো login অনুরোধ যায় না।
+  test('with Turnstile enabled no token-less login request is ever sent', async ({ page, api }) => {
+    api.captchaSiteKey = '0xE2E-SITE-KEY';
+    await page.goto('/');
+    await expect.poll(() => api.callsTo('/api/auth/captcha-config').length).toBeGreaterThan(0);
+    const { surface, kind } = await openSignIn(page);
+    expect(kind).toBe('dialog');
+
+    await signIn(surface, 'user@example.com', 'correct-horse-1');
+    await expect(surface.getByRole('alert')).toBeVisible();
+    expect(api.callsTo('/api/v1/auth/login', 'POST')).toEqual([]);
+  });
 });

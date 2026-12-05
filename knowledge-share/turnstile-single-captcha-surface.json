@@ -1,0 +1,20 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "auth",
+  "topic": "Every password sign-in surface must satisfy the edge Turnstile gate, or route to the one that does",
+  "insight": "The Pages edge (functions/_lib/turnstile.ts) rejects POST /api/v1/auth/login and /register without a Turnstile token once TURNSTILE_SECRET_KEY is set. AuthPage renders the widget, but the desktop sidebar's inline sign-in form never had one. Turning the captcha on would therefore break the main desktop sign-in path while the mobile dialog kept working. Rather than duplicating the widget, the sidebar prefetches the memoised site key (/api/auth/captcha-config) for guests. When a key exists, its CTA opens the AuthPage dialog. A second check inside the inline submit covers clicks that happen before the prefetch resolves, so a token-less request is never sent.",
+  "pitfalls": [
+    "A server-side gate that is off by default (no secret configured) hides client paths that cannot satisfy it; test with the gate switched on",
+    "Do not rely on a prefetch alone; re-check at submit time, or a fast click races the network",
+    "Keep one captcha surface; duplicating the widget means duplicating its single-use token reset logic"
+  ],
+  "reusable_pattern": "When adding a server gate, list every client surface that calls the guarded route (grep the endpoint) and add a test that turns the gate on and asserts no ungated request leaves the browser.",
+  "touched_files": [
+    "src/components/Sidebar.tsx",
+    "src/components/Sidebar.test.tsx",
+    "e2e/fixtures.ts",
+    "e2e/login.spec.ts"
+  ],
+  "source": "Issue #714, found while writing the #585 Playwright E2E; implemented 2026-12-05. Both new Sidebar unit tests fail on the old code. The E2E login spec (10/10 desktop and mobile) asserts zero /api/v1/auth/login calls with Turnstile enabled",
+  "confidence": 0.9
+}
