@@ -95,7 +95,15 @@ describe('UniversalInboxPanel — All Chats ও সোশ্যাল/মেস�
 
     // Defaults to "All Chats" combining SupremeAI + external channels in one unified tab bar
     expect(screen.getByTestId('inbox-all-chats-view')).toBeInTheDocument();
-    for (const id of ['all', 'supremeai', 'gmail', 'telegram', 'whatsapp', 'messenger', 'instagram']) {
+    for (const id of [
+      'all',
+      'supremeai',
+      'gmail',
+      'telegram',
+      'whatsapp',
+      'messenger',
+      'instagram',
+    ]) {
       expect(screen.getByTestId(`inbox-tab-${id}`)).toBeInTheDocument();
     }
 

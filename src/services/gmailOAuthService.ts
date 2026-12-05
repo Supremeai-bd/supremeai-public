@@ -31,10 +31,7 @@ const resolvedConfig = {
   messagingSenderId:
     import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId,
   appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
-  oAuthClientId:
-    import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID ||
-    firebaseConfig.oAuthClientId ||
-    '',
+  oAuthClientId: import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID || firebaseConfig.oAuthClientId || '',
 };
 
 const GMAIL_SESSION_ENDPOINT = '/api/workspace/gmail-session';
@@ -275,7 +272,9 @@ async function connectWithGoogleIdentityServices(clientId: string): Promise<{
               headers: { Authorization: `Bearer ${token}` },
             });
             if (uRes.ok) {
-              const uData = (await uRes.json()) as Partial<Record<'email' | 'name' | 'sub', unknown>>;
+              const uData = (await uRes.json()) as Partial<
+                Record<'email' | 'name' | 'sub', unknown>
+              >;
               email = typeof uData.email === 'string' ? uData.email : '';
               name =
                 (typeof uData.name === 'string' && uData.name) ||
@@ -303,9 +302,7 @@ async function connectWithGoogleIdentityServices(clientId: string): Promise<{
           resolve({ user: mockFirebaseUser, accessToken: token });
         } catch (err) {
           reject(
-            err instanceof Error
-              ? err
-              : new Error('Failed to complete Google OAuth session setup.')
+            err instanceof Error ? err : new Error('Failed to complete Google OAuth session setup.')
           );
         }
       },
