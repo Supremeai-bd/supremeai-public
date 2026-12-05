@@ -1,0 +1,15 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ci",
+  "topic": "A Rule 10 patch that the private reviewer edited before merging turns main red until it is consumed by hand",
+  "insight": "The main-push sync job classifies each queued .patches/private/*.patch as forward-applicable, already landed (an exact reverse-apply on clean private main, which opens the automated cleanup PR), or conflict (blocked, job fails). Private #1706 landed ops-config-override-coherence but the reviewer dropped a pytest.skip import guard from the new test file. The non-test files reverse-apply cleanly, but the test file does not, so the job saw a conflict and failed on every main push. The fix is to delete the consumed patch in public after verifying that every non-test hunk is landed and that private's edited test passes.",
+  "pitfalls": [
+    "Before calling a patch consumed, run git apply --check -R --exclude='tests/*' on clean private main and run the landed tests; do not delete a patch whose production hunks are missing",
+    "This path never reaches the automated cleanup PR, so it does not exercise the token_push_env fix from #705",
+    "Avoid pytest.skip on import errors in patches for private; its test guard rejects skips and the reviewer will edit the file"
+  ],
+  "reusable_pattern": "When the sync job fails with 'Conflict error' right after the private sync PR merged, diff the patch's files against private main. A test-only difference means a reviewer edit, so consume the patch manually.",
+  "touched_files": [".patches/private/ops-config-override-coherence.patch"],
+  "source": "Main run 47540335691 (sync job failure after private #1706 merged), reproduced locally with apply_cross_repo_patch.py in read-only mode against private main ef48a8f on 2026-12-05",
+  "confidence": 0.9
+}
