@@ -46,6 +46,7 @@ import {
 import { AiMemoryPanel } from './user/AiMemoryPanel';
 import { FOCUS_CHAT_SEARCH_EVENT, searchChatSessions } from '../utils/chatSearch';
 import { safeStorage } from '../utils/safeStorage';
+import { fetchTurnstileSiteKey } from '../utils/turnstile';
 import { DangerConfirmModal } from './common/DangerConfirmModal';
 
 // বাংলা মন্তব্য: সাইডবার পরিচ্ছন্ন রাখতে প্রথমে ৬টি সাম্প্রতিক চ্যাট; বাকিগুলো "Show all" অথবা Hide/Unhide করা যায়
@@ -103,6 +104,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // বাংলা মন্তব্য (#512): মুছে ফেলার আগে নিশ্চিতকরণ dialog-এর জন্য অপেক্ষমাণ সেশন।
   const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string } | null>(null);
   const [inlineLoginOpen, setInlineLoginOpen] = useState(false);
+  // বাংলা মন্তব্য (#714): এজ Turnstile চালু থাকলে টোকেনহীন login প্রত্যাখ্যান করে, আর ইনলাইন ফর্মে
+  // widget নেই — তাই captcha চালু হলে CTA পূর্ণ AuthPage ডায়ালগ খোলে (যেখানে widget আছে)।
+  const [captchaRequired, setCaptchaRequired] = useState(false);
+  useEffect(() => {
+    if (!isGuest) return;
+    let active = true;
+    void fetchTurnstileSiteKey().then((key) => {
+      if (active) setCaptchaRequired(Boolean(key));
+    });
+    return () => {
+      active = false;
+    };
+  }, [isGuest]);
+  const openSignIn = () => {
+    if (captchaRequired && onRequestAuth) onRequestAuth();
+    else setInlineLoginOpen(true);
+  };
   const [inlineEmail, setInlineEmail] = useState('');
   const [inlinePassword, setInlinePassword] = useState('');
   const [showInlinePassword, setShowInlinePassword] = useState(false);
@@ -229,6 +247,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setInlineError('');
     if (!inlineEmail.trim() || !inlinePassword) {
       setInlineError('Enter both email and password.');
+      return;
+    }
+    // prefetch শেষ হওয়ার আগে ক্লিক হলেও টোকেনহীন অনুরোধ না পাঠিয়ে ডায়ালগে পাঠানো
+    if (onRequestAuth && (await fetchTurnstileSiteKey())) {
+      setInlineLoginOpen(false);
+      onRequestAuth();
       return;
     }
     const ok = await authLogin(inlineEmail.trim(), inlinePassword);
@@ -1006,7 +1030,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ) : (
                 <button
                   type="button"
-                  onClick={() => setInlineLoginOpen(true)}
+                  onClick={openSignIn}
                   className="w-full py-1.5 px-3 rounded-xl theme-btn-primary text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <LogIn className="w-3.5 h-3.5" />

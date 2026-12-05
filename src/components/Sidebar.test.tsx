@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Sidebar } from './Sidebar';
 import type { AuthUser, ChatSession } from '../types';
 import { FOCUS_CHAT_SEARCH_EVENT } from '../utils/chatSearch';
@@ -11,6 +11,8 @@ import { ttsService } from '../services/ttsService';
 vi.mock('./common/PlatformDownloadsCard', () => ({
   PlatformDownloadsCard: () => <div data-testid="mock-platform-downloads-card">Get Apps & IDE</div>,
 }));
+const turnstile = vi.hoisted(() => ({ siteKey: vi.fn(async () => '') }));
+vi.mock('../utils/turnstile', () => ({ fetchTurnstileSiteKey: turnstile.siteKey }));
 vi.mock('./theme/ThemeControlPopover', () => ({
   ThemeControlPopover: () => <div data-testid="mock-theme-popover">Theme</div>,
 }));
@@ -300,5 +302,32 @@ describe('Sidebar guest footer login CTA', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /sign in \/ sign up/i }));
     expect(screen.getByPlaceholderText('Email address')).toBeInTheDocument();
+  });
+
+  // বাংলা মন্তব্য (#714): এজ Turnstile চালু থাকলে টোকেনহীন ইনলাইন login কখনো পাঠানো হয় না।
+  it('opens the full sign-in dialog instead of the inline form when Turnstile is enabled', async () => {
+    turnstile.siteKey.mockResolvedValue('0xSITEKEY');
+    const props = renderSidebar([], { isGuest: true, onRequestAuth: vi.fn() });
+    await waitFor(() => expect(turnstile.siteKey).toHaveBeenCalled());
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: /sign in \/ sign up/i }));
+    expect(props.onRequestAuth).toHaveBeenCalledTimes(1);
+    expect(screen.queryByPlaceholderText('Email address')).toBeNull();
+    turnstile.siteKey.mockResolvedValue('');
+  });
+
+  it('routes an inline submit to the dialog if Turnstile turns out to be enabled', async () => {
+    const login = vi.fn(async () => true);
+    useAuthStore.setState({ login } as never);
+    turnstile.siteKey.mockResolvedValueOnce('').mockResolvedValue('0xSITEKEY');
+    const props = renderSidebar([], { isGuest: true, onRequestAuth: vi.fn() });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: /sign in \/ sign up/i }));
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'a@b.co' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'pw-123456' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Sign in' }));
+    await waitFor(() => expect(props.onRequestAuth).toHaveBeenCalledTimes(1));
+    expect(login).not.toHaveBeenCalled();
+    turnstile.siteKey.mockResolvedValue('');
   });
 });
