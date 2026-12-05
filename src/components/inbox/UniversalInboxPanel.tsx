@@ -20,7 +20,6 @@ import {
   Copy,
   ExternalLink,
   LogOut,
-  Mail,
   MessageCircle,
   MessageSquare,
   Pin,
@@ -56,8 +55,7 @@ import {
 } from '../../adapters/inbox/gatewayChannelAdapter';
 import { useChatStore } from '../../stores/useChatStore';
 import { useI18n } from '../../utils/i18n';
-import { SegmentedControl } from '../ui/SegmentedControl';
-import { InboxAiChats, chatSnippet, sortInboxChats } from './InboxAiChats';
+import { chatSnippet, sortInboxChats } from './InboxAiChats';
 import type { ChatSession } from '../../types';
 import type {
   InboxAvailability,
@@ -68,7 +66,7 @@ import { safeStorage } from '../../utils/safeStorage';
 
 export type ChannelType = 'gmail' | 'telegram' | 'whatsapp' | 'messenger' | 'instagram';
 export type InboxFilterType = 'all' | 'supremeai' | ChannelType;
-export type InboxSourceMode = 'all' | 'ai' | 'external';
+export type InboxTabType = InboxFilterType;
 
 /** Contract-backed item shape (packages/contracts/inbox-adapter.ts). */
 export type UnifiedInboxItem = InboxItem;
@@ -82,27 +80,27 @@ interface ChannelMetaInfo {
 const CHANNEL_META: Record<ChannelType, ChannelMetaInfo> = {
   gmail: {
     label: 'Gmail',
-    badgeClass: 'bg-red-500/10 text-red-500 border-red-500/20',
+    badgeClass: 'bg-red-500/15 text-red-500 dark:text-red-400 border-red-500/25',
     description: 'Official Google OAuth inbox sync',
   },
   telegram: {
     label: 'Telegram',
-    badgeClass: 'bg-sky-500/10 text-sky-500 border-sky-500/20',
+    badgeClass: 'bg-sky-500/15 text-sky-500 dark:text-sky-400 border-sky-500/25',
     description: 'SupremeAI Gateway Telegram Bot & Bridge',
   },
   whatsapp: {
     label: 'WhatsApp',
-    badgeClass: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
+    badgeClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/25',
     description: 'SupremeAI Gateway & Android Notification Bridge',
   },
   messenger: {
     label: 'Messenger',
-    badgeClass: 'bg-blue-500/10 text-blue-500 border-blue-500/20',
+    badgeClass: 'bg-blue-500/15 text-blue-500 dark:text-blue-400 border-blue-500/25',
     description: 'SupremeAI Gateway & Android Notification Bridge',
   },
   instagram: {
     label: 'Instagram',
-    badgeClass: 'bg-pink-500/10 text-pink-500 border-pink-500/20',
+    badgeClass: 'bg-pink-500/15 text-pink-500 dark:text-pink-400 border-pink-500/25',
     description: 'SupremeAI Gateway & Android Notification Bridge',
   },
 };
@@ -158,6 +156,48 @@ function formatShortTime(ts: number, now: number): string {
   return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
+const GoogleSignInButton: React.FC<{
+  onClick: () => void;
+  disabled?: boolean;
+  label: string;
+  testId?: string;
+}> = ({ onClick, disabled, label, testId }) => (
+  <button
+    type="button"
+    data-testid={testId}
+    onClick={onClick}
+    disabled={disabled}
+    className="inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 active:bg-slate-100 text-[#1f1f1f] border border-slate-300/80 shadow-xs text-xs font-medium tracking-[0.01em] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+  >
+    <svg
+      version="1.1"
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 48 48"
+      className="w-4 h-4 shrink-0"
+      aria-hidden="true"
+    >
+      <path
+        fill="#EA4335"
+        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+      />
+      <path fill="none" d="M0 0h48v48H0z" />
+    </svg>
+    <span>{label}</span>
+  </button>
+);
+
 export interface UniversalInboxPanelProps {
   /** When given, the inbox includes SupremeAI chats ("All Chats" & "AI Chats" tabs) and opens them with this. */
   onOpenChat?: (sessionId: string) => void;
@@ -167,15 +207,14 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
   const { t } = useI18n();
   const availableChannels = listRegisteredChannels();
   const sessions = useChatStore((s) => s.sessions);
+  const hasAiChats = Boolean(onOpenChat);
 
   const [gmailToken, setGmailToken] = useState<string | null>(() => getGmailCachedToken());
   const [gmailEmail, setGmailEmail] = useState<string | null>(() => getGmailCachedEmail());
   const [isConnectingGmail, setIsConnectingGmail] = useState(false);
 
-  // বাংলা মন্তব্য: ফুল ইনবক্সে ডিফল্ট "All Chats" (সব প্ল্যাটফর্ম একসাথে); ব্রাউজার এমবেডে শুধু "external"।
-  const [source, setSource] = useState<InboxSourceMode>(() => (onOpenChat ? 'all' : 'external'));
-  const showDedicatedAiChats = Boolean(onOpenChat) && source === 'ai';
-  const includeAiInStream = Boolean(onOpenChat) && source === 'all';
+  // বাংলা মন্তব্য: একটাই ইউনিফায়েড টপ ট্যাব বার — All Chats, AI Chats, Gmail, Telegram, WhatsApp, Messenger, Instagram।
+  const [activeTab, setActiveTab] = useState<InboxTabType>('all');
 
   const [items, setItems] = useState<UnifiedInboxItem[]>([]);
   const [channelStatus, setChannelStatus] = useState<Partial<Record<ChannelType, InboxAvailability>>>(
@@ -185,7 +224,6 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
   const [selectedDetail, setSelectedDetail] = useState<InboxItemDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const [activeFilter, setActiveFilter] = useState<InboxFilterType>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -281,15 +319,15 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
     return () => window.removeEventListener('supremeai-gmail-refresh', handleBrowserRefresh);
   }, [searchQuery, loadAllChannelMessages]);
 
-  // Reset invalid channel filter when switching between All Chats and Channels
   useEffect(() => {
-    if (!includeAiInStream && activeFilter === 'supremeai') {
-      setActiveFilter('all');
+    if (!hasAiChats && activeTab === 'supremeai') {
+      setActiveTab('all');
     }
-  }, [includeAiInStream, activeFilter]);
+  }, [hasAiChats, activeTab]);
 
   const now = Date.now();
 
+  // বাংলা মন্তব্য: All Chats-এ AI Chats + Gmail + Telegram + WhatsApp + Messenger + Instagram সব একসাথে থাকে।
   const unifiedEntries = useMemo<UnifiedListEntry[]>(() => {
     const externalEntries: UnifiedListEntry[] = items.map((item) => ({
       kind: 'external',
@@ -304,7 +342,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
       isPinned: false,
     }));
 
-    if (!includeAiInStream) {
+    if (!hasAiChats) {
       return externalEntries.sort((a, b) => b.sortTs - a.sortTs);
     }
 
@@ -325,17 +363,17 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
     return [...aiEntries, ...externalEntries].sort(
       (a, b) => Number(b.isPinned) - Number(a.isPinned) || b.sortTs - a.sortTs
     );
-  }, [items, includeAiInStream, sessions, t.inboxAiUntitled, now]);
+  }, [items, hasAiChats, sessions, t.inboxAiUntitled, now]);
 
-  const filterChips = useMemo<InboxFilterType[]>(() => {
-    const chips: InboxFilterType[] = ['all'];
-    if (includeAiInStream) chips.push('supremeai');
-    chips.push(...availableChannels);
-    return chips;
-  }, [includeAiInStream, availableChannels]);
+  const topTabs = useMemo<InboxTabType[]>(() => {
+    const tabs: InboxTabType[] = ['all'];
+    if (hasAiChats) tabs.push('supremeai');
+    tabs.push(...availableChannels);
+    return tabs;
+  }, [hasAiChats, availableChannels]);
 
-  const channelCounts = useMemo(() => {
-    const counts: Partial<Record<InboxFilterType, number>> = {
+  const tabCounts = useMemo(() => {
+    const counts: Partial<Record<InboxTabType, number>> = {
       all: unifiedEntries.length,
     };
     for (const entry of unifiedEntries) {
@@ -347,7 +385,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return unifiedEntries.filter((entry) => {
-      if (activeFilter !== 'all' && entry.channel !== activeFilter) return false;
+      if (activeTab !== 'all' && entry.channel !== activeTab) return false;
       if (!q) return true;
       if (
         entry.sender.toLowerCase().includes(q) ||
@@ -363,7 +401,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
       }
       return false;
     });
-  }, [unifiedEntries, activeFilter, searchQuery]);
+  }, [unifiedEntries, activeTab, searchQuery]);
 
   // Keep a valid selection when items arrive
   useEffect(() => {
@@ -416,9 +454,13 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
       if (res) {
         setGmailToken(res.accessToken);
         setGmailEmail(res.user.email || null);
+        toast.success(
+          'Gmail Connected',
+          res.user.email ? `${t.wsGmailConnectedAs} ${res.user.email}` : 'Gmail inbox synced'
+        );
       }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Google OAuth sign-in failed.');
+      setErrorMsg(err instanceof Error ? err.message : 'Google sign-in failed.');
     } finally {
       setIsConnectingGmail(false);
     }
@@ -598,61 +640,65 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
     setTimeout(() => setCopiedReply(false), 1800);
   };
 
-  const filterLabel = (filter: InboxFilterType): string => {
-    if (filter === 'all') return 'All';
-    if (filter === 'supremeai') return 'SupremeAI';
-    return CHANNEL_META[filter].label;
+  const tabLabel = (tab: InboxTabType): string => {
+    if (tab === 'all') return t.inboxSourceAll;
+    if (tab === 'supremeai') return t.inboxSourceAi;
+    return CHANNEL_META[tab].label;
   };
 
   const renderEmptyState = () => {
-    if (activeFilter === 'gmail' && !gmailToken) {
+    if (activeTab === 'supremeai') {
+      return (
+        <div className="p-6 text-center text-xs text-slate-400">
+          {searchQuery.trim() ? t.inboxAiNoMatch : t.inboxAiEmpty}
+        </div>
+      );
+    }
+
+    if (activeTab === 'gmail' && !gmailToken) {
       return (
         <div className="p-6 text-center space-y-3">
-          <p className="text-xs text-slate-500 dark:text-slate-400">{t.wsGmailConnectTitle}</p>
-          <button
-            type="button"
+          <p className="text-xs text-slate-600 dark:text-slate-300">{t.wsGmailConnectTitle}</p>
+          <GoogleSignInButton
             onClick={() => void handleConnectGmail()}
             disabled={isConnectingGmail}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl theme-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
-          >
-            <Mail className="w-3.5 h-3.5" />
-            <span>{isConnectingGmail ? t.wsGmailSigningIn : t.wsGmailSignInBtn}</span>
-          </button>
+            label={isConnectingGmail ? t.wsGmailSigningIn : t.wsGmailSignInBtn}
+          />
         </div>
       );
     }
 
     if (
-      activeFilter === 'telegram' ||
-      activeFilter === 'whatsapp' ||
-      activeFilter === 'messenger' ||
-      activeFilter === 'instagram'
+      activeTab === 'telegram' ||
+      activeTab === 'whatsapp' ||
+      activeTab === 'messenger' ||
+      activeTab === 'instagram'
     ) {
-      const meta = CHANNEL_META[activeFilter];
-      const status = channelStatus[activeFilter];
+      const meta = CHANNEL_META[activeTab];
+      const status = channelStatus[activeTab];
       return (
-        <div data-testid={`inbox-channel-empty-${activeFilter}`} className="p-5 text-center space-y-3">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold bg-white dark:bg-slate-900">
-            {activeFilter === 'telegram' ? (
+        <div data-testid={`inbox-channel-empty-${activeTab}`} className="p-5 text-center space-y-3">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-300/50 dark:border-white/15 text-[11px] font-semibold bg-white/30 dark:bg-slate-900/40 backdrop-blur-sm">
+            {activeTab === 'telegram' ? (
               <Send className="w-3.5 h-3.5 text-sky-500" />
-            ) : activeFilter === 'whatsapp' ? (
+            ) : activeTab === 'whatsapp' ? (
               <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />
             ) : (
               <Smartphone className="w-3.5 h-3.5 text-blue-500" />
             )}
             <span>{meta.label}</span>
           </div>
-          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
             {status?.ok
               ? `No ${meta.label} messages synced yet.`
               : status?.reason || t.inboxBridgeSyncPrompt}
           </p>
-          <p className="text-[11px] text-slate-400">{meta.description}</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">{meta.description}</p>
           <button
             type="button"
             onClick={() => void loadAllChannelMessages(searchQuery)}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[var(--theme-accent)] cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300/50 dark:border-white/15 bg-white/35 dark:bg-slate-900/40 backdrop-blur-sm text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[var(--theme-accent)] cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
             <span>{t.inboxSyncNow}</span>
@@ -661,20 +707,22 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
       );
     }
 
-    if (!includeAiInStream && !gmailToken && items.length === 0) {
+    if (searchQuery.trim()) {
+      return <div className="p-6 text-center text-xs text-slate-400">{t.wsGmailEmptyInbox}</div>;
+    }
+
+    if (!gmailToken) {
       return (
         <div className="p-6 text-center space-y-3">
-          <p className="text-xs text-slate-500 dark:text-slate-400">{t.wsGmailConnectTitle}</p>
-          <button
-            type="button"
+          <p className="text-xs text-slate-600 dark:text-slate-300">{t.wsGmailConnectTitle}</p>
+          <GoogleSignInButton
             onClick={() => void handleConnectGmail()}
             disabled={isConnectingGmail}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl theme-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
-          >
-            <Mail className="w-3.5 h-3.5" />
-            <span>{isConnectingGmail ? t.wsGmailSigningIn : t.wsGmailSignInBtn}</span>
-          </button>
-          <p className="text-[11px] text-slate-400 pt-1">{t.inboxBridgeSyncPrompt}</p>
+            label={isConnectingGmail ? t.wsGmailSigningIn : t.wsGmailSignInBtn}
+          />
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+            {hasAiChats ? t.inboxAiEmpty : t.inboxBridgeSyncPrompt}
+          </p>
         </div>
       );
     }
@@ -689,90 +737,127 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
   return (
     <div
       data-testid="universal-inbox-panel"
-      className="w-full h-full flex flex-col bg-slate-50/60 dark:bg-slate-950/60 backdrop-blur-xl"
+      className="w-full h-full flex flex-col bg-transparent"
     >
-      {/* Header & Zero-Cloud-Scraping Guarantee */}
-      <div className="p-4 border-b border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <MessageSquare className="w-5 h-5 theme-accent-text" />
-            <h1 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Universal Executive Inbox
-            </h1>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-            <span>
-              Unified across SupremeAI, Gmail OAuth, Telegram, WhatsApp, Messenger &amp; Instagram — Zero Cloud Scraping.
-            </span>
-          </p>
-        </div>
-
-        {onOpenChat && (
-          <SegmentedControl
-            label={t.inboxSourceLabel}
-            hideLabel
-            size="sm"
-            value={source}
-            onChange={setSource}
-            testId="inbox-source"
-            options={[
-              { value: 'all', label: t.inboxSourceAll },
-              { value: 'ai', label: t.inboxSourceAi },
-              { value: 'external', label: t.inboxSourceExternal },
-            ]}
-          />
-        )}
-
-        <div className={`flex items-center gap-2 ${showDedicatedAiChats ? 'hidden' : ''}`}>
-          <button
-            type="button"
-            onClick={() => void loadAllChannelMessages(searchQuery)}
-            disabled={isLoading}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>{t.wsGmailRefreshBtn}</span>
-          </button>
-
-          {gmailToken ? (
-            <>
-              <span
-                className="text-xs text-slate-600 dark:text-slate-300 hidden sm:inline"
-                title={`${t.wsGmailConnectedAs} ${gmailEmail ?? ''}`}
-              >
-                {gmailEmail}
+      {/* Header + Unified Single Top Tab Bar */}
+      <div className="p-4 border-b border-slate-200/40 dark:border-white/10 bg-white/10 dark:bg-slate-950/20 backdrop-blur-md space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <MessageSquare className="w-5 h-5 theme-accent-text" />
+              <h1 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Universal Executive Inbox
+              </h1>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300/80 mt-0.5 flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <span>
+                Unified across SupremeAI, Gmail, Telegram, WhatsApp, Messenger &amp; Instagram — Zero Cloud Scraping.
               </span>
-              <button
-                type="button"
-                onClick={() => void handleDisconnectGmail()}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-500 hover:text-rose-500 cursor-pointer"
-                title={t.wsGmailDisconnectBtn}
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            </>
-          ) : (
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => void handleConnectGmail()}
-              disabled={isConnectingGmail}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl theme-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+              onClick={() => void loadAllChannelMessages(searchQuery)}
+              disabled={isLoading}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300/50 dark:border-white/15 bg-white/30 dark:bg-slate-900/35 backdrop-blur-sm text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[var(--theme-accent)] transition-colors cursor-pointer disabled:opacity-50"
             >
-              <Mail className="w-3.5 h-3.5" />
-              <span>{isConnectingGmail ? t.wsGmailSigningIn : t.wsGmailSignInBtn}</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>{t.wsGmailRefreshBtn}</span>
             </button>
-          )}
+
+            {gmailToken ? (
+              <>
+                <span
+                  className="text-xs text-slate-700 dark:text-slate-200 hidden sm:inline px-2 py-1 rounded-lg bg-white/25 dark:bg-slate-900/35 border border-slate-200/40 dark:border-white/10"
+                  title={`${t.wsGmailConnectedAs} ${gmailEmail ?? ''}`}
+                >
+                  {gmailEmail || 'Gmail'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleDisconnectGmail()}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-300/50 dark:border-white/15 bg-white/25 dark:bg-slate-900/35 text-xs text-slate-600 dark:text-slate-300 hover:text-rose-500 cursor-pointer transition-colors"
+                  title={t.wsGmailDisconnectBtn}
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </>
+            ) : (
+              <GoogleSignInButton
+                testId="inbox-gmail-signin-btn"
+                onClick={() => void handleConnectGmail()}
+                disabled={isConnectingGmail}
+                label={isConnectingGmail ? t.wsGmailSigningIn : t.wsGmailSignInBtn}
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Unified Single Top Tab Bar: All Chats, AI Chats, Gmail, Telegram, WhatsApp, Messenger, Instagram */}
+        <div
+          role="tablist"
+          aria-label={t.inboxSourceLabel}
+          data-testid="inbox-tabs"
+          className="flex flex-wrap items-center gap-1 p-1 rounded-xl border border-slate-200/50 dark:border-white/10 bg-white/20 dark:bg-slate-950/25 backdrop-blur-md w-fit max-w-full"
+        >
+          {topTabs.map((tab) => {
+            const isSelected = activeTab === tab;
+            const count = tabCounts[tab] || 0;
+            const connected =
+              tab === 'gmail'
+                ? Boolean(gmailToken)
+                : tab !== 'all' && tab !== 'supremeai'
+                  ? Boolean(channelStatus[tab]?.ok)
+                  : false;
+
+            return (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                data-testid={`inbox-tab-${tab}`}
+                onClick={() => setActiveTab(tab)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  isSelected
+                    ? 'theme-accent-active text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/20 dark:hover:bg-white/5'
+                }`}
+              >
+                {connected && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{tabLabel(tab)}</span>
+                {count > 0 && (
+                  <span
+                    className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
+                      isSelected
+                        ? 'bg-black/10 dark:bg-white/15 opacity-95'
+                        : 'bg-black/5 dark:bg-white/10 opacity-75'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {errorMsg && (
-        <div className="mx-4 mt-3 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-400 flex items-center justify-between gap-2">
+        <div className="mx-4 mt-3 p-2.5 rounded-xl bg-rose-500/15 backdrop-blur-sm border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300 flex items-center justify-between gap-2">
           <span>{errorMsg}</span>
           <button
             type="button"
             onClick={() => setErrorMsg(null)}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-0.5 text-base leading-none"
+            className="text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white cursor-pointer p-0.5 text-base leading-none"
             aria-label="Dismiss error"
           >
             &times;
@@ -780,17 +865,14 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
         </div>
       )}
 
-      {/* Dedicated AI Chats tab */}
-      {showDedicatedAiChats && onOpenChat && <InboxAiChats onOpenChat={onOpenChat} />}
-
-      {/* Unified All Chats & Channels Split View */}
+      {/* Unified Split View (Transparent Glass) */}
       <div
-        data-testid={includeAiInStream ? 'inbox-all-chats-view' : 'inbox-channels-view'}
-        className={`flex-1 flex flex-col md:flex-row min-h-0 ${showDedicatedAiChats ? 'hidden' : ''}`}
+        data-testid={activeTab === 'all' ? 'inbox-all-chats-view' : 'inbox-channels-view'}
+        className="flex-1 flex flex-col md:flex-row min-h-0 bg-transparent"
       >
         {/* Left List */}
-        <div className="w-full md:w-80 lg:w-96 border-r border-slate-200/80 dark:border-slate-800/80 flex flex-col bg-white/40 dark:bg-slate-900/40">
-          <div className="p-3 border-b border-slate-200/60 dark:border-slate-800/60 space-y-2.5">
+        <div className="w-full md:w-80 lg:w-96 border-r border-slate-200/40 dark:border-white/10 flex flex-col bg-white/15 dark:bg-slate-950/20 backdrop-blur-md">
+          <div className="p-3 border-b border-slate-200/40 dark:border-white/10">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -801,62 +883,21 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                placeholder={includeAiInStream ? t.inboxAllSearch : t.wsGmailSearchPlaceholder}
+                placeholder={
+                  activeTab === 'supremeai'
+                    ? t.inboxAiSearch
+                    : activeTab === 'gmail'
+                      ? t.wsGmailSearchPlaceholder
+                      : t.inboxAllSearch
+                }
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-white/40 dark:bg-slate-900/35 backdrop-blur-sm border border-slate-300/50 dark:border-white/15 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[var(--theme-accent)]"
               />
             </form>
-
-            {filterChips.length > 1 && (
-              <div
-                data-testid="inbox-channel-filters"
-                className="flex items-center gap-1 overflow-x-auto pb-0.5"
-              >
-                {filterChips.map((filter) => {
-                  const count = channelCounts[filter] || 0;
-                  const connected =
-                    filter === 'gmail'
-                      ? Boolean(gmailToken)
-                      : filter !== 'all' && filter !== 'supremeai'
-                        ? Boolean(channelStatus[filter]?.ok)
-                        : false;
-                  return (
-                    <button
-                      key={filter}
-                      type="button"
-                      data-testid={`inbox-filter-${filter}`}
-                      onClick={() => setActiveFilter(filter)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                        activeFilter === filter
-                          ? 'bg-[var(--theme-accent)] text-white'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                      }`}
-                    >
-                      {connected && (
-                        <span
-                          className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span>{filterLabel(filter)}</span>
-                      {count > 0 && (
-                        <span
-                          className={`text-[10px] font-mono tabular-nums ${
-                            activeFilter === filter ? 'opacity-90' : 'opacity-65'
-                          }`}
-                        >
-                          {count}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/50">
+          <div className="flex-1 overflow-y-auto divide-y divide-slate-200/30 dark:divide-white/10">
             {filteredEntries.length === 0 ? (
               renderEmptyState()
             ) : (
@@ -864,7 +905,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                 const active = entry.key === selectedKey;
                 const badgeClass =
                   entry.channel === 'supremeai'
-                    ? 'bg-violet-500/10 text-violet-500 border-violet-500/20'
+                    ? 'bg-violet-500/15 text-violet-600 dark:text-violet-300 border-violet-500/25'
                     : CHANNEL_META[entry.channel].badgeClass;
                 const badgeLabel =
                   entry.channel === 'supremeai' ? 'SupremeAI' : CHANNEL_META[entry.channel].label;
@@ -877,8 +918,8 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                     onClick={() => setSelectedKey(entry.key)}
                     className={`w-full p-3 text-left transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[var(--theme-accent)]/10 border-l-2 border-[var(--theme-accent)]'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                        ? 'bg-[var(--theme-accent)]/15 border-l-2 border-[var(--theme-accent)]'
+                        : 'hover:bg-white/25 dark:hover:bg-white/5'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-1">
@@ -891,7 +932,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                         </span>
                         {entry.isPinned && <Pin className="w-3 h-3 text-amber-500 shrink-0" />}
                       </span>
-                      <span className="text-[10px] text-slate-400 truncate max-w-[110px]">
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[110px]">
                         {entry.timestamp}
                       </span>
                     </div>
@@ -903,7 +944,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                         {entry.subject}
                       </div>
                     )}
-                    <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                       {entry.snippet}
                     </div>
                   </button>
@@ -913,18 +954,18 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
           </div>
         </div>
 
-        {/* Right Detail Pane: AI Chat Preview OR External Channel Reader + AI Drafter */}
-        <div className="flex-1 flex flex-col bg-white dark:bg-slate-900 overflow-hidden">
+        {/* Right Detail Pane: Transparent Glass */}
+        <div className="flex-1 flex flex-col bg-white/5 dark:bg-slate-950/10 backdrop-blur-sm overflow-hidden">
           {selectedEntry?.kind === 'ai' ? (
             <div className="flex-1 flex flex-col h-full min-h-0" data-testid="inbox-ai-detail">
-              <div className="p-4 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-3">
+              <div className="p-4 border-b border-slate-200/40 dark:border-white/10 bg-white/10 dark:bg-slate-950/15 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-violet-500/10 text-violet-500 border-violet-500/20">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-violet-500/15 text-violet-600 dark:text-violet-300 border-violet-500/25">
                       <Bot className="w-3 h-3" />
                       SupremeAI
                     </span>
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
                       {t.inboxAiMessages.replace('{n}', String(selectedEntry.messageCount))}
                     </span>
                   </div>
@@ -952,16 +993,16 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                   .map((m) => (
                     <div
                       key={m.id}
-                      className={`rounded-xl p-3 text-xs leading-relaxed ${
+                      className={`rounded-xl p-3 text-xs leading-relaxed backdrop-blur-sm ${
                         m.role === 'user'
-                          ? 'bg-[var(--theme-accent)]/10 border border-[var(--theme-accent)]/20 ml-6'
-                          : 'bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 mr-6'
+                          ? 'bg-[var(--theme-accent)]/15 border border-[var(--theme-accent)]/25 ml-6'
+                          : 'bg-white/30 dark:bg-slate-900/35 border border-slate-200/50 dark:border-white/10 mr-6'
                       }`}
                     >
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                         {m.role === 'user' ? t.filterYou : 'SupremeAI'}
                       </div>
-                      <pre className="whitespace-pre-wrap font-sans text-slate-800 dark:text-slate-200">
+                      <pre className="whitespace-pre-wrap font-sans text-slate-800 dark:text-slate-100">
                         {m.content}
                       </pre>
                     </div>
@@ -970,7 +1011,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
             </div>
           ) : selectedExternalItem ? (
             <div className="flex-1 flex flex-col h-full min-h-0" data-testid="inbox-external-detail">
-              <div className="p-4 border-b border-slate-200/80 dark:border-slate-800/80 space-y-2.5">
+              <div className="p-4 border-b border-slate-200/40 dark:border-white/10 bg-white/10 dark:bg-slate-950/15 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2">
                     <span
@@ -980,7 +1021,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                     >
                       {CHANNEL_META[selectedExternalItem.channel].label}
                     </span>
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
                       {selectedExternalItem.timestamp}
                     </span>
                   </div>
@@ -991,7 +1032,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                         data-testid="inbox-save-memory-btn"
                         disabled={isSavingMemory}
                         onClick={() => void handleSaveInboxMemories('confirmed')}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-violet-500/10 text-violet-600 dark:text-violet-300 border border-violet-500/25 hover:bg-violet-500/20 cursor-pointer disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-violet-500/15 text-violet-600 dark:text-violet-300 border border-violet-500/25 hover:bg-violet-500/25 cursor-pointer disabled:opacity-50"
                       >
                         <Brain className="w-3.5 h-3.5" />
                         <span>
@@ -1009,7 +1050,9 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                   <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     {selectedExternalItem.subject}
                   </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">From: {selectedExternalItem.sender}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    From: {selectedExternalItem.sender}
+                  </p>
                 </div>
                 {extractedInboxMemories.length > 0 && (
                   <div
@@ -1020,7 +1063,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                       <span
                         key={`${cand.kind}-${idx}`}
                         title={cand.content}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70 max-w-[260px] truncate"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] bg-white/30 dark:bg-slate-900/40 text-slate-700 dark:text-slate-200 border border-slate-200/50 dark:border-white/10 max-w-[260px] truncate"
                       >
                         <span className="font-mono uppercase text-[9px] text-violet-500 font-bold">
                           {cand.kind}
@@ -1032,7 +1075,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                 )}
               </div>
 
-              <div className="flex-1 p-5 overflow-y-auto text-xs leading-relaxed text-slate-800 dark:text-slate-200">
+              <div className="flex-1 p-5 overflow-y-auto text-xs leading-relaxed text-slate-800 dark:text-slate-100">
                 {loadingDetail ? (
                   <p className="text-slate-400">Loading full message body…</p>
                 ) : (
@@ -1042,16 +1085,16 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                 )}
               </div>
 
-              <div className="p-4 border-t border-slate-200/80 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/50 space-y-2.5">
+              <div className="p-4 border-t border-slate-200/40 dark:border-white/10 bg-white/10 dark:bg-slate-950/25 backdrop-blur-md space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Human-Verified Reply Draft (Never auto-sent)
                   </span>
                   <button
                     type="button"
                     onClick={() => void handleAiDraft()}
                     disabled={isDraftingAi}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--theme-accent)]/10 text-[var(--theme-accent)] cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--theme-accent)]/15 text-[var(--theme-accent)] cursor-pointer disabled:opacity-50"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>{isDraftingAi ? 'Generating via SupremeAI…' : 'AI Draft Reply'}</span>
@@ -1066,7 +1109,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                     setBridgeReplySent(false);
                   }}
                   placeholder="Click 'AI Draft Reply' or compose your reply here…"
-                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 resize-none"
+                  className="w-full px-3 py-2 text-xs bg-white/40 dark:bg-slate-900/40 backdrop-blur-sm border border-slate-300/50 dark:border-white/15 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 resize-none focus:outline-none focus:border-[var(--theme-accent)]"
                 />
 
                 {bridgeReplySent && (
@@ -1081,7 +1124,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
                     type="button"
                     disabled={!replyDraft.trim()}
                     onClick={() => void handleCopyDraft()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300/50 dark:border-white/15 bg-white/25 dark:bg-slate-900/35 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-40"
                   >
                     {copiedReply ? (
                       <Check className="w-3.5 h-3.5 text-emerald-500" />
@@ -1118,7 +1161,7 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
               </div>
             </div>
           ) : (
-            <div className="flex-1 flex items-center justify-center p-8 text-center text-xs text-slate-400">
+            <div className="flex-1 flex items-center justify-center p-8 text-center text-xs text-slate-500 dark:text-slate-300/80">
               Select any chat or connect a channel (Gmail, Telegram, WhatsApp, Messenger, Instagram) to inspect and draft replies.
             </div>
           )}
