@@ -34,6 +34,7 @@ export const ADMIN_ONLY_TABS = new Set([
   'alerts',
   'packages',
   'integrations',
+  'ops-config',
 ]);
 
 // বাংলা মন্তব্য: সব ফিচার সবার জন্য উন্মুক্ত — কোনো ট্যাব কৃত্রিমভাবে লক থাকবে না
@@ -82,6 +83,7 @@ export const SUBVIEW_TITLES: Record<string, string> = {
   packages: 'Plans & Packages',
   'mcp-tower': 'MCP Service Tower',
   integrations: 'Integrations & Accounts',
+  'ops-config': 'Ops Config',
 };
 
 /**
@@ -133,6 +135,7 @@ export function getLocalizedSubviewTitle(tab: string, t: Record<TranslationKeys,
     alerts: t.alTitle,
     'mcp-tower': t.subviewMcpTower,
     integrations: t.irTitle,
+    'ops-config': t.ocTitle,
   };
   return localizedMap[tab] || SUBVIEW_TITLES[tab] || t.workspaceFallbackTitle;
 }

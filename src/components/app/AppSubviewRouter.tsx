@@ -87,6 +87,9 @@ const AdminAlertsView = React.lazy(() =>
 const AdminIntegrationsView = React.lazy(() =>
   import('../admin/AdminIntegrationsView').then((m) => ({ default: m.AdminIntegrationsView }))
 );
+const AdminOpsConfigView = React.lazy(() =>
+  import('../admin/AdminOpsConfigView').then((m) => ({ default: m.AdminOpsConfigView }))
+);
 const AdminPackagesView = React.lazy(() =>
   import('../admin/AdminPackagesView').then((m) => ({ default: m.AdminPackagesView }))
 );
@@ -529,6 +532,7 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
                     )}
                     {activeTab === 'alerts' && <AdminAlertsView />}
                     {activeTab === 'integrations' && <AdminIntegrationsView />}
+                    {activeTab === 'ops-config' && <AdminOpsConfigView />}
                     {activeTab === 'packages' && <AdminPackagesView />}
                     {activeTab === 'health-monitor' && <ControlCenterHealthMonitorView />}
                     {activeTab === 'architecture-map' && (

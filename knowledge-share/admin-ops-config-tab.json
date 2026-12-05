@@ -1,0 +1,27 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "admin",
+  "topic": "Admin Ops Config tab (Phase 3 SSOT) and why an admin save looked like it did nothing",
+  "insight": "The private gateway's operational config overrides live in OPS_* process env vars, but all_configs() returned the raw JSON registry and never read them. After a successful POST /api/admin/operational-configs/set the reload showed the old value, so admins thought the save failed. The set endpoint also accepted 2.5 for an int key or True for a number. get_config() then failed to parse it, quietly fell back to the default, and the endpoint still answered updated: true. The fix (cross-repo patch ops-config-override-coherence) builds all_configs() from get_config(), so list and runtime agree. A new coerce_override() rejects bad values with 422 before any env write and returns the stored value. On the public side, PR #703's tab was rebuilt on the existing admin patterns: apiClient instead of raw fetch, i18n, theme classes, DataSourceBadge, guardAdminAction, and per-section error isolation.",
+  "pitfalls": [
+    "An env-var override is per-process: it resets on gateway restart and does not reach other instances, so the UI must say so instead of implying a permanent change",
+    "If the list endpoint and the runtime read different sources, a successful write looks like a failure",
+    "Validate the value type at write time; a lenient read-time parser with a default fallback hides bad writes",
+    "Dumping a JSON object with JSON.stringify is not an admin UI; render vault status as a present/missing table",
+    "Every new admin tab needs ROUTABLE_TABS, label/i18n maps, an adminSections entry and an adminVisualMetrics sub-tab payload, or the parity tests fail"
+  ],
+  "reusable_pattern": "Load independent admin sections with Promise.all over per-section try/catch ({ok,data}|{ok:false,error}), so one failing endpoint shows an inline error while the rest stay usable. Mark the DataSourceBadge live only if at least one section loaded.",
+  "touched_files": [
+    "src/components/admin/AdminOpsConfigView.tsx",
+    "src/services/adminOpsConfigService.ts",
+    "src/config/navigationTabs.ts",
+    "src/config/adminSections.ts",
+    "src/components/app/AppSubviewRouter.tsx",
+    "src/utils/adminVisualMetrics.ts",
+    "src/locales/en.ts",
+    "src/locales/bn.ts",
+    ".patches/private/ops-config-override-coherence.patch"
+  ],
+  "source": "Adopted and rewritten from PR #703 after review on 2026-12-05. Private fix verified with 14 new unit tests (12 fail on the old code) and run_all_guards --fast 111/111; public tab covered by AdminOpsConfigView.test.tsx plus the navigation/admin parity suites",
+  "confidence": 0.85
+}

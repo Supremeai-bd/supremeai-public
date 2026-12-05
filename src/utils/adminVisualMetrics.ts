@@ -854,6 +854,21 @@ export function buildAdminVisualMap(
           tone: totalConns > 0 && connectedConns < totalConns ? 'warn' : 'good',
         },
       },
+      {
+        // বাংলা মন্তব্য: Ops Config — ড্যাশবোর্ড snapshot-এ এর লাইভ মেট্রিক নেই, তাই 'unknown' + muted;
+        // ভুয়া "সব ঠিক" দেখানো হয় না, ট্যাব খুললে চারটি SSOT অংশ লাইভ লোড হয়।
+        tabId: 'ops-config',
+        primaryValue: '4 SSOT',
+        secondaryLabel: 'configs · vault · web · routing',
+        status: 'unknown',
+        vizKind: 'segments',
+        segments: ['configs', 'vault', 'web', 'routing'].map((id) => ({
+          id,
+          label: id,
+          value: 1,
+          tone: 'muted' as const,
+        })),
+      },
     ],
   };
 
