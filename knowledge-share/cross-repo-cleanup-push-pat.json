@@ -1,0 +1,23 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ci",
+  "topic": "Why the public cross-repo source-cleanup PR never opened: actions/checkout's read-only GITHUB_TOKEN extraheader shadowed the PAT on git push. Private had already fixed its directional twin; public had not",
+  "insight": "In unified-pipeline.yml the job sync-cross-repo-patches runs under the workflow-level `permissions: contents: read`, and actions/checkout writes that read-only GITHUB_TOKEN into the local git config as `http.https://github.com/.extraheader`. GH_TOKEN (SELF_HEAL_PAT) was only seen by the gh CLI, so in apply_cross_repo_patch.py create_source_cleanup_pr() the plain `git push -u origin sync/consume-...` authenticated with the read-only token and got a 403. The cleanup PR never opened, the job exited 1 and main went red (#704, run 47407356190). That is why consumed private patches were always deleted by hand (#157, #164, #174, #184, #195, #615). The private repo had already fixed its directional twin with token_push_env(), which uses GIT_CONFIG_COUNT env config to first reset the extraheader list and then set the PAT Authorization header, so the token never reaches argv or a URL. The fix was never ported to public. The port keeps the helper byte-identical to private's.",
+  "pitfalls": [
+    "Directional twins drift silently: before writing a new fix, check whether the twin in the other repo (scripts/ci/apply_cross_repo_patch.py) already solved it",
+    "packages/contracts/ci-parity-twins.json pins sha256 digests: after editing a twin, update the digests, and for an exact-twin (the test file) ship the identical bytes to private through .patches/private",
+    "Fixing it by granting `contents: write` to GITHUB_TOKEN: pushes made with GITHUB_TOKEN do not trigger workflows, so the cleanup PR would never get CI checks",
+    "Putting the PAT in a push URL: CalledProcessError text includes argv. Use env-based git config instead",
+    "Job logs API returning EOF for this repo: reproduce with apply_cross_repo_patch.py --dry-run against a fresh private clone; it prints [already-landed]"
+  ],
+  "reusable_pattern": "To push from CI with a PAT to the checked-out repo: env GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0= GIT_CONFIG_KEY_1=<same> GIT_CONFIG_VALUE_1='AUTHORIZATION: basic base64(x-access-token:PAT)' git push origin <branch>. Test it by mocking subprocess.run, then assert on kwargs['env'] and that the token is absent from argv and stdout. Run the shared exact-twin test against both repos' scripts before shipping.",
+  "touched_files": [
+    "scripts/ci/apply_cross_repo_patch.py",
+    "scripts/ci/test_apply_cross_repo_patch.py",
+    "packages/contracts/ci-parity-twins.json",
+    ".patches/private/cross-repo-cleanup-push-twin-tests.patch",
+    ".patches/private/admin-integration-account-registry.patch"
+  ],
+  "source": "Root-cause analysis of #704 (2026-12-05). The new twin tests fail on the old public script and pass on the fixed public script (34) and on the private script (34). scripts/ci unittest discover passes (193); verify_ci_parity_twins and verify-cross-repo-contracts pass; apply_cross_repo_patch.py --dry-run against private main confirmed the registry patch had already landed (private #1693)",
+  "confidence": 0.9
+}

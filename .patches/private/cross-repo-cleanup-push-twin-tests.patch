@@ -1,0 +1,53 @@
+diff --git a/scripts/ci/test_apply_cross_repo_patch.py b/scripts/ci/test_apply_cross_repo_patch.py
+index 30de4d0..7aa9fda 100644
+--- a/scripts/ci/test_apply_cross_repo_patch.py
++++ b/scripts/ci/test_apply_cross_repo_patch.py
+@@ -1,6 +1,7 @@
+ # বাংলা মন্তব্য: শুধু অস্থায়ী git repo ও mocked gh দিয়ে Rule 10 lifecycle যাচাই; নেটওয়ার্ক/push নয়।
+ from __future__ import annotations
+ 
++import base64
+ import contextlib
+ import importlib.util
+ import io
+@@ -215,6 +216,40 @@ class TestSyncLifecycle(unittest.TestCase):
+         run.assert_not_called()
+         self.assertTrue(self.patch_file.exists())
+ 
++    def run_cleanup(self, push_error=False):
++        def runner(command, **kwargs):
++            if command[:2] == ["git", "push"] and push_error:
++                raise subprocess.CalledProcessError(128, command)
++            return subprocess.CompletedProcess(command, 0)
++
++        out = io.StringIO()
++        with patch.dict(os.environ, {"GH_TOKEN": "pat-secret-123"}), patch.object(sync.subprocess, "check_output", return_value="[]"), patch.object(sync.subprocess, "run", side_effect=runner) as run, contextlib.redirect_stdout(out):
++            ok = CREATE_CLEANUP_PR("Supremeai-bd/source", [self.patch_file], source_dir=self.source)
++        return ok, run.call_args_list, out.getvalue()
++
++    def test_cleanup_push_uses_pat_header_not_checkout_token(self):
++        # বাংলা মন্তব্য: checkout-এর read-only GITHUB_TOKEN extraheader-এ push 403 খেত — public #704।
++        ok, calls, _ = self.run_cleanup()
++        self.assertTrue(ok)
++        pushes = [c for c in calls if c.args[0][:2] == ["git", "push"]]
++        self.assertEqual(len(pushes), 1)
++        argv, env = pushes[0].args[0], pushes[0].kwargs.get("env") or {}
++        self.assertNotIn("--force", argv)
++        self.assertFalse(any("pat-secret-123" in part for part in argv))
++        n = int(env.get("GIT_CONFIG_COUNT", "0"))
++        pairs = [(env.get(f"GIT_CONFIG_KEY_{i}"), env.get(f"GIT_CONFIG_VALUE_{i}")) for i in range(n)]
++        key = "http.https://github.com/.extraheader"
++        self.assertEqual(pairs[-2], (key, ""))
++        basic = base64.b64encode(b"x-access-token:pat-secret-123").decode()
++        self.assertEqual(pairs[-1], (key, f"AUTHORIZATION: basic {basic}"))
++        self.assertTrue(any(c.args[0][:3] == ["gh", "pr", "create"] for c in calls))
++
++    def test_cleanup_push_failure_never_leaks_token_or_opens_pr(self):
++        ok, calls, output = self.run_cleanup(push_error=True)
++        self.assertFalse(ok)
++        self.assertNotIn("pat-secret-123", output)
++        self.assertFalse(any(c.args[0][:3] == ["gh", "pr", "create"] for c in calls))
++
+     def test_legacy_open_pr_blocks_a_second_branch(self):
+         with patch.object(sync.subprocess, "check_output", side_effect=["[]", json.dumps([{"number": 107, "state": "OPEN"}])]), patch.object(sync.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):
+             state = sync.sync_pr_state(self.target, "Supremeai-bd/target", "sync/patch-hash", legacy_branch="sync/patch-old")
