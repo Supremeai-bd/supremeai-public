@@ -252,6 +252,12 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
         subtitle: 'Multi-account registry, permissions & unified search',
         sectionId: 'settings',
       },
+      {
+        tabId: 'ops-config',
+        label: 'Ops Config (P3)',
+        subtitle: 'Operational configs, API key vault, web learning & AI routing',
+        sectionId: 'settings',
+      },
     ],
   },
 ] as const;
@@ -525,6 +531,11 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         id: 'integrations',
         label: 'Integrations & Accounts',
         dataListLabel: 'Platform accounts, permission tiers, token health & unified search',
+      },
+      {
+        id: 'ops-config',
+        label: 'Ops Config (P3)',
+        dataListLabel: 'Operational configs, API key vault, web learning & AI routing',
       },
     ],
   },

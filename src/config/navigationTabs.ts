@@ -34,6 +34,7 @@ export const ADMIN_ONLY_TABS = new Set([
   'alerts',
   'packages',
   'integrations',
+  'ops-config',
 ]);
 
 // বাংলা মন্তব্য: সব ফিচার সবার জন্য উন্মুক্ত — কোনো ট্যাব কৃত্রিমভাবে লক থাকবে না
