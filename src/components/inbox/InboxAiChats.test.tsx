@@ -69,22 +69,22 @@ describe('InboxAiChats', () => {
 });
 
 describe('UniversalInboxPanel sources', () => {
-  it('starts on All Chats, switches to AI Chats and Channels cleanly', () => {
+  it('starts on All Chats, switches to AI Chats and Gmail cleanly', () => {
     render(<UniversalInboxPanel onOpenChat={vi.fn()} />);
     expect(screen.getByTestId('inbox-all-chats-view')).toBeInTheDocument();
     expect(screen.getByTestId('inbox-entry-ai:pinned')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('inbox-source-ai'));
-    expect(screen.getByTestId('inbox-ai-chats')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('inbox-tab-supremeai'));
+    expect(screen.getByTestId('inbox-entry-ai:pinned')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('inbox-source-external'));
-    expect(screen.queryByTestId('inbox-ai-chats')).toBeNull();
+    fireEvent.click(screen.getByTestId('inbox-tab-gmail'));
+    expect(screen.queryByTestId('inbox-entry-ai:pinned')).toBeNull();
     expect(screen.getAllByText('Sign in with Google to access Gmail').length).toBeGreaterThan(0);
   });
 
-  it('has no source tabs when embedded without chat access (browser Gmail view)', () => {
+  it('omits AI Chats tab when embedded without chat access (browser Gmail view)', () => {
     render(<UniversalInboxPanel />);
-    expect(screen.queryByTestId('inbox-source')).toBeNull();
-    expect(screen.queryByTestId('inbox-ai-chats')).toBeNull();
+    expect(screen.queryByTestId('inbox-tab-supremeai')).toBeNull();
+    expect(screen.getByTestId('inbox-tab-gmail')).toBeInTheDocument();
   });
 });

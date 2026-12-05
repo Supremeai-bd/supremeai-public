@@ -31,10 +31,7 @@ const resolvedConfig = {
   messagingSenderId:
     import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId,
   appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
-  oAuthClientId:
-    import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID ||
-    firebaseConfig.oAuthClientId ||
-    '',
+  oAuthClientId: import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID || firebaseConfig.oAuthClientId || '',
 };
 
 const GMAIL_SESSION_ENDPOINT = '/api/workspace/gmail-session';
@@ -98,6 +95,7 @@ async function ensureFirebaseAuth(): Promise<FirebaseAuthBundle> {
       for (const scope of GMAIL_SCOPES) {
         provider.addScope(scope);
       }
+      provider.setCustomParameters({ prompt: 'select_account' });
       cachedCurrentUser = auth.currentUser;
       return {
         auth,
@@ -274,7 +272,9 @@ async function connectWithGoogleIdentityServices(clientId: string): Promise<{
               headers: { Authorization: `Bearer ${token}` },
             });
             if (uRes.ok) {
-              const uData = (await uRes.json()) as Partial<Record<'email' | 'name' | 'sub', unknown>>;
+              const uData = (await uRes.json()) as Partial<
+                Record<'email' | 'name' | 'sub', unknown>
+              >;
               email = typeof uData.email === 'string' ? uData.email : '';
               name =
                 (typeof uData.name === 'string' && uData.name) ||
@@ -302,13 +302,23 @@ async function connectWithGoogleIdentityServices(clientId: string): Promise<{
           resolve({ user: mockFirebaseUser, accessToken: token });
         } catch (err) {
           reject(
-            err instanceof Error
-              ? err
-              : new Error('Failed to complete Google OAuth session setup.')
+            err instanceof Error ? err : new Error('Failed to complete Google OAuth session setup.')
           );
         }
       },
       error_callback: (err) => {
+        if (err?.type === 'popup_closed') {
+          reject(new Error('Google sign-in was cancelled. Please try again.'));
+          return;
+        }
+        if (err?.type === 'popup_failed_to_open') {
+          reject(
+            new Error(
+              'Pop-up was blocked by your browser. Please allow pop-ups for this site and try again.'
+            )
+          );
+          return;
+        }
         reject(new Error(err?.message || 'Google OAuth prompt failed to open.'));
       },
     });
@@ -420,6 +430,33 @@ export async function clearExpiredGmailSession(): Promise<void> {
   await clearGmailSessionFromServer();
 }
 
+function formatGmailAuthError(err: unknown): Error {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return new Error('Google sign-in was cancelled. Please try again.');
+  }
+  if (code === 'auth/popup-blocked') {
+    return new Error(
+      'Pop-up was blocked by your browser. Please allow pop-ups for this site and try again.'
+    );
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return new Error(
+      'This preview domain is not yet authorized for Google sign-in. Try opening the app in a new tab or refreshing.'
+    );
+  }
+  if (code === 'auth/network-request-failed') {
+    return new Error('Network error during Google sign-in. Check your connection and try again.');
+  }
+  if (err instanceof Error) {
+    return err;
+  }
+  return new Error('Google sign-in failed. Please try again.');
+}
+
 export async function connectGmailWithGooglePopup(): Promise<{
   user: User;
   accessToken: string;
@@ -450,6 +487,8 @@ export async function connectGmailWithGooglePopup(): Promise<{
     throw new Error(
       'Google OAuth is not configured. Set VITE_GOOGLE_OAUTH_CLIENT_ID or VITE_FIREBASE_API_KEY in your environment.'
     );
+  } catch (err: unknown) {
+    throw formatGmailAuthError(err);
   } finally {
     isSigningIn = false;
   }

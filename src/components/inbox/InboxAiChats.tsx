@@ -59,8 +59,8 @@ export const InboxAiChats: React.FC<{ onOpenChat: (sessionId: string) => void }>
   const now = Date.now();
 
   return (
-    <div className="flex-1 flex flex-col min-h-0" data-testid="inbox-ai-chats">
-      <div className="p-3 border-b border-slate-200/60 dark:border-slate-800/60">
+    <div className="flex-1 flex flex-col min-h-0 bg-transparent" data-testid="inbox-ai-chats">
+      <div className="p-3 border-b border-slate-200/40 dark:border-white/10">
         <div className="relative max-w-xl">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -68,11 +68,11 @@ export const InboxAiChats: React.FC<{ onOpenChat: (sessionId: string) => void }>
             placeholder={t.inboxAiSearch}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+            className="w-full pl-8 pr-3 py-1.5 text-xs bg-white/40 dark:bg-slate-900/35 backdrop-blur-sm border border-slate-300/50 dark:border-white/15 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
           />
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/50">
+      <div className="flex-1 overflow-y-auto divide-y divide-slate-200/30 dark:divide-white/10">
         {chats.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-400">
             {query.trim() ? t.inboxAiNoMatch : t.inboxAiEmpty}
@@ -89,8 +89,8 @@ export const InboxAiChats: React.FC<{ onOpenChat: (sessionId: string) => void }>
                 data-testid={`inbox-ai-chat-${session.id}`}
                 className={`w-full p-3 text-left transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[var(--theme-accent)]/10 border-l-2 border-[var(--theme-accent)]'
-                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                    ? 'bg-[var(--theme-accent)]/15 border-l-2 border-[var(--theme-accent)]'
+                    : 'hover:bg-white/20 dark:hover:bg-white/5'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-1">
