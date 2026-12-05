@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import {
   ShieldCheck,
   Mail,
@@ -58,6 +58,19 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const login = useAuthStore((s) => s.login);
   const signup = useAuthStore((s) => s.signup);
   const clearAuthError = useAuthStore((s) => s.clearAuthError);
+
+  // বাংলা মন্তব্য (#512/#585): label↔input ও dialog↔heading সংযোগের জন্য স্থিতিশীল id —
+  // স্ক্রিন রিডার ফিল্ডের নাম পড়ে, আর Escape চাপলে মোডাল বন্ধ হয়।
+  const fieldId = useId();
+  const headingId = `${fieldId}-heading`;
+  useEffect(() => {
+    if (!isModal || !onClose) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isModal, onClose]);
 
   useEffect(() => {
     void fetchConfig();
@@ -166,6 +179,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       <div
         className="w-full max-w-md relative z-10 space-y-5 my-auto"
         onClick={(e) => e.stopPropagation()}
+        role={isModal ? 'dialog' : undefined}
+        aria-modal={isModal ? true : undefined}
+        aria-labelledby={headingId}
       >
         <div className="text-center space-y-2 relative">
           {isModal && onClose && (
@@ -183,7 +199,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             <span>SupremeAI Studio</span>
           </div>
 
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center justify-center gap-2">
+          <h1
+            id={headingId}
+            className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center justify-center gap-2"
+          >
             <svg viewBox="0 0 24 24" fill="none" className="w-7 h-7">
               <path
                 d="M12 2C12 7.52285 16.4772 12 22 12C16.4772 12 12 16.4772 12 22C12 16.4772 7.52285 12 2 12C7.52285 12 12 7.52285 12 2Z"
@@ -262,7 +281,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           )}
 
           {errorMessage && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 dark:text-rose-400 text-xs space-y-1.5 animate-in fade-in">
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 dark:text-rose-400 text-xs space-y-1.5 animate-in fade-in"
+            >
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span className="font-medium">{errorMessage}</span>
@@ -280,13 +302,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'signup' && (
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label
+                  htmlFor={`${fieldId}-name`}
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
                   {t.authFullNameLabel}
                 </label>
                 <div className="relative">
                   <input
+                    id={`${fieldId}-name`}
                     type="text"
                     required
+                    autoComplete="name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Alex Rahman"
@@ -298,13 +325,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             )}
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label
+                htmlFor={`${fieldId}-email`}
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+              >
                 {t.authWorkEmailLabel}
               </label>
               <div className="relative">
                 <input
+                  id={`${fieldId}-email`}
                   type="email"
                   required
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@company.com"
@@ -316,12 +348,16 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                <label
+                  htmlFor={`${fieldId}-password`}
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
                   {t.authPasswordLabel}
                 </label>
               </div>
               <div className="relative">
                 <input
+                  id={`${fieldId}-password`}
                   type={showPassword ? 'text' : 'password'}
                   required
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}

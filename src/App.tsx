@@ -886,9 +886,11 @@ export default function App() {
           isGuest={isGuest}
           authModal={authModal}
           onCloseAuthModal={() => setAuthModal({ open: false })}
-          onLoginSuccess={() => {
+          onLoginSuccess={(user) => {
             setAuthModal({ open: false });
-            setActiveTab('chat');
+            // বাংলা মন্তব্য (#585 E2E): ইনলাইন সাইন-ইনের মতো ডায়ালগেও অ্যাডমিন কনসোলে নামে
+            const admin = user.isAdminEligible || isAuthorizedAdminEmail(user.email);
+            setActiveTab(admin ? 'admin-overview' : 'chat');
           }}
           darkMode={darkMode}
           totalUserMessages={totalUserMessages}

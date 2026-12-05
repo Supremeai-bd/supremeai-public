@@ -34,7 +34,8 @@
     "typecheck:edge": "tsc -p tsconfig.edge.json",
     "lint:structure": "node scripts/check-i18n.mjs && node scripts/check-server-budget.mjs",
     "split:deps": "node scripts/server-scope-deps.mjs",
-    "test:coverage": "npm run test:security && vitest run --coverage"
+    "test:coverage": "npm run test:security && vitest run --coverage",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -83,6 +84,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
     "@tauri-apps/cli": "2.13.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",

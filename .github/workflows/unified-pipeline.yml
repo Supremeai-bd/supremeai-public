@@ -135,7 +135,7 @@ jobs:
     if: always()
     continue-on-error: true
     needs: [fail-fast-cancel, auto-update-open-prs, smart-pr-guard, ci-twin-parity, code-quality,
-            codeql, build-web, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix,
+            codeql, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix,
             publish-unified-release, deploy-admin-redirect, pr-landing-decision, sync-cross-repo-patches, server-budget-report]
     # hierarchy-exception: read-only API reporting uses an isolated hosted runner without production credentials.
     runs-on: ubuntu-24.04
@@ -379,6 +379,59 @@ jobs:
           name: release-web-bundle
           path: supremeai-web-dist.tar.gz
           if-no-files-found: error
+
+  e2e-playwright:
+    name: 'E2E — Playwright login / chat / admin (#585)'
+    # বাংলা মন্তব্য (#585): build-web-এর তৈরি সেই একই dist/ (release-web-bundle) vite preview-তে চালিয়ে
+    # Chromium-এ মূল user flow যাচাই — আবার build হয় না, তাই যা deploy হয় সেটাই টেস্ট হয়।
+    # সব /api কল ব্রাউজারেই mock (e2e/fixtures.ts): কোনো secret বা লাইভ backend লাগে না।
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    needs: [build-web]
+    concurrency:
+      group: supremeai-e2e-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24 (npm cache)
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Download Web Bundle Artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: release-web-bundle
+
+      - name: Install dependencies and Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          tar -xzf supremeai-web-dist.tar.gz
+          npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E
+        env:
+          CI: 'true'
+        run: npx playwright test
+
+      - name: Upload E2E failure report
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-playwright-results
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
   build-desktop-windows:
     name: '2/4 Auto-Build Desktop Installers (Windows NSIS & MSI)'
@@ -863,7 +916,7 @@ jobs:
   pr-landing-decision:
     name: 'PR Landing Decision (Auto-Merge vs HITL)'
     if: github.event_name == 'pull_request'
-    needs: [smart-pr-guard, code-quality, build-web, build-vscode-vsix]
+    needs: [smart-pr-guard, code-quality, build-web, e2e-playwright, build-vscode-vsix]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

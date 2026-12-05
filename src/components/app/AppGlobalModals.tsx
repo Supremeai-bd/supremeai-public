@@ -5,6 +5,7 @@ import { ToastContainer } from '../common/ToastContainer';
 import { ExternalShareBridgeModal } from '../common/ExternalShareBridgeModal';
 import { useAuthStore } from '../../stores/useAuthStore';
 import type { useHitlApproval } from '../../hooks/useHitlApproval';
+import type { AuthUser } from '../../types';
 
 // বাংলা মন্তব্য: গ্লোবাল মোডাল, স্টেপ-আপ ২এফএ, HITL অ্যাপ্রুভাল, কমান্ড প্যালেট এবং টোস্ট/অফলাইন লেয়ার।
 
@@ -49,7 +50,7 @@ interface AppGlobalModalsProps {
   isGuest: boolean;
   authModal: { open: boolean; reason?: string };
   onCloseAuthModal: () => void;
-  onLoginSuccess: () => void;
+  onLoginSuccess: (user: AuthUser) => void;
   darkMode: boolean;
   totalUserMessages: number;
   isSurveyForceOpen: boolean;
@@ -110,7 +111,9 @@ export const AppGlobalModals: React.FC<AppGlobalModalsProps> = ({
                   : undefined;
               onCloseTwoFactorModal();
               useAuthStore.setState({
-                ...(nextTrustedUntil !== undefined ? { trustedBrowserUntil: nextTrustedUntil } : {}),
+                ...(nextTrustedUntil !== undefined
+                  ? { trustedBrowserUntil: nextTrustedUntil }
+                  : {}),
                 currentRole: 'admin',
               });
               onGrantAdminSession();
