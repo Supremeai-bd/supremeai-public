@@ -11,15 +11,15 @@ import {
   computeEdgeTtsSecMsGecInput,
   resolveEdgeTtsClientConfig,
 } from '../../../src/shared/edgeTtsConfig';
-import {
-  createSlidingWindowRateLimiter,
-  extractClientIp,
-} from '../../../src/shared/requestGuard';
+import { createSlidingWindowRateLimiter, extractClientIp } from '../../../src/shared/requestGuard';
 import {
   TTS_INTL_VOICES,
   googleTlForLocale,
   normalizeTtsLanguage,
 } from '../../../src/shared/ttsLanguages';
+// বাংলা মন্তব্য: বাক্য/স্ক্রিপ্ট ভাগ ও chunking এখন runtime-neutral shared module থেকে —
+// আগে এখানে পিছিয়ে-পড়া আলাদা কপি ছিল (#582)।
+import { chunkSpeechSegment, splitByScriptSegments } from '../../../src/shared/speechText';
 import {
   applyCorsHeaders,
   guardEdgePostMethod,
@@ -81,62 +81,6 @@ const BANGLISH_MARKER_REGEX =
 
 function hasBengaliOrBanglish(text: string): boolean {
   return /[\u0980-\u09FF]/.test(text) || BANGLISH_MARKER_REGEX.test(text);
-}
-
-function splitUnifiedSentences(text: string): Array<{ text: string; lang: 'bn-BD' | 'en-US' }> {
-  const clean = text.trim();
-  if (!clean) return [];
-  if (!hasBengaliOrBanglish(clean)) {
-    return [{ text: clean, lang: 'en-US' }];
-  }
-
-  const sentences = clean
-    .split(/\n+|(?<=[।.!?])\s+/g)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  const segments: Array<{ text: string; lang: 'bn-BD' | 'en-US' }> = [];
-  for (const sentence of sentences) {
-    const sentenceHasBn = hasBengaliOrBanglish(sentence);
-    const latinWords = (sentence.match(/[A-Za-z]{2,}/g) || []).length;
-    const isLongPureEnglish = !sentenceHasBn && sentence.length >= 100 && latinWords >= 12;
-    const lang: 'bn-BD' | 'en-US' = isLongPureEnglish ? 'en-US' : 'bn-BD';
-    const prev = segments[segments.length - 1];
-    if (prev && prev.lang === lang) {
-      prev.text = `${prev.text} ${sentence}`;
-    } else {
-      segments.push({ text: sentence, lang });
-    }
-  }
-  return segments.length > 0 ? segments : [{ text: clean, lang: 'bn-BD' }];
-}
-
-function chunkText(text: string, maxChars: number = 175): string[] {
-  const clean = text.trim();
-  if (!clean) return [];
-  if (clean.length <= maxChars) return [clean];
-
-  const chunks: string[] = [];
-  let remaining = clean;
-  while (remaining.length > maxChars) {
-    const slice = remaining.slice(0, maxChars);
-    let splitAt = Math.max(
-      slice.lastIndexOf('।'),
-      slice.lastIndexOf('. '),
-      slice.lastIndexOf('! '),
-      slice.lastIndexOf('? '),
-      slice.lastIndexOf(', ')
-    );
-    if (splitAt < maxChars * 0.4) {
-      splitAt = slice.lastIndexOf(' ');
-    }
-    splitAt = splitAt <= 0 ? maxChars : splitAt + 1;
-    const piece = remaining.slice(0, splitAt).trim();
-    if (piece) chunks.push(piece);
-    remaining = remaining.slice(splitAt).trim();
-  }
-  if (remaining) chunks.push(remaining);
-  return chunks;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -325,13 +269,13 @@ async function synthesizeViaUnifiedMp3(
   text: string,
   otherLocale: string = 'en-US'
 ): Promise<TtsAudioChunk[]> {
-  const segments = splitUnifiedSentences(text);
+  const segments = splitByScriptSegments(text);
   const jobs: Array<{ text: string; tl: string; lang: string }> = [];
   for (const seg of segments) {
     // Non-Bangla text speaks in the selected language (hi-IN, es-ES …), not always English.
     const lang = seg.lang === 'bn-BD' ? 'bn-BD' : otherLocale;
     const tl = googleTlForLocale(lang);
-    for (const piece of chunkText(seg.text, 175)) {
+    for (const piece of chunkSpeechSegment(seg.text, 175)) {
       jobs.push({ text: piece, tl, lang });
     }
   }
@@ -425,7 +369,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const truncatedText = rawText.slice(0, 1400);
     const voicePersona = typeof body.voiceName === 'string' ? body.voiceName.trim() : 'Zephyr';
     const requestedVoice = typeof body.voice === 'string' ? body.voice.trim() : '';
-    const directVoice = requestedVoice && CANONICAL_EDGE_VOICES[requestedVoice] ? requestedVoice : '';
+    const directVoice =
+      requestedVoice && CANONICAL_EDGE_VOICES[requestedVoice] ? requestedVoice : '';
     // বাংলা মন্তব্য: hi/es/fr/… নিজস্ব ভয়েস; আঞ্চলিক বাংলা (bn-ctg …) → বাংলা ভয়েস।
     const language = normalizeTtsLanguage(body.language);
     const intlVoice = TTS_INTL_VOICES[language];

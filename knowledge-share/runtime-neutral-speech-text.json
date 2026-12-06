@@ -1,0 +1,18 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "frontend",
+  "topic": "Pure speech/Bangla text helpers live in runtime-neutral src/shared/speechText.ts so Workers routes can share them",
+  "insight": "src/utils/speechUtils.ts imports safeStorage and the preferences sync bus (config/env, bridge/platform, realtimeSync), so a Cloudflare Worker or Hono route cannot import it. That is why functions/api/tts/edge.ts carried its own drifting copies of the Banglish detector, script splitter, chunker and pitch math. The pure functions (splitByScriptSegments, chunkSpeechSegment, normalizeBanglaAccent, clampVoicePitch, voicePitchToSsml, resolveEdgeNeuralVoice, detectBengaliOrBanglish and the pitch/accent constants) now live in src/shared/speechText.ts, which imports only ttsLanguages and the leaf appLanguage. speechUtils re-exports them, so all 13 existing importers are unchanged. functions/api/tts/edge.ts now imports splitByScriptSegments/chunkSpeechSegment instead of keeping its own copies, so the Edge sentence splitter also gets the fuller Banglish marker list.",
+  "pitfalls": [
+    "Keep src/shared/speechText.ts free of storage, window, process and node:* imports; a single browser-only import breaks the Worker bundle",
+    "Import names that speechUtils uses internally separately from its re-export list, or eslint no-unused-vars fails at --max-warnings=0"
+  ],
+  "reusable_pattern": "Move a module's pure part into src/shared and re-export it from the original path, so existing importers need no changes and the edge runtime gets a single copy.",
+  "touched_files": [
+    "src/shared/speechText.ts",
+    "src/utils/speechUtils.ts",
+    "functions/api/tts/edge.ts"
+  ],
+  "source": "Preparation for the Hono /api/tts unification (#582) on 2026-12-06; tsc, eslint and the src/utils vitest suite (349 tests) pass",
+  "confidence": 0.9
+}
