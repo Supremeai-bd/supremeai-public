@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../utils/i18n';
 import { adminWriteErrorMessage } from '../../utils/adminWriteError';
+import { DataSourceBadge } from '../ui/DataSourceBadge';
 import {
   adminToolAccessService,
   type ToolAccessEffect,
@@ -192,6 +193,9 @@ export const AdminToolAccessView: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <DataSourceBadge source={error ? 'degraded' : 'live'} />
+      </div>
       {error && (
         <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-600 dark:text-rose-400">
           <AlertTriangle className="h-4 w-4 shrink-0" /> {error}
