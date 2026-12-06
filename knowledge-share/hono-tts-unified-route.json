@@ -1,0 +1,22 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "edge-gateway",
+  "topic": "Unifying /api/tts + /api/tts/edge into one Hono route by injecting the runtime-specific transport",
+  "insight": "The Express and Pages copies of TTS had drifted apart. Pages had its own lagging copies of the Bangla/Banglish helpers, its MP3 fallback put only the first chunk in audioBase64 (desktopBridge reads only that field, so long text was cut off), and it named the engine cf-edge-ws while CinematicAudioEngine expects edge-ws. Node ignored the canonical `voice` param that Tauri speech.rs sends, and the rate limits were 60/min on Node versus 30/min on Edge. The single Hono copy (src/api/routes/tts.ts) keeps all logic shared and injects only what a Worker cannot run: deps.openTtsSocket (Node: ws in src/server/ttsNodeDeps.ts; default: Workers fetch Upgrade), deps.synthesizeCloudTts (Node-only Gemini tier, so the provider SDK stays out of the Edge bundle) and deps.isOriginAllowed (the Pages adapter's allowlist, giving 403). Pure speech helpers moved to src/shared/speechText.ts and speechUtils re-exports them, because speechUtils pulls in safeStorage and the preferences sync bus and cannot be bundled into a Worker.",
+  "pitfalls": [
+    "With binaryType='arraybuffer', ws delivers TEXT frames as ArrayBuffer too; decode them as UTF-8 or the Path:turn.end marker is never seen and every request waits for the 2.6s timeout",
+    "Node's undici fetch cannot do a WebSocket Upgrade or send custom Origin/Cookie headers, so Node must inject the ws opener; without it Node falls back to MP3 every time",
+    "The in-route limiter keys on cf-connecting-ip/x-forwarded-for, which a client can spoof on Node; the trustworthy Node limit is still the global write limiter keyed by req.ip in front of mountApiOnExpress",
+    "Add new Hono paths to the exact list in src/api/app.test.ts and lower BUDGET in scripts/check-server-budget.mjs by hand; --lower only prints the value"
+  ],
+  "reusable_pattern": "When a route needs a runtime-only capability (sockets, provider SDK, origin policy), give ApiDeps an optional function and let each adapter supply it. Shared code calls a minimal interface both runtimes can satisfy.",
+  "touched_files": [
+    "src/api/routes/tts.ts",
+    "src/server/ttsNodeDeps.ts",
+    "src/shared/speechText.ts",
+    "functions/_lib/honoAdapter.ts",
+    "src/api/tts.test.ts"
+  ],
+  "source": "Side-by-side diff of src/server/routes/tts.ts and functions/api/tts/edge.ts; live tsx server.ts check on port 3111 (sandbox blocks bing/google, so the expected 503 path was confirmed in the logs) on 2026-12-06",
+  "confidence": 0.85
+}

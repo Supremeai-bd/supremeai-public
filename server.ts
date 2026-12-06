@@ -31,7 +31,7 @@ import { mountApiOnExpress } from './src/api/node';
 import { createGatewayCatalogFetcher } from './src/server/routes/telemetry';
 import { registerStreamRoutes } from './src/server/routes/stream';
 import { registerGraphRoutes } from './src/server/routes/graph';
-import { registerTtsRoutes } from './src/server/routes/tts';
+import { createGeminiCloudTts, openNodeTtsSocket } from './src/server/ttsNodeDeps';
 import { registerPreferencesRoutes } from './src/server/routes/preferences';
 import { CANONICAL_SERVER_MODELS } from './src/shared/platformCatalog';
 import { registerKnowledgeRoutes } from './src/server/routes/knowledge';
@@ -166,6 +166,8 @@ async function startServer() {
     fetchGatewayJson: (p, t) => fetchGatewayJson(p, t),
     getPlatformConfig: () => ({ ...platformConfig, featureFlags: runtimeFeatureFlags }),
     isBlocked: (req) => isIpBlocked(req),
+    openTtsSocket: openNodeTtsSocket,
+    synthesizeCloudTts: createGeminiCloudTts(),
     getLlmLatencySnapshot: () => ({
       providerMesh,
       displayNames: PROVIDER_DISPLAY_NAMES,
@@ -575,10 +577,6 @@ async function startServer() {
     },
     resolveAuthenticatedEmail,
     safeFetchWithRedirectCheck,
-  });
-
-  registerTtsRoutes(app, {
-    isIpBlocked,
   });
 
   registerConversationsRoutes(app, {

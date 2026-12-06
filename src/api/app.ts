@@ -40,6 +40,7 @@ import { createMcpMemoryRoutes } from './routes/mcpMemory';
 import { createMcpModelRegistryRoutes } from './routes/mcpModelRegistry';
 import { createChatTitleRoutes } from './routes/chatTitle';
 import { createLlmLatencyRoutes, type LlmLatencySnapshot } from './routes/llmLatency';
+import { createTtsRoutes, type OpenTtsSocket, type SynthesizeCloudTts } from './routes/tts';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -64,6 +65,16 @@ export interface ApiDeps {
    * না দিলে (Edge) gateway ও MCP tower-এ লাইভ probe হয়।
    */
   getLlmLatencySnapshot?: () => LlmLatencySnapshot;
+  /** `/api/tts*`: Node `ws`-ভিত্তিক socket opener; না দিলে Workers fetch-Upgrade। */
+  openTtsSocket?: OpenTtsSocket;
+  /** `/api/tts`: Node-এর Gemini cloud tier; না দিলে (Edge) free neural tier। */
+  synthesizeCloudTts?: SynthesizeCloudTts;
+  /** Edge adapter-এর origin allowlist (403); Node আগের মতোই origin যাচাই করে না। */
+  isOriginAllowed?: (
+    origin: string,
+    requestOrigin: string,
+    env: Record<string, string | undefined>
+  ) => boolean;
 }
 
 /** বাংলা মন্তব্য: env থেকে নিরাপদে string মান পড়া — দুই রানটাইমেই একই আচরণ। */
@@ -93,6 +104,7 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createMcpModelRegistryRoutes(deps));
   app.route('/', createChatTitleRoutes(deps));
   app.route('/', createLlmLatencyRoutes(deps));
+  app.route('/', createTtsRoutes(deps));
 
   return app;
 }

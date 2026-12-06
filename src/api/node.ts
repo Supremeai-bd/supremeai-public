@@ -23,6 +23,8 @@ export interface MountApiOptions {
   fetchGatewayJson?: ApiDeps['fetchGatewayJson'];
   getPlatformConfig?: ApiDeps['getPlatformConfig'];
   getLlmLatencySnapshot?: ApiDeps['getLlmLatencySnapshot'];
+  openTtsSocket?: ApiDeps['openTtsSocket'];
+  synthesizeCloudTts?: ApiDeps['synthesizeCloudTts'];
   /** ডিফল্ট `process.env` — হ্যান্ডলার `readEnv()` দিয়ে পড়ে। */
   env?: ApiBindings;
   /**
@@ -43,6 +45,8 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       fetchGatewayJson: options.fetchGatewayJson ?? (async () => null),
       getPlatformConfig: options.getPlatformConfig,
       getLlmLatencySnapshot: options.getLlmLatencySnapshot,
+      openTtsSocket: options.openTtsSocket,
+      synthesizeCloudTts: options.synthesizeCloudTts,
     });
   const env = options.env ?? (process.env as ApiBindings);
   const paths = listApiPaths(api);
