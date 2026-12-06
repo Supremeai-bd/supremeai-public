@@ -154,7 +154,10 @@ const TARGET = 'server.ts';
 //         (src/api/routes/llmLatency.ts) and deleting src/server/routes/llmLatency.ts (#591).
 // 613 → 611 after moving /api/tts + /api/tts/edge to the unified Hono registry
 //         (src/api/routes/tts.ts) and deleting src/server/routes/tts.ts (#582).
-const BUDGET = 611;
+// 611 → 605 after deleting the no-op src/server/routes/gitOauth.ts shim and its server.ts
+//         import/call (/api/git/oauth/* is served by src/api/routes/gitOauth.ts, #582); the
+//         ratchet also absorbs the slack left by #727.
+const BUDGET = 605;
 
 // বাংলা মন্তব্য: server.ts-এর পাশাপাশি বড় মনোলিথ ফ্রন্টএন্ড ফাইলগুলোর পুনঃবৃদ্ধি রোধে স্ট্রাকচারাল লাইন-বাজেট র‍্যাচেট (#377)
 const FRONTEND_BUDGETS = [
