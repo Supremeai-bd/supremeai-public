@@ -50,6 +50,12 @@ import {
   type ScheduleRunStage,
 } from '../../shared/scheduleExecution';
 import { isRestrictedProxyTarget } from '../../shared/serverSecurity';
+import {
+  allowMethods,
+  loadCorePreferences,
+  nonGuestBearerIdentity,
+  saveCorePreferences,
+} from '../../shared/honoWorkspaceCommon';
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 const VALID_RUN_STATUSES = new Set(['idle', 'ok', 'error']);
@@ -136,16 +142,6 @@ export interface BrowserSchedulesDeps {
   validateTargetUrl?: (rawUrl: string) => { valid: boolean; reason?: string };
 }
 
-/** Edge default identity — পুরনো Pages ফাইলের মতো শুধু bearer presence (guest বাদ)। */
-async function defaultEdgeResolveOwner(request: Request): Promise<string | null> {
-  const authHeader = (request.headers.get('authorization') || '').trim();
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!bearer || bearer.startsWith('tok_guest_') || bearer.startsWith('sk-supreme-guest')) {
-    return null;
-  }
-  return authHeader;
-}
-
 /** Edge default validation — host classification (Edge DNS resolve করতে পারে না)। */
 function defaultEdgeValidateTargetUrl(rawUrl: string): { valid: boolean; reason?: string } {
   try {
@@ -186,33 +182,19 @@ function createEdgeScheduleStore(c: ApiContext): ScheduleStore {
   const origin = resolveUpstreamOrigin(env);
 
   const loadList = async (authHeader: string): Promise<ScheduleListResult> => {
-    try {
-      const res = await fetchWithTimeout(
-        `${origin}/api/v1/user/preferences`,
-        { headers: { Authorization: authHeader, Accept: 'application/json' } },
-        5500
-      );
-      if (!res.ok) {
-        return {
-          ok: false,
-          status: res.status === 401 || res.status === 403 ? res.status : 502,
-          schedules: [],
-          error: 'Could not verify user schedule session.',
-        };
-      }
-      const data = (await res.json().catch(() => null)) as {
-        preferences?: { browser_schedules?: StoredSchedule[] };
-      } | null;
-      const remote = data?.preferences?.browser_schedules;
-      return { ok: true, status: 200, schedules: Array.isArray(remote) ? remote : [] };
-    } catch {
+    const loaded = await loadCorePreferences(origin, authHeader);
+    if (!loaded.ok) {
       return {
         ok: false,
-        status: 502,
+        status: loaded.status,
         schedules: [],
         error: 'Could not verify user schedule session.',
       };
     }
+    const remote = (
+      loaded.data as { preferences?: { browser_schedules?: StoredSchedule[] } } | null
+    )?.preferences?.browser_schedules;
+    return { ok: true, status: 200, schedules: Array.isArray(remote) ? remote : [] };
   };
 
   const saveList = async (
@@ -220,27 +202,11 @@ function createEdgeScheduleStore(c: ApiContext): ScheduleStore {
     schedules: StoredSchedule[],
     errorLabel: string
   ): Promise<{ ok: boolean; status: number; error?: string }> => {
-    try {
-      const res = await fetchWithTimeout(
-        `${origin}/api/v1/user/preferences`,
-        {
-          method: 'POST',
-          headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ browser_schedules: schedules }),
-        },
-        5500
-      );
-      if (!res.ok) {
-        return {
-          ok: false,
-          status: res.status === 401 || res.status === 403 ? res.status : 502,
-          error: errorLabel,
-        };
-      }
-      return { ok: true, status: 200 };
-    } catch {
-      return { ok: false, status: 502, error: errorLabel };
+    const saved = await saveCorePreferences(origin, authHeader, { browser_schedules: schedules });
+    if (!saved.ok) {
+      return { ok: false, status: saved.status, error: errorLabel };
     }
+    return { ok: true, status: 200 };
   };
 
   const evaluateWithAi = async (params: {
@@ -506,23 +472,9 @@ function generateScheduleId(): string {
   return `sched_${Date.now()}_${rand}`;
 }
 
-function allowMethods(
-  app: Hono<ApiEnv>,
-  path: string,
-  allow: string,
-  notAllowedBody: Record<string, string>
-): void {
-  app.all(path, (c) => {
-    if (c.req.method === 'OPTIONS') {
-      return c.body(null, 204, { Allow: allow, ...NO_STORE });
-    }
-    return c.json(notAllowedBody, 405, { Allow: allow, ...NO_STORE });
-  });
-}
-
 export function createBrowserSchedulesRoutes(deps: BrowserSchedulesDeps = {}): Hono<ApiEnv> {
   const app = new Hono<ApiEnv>();
-  const resolveOwner = deps.resolveScheduleOwner ?? defaultEdgeResolveOwner;
+  const resolveOwner = deps.resolveScheduleOwner ?? nonGuestBearerIdentity;
   const validateTargetUrl = deps.validateTargetUrl ?? defaultEdgeValidateTargetUrl;
   const storeOf = (c: ApiContext): ScheduleStore => deps.store ?? createEdgeScheduleStore(c);
 
