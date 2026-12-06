@@ -607,6 +607,14 @@ export function buildAdminVisualMap(
         },
       },
       {
+        tabId: 'tool-access',
+        primaryValue: 'SSOT',
+        secondaryLabel: 'policy rules',
+        status: 'ok',
+        vizKind: 'ratio',
+        ratio: { value: 1, total: 1, tone: 'good' },
+      },
+      {
         tabId: 'system-audit',
         primaryValue: String(auditRecords.length),
         secondaryLabel: 'audit entries',

@@ -408,12 +408,9 @@ async function startServer() {
     recordAudit,
   });
 
+  // prettier-ignore
   registerAdminSecurityRoutes(app, {
-    blockedIps,
-    auditRecords,
-    persistPlatformState,
-    resolveAuditActor,
-    recordAudit,
+    blockedIps, auditRecords, persistPlatformState, resolveAuditActor, recordAudit, verifyAdminAuthorization,
   });
 
   registerKnowledgeRoutes(app, {

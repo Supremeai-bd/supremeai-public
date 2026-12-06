@@ -211,6 +211,12 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
         sectionId: 'security',
       },
       {
+        tabId: 'tool-access',
+        label: 'Tool Access Policy',
+        subtitle: 'Per-scope tool grants & capability metadata',
+        sectionId: 'security',
+      },
+      {
         tabId: 'system-audit',
         label: 'Audit & Tower Radar',
         subtitle: 'Admin audit trail, federation & Tower Audit',
@@ -475,6 +481,11 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         id: 'hitl-policies',
         label: 'Approvals & Policies',
         dataListLabel: 'Pending HITL safety gates & guard rules',
+      },
+      {
+        id: 'tool-access',
+        label: 'Tool Access Policy',
+        dataListLabel: 'Dynamic per-scope tool grants & capability metadata (SSOT)',
       },
       {
         id: 'system-audit',
