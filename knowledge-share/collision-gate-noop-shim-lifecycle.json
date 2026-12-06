@@ -1,0 +1,15 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ci",
+  "topic": "Using a temporary no-op shim to stay out of a file another open PR owns, then deleting it",
+  "insight": "The Collision Gate (scripts/ci/pr_claim_gate.py) fails any PR that shares a file with any other open PR, whoever opened it. While migrating /api/git/oauth/* to Hono, deleting src/server/routes/gitOauth.ts also needed a server.ts edit, but another author's open PR (#727) held server.ts. The migration PR replaced the Express route with a no-op function of the same signature. server.ts stayed byte-identical, the gate passed, and behaviour was already correct because mountApiOnExpress hands those paths to Hono before Express can see them. Once #727 merged, a follow-up PR removed the shim, the server.ts import/call and the slack in the server.ts line budget. The order matters: the shim is only safe when the new route is mounted earlier in the middleware chain than the old registration.",
+  "pitfalls": [
+    "A shim that still registers handlers would shadow nothing only if mounted later — verify the Hono mount precedes the Express registration",
+    "Track the follow-up explicitly (comment in the shim + migration doc row), or the dead file outlives the reason for it",
+    "When deleting the shim, lower the server.ts BUDGET to the new line count (the ratchet never goes up)"
+  ],
+  "reusable_pattern": "Shim → wait for the blocking PR to merge → delete the shim and lower the budget in a tiny follow-up PR.",
+  "touched_files": ["server.ts", "scripts/check-server-budget.mjs", "docs/HONO_MIGRATION.md"],
+  "source": "PR #729 Collision Gate failure against #727; pr_claim_gate.py collision check; follow-up after #727 merged (a7caaaf)",
+  "confidence": 0.9
+}
