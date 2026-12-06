@@ -16,6 +16,7 @@ import type { Express, Request, Response } from 'express';
 import { getRequestListener } from '@hono/node-server';
 import type { Hono } from 'hono';
 import { createApiApp, listApiPaths, type ApiBindings, type ApiDeps, type ApiEnv } from './app';
+import { nodeSyncBackend } from '../server/syncHub';
 
 export interface MountApiOptions {
   api?: Hono<ApiEnv>;
@@ -25,6 +26,8 @@ export interface MountApiOptions {
   getLlmLatencySnapshot?: ApiDeps['getLlmLatencySnapshot'];
   openTtsSocket?: ApiDeps['openTtsSocket'];
   synthesizeCloudTts?: ApiDeps['synthesizeCloudTts'];
+  /** ডিফল্ট `nodeSyncBackend` — `registerPreferencesRoutes` পরে আসল hub বসায় (late binding)। */
+  syncBackend?: ApiDeps['syncBackend'];
   /** ডিফল্ট `process.env` — হ্যান্ডলার `readEnv()` দিয়ে পড়ে। */
   env?: ApiBindings;
   /**
@@ -49,6 +52,7 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       synthesizeCloudTts: options.synthesizeCloudTts,
       // বাংলা মন্তব্য: Node সবসময় reverse proxy-র পেছনে — যাচাই করা forwarded host বিশ্বাসযোগ্য
       trustForwardedHost: true,
+      syncBackend: options.syncBackend ?? nodeSyncBackend,
     });
   const env = options.env ?? (process.env as ApiBindings);
   const paths = listApiPaths(api);

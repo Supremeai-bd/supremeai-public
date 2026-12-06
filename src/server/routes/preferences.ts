@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { resolveServerBackendOrigin } from '../../config/endpoints';
 import { routeRateLimit } from '../routeRateLimit';
-import { registerSyncRoutes, type ServerSyncPlatform } from './sync';
+import { createSyncHub, installSyncHub, type ServerSyncPlatform } from '../syncHub';
 
 /**
  * Cross-Device User Preferences Vault — `GET/POST/PUT /api(v1)/user/preferences`
@@ -88,9 +88,11 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
     return keyHeader;
   };
 
-  const resolveUserEmailForPreferences = async (
-    req: Request,
-    token: string
+  // বাংলা মন্তব্য (#582): token-ভিত্তিক অংশ আলাদা — Hono sync route-এ Express `req` নেই।
+  // `getRequestUserEmail(req)` একই Bearer token আবার দেখে, তাই sync hub-এর জন্য fallback ছাড়াই সমান ফল।
+  const resolveUserKeyForToken = async (
+    token: string,
+    requestFallback?: () => string
   ): Promise<string | null> => {
     if (!token || token.startsWith('tok_guest_') || token.startsWith('sk-supreme-guest')) {
       return null;
@@ -137,7 +139,7 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
       }
     }
 
-    const fallbackEmail = ctx.getRequestUserEmail(req);
+    const fallbackEmail = requestFallback?.();
     if (fallbackEmail && fallbackEmail !== 'guest') return fallbackEmail;
 
     // বাংলা মন্তব্য: VS Code বা CLI থেকে সরাসরি API Key (`sk-...`) ব্যবহার করলে কী-এর নিরাপদ হ্যাশ দিয়ে সিঙ্ক আইডেন্টিটি তৈরি হয়
@@ -149,12 +151,17 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
     return null;
   };
 
-  // বাংলা মন্তব্য: রিয়েল-টাইম ক্রস-প্ল্যাটফর্ম সিঙ্ক রুটস (`/api/v1/sync/state`, `/api/v1/sync/stream`) মাউন্ট করা হলো
-  const syncHub = registerSyncRoutes(app, {
-    extractToken: extractBearerOrKeyToken,
-    resolveUserKey: resolveUserEmailForPreferences,
+  // বাংলা মন্তব্য: রিয়েল-টাইম ক্রস-প্ল্যাটফর্ম সিঙ্ক রুটস (`/api/v1/sync/state`, `/api/v1/sync/stream`) — store/fan-out hub
+  const resolveUserEmailForPreferences = (req: Request, token: string) =>
+    resolveUserKeyForToken(token, () => ctx.getRequestUserEmail(req));
+
+  // বাংলা মন্তব্য: HTTP route এখন unified Hono (`src/api/routes/sync.ts`); এখানে শুধু stateful hub তৈরি করে
+  // Node mount-এর late-bound backend-এ বসানো হয়।
+  const syncHub = createSyncHub({
+    resolveUserKey: (token) => resolveUserKeyForToken(token),
     supabaseRestRequest: ctx.supabaseRestRequest,
   });
+  installSyncHub(syncHub);
 
   const preferencesRateLimit = routeRateLimit(180);
 
@@ -351,9 +358,7 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
     saveUserPrefsVault(userPreferencesVault);
 
     const sourceDevice = String(req.headers['x-device-id'] || 'preferences-api');
-    const sourcePlatform = String(
-      req.headers['x-sync-platform'] || 'web'
-    ) as ServerSyncPlatform;
+    const sourcePlatform = String(req.headers['x-sync-platform'] || 'web') as ServerSyncPlatform;
     await syncHub.publishPreferencesChange(
       userEmail,
       mergedPreferences,
@@ -367,6 +372,14 @@ export function registerPreferencesRoutes(app: Express, ctx: PreferencesContext)
     });
   };
 
-  app.post(['/api/v1/user/preferences', '/api/user/preferences'], preferencesRateLimit, handleSaveUserPreferences);
-  app.put(['/api/v1/user/preferences', '/api/user/preferences'], preferencesRateLimit, handleSaveUserPreferences);
+  app.post(
+    ['/api/v1/user/preferences', '/api/user/preferences'],
+    preferencesRateLimit,
+    handleSaveUserPreferences
+  );
+  app.put(
+    ['/api/v1/user/preferences', '/api/user/preferences'],
+    preferencesRateLimit,
+    handleSaveUserPreferences
+  );
 }

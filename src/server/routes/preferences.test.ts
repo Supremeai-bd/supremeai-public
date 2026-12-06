@@ -9,7 +9,7 @@ const hub = vi.hoisted(() => ({
   getMergedPreferences: vi.fn(),
   publishPreferencesChange: vi.fn(async () => {}),
 }));
-vi.mock('./sync', () => ({ registerSyncRoutes: () => hub }));
+vi.mock('../syncHub', () => ({ createSyncHub: () => hub, installSyncHub: () => {} }));
 import { registerPreferencesRoutes } from './preferences';
 
 type Handler = (req: Request, res: Response) => Promise<void>;

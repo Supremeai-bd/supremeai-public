@@ -1,0 +1,22 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "edge-gateway",
+  "topic": "Porting a stateful SSE fan-out hub to a shared Hono route: inject the store, late-bind it on Node",
+  "insight": "/api/v1/sync had a real stateful hub on Node (vault file, Supabase rows, in-memory SSE subscribers) and a stateless preferences bridge on Pages, so the two could not share an implementation. The unified route (src/api/routes/sync.ts) owns everything HTTP: guest handling, header-only token, contract-based zod validation, LWW response shape, SSE framing and heartbeats. It talks to a SyncBackend {resolveUserKey, snapshot, upsert, subscribe?}. Node injects the hub (src/server/syncHub.ts) and its subscribe() keeps the stream open for live fan-out. Edge builds a per-request preferences bridge without subscribe, so the stream sends a snapshot plus `retry: 15000` and closes. Node's identity resolver and Supabase client only exist after registerPreferencesRoutes runs, which is after server.ts mounts Hono (the mount must precede express.json). So mountApiOnExpress defaults to a late-bound proxy (nodeSyncBackend) and preferences calls installSyncHub(hub). With no hub installed, the proxy throws and the route returns 503 rather than silently treating users as guests. This also kept server.ts out of the diff while another open PR held it.",
+  "pitfalls": [
+    "A ReadableStream body served via @hono/node-server gets cancel() when the client disconnects; release subscribers and heartbeat timers there (and on request.signal abort), or the hub leaks dead subscribers",
+    "Hand-written zod enums drift from packages/contracts: Node rejected the contract's voice_avatar domain with 400. Validate against SYNC_DOMAINS instead",
+    "Clients send X-SupremeAI-Device/X-SupremeAI-Platform but the Node stream read only x-device-id/query, so own-device writes were echoed back. Read the canonical headers first, then legacy ones",
+    "Mount Hono before express.json() in Express integration tests too, otherwise POST bodies reach Hono already consumed"
+  ],
+  "reusable_pattern": "When one runtime has state and the other is a relay, keep the protocol in the shared route and inject a narrow backend interface. Make live features (subscribe) optional so the stateless runtime degrades to snapshot-and-close.",
+  "touched_files": [
+    "src/api/routes/sync.ts",
+    "src/server/syncHub.ts",
+    "src/server/routes/preferences.ts",
+    "src/api/node.ts",
+    "src/api/sync.test.ts"
+  ],
+  "source": "Side-by-side diff of src/server/routes/sync.ts with functions/api/v1/sync/{state,stream}.ts; client headers in src/sync/realtimeSync.ts and packages/vscode-extension/src/sync_client.ts; ad-hoc real-HTTP disconnect check (2 subscribers while open, 1 after abort) on 2026-12-06",
+  "confidence": 0.85
+}

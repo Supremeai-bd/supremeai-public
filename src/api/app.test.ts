@@ -54,6 +54,8 @@ describe('createApiApp â€” route registry', () => {
       '/api/share/:id',
       '/api/share/artifact',
       '/api/share/generate',
+      '/api/sync/state',
+      '/api/sync/stream',
       '/api/telemetry/client-error',
       '/api/tts',
       '/api/tts/edge',
@@ -63,6 +65,8 @@ describe('createApiApp â€” route registry', () => {
       '/api/user/mcp-sync/policy',
       '/api/user/mcp-sync/slug',
       '/api/v1/llm-gateway/latency',
+      '/api/v1/sync/state',
+      '/api/v1/sync/stream',
     ]);
   });
 
