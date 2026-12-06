@@ -37,7 +37,7 @@
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { readEnv, type ApiContext, type ApiEnv } from '../app';
-import { fetchWithTimeout, resolveUpstreamOrigin } from '../../../functions/_lib/edgeHelpers';
+import { resolveUpstreamOrigin } from '../../../functions/_lib/edgeHelpers';
 import {
   buildGmailSessionSetCookie,
   GMAIL_SESSION_COOKIE_NAME,
@@ -47,6 +47,12 @@ import {
   unsealGmailSessionCookie,
 } from '../../shared/gmailSessionCrypto';
 import { createSlidingWindowRateLimiter, extractClientIp } from '../../shared/requestGuard';
+import {
+  allowMethods,
+  loadCorePreferences,
+  nonGuestBearerIdentity,
+  saveCorePreferences,
+} from '../../shared/honoWorkspaceCommon';
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 const VAULT_401 = 'Authenticated user session is required to access the credential vault.';
@@ -138,16 +144,6 @@ function defaultGmailSecret(c: ApiContext): string {
   );
 }
 
-/** Edge-এর ডিফল্ট: non-gest bearer হলে পুরো Authorization header (relay store সেটাই ব্যবহার করে)। */
-async function defaultVaultIdentity(request: Request): Promise<string | null> {
-  const authHeader = (request.headers.get('authorization') || '').trim();
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!bearer || bearer.startsWith('tok_guest_') || bearer.startsWith('sk-supreme-guest')) {
-    return null;
-  }
-  return authHeader;
-}
-
 /** redaction — দুই কপির একটিমাত্র সংস্করণ (payload/iv সবসময় লুকানো, `hasEncryptedSecret` সবসময়)। */
 function redactVaultEntry(
   entry: Record<string, unknown>,
@@ -168,60 +164,29 @@ function createEdgeVaultStore(c: ApiContext): BrowserVaultStore {
   const loadFromCore = async (
     authHeader: string
   ): Promise<{ ok: boolean; status: number; entries: unknown[]; error?: string }> => {
-    try {
-      const res = await fetchWithTimeout(
-        `${origin}/api/v1/user/preferences`,
-        { headers: { Authorization: authHeader, Accept: 'application/json' } },
-        5500
-      );
-      if (!res.ok) {
-        return {
-          ok: false,
-          status: res.status === 401 || res.status === 403 ? res.status : 502,
-          entries: [],
-          error: 'Could not verify user vault session.',
-        };
-      }
-      const data = (await res.json().catch(() => null)) as {
-        preferences?: { browser_vault_entries?: unknown[] };
-      } | null;
-      const remote = data?.preferences?.browser_vault_entries;
-      return { ok: true, status: 200, entries: Array.isArray(remote) ? remote : [] };
-    } catch {
+    const loaded = await loadCorePreferences(origin, authHeader);
+    if (!loaded.ok) {
       return {
         ok: false,
-        status: 502,
+        status: loaded.status,
         entries: [],
         error: 'Could not verify user vault session.',
       };
     }
+    const remote = (loaded.data as { preferences?: { browser_vault_entries?: unknown[] } } | null)
+      ?.preferences?.browser_vault_entries;
+    return { ok: true, status: 200, entries: Array.isArray(remote) ? remote : [] };
   };
   const saveToCore = async (
     authHeader: string,
     entries: unknown[],
     errorLabel: string
   ): Promise<{ ok: boolean; status: number; entries?: unknown[]; error?: string }> => {
-    try {
-      const res = await fetchWithTimeout(
-        `${origin}/api/v1/user/preferences`,
-        {
-          method: 'POST',
-          headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ browser_vault_entries: entries }),
-        },
-        5500
-      );
-      if (!res.ok) {
-        return {
-          ok: false,
-          status: res.status === 401 || res.status === 403 ? res.status : 502,
-          error: errorLabel,
-        };
-      }
-      return { ok: true, status: 200, entries };
-    } catch {
-      return { ok: false, status: 502, error: errorLabel };
+    const saved = await saveCorePreferences(origin, authHeader, { browser_vault_entries: entries });
+    if (!saved.ok) {
+      return { ok: false, status: saved.status, error: errorLabel };
     }
+    return { ok: true, status: 200, entries };
   };
   return {
     load: (identity) => loadFromCore(identity),
@@ -252,21 +217,6 @@ function createEdgeVaultStore(c: ApiContext): BrowserVaultStore {
       return saveToCore(identity, entries, 'Failed to delete vault entry.');
     },
   };
-}
-
-/** method fallback — Express-এর auto-OPTIONS + 405 (রুট-নির্দিষ্ট বার্তা অক্ষত)। */
-function allowMethods(
-  app: Hono<ApiEnv>,
-  path: string,
-  allow: string,
-  notAllowedBody: Record<string, string>
-): void {
-  app.all(path, (c) => {
-    if (c.req.method === 'OPTIONS') {
-      return c.body(null, 204, { Allow: allow, ...NO_STORE });
-    }
-    return c.json(notAllowedBody, 405, { Allow: allow, ...NO_STORE });
-  });
 }
 
 export function createWorkspaceRoutes(deps: WorkspaceDeps = {}): Hono<ApiEnv> {
@@ -382,7 +332,7 @@ export function createWorkspaceRoutes(deps: WorkspaceDeps = {}): Hono<ApiEnv> {
   const vaultStore = (c: ApiContext): BrowserVaultStore =>
     deps.browserVaultStore ?? createEdgeVaultStore(c);
   const vaultIdentity = async (c: ApiContext): Promise<string | null> =>
-    (deps.resolveVaultIdentity ?? defaultVaultIdentity)(c.req.raw);
+    (deps.resolveVaultIdentity ?? nonGuestBearerIdentity)(c.req.raw);
 
   const loadVaultEntries = async (
     c: ApiContext,

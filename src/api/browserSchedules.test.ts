@@ -1,12 +1,16 @@
 // @vitest-environment node
+// বাংলা মন্তব্য: W2 port — পুরনো `src/server/routes/workspace/browserSchedules.test.ts` থেকে।
+// আসল assertion হুবহু অক্ষত; Express `register…`-এর জায়গায় শেয়ার্ড Hono route + Node file-store
+// deps, কিন্তু এখনও real http.Server (getRequestListener) — আগের মতোই।
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import express from 'express';
+import { getRequestListener } from '@hono/node-server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { registerWorkspaceBrowserSchedulesRoutes } from './browserSchedules';
+import { createBrowserSchedulesRoutes } from './routes/browserSchedules';
+import { createNodeBrowserSchedulesDeps } from '../server/workspaceNodeDeps';
 
 describe('workspace/browserSchedules routes — auth, ownership, SSRF & run-stage guards', () => {
   let tmpDir = '';
@@ -38,19 +42,19 @@ describe('workspace/browserSchedules routes — auth, ownership, SSRF & run-stag
       'utf-8'
     );
 
-    const app = express();
-    app.use(express.json());
-    registerWorkspaceBrowserSchedulesRoutes(app, {
-      APP_VERSION: '2.5.0-test',
-      dataDir: tmpDir,
-      resolveAuthenticatedEmail: async (req) => {
-        const u = req.headers['x-user'];
-        return typeof u === 'string' && u.trim() ? u.trim() : null;
-      },
-      safeFetchWithRedirectCheck: (target) => fetchMock(target),
-    });
+    const app = createBrowserSchedulesRoutes(
+      createNodeBrowserSchedulesDeps({
+        APP_VERSION: '2.5.0-test',
+        dataDir: tmpDir,
+        resolveAuthenticatedEmail: async (req) => {
+          const u = req.headers['x-user'];
+          return typeof u === 'string' && u.trim() ? u.trim() : null;
+        },
+        safeFetchWithRedirectCheck: (target) => fetchMock(target),
+      })
+    );
 
-    srv = http.createServer(app);
+    srv = http.createServer(getRequestListener((request) => app.fetch(request)));
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
   });

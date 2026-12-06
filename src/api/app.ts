@@ -46,6 +46,8 @@ import { createSyncRoutes, type SyncBackend } from './routes/sync';
 import { createMediaRoutes } from './routes/media';
 import { createChatRoutes, type ChatBackend } from './routes/chat';
 import { createWorkspaceRoutes, type WorkspaceDeps } from './routes/workspace';
+import { createBrowserProxyRoutes, type BrowserProxyDeps } from './routes/browserProxy';
+import { createBrowserSchedulesRoutes, type BrowserSchedulesDeps } from './routes/browserSchedules';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -98,6 +100,17 @@ export interface ApiDeps {
    */
   workspace?: WorkspaceDeps;
   /**
+   * `/api/workspace/browser-proxy`: Node-এর DNS-aware SSRF + safeFetch (install হয়
+   * `src/server/workspaceNodeDeps.ts` থেকে — late binding)। না দিলে (Edge) presence +
+   * verifyUpstreamSession + ৪০/মিনিট/IP + `isRestrictedEdgeHost।
+   */
+  browserProxy?: BrowserProxyDeps;
+  /**
+   * `/api/workspace/browser-schedules`: Node-এর file store + cron + Gemini SDK (install
+   * হয় `src/server/workspaceNodeDeps.ts` থেকে)। না দিলে (Edge) core-preferences relay।
+   */
+  browserSchedules?: BrowserSchedulesDeps;
+  /**
    * Node নিজেই Edge-এর core upstream (`/api/transcribe`, `/api/avatar/analyze-face`) — relay করলে
    * নিজের কাছেই loop হতো, তাই Node সরাসরি লোকাল tier চালায়। Edge-এ (না দিলে) আগে core relay।
    */
@@ -143,6 +156,8 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createMediaRoutes(deps));
   app.route('/', createChatRoutes(deps));
   app.route('/', createWorkspaceRoutes(deps.workspace));
+  app.route('/', createBrowserProxyRoutes(deps.browserProxy));
+  app.route('/', createBrowserSchedulesRoutes(deps.browserSchedules));
 
   return app;
 }

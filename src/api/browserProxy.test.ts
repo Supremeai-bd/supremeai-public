@@ -1,63 +1,42 @@
 // @vitest-environment node
-// বাংলা মন্তব্য: #589/#1555 ফাইন্ডিং #12 ও #633 req #3 — workspace browser-proxy route-এর রিগ্রেশন টেস্ট।
+// বাংলা মন্তব্য: #589/#1555 ফাইন্ডিং #12 ও #633 req #3 — workspace browser-proxy route-এর
+// রিগ্রেশন টেস্ট (W2 port: পুরনো `src/server/routes/workspace/browserProxy.test.ts` থেকে —
+// Express handler mock-এর বদলে শেয়ার্ড Hono route + Node deps, assertion হুবহু অক্ষত)।
 // রিয়েল resolveAndCheckProxyTarget / isRestrictedProxyTarget ব্যবহার হয়; শুধু dns.lookup ও fetch মক।
 import dns from 'node:dns/promises';
-import type { Express, Request, Response } from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { registerWorkspaceBrowserProxyRoutes } from './browserProxy';
-
-type RouteHandler = (req: Request, res: Response) => Promise<void>;
+import { createBrowserProxyRoutes } from './routes/browserProxy';
+import { createNodeBrowserProxyDeps } from '../server/workspaceNodeDeps';
 
 const PORT = 3777;
+const BASE = `http://127.0.0.1:${PORT}/api/workspace/browser-proxy`;
 const PUBLIC_DNS = [{ address: '93.184.216.34', family: 4 }];
 
-let proxyHandler: RouteHandler;
 const fetchMock = vi.fn();
 let lookupSpy: ReturnType<typeof vi.spyOn>;
-
-const createResponse = () => {
-  const json = vi.fn();
-  const status = vi.fn();
-  const res = { json, status };
-  status.mockReturnValue(res);
-  return res as unknown as Response & {
-    json: ReturnType<typeof vi.fn>;
-    status: ReturnType<typeof vi.fn>;
-  };
-};
 
 const invokeProxy = async (
   body: Record<string, unknown>,
   opts: { method?: string; query?: Record<string, string>; headers?: Record<string, string> } = {}
 ) => {
-  const headerMap = new Map(
-    Object.entries(opts.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])
+  const method = opts.method ?? 'POST';
+  const url = new URL(BASE);
+  for (const [k, v] of Object.entries(opts.query ?? {})) url.searchParams.set(k, v);
+  const headers: Record<string, string> = { ...(opts.headers ?? {}) };
+  const init: RequestInit = { method, headers };
+  if (method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(body);
+  }
+  const app = createBrowserProxyRoutes(
+    createNodeBrowserProxyDeps({ PORT, safeFetchWithRedirectCheck: fetchMock })
   );
-  const res = createResponse();
-  const req = {
-    method: opts.method ?? 'POST',
-    body,
-    query: opts.query ?? {},
-    headers: opts.headers ?? {},
-    protocol: 'http',
-    header: (name: string) => headerMap.get(name.toLowerCase()) ?? '',
-  } as unknown as Request;
-  await proxyHandler(req, res);
-  return res;
+  return app.request(url, init);
 };
 
 beforeEach(() => {
   fetchMock.mockReset();
   lookupSpy = vi.spyOn(dns, 'lookup').mockResolvedValue(PUBLIC_DNS as never);
-  const app = {
-    all: (_path: string, handler: RouteHandler) => {
-      proxyHandler = handler;
-    },
-  } as unknown as Express;
-  registerWorkspaceBrowserProxyRoutes(app, {
-    PORT,
-    safeFetchWithRedirectCheck: fetchMock,
-  });
 });
 
 afterEach(() => {
@@ -68,16 +47,16 @@ afterEach(() => {
 describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header contract', () => {
   it('rejects methods other than GET/POST with 405', async () => {
     const res = await invokeProxy({}, { method: 'PUT' });
-    expect(res.status).toHaveBeenCalledWith(405);
+    expect(res.status).toBe(405);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('rejects missing or malformed URL with 400', async () => {
     const missing = await invokeProxy({}, { method: 'GET', query: {} });
-    expect(missing.status).toHaveBeenCalledWith(400);
+    expect(missing.status).toBe(400);
 
     const malformed = await invokeProxy({ url: 'http://[invalid' });
-    expect(malformed.status).toHaveBeenCalledWith(400);
+    expect(malformed.status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -92,7 +71,7 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
     ];
     for (const url of restrictedTargets) {
       const res = await invokeProxy({ url });
-      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.status).toBe(403);
     }
     expect(lookupSpy).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -101,15 +80,15 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
   it('blocks DNS-rebinding hostnames resolving to private IPs and DNS failures with 403', async () => {
     lookupSpy.mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }] as never);
     const rebound = await invokeProxy({ url: 'https://rebind.example.test/x' });
-    expect(rebound.status).toHaveBeenCalledWith(403);
+    expect(rebound.status).toBe(403);
 
     lookupSpy.mockResolvedValueOnce([{ address: '169.254.169.254', family: 4 }] as never);
     const meta = await invokeProxy({ url: 'https://meta.example.test/x' });
-    expect(meta.status).toHaveBeenCalledWith(403);
+    expect(meta.status).toBe(403);
 
     lookupSpy.mockRejectedValueOnce(new Error('ENOTFOUND'));
     const failed = await invokeProxy({ url: 'https://nxdomain.example.test/x' });
-    expect(failed.status).toHaveBeenCalledWith(403);
+    expect(failed.status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -121,7 +100,7 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
       '/metrics',
     ]) {
       const res = await invokeProxy({ url: route });
-      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.status).toBe(403);
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -137,7 +116,7 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
     const [target, , isLocal] = fetchMock.mock.calls[0];
     expect(String(target)).toBe(`http://127.0.0.1:${PORT}/api/health`);
     expect(isLocal).toBe(true);
-    const payload = res.json.mock.calls[0][0] as Record<string, unknown>;
+    const payload = (await res.json()) as Record<string, unknown>;
     expect(payload.statusCode).toBe(200);
     expect(payload.url).toBe('/api/health');
     expect(payload.rawSource).toContain('"ok": true');
@@ -163,7 +142,7 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
     });
     const [, init] = fetchMock.mock.calls[0];
     expect((init as RequestInit).method).toBe('POST');
-    const payload = res.json.mock.calls[0][0] as Record<string, unknown>;
+    const payload = (await res.json()) as Record<string, unknown>;
     expect(payload).toEqual(
       expect.objectContaining({
         ok: true,
@@ -223,7 +202,7 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
       )
     );
     const res = await invokeProxy({ url: 'https://docs.example.test/a' });
-    const payload = res.json.mock.calls[0][0] as Record<string, unknown>;
+    const payload = (await res.json()) as Record<string, unknown>;
     expect(payload.title).toBe('Proxy Page');
     expect(Array.isArray(payload.extractedLinks)).toBe(true);
     expect(String(payload.html)).toContain('postMessage');
@@ -234,7 +213,7 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
       new Response('plain-text-body', { status: 200, headers: { 'content-type': 'text/plain' } })
     );
     const res = await invokeProxy({ url: 'https://files.example.test/robots.txt' });
-    const payload = res.json.mock.calls[0][0] as Record<string, unknown>;
+    const payload = (await res.json()) as Record<string, unknown>;
     expect(payload.statusCode).toBe(200);
     expect(payload.textPreview).toBe('plain-text-body');
     expect(String(payload.html)).toContain('plain-text-body');
@@ -253,7 +232,7 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
       fetchMock.mockResolvedValueOnce(upstream);
 
       const res = await invokeProxy({ url: 'https://open.example.test/' });
-      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.status).toBe(403);
     }
   });
 
@@ -263,8 +242,8 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
 
     const res = await invokeProxy({ url: 'https://down.example.test/' });
 
-    expect(res.status).toHaveBeenCalledWith(502);
-    expect(res.json).toHaveBeenCalledWith(
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual(
       expect.objectContaining({
         error: expect.stringContaining('Could not load'),
         url: 'https://down.example.test/',
