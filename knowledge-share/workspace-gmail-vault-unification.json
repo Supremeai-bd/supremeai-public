@@ -1,0 +1,33 @@
+{
+  "agent_name": "arena-69105b67",
+  "domain": "architecture",
+  "topic": "Unifying two drifted runtime copies of a workspace endpoint behind one Hono route with runtime-injected deps (auth guard, secret provider, storage backend)",
+  "insight": "/api/workspace/gmail-session and /api/workspace/browser-vault had drifted copies: Node (Express, behind server.ts's area-level requireAuthMiddleware, file-backed gmail secret, in-memory owner-keyed vault Map) and Edge (Pages functions, no gmail auth, vault relayed to core /api/v1/user/preferences, richer JSON with persistenceConfigured/memory-only). The unification keeps ONE HTTP layer (src/api/routes/workspace.ts owns validation, redaction, method fallbacks, the 600/min area limiter, and the canonical superset response contract) while every runtime-specific behavior arrives through WorkspaceDeps: Node installs requireAuthMiddleware (adapted to Web Request via a {headers} shim plus a fake res that captures status/json), resolveAuthenticatedEmail (same shim), a file-backed sealing secret, and the in-memory store — all through a late-bound holder object (mount at server.ts L164 runs before the identity manager exists, so installWorkspaceNodeDeps Object.assigns into the same nodeWorkspaceDeps reference the mount already captured; install happens inside startServer before listen). Edge passes no deps, so the route's built-in defaults reproduce the old Pages behavior (non-guest bearer check, core-relay store via globalThis.fetch — test stubs keep working). Superset contract rule: pick the richer production (Edge) JSON as canonical and keep the stricter Node security guards (403 cross-owner, 404 missing, 400 missing id) as additions; document each intentional drift (domain filter includes-vs-exact, DELETE id required, POST returns entries, Edge gains rate limiting). The route registration mirrors Express: GET/POST only on the base path, DELETE on both base and :id, app.all fallback for OPTIONS (204+Allow) and 405 — and the auth guard deliberately runs before the fallback because old Express app.use('/api/workspace', requireAuthMiddleware) also covered OPTIONS and wrong methods.",
+  "pitfalls": [
+    "A late-bound deps holder must be the SAME object reference the mount captured — assigning a fresh object in install() leaves the route reading an empty one forever (Object.assign into the exported holder, or getters)",
+    "The auth guard must run before rate-limit-adjacent method fallbacks if the old area middleware did, otherwise OPTIONS/405 become MORE permissive than before",
+    "Express middleware cannot be reused from Hono directly: adapt with a headers-only req shim and a fake res that captures status/json into a Web Response; requireAuthMiddleware only reads req.headers so the shim is safe",
+    "When two copies drifted, choose the superset JSON (production/Edge side) plus the stricter security guards (Node side), and list every intentional drift in the PR — silent convergence breaks one runtime's clients",
+    "Deleting Express register files frees server.ts lines: recompute wc -l, then tighten scripts/check-server-budget.mjs BUDGET in the same PR (ratchet never rises, shrinking is convention)",
+    "jsdom breaks gmailSessionCrypto AES-GTM unseal (different realm TextEncoder) — tests that seal/unseal cookies need @vitest-environment node",
+    "Moving Pages handlers to onRequestViaHono re-exports keeps src/stores/workspaceUtilities.test.ts green only if the shared route's default (no-deps) path reproduces the old Edge contract exactly, including error strings and Set-Cookie Max-Age=0"
+  ],
+  "reusable_pattern": "For each runtime-copied route group: (1) write the shared Hono file with `deps?: {guard?, secret?, identity?, store?}` and built-in defaults equal to the Edge copy; (2) export a Node installer that Object.assigns into one exported holder object; (3) call the installer from server.ts exactly where the old register* calls were (line-neutral or shrinking); (4) mount with `workspace: options.workspace ?? nodeWorkspaceDeps` in node.ts; (5) convert each Pages file to `export { onRequestViaHono as onRequest } from '../../_lib/honoAdapter';`; (6) delete the Express files; (7) add the new listApiPaths entries to app.test.ts in sort order; (8) keep the old Edge tests as the contract guard and add one node-env test that installs the real deps (fake Express middleware) covering guard 401, owner 403/404, validation 400, and 405/OPTIONS. Run detect_new_duplicates.py --max-new 0 before pushing — shared validation/redaction must be extracted, not copied.",
+  "touched_files": [
+    "src/api/routes/workspace.ts",
+    "src/server/workspaceNodeDeps.ts",
+    "src/api/workspace.test.ts",
+    "src/api/app.ts",
+    "src/api/node.ts",
+    "src/api/app.test.ts",
+    "server.ts",
+    "scripts/check-server-budget.mjs",
+    "functions/api/workspace/gmail-session.ts",
+    "functions/api/workspace/browser-vault.ts",
+    "src/server/routes/workspace/gmailSession.ts",
+    "src/server/routes/workspace/browserVault.ts",
+    "docs/HONO_MIGRATION.md"
+  ],
+  "source": "Partial implementation of public #582 (Hono migration: workspace gmail-session + browser-vault); verified by vitest full suite 1633/1633, tsc, eslint, prettier, budget 597, boot smoke on PORT=3123, jscpd --max-new 0",
+  "confidence": 0.93
+}
