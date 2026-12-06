@@ -595,14 +595,6 @@ export function buildAdminVisualMap(
         ],
       },
       {
-        tabId: 'tool-access',
-        primaryValue: 'SSOT',
-        secondaryLabel: 'policy rules',
-        status: 'ok',
-        vizKind: 'ratio',
-        ratio: { value: 1, total: 1, tone: 'good' },
-      },
-      {
         tabId: 'hitl-policies',
         primaryValue: String(pendingHitlCount),
         secondaryLabel: 'pending gates',
@@ -613,6 +605,14 @@ export function buildAdminVisualMap(
           total: 1,
           tone: pendingHitlCount > 0 ? 'warn' : 'good',
         },
+      },
+      {
+        tabId: 'tool-access',
+        primaryValue: 'SSOT',
+        secondaryLabel: 'policy rules',
+        status: 'ok',
+        vizKind: 'ratio',
+        ratio: { value: 1, total: 1, tone: 'good' },
       },
       {
         tabId: 'system-audit',
