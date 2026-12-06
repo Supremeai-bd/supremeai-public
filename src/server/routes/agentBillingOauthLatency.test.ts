@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onRequest as edgeLatencyOnRequest } from '../../../functions/api/llm-gateway/latency';
 import { registerAgentExecuteRoutes } from './agentExecute';
 import { registerBillingRoutes } from './billing';
-import { registerGitOauthRoutes } from './gitOauth';
 import { mountApiOnExpress } from '../../api/node';
 
 // বাংলা মন্তব্য: এজেন্ট অথেন্টিকেশন ও ভার্চুয়াল বাফার আইসোলেশন, বিলিং আপস্ট্রিম JWT রেজোলিউশন, Git OAuth বাউন্ডেড স্টেট এবং সৎ ল্যাটেন্সি টেলিমেট্রির ইউনিট টেস্ট
@@ -115,14 +114,15 @@ describe('Agent execution, Billing upstream identity, Git OAuth, and LLM Latency
     );
   });
 
-  it('sanitizes poisoned forwarded headers in Git OAuth and bounds oauthStateStore', async () => {
+  it('sanitizes poisoned forwarded headers in Git OAuth and keeps OAuth state in a bounded HttpOnly cookie', async () => {
     delete process.env.APP_URL;
     process.env.GITHUB_CLIENT_ID = 'gh_client_demo';
     process.env.GITHUB_CLIENT_SECRET = 'gh_secret_demo';
 
     await withServer(
       (app) => {
-        registerGitOauthRoutes(app, { PORT: 4321 });
+        // বাংলা মন্তব্য (#582): Git OAuth এখন Hono-তে; Node mount যাচাই করা forwarded host বিশ্বাস করে
+        mountApiOnExpress(app);
       },
       async (baseUrl, port) => {
         const poisonedRes = await fetch(`${baseUrl}/api/git/oauth/status`, {
@@ -133,10 +133,11 @@ describe('Agent execution, Billing upstream identity, Git OAuth, and LLM Latency
         });
         expect(poisonedRes.status).toBe(200);
         const poisonedJson = (await poisonedRes.json()) as { githubCallbackUrl: string };
-        // Poisoned proto & path-bearing host are rejected in favor of http://127.0.0.1:<PORT>
-        expect(poisonedJson.githubCallbackUrl).toBe(
-          `http://127.0.0.1:4321/api/git/oauth/github/callback`
-        );
+        // Poisoned proto & path-bearing host are rejected in favor of the server's own validated
+        // origin (the request Host); the old fixed 127.0.0.1:<PORT> fallback is no longer needed.
+        expect(poisonedJson.githubCallbackUrl).toBe(`${baseUrl}/api/git/oauth/github/callback`);
+        expect(poisonedJson.githubCallbackUrl).not.toContain('evil.example.com');
+        expect(poisonedJson.githubCallbackUrl).not.toContain('javascript');
 
         const validForwarded = await fetch(`${baseUrl}/api/git/oauth/github/url`, {
           headers: {
@@ -150,6 +151,12 @@ describe('Agent execution, Billing upstream identity, Git OAuth, and LLM Latency
           `https://studio-${port}.supremeai.bd/api/git/oauth/github/callback`
         );
         expect(validJson.url).toContain('https://github.com/login/oauth/authorize?');
+        // বাংলা মন্তব্য: আগের in-memory Map-এর বদলে stateless cookie — সার্ভারে কিছু জমে না
+        const stateCookie = validForwarded.headers.get('set-cookie') || '';
+        expect(stateCookie).toMatch(/^supremeai_git_oauth_state=github%3A[0-9a-f]{32};/);
+        expect(stateCookie).toContain('HttpOnly');
+        expect(stateCookie).toContain('Max-Age=600');
+        expect(stateCookie).toContain('Secure');
       }
     );
   });

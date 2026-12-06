@@ -74,7 +74,7 @@ src/api/node.ts           → Node: Express-এ mount (@hono/node-server)
 | `/api/chat`, `/api/intent/analyze`, `/api/transcribe` | ৫৭০ | `routes/media.ts`, `routes/stream.ts` | ⏳ (SSE: `streamSSE`) |
 | `/api/api-keys/*`, `/api/user/team/*` | ২৬৩ → ৪ + ৪ (W2/W3 relay) | `routes/team.ts` (Node লোকাল) | ↪ Edge কপি মুছে `supremeai-core-edge`-এ relay (hard-cut)। Node-এ লোকাল কপি আছে। পরের ধাপ Hono port নয়, বরং Node-ও relay করবে কি না (thin-public সিদ্ধান্ত) |
 | `/api/auth/totp/*`, `/api/auth/verify-2fa` | ৪৮৭ → ৪৬ + ৪৪ (W6 relay) | `routes/authTotp.ts` (Node লোকাল) | ↪ Edge `supremeai-core-edge`-এ relay; Node লোকাল কপি নিরাপত্তা-সংবেদনশীল, তাই আলাদা PR |
-| `/api/git/oauth/*` | ৩৪৯ | `routes/gitOauth.ts` | ⏳ |
+| `/api/git/oauth/*` | ৩৪৯ → ১ | `routes/gitOauth.ts` (no-op shim) | ✅ Hono (`routes/gitOauth.ts`); state দুই রানটাইমেই stateless HttpOnly cookie (আগে Node-এ in-memory Map — একাধিক instance/restart-এ callback ভাঙত); scope Node-এর superset (`repo read:user` / `api read_user`), অকনফিগারড 501 (আগে Edge 400), callback ত্রুটিতে 400; প্রতি IP ৬০/মিনিট, 405, অজানা পাথ 404, no-store, token exchange 10s, popup `Referrer-Policy: no-referrer`; base URL: `APP_URL` → Node-এ যাচাই করা forwarded host (`trustForwardedHost`) → request origin; পুরোনো Express কপি এখন no-op shim (`server.ts`-এর import/কল পরের ছোট PR-এ মুছে ফেলা হবে — একই সময়ে আরেকটি open PR `server.ts` বদলাচ্ছে) |
 | `/api/v1/sync/*` | ৩৬৪ | `routes/sync.ts` | ⏳ (SSE) |
 | `/api/workspace/*` (proxy, vault, schedules, gmail-session, terminal, project-run) | ১,৫৪৪ | `routes/workspace/**` | ⏳ নিরাপত্তা-সংবেদনশীল, আলাদা PR |
 | `/api/agent/execute` | ৫৬১ → ৬ (W5 relay) | `routes/agentExecute.ts` (Node লোকাল) | ↪ Edge relay; Node লোকাল কপি (WAF + virtual buffer) থাকছে |
