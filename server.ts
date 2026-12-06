@@ -388,7 +388,7 @@ async function startServer() {
     isHttpsRequest,
     persistPlatformState,
     resolveAuditActor,
-    recordAudit, verifyAdminAuthorization,
+    recordAudit,
   });
 
   registerAdminCustomerRoutes(app, {
