@@ -84,10 +84,10 @@ export interface ApiDeps {
    */
   syncBackend?: SyncBackend;
   /**
-   * `/api/transcribe`: Node নিজেই core-এর `/api/transcribe` upstream — relay করলে নিজের কাছেই
-   * loop হতো, তাই Node সরাসরি লোকাল STT cascade চালায়। Edge-এ (না দিলে) আগে core relay।
+   * Node নিজেই Edge-এর core upstream (`/api/transcribe`, `/api/avatar/analyze-face`) — relay করলে
+   * নিজের কাছেই loop হতো, তাই Node সরাসরি লোকাল tier চালায়। Edge-এ (না দিলে) আগে core relay।
    */
-  serveSttLocally?: boolean;
+  selfIsUpstream?: boolean;
   /** Edge adapter-এর origin allowlist (403); Node আগের মতোই origin যাচাই করে না। */
   isOriginAllowed?: (
     origin: string,

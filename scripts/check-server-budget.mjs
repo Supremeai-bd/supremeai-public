@@ -157,7 +157,10 @@ const TARGET = 'server.ts';
 // 611 → 605 after deleting the no-op src/server/routes/gitOauth.ts shim and its server.ts
 //         import/call (/api/git/oauth/* is served by src/api/routes/gitOauth.ts, #582); the
 //         ratchet also absorbs the slack left by #727.
-const BUDGET = 605;
+// 605 → 602 after moving /api/avatar/analyze-face into the unified Hono media route
+//         (src/api/routes/media.ts) and deleting src/server/routes/media.ts; server.ts now
+//         registers /api/agent/execute directly (#582).
+const BUDGET = 602;
 
 // বাংলা মন্তব্য: server.ts-এর পাশাপাশি বড় মনোলিথ ফ্রন্টএন্ড ফাইলগুলোর পুনঃবৃদ্ধি রোধে স্ট্রাকচারাল লাইন-বাজেট র‍্যাচেট (#377)
 const FRONTEND_BUDGETS = [

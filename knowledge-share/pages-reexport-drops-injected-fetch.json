@@ -1,0 +1,19 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "testing",
+  "topic": "Switching a Pages Function to the Hono re-export silently drops extra handler arguments such as an injected fetchImpl",
+  "insight": "functions/api/avatar/analyze-face.ts used to export onRequest(context, fetchImpl = fetch), and src/sync/unifiedPlatformParity.test.ts passed a stub as the second argument to fake a non-canonical upstream reply. After the file became `export { onRequestViaHono as onRequest }`, the second argument is ignored. The test still passed in the sandbox because outbound network fails, but in CI the relay would reach the real production upstream (resolveUpstreamOrigin default) and the result would depend on live data. TypeScript did not complain because the test passes an extra argument to a function that accepts fewer. The fix is to stub globalThis.fetch (vi.spyOn) for that call and restore it afterwards, or call createApiApp({ fetch }) directly in new tests.",
+  "pitfalls": [
+    "Extra call arguments are legal in TypeScript, so a dropped fetchImpl parameter is not a compile error",
+    "A test that 'passes offline' may hit production in CI — grep tests for second arguments to the onRequest you are replacing",
+    "Hono routes by path: fixture URLs like /api/avatar must become the real /api/avatar/analyze-face"
+  ],
+  "reusable_pattern": "Before replacing a Pages handler with onRequestViaHono, grep for `onRequest(` call sites in tests and convert injected-fetch arguments to globalThis.fetch spies (or to createApiApp({ fetch }) tests).",
+  "touched_files": [
+    "functions/api/avatar/analyze-face.ts",
+    "src/sync/unifiedPlatformParity.test.ts",
+    "functions/api/geminiModelDefaults.test.ts"
+  ],
+  "source": "Port of /api/avatar/analyze-face to src/api/routes/media.ts; reading the old handler signature and its test call sites",
+  "confidence": 0.9
+}

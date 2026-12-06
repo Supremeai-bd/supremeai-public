@@ -78,10 +78,7 @@ describe('4-Platform Canonical Feature & Real-Time Sync Parity', () => {
     }
 
     // Verify Tauri Rust native IPC supports all 6 canonical model IDs
-    const rustSource = fs.readFileSync(
-      path.resolve(process.cwd(), 'src-tauri/src/lib.rs'),
-      'utf8'
-    );
+    const rustSource = fs.readFileSync(path.resolve(process.cwd(), 'src-tauri/src/lib.rs'), 'utf8');
     for (const model of SUPREMEAI_MODELS) {
       expect(rustSource).toContain(`"${model.id}"`);
     }
@@ -228,9 +225,7 @@ describe('4-Platform Canonical Feature & Real-Time Sync Parity', () => {
           updatedAt: 500,
           model: 'supreme-reason',
           roleId: 'supreme-architect',
-          messages: [
-            { id: 'm1', role: 'user', content: 'Hello from Android', timestamp: 499 },
-          ],
+          messages: [{ id: 'm1', role: 'user', content: 'Hello from Android', timestamp: 499 }],
         },
       ]
     );
@@ -245,7 +240,10 @@ describe('4-Platform Canonical Feature & Real-Time Sync Parity', () => {
       env: {},
     });
     expect(i18nRes.status).toBe(200);
-    const i18nJson = (await i18nRes.json()) as { lang?: string; translations?: Record<string, string> };
+    const i18nJson = (await i18nRes.json()) as {
+      lang?: string;
+      translations?: Record<string, string>;
+    };
     expect(i18nJson.lang).toBe('bn');
     expect(typeof i18nJson.translations).toBe('object');
 
@@ -259,17 +257,20 @@ describe('4-Platform Canonical Feature & Real-Time Sync Parity', () => {
     });
     expect(badFace.status).toBe(400);
 
-    const fallbackFace = await edgeAvatarAnalyzeHandler(
-      {
-        request: new Request('https://supremeai-studio.pages.dev/api/avatar/analyze-face', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ imageData: 'data:image/jpeg;base64,AAAA' }),
-        }),
-        env: {},
-      },
-      async () => Response.json({ face: null, status: 'ok' })
-    );
+    // বাংলা মন্তব্য: Hono re-export দ্বিতীয় fetchImpl আর্গুমেন্ট নেয় না — একই non-canonical upstream
+    // উত্তর global fetch stub দিয়ে (নইলে CI-তে আসল upstream-এ যেত)।
+    const relayStub = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json({ face: null, status: 'ok' }));
+    const fallbackFace = await edgeAvatarAnalyzeHandler({
+      request: new Request('https://supremeai-studio.pages.dev/api/avatar/analyze-face', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageData: 'data:image/jpeg;base64,AAAA' }),
+      }),
+      env: {},
+    });
+    relayStub.mockRestore();
     expect(fallbackFace.status).toBe(200);
     expect(await fallbackFace.json()).toEqual({ fallback: true, faceFound: false });
 
