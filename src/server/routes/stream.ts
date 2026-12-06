@@ -7,15 +7,11 @@ import type { ClassifiedVisionError } from '../../shared/visionRouting';
 import { isBanglaAppLanguage } from '../../utils/appLanguage';
 import type * as GeminiVision from '../geminiVision';
 import type { IncomingChatMessage } from '../geminiVision';
-import {
-  buildMoaCriticMessages,
-  resolveMoaFinalOutput,
-  shouldRunMoaVerification,
-} from '../../shared/moaVerifier';
-import { clampPositiveTimeoutMs, normalizeFinishReason } from '../../utils/longTaskRuntime';
+import { clampPositiveTimeoutMs } from '../../utils/longTaskRuntime';
 import { startSseKeepalive } from '../sseKeepalive';
+import { installChatNodeBackend } from '../chatNodeBackend';
 
-interface ChatRunConfigPayload {
+export interface ChatRunConfigPayload {
   thinking_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
   google_search?: boolean;
   response_mime_type?: 'text/plain' | 'application/json';
@@ -57,7 +53,7 @@ interface WebhookRelayReply {
 }
 
 /**
- * Stream Chat — `POST /api/v1/stream/chat` + `POST /api/chat`
+ * Stream Chat — `POST /api/v1/stream/chat` (SSE proxy + local Gemini)
  *
  * WHY THIS FILE EXISTS
  *   Two chat streaming endpoints (SSE proxy + local Gemini) lived inline in
@@ -65,8 +61,16 @@ interface WebhookRelayReply {
  *   Gemini helpers, vision cascade, and upstream proxy) and have no other
  *   consumer for their handlers. Moving them keeps the monolith shrinking.
  *
+ *   `/api/chat`-এর HTTP স্তর এখন শেয়ার্ড Hono route-এ (`src/api/routes/chat.ts`;
+ *   docs/HONO_MIGRATION.md) — সেখানে body যাচাই, rate-limit, SSE framing। তার Node
+ *   inference backend (`src/server/chatNodeBackend.ts`) এখান থেকেই install হয়,
+ *   কারণ ctx তৈরি হয় এই ফাইলে।
+ *
  * CONTRACT WITH server.ts
- *   - Both POST handlers OWNED here (no other route uses their streaming logic).
+ *   - The `/api/v1/stream/chat` POST handler is OWNED here.
+ *   - `registerStreamRoutes` পাশাপাশি `installChatNodeBackend(ctx)` কল করে —
+ *     mountApiOnExpress-এর default `nodeChatBackend` proxy সেটিই বসায় (late binding,
+ *     syncHub-এর `installSyncHub`-এর মতো)। server.ts-তে আলাদা wiring নেই।
  *   - Helpers (`resolveServerAutoModel`, `resolveUpstreamGeminiModel`,
  *     `buildGeminiPartsFromMessage`, `buildGeminiGenerateConfig`,
  *     `collectGroundingSourcesAndUsage`, `executeFreeVisionCascade`,
@@ -125,6 +129,11 @@ export interface StreamContext {
 }
 
 export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
+  // বাংলা মন্তব্য: shared Hono POST /api/chat-এর Node backend এখানেই বসানো হয় —
+  // ctx তৈরি হয় এই ফাইলে, তাই server.ts-তে আলাদা wiring নেই (syncHub-এর
+  // installSyncHub-এর মতো late-binding)। mountApiOnExpress default হিসেবে
+  // nodeChatBackend proxy বসায়; backend না বসলে proxy 503 দেয়।
+  installChatNodeBackend(ctx);
   const streamRateLimit = routeRateLimit(120);
   // Same-origin /api/v1/stream/chat proxy & preview SSE handler (supports live upstream token, webhook, or local Gemini streaming)
   app.post('/api/v1/stream/chat', streamRateLimit, async (req: Request, res: Response) => {
@@ -534,396 +543,4 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
     );
     res.end();
   });
-
-  // Multi-turn chat endpoint (Enforces central Admin governance policies)
-  app.post(
-    '/api/chat',
-    streamRateLimit,
-    async (
-      req: Request<Record<string, never>, Record<string, never>, ChatRequestBody>,
-      res: Response
-    ) => {
-      try {
-        if (ctx.isIpBlocked(req)) {
-          res.status(403).json({ error: 'Request rejected by platform WAF IP blacklist.' });
-          return;
-        }
-
-        const {
-          model = ctx.platformConfig.defaultModelId || 'supreme-spark',
-          messages = [],
-          systemInstruction,
-          groundingContext,
-          stream = true,
-          language,
-          temperature,
-          top_p,
-          max_tokens,
-          thinking_budget,
-          run_config: runConfig,
-        } = req.body;
-
-        const authHeader = String(req.headers.authorization || '').trim();
-        const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-        const verifiedIdentity = await ctx.verifyBearerIdentity(bearerToken);
-        const adminAuth = verifiedIdentity?.isAdmin
-          ? null
-          : await ctx.verifyAdminAuthorization(req);
-        const isVerifiedAdmin = Boolean(verifiedIdentity?.isAdmin || adminAuth?.ok);
-
-        const callerRole = isVerifiedAdmin ? 'admin' : 'user';
-        const callerEmail = verifiedIdentity?.email || (adminAuth?.ok ? adminAuth.email : '');
-        const matchedCustomer = callerEmail
-          ? ctx.customerDirectory.find((c) => c.email.toLowerCase() === callerEmail)
-          : undefined;
-        const callerTier: PlanTier =
-          (matchedCustomer?.tier as PlanTier) || (verifiedIdentity?.tier as PlanTier) || 'Free';
-
-        if (ctx.platformConfig.maintenanceMode && callerRole !== 'admin') {
-          res.status(503).json({
-            error:
-              ctx.platformConfig.maintenanceMessage || 'Platform is currently in maintenance mode.',
-          });
-          return;
-        }
-
-        if (matchedCustomer && callerRole !== 'admin') {
-          if (matchedCustomer.status === 'suspended') {
-            res.status(403).json({
-              error: 'Your workspace account is currently suspended. Contact your administrator.',
-            });
-            return;
-          }
-          if (matchedCustomer.tokensUsed >= matchedCustomer.tokenLimit) {
-            res
-              .status(429)
-              .json({ error: 'Monthly token quota exhausted. Top up credits in Plan & Usage.' });
-            return;
-          }
-        }
-
-        if (!messages || messages.length === 0) {
-          res.status(400).json({ error: 'Messages array is required and must not be empty.' });
-          return;
-        }
-
-        const resolvedModel = ctx.resolveServerAutoModel(model, messages);
-        const validatedModel = ctx.SUPPORTED_MODELS[resolvedModel]
-          ? resolvedModel
-          : 'supreme-spark';
-        const upstreamModel = ctx.resolveUpstreamGeminiModel(validatedModel, runConfig);
-
-        const modelPolicy = ctx.platformConfig.modelPolicies[validatedModel];
-        if (modelPolicy) {
-          if (!modelPolicy.enabled) {
-            res.status(403).json({
-              error: `Model "${ctx.SUPPORTED_MODELS[validatedModel]?.name || validatedModel}" is currently disabled by administrator policy.`,
-            });
-            return;
-          }
-          if (
-            callerRole !== 'admin' &&
-            ctx.TIER_RANK[callerTier] < ctx.TIER_RANK[modelPolicy.minTier]
-          ) {
-            res.status(403).json({
-              error: `Model "${ctx.SUPPORTED_MODELS[validatedModel]?.name || validatedModel}" requires a ${modelPolicy.minTier} plan or higher.`,
-            });
-            return;
-          }
-        }
-
-        const hasAttachment = messages.some((m) => ctx.messageHasVisionOrAttachment(m));
-        if (hasAttachment && !ctx.runtimeFeatureFlags.enable_multimodal_vision) {
-          res.status(403).json({
-            error:
-              'Multimodal image & file attachments are currently disabled by platform feature flags.',
-          });
-          return;
-        }
-
-        const activeApiKey = process.env.GEMINI_API_KEY?.trim() || '';
-        const isValidKey = activeApiKey && activeApiKey !== 'MY_GEMINI_API_KEY';
-
-        const effectiveGrounding = ctx.runtimeFeatureFlags.enable_rag_grounding
-          ? groundingContext
-          : undefined;
-
-        if (matchedCustomer) {
-          const promptChars =
-            ctx.extractTextFromMessageContent(messages[messages.length - 1]?.content).length || 120;
-          matchedCustomer.tokensUsed += Math.max(120, Math.ceil(promptChars / 3) + 180);
-          matchedCustomer.lastActive = 'Just now';
-        }
-
-        const defaultSystemInstruction =
-          'You are SupremeAI, the premier intelligent AI engineering partner created by Supremeai-bd. You provide sharp, concise, authoritative code solutions, architectural insight, and deep reasoning with clean formatting.';
-
-        let activeSystemInstruction = (systemInstruction || '').trim() || defaultSystemInstruction;
-
-        const lastChatUserText = ctx.extractTextFromMessageContent(
-          [...messages].reverse().find((m) => m.role === 'user')?.content
-        );
-        if (isBanglaAppLanguage(language) || ctx.detectBengaliOrBanglish(lastChatUserText)) {
-          activeSystemInstruction +=
-            '\n\n[DEFAULT RESPONSE LANGUAGE]: Respond naturally and fluently in Bengali (বাংলা script, not Romanized Banglish unless requested) by default, keeping code/technical identifiers in English unless the user explicitly asks for another language.';
-        } else {
-          activeSystemInstruction +=
-            '\n\n[DEFAULT RESPONSE LANGUAGE]: Respond in clear English by default unless the user writes in Bengali (বাংলা) or Romanized Bengali (Banglish), in which case respond in natural Bengali (বাংলা).';
-        }
-
-        if (effectiveGrounding && effectiveGrounding.trim()) {
-          activeSystemInstruction += `\n\n[RETRIEVED KNOWLEDGE BASE CONTEXT (RAG)]:\n${effectiveGrounding.trim()}\n\nUse the above engineering knowledge context as primary truth and reference when answering.`;
-        }
-
-        if (isValidKey) {
-          const clientAi = new GoogleGenAI({
-            apiKey: activeApiKey,
-            httpOptions: {
-              apiVersion: 'v1beta',
-              headers: {
-                'User-Agent': 'aistudio-build',
-              },
-            },
-          });
-
-          const contents = messages
-            .filter((msg) => msg.role === 'user' || msg.role === 'assistant')
-            .map((msg) => ({
-              role: msg.role === 'assistant' ? 'model' : 'user',
-              parts: ctx.buildGeminiPartsFromMessage(msg),
-            }));
-
-          if (contents.length === 0) {
-            res.status(400).json({ error: 'No user or assistant messages found.' });
-            return;
-          }
-
-          const generateConfig = ctx.buildGeminiGenerateConfig(
-            activeSystemInstruction,
-            validatedModel,
-            runConfig,
-            { temperature, top_p, max_tokens, thinking_budget },
-            upstreamModel
-          );
-
-          const isDeepChatThinking =
-            runConfig?.thinking_level === 'HIGH' ||
-            runConfig?.thinking_level === 'XHIGH' ||
-            validatedModel === 'supreme-reason' ||
-            validatedModel === 'supreme-deep';
-          const chatTimeoutMs = hasAttachment ? 120_000 : isDeepChatThinking ? 120_000 : 60_000;
-          if (stream) {
-            res.setHeader('Content-Type', 'text/event-stream');
-            res.setHeader('Cache-Control', 'no-cache, no-transform');
-            res.setHeader('X-Accel-Buffering', 'no');
-            res.setHeader('X-SupremeAI-Provider', 'local-gemini-pool');
-            res.setHeader('X-SupremeAI-Slot', upstreamModel);
-            res.flushHeaders?.();
-
-            const keepalive = startSseKeepalive(res);
-
-            let streamStartTimer: ReturnType<typeof setTimeout> | undefined;
-            const timeoutPromise = new Promise<never>((_, reject) => {
-              streamStartTimer = setTimeout(
-                () =>
-                  reject(
-                    new Error(`Stream request timed out after ${Math.round(chatTimeoutMs / 1000)}s`)
-                  ),
-                chatTimeoutMs
-              );
-            });
-
-            try {
-              const responseStream = await Promise.race([
-                clientAi.models.generateContentStream({
-                  model: upstreamModel,
-                  contents,
-                  config: generateConfig,
-                }),
-                timeoutPromise,
-              ]);
-              clearTimeout(streamStartTimer);
-
-              const sourcesMap = new Map<string, { title: string; uri: string }>();
-              let latestUsage: {
-                promptTokens: number;
-                candidateTokens: number;
-                totalTokens: number;
-                thoughtTokens?: number;
-              } | null = null;
-              let latestFinishReason: string | undefined;
-              for await (const chunk of responseStream) {
-                if (res.writableEnded || res.destroyed) break;
-                latestUsage = ctx.collectGroundingSourcesAndUsage(chunk, sourcesMap, latestUsage);
-                const candidateFinish = normalizeFinishReason(
-                  (chunk as { candidates?: Array<{ finishReason?: unknown }> })?.candidates?.[0]
-                    ?.finishReason
-                );
-                if (candidateFinish) latestFinishReason = candidateFinish;
-                const textChunk = chunk.text || '';
-                if (textChunk) {
-                  keepalive.touch();
-                  res.write(`data: ${JSON.stringify({ text: textChunk })}\n\n`);
-                }
-              }
-              const groundingSources = Array.from(sourcesMap.values());
-              if (groundingSources.length > 0 || latestUsage || latestFinishReason) {
-                res.write(
-                  `data: ${JSON.stringify({
-                    ...(groundingSources.length > 0 ? { groundingSources } : {}),
-                    ...(latestUsage ? { tokenUsage: latestUsage } : {}),
-                    ...(latestFinishReason ? { finish_reason: latestFinishReason } : {}),
-                  })}\n\n`
-                );
-              }
-
-              if (!res.writableEnded) {
-                res.write('data: [DONE]\n\n');
-                res.end();
-              }
-              return;
-            } finally {
-              clearTimeout(streamStartTimer);
-              keepalive.stop();
-            }
-          } else {
-            let syncTimer: ReturnType<typeof setTimeout> | undefined;
-            const timeoutPromise = new Promise<never>((_, reject) => {
-              syncTimer = setTimeout(
-                () =>
-                  reject(
-                    new Error(
-                      `Inference request timed out after ${Math.round(chatTimeoutMs / 1000)}s`
-                    )
-                  ),
-                chatTimeoutMs
-              );
-            });
-
-            const chatStartAt = Date.now();
-            const response = await Promise.race([
-              clientAi.models.generateContent({
-                model: upstreamModel,
-                contents,
-                config: generateConfig,
-              }),
-              timeoutPromise,
-            ]).finally(() => clearTimeout(syncTimer));
-
-            const sourcesMap = new Map<string, { title: string; uri: string }>();
-            const tokenUsage = ctx.collectGroundingSourcesAndUsage(response, sourcesMap, null);
-            const groundingSources = Array.from(sourcesMap.values());
-            let finalText = response.text ?? '';
-            let moaVerified = false;
-
-            if (
-              finalText.trim() &&
-              !hasAttachment &&
-              shouldRunMoaVerification(
-                validatedModel,
-                runConfig as Record<string, unknown> | undefined
-              )
-            ) {
-              try {
-                const lastPrompt = ctx.extractTextFromMessageContent(
-                  [...messages].reverse().find((m) => m.role === 'user')?.content
-                );
-                const criticMsgs = buildMoaCriticMessages({
-                  userQuestion: lastPrompt,
-                  draftAnswer: finalText,
-                  language: req.body?.language || req.body?.language_pref || 'en',
-                });
-                const criticRes = await clientAi.models.generateContent({
-                  model: 'gemini-2.5-pro',
-                  contents: [
-                    {
-                      role: 'user',
-                      parts: [{ text: `${criticMsgs[0].content}\n\n${criticMsgs[1].content}` }],
-                    },
-                  ],
-                });
-                if (criticRes.text) {
-                  const resolved = resolveMoaFinalOutput(finalText, criticRes.text);
-                  finalText = resolved.finalText;
-                  moaVerified = true;
-                }
-              } catch {
-                // Keep primary draft if critic times out or fails
-              }
-            }
-
-            res.json({
-              text: finalText,
-              model: validatedModel,
-              routeMeta: {
-                provider: 'local-gemini-pool',
-                poolType: 'api-pool',
-                engine: upstreamModel,
-                servedModel: validatedModel,
-                firstTokenMs: Math.max(1, Date.now() - chatStartAt),
-                ...(moaVerified ? { badge: 'MoA Verified' } : {}),
-                ...(runConfig?.thinking_level ? { thinkingLevel: runConfig.thinking_level } : {}),
-              },
-              ...(groundingSources.length > 0 ? { groundingSources } : {}),
-              ...(tokenUsage ? { tokenUsage } : {}),
-            });
-            return;
-          }
-        }
-
-        const lastUserMessage =
-          [...messages].reverse().find((m) => m.role === 'user')?.content || 'Inquiry';
-        const fallbackResponse = `### SupremeAI Studio Intelligence Engine\n\n**Model**: \`${validatedModel}\` · **Role**: Active Persona\n\nReceived prompt:\n> ${lastUserMessage}\n\n#### Architectural Insight\nSupremeAI Studio has processed your request through the ${validatedModel} pipeline. Here is the recommended technical approach for your \`supremeai-studio\` frontend and \`supremeai\` architecture:\n\n\`\`\`typescript\n// SupremeAI Core Pipeline Invariant\nexport interface StudioOrchestrator {\n  model: '${validatedModel}';\n  systemInstruction: string;\n  status: 'active';\n  latencyMode: 'low-latency';\n}\n\`\`\`\n\n*Note: To stream live inference directly, ensure your gateway connection is active.*`;
-
-        if (stream) {
-          res.setHeader('Content-Type', 'text/event-stream');
-          res.setHeader('Cache-Control', 'no-cache, no-transform');
-          res.setHeader('X-Accel-Buffering', 'no');
-          res.flushHeaders?.();
-
-          const words = fallbackResponse.split(' ');
-          for (let i = 0; i < words.length; i += 3) {
-            const chunk = words.slice(i, i + 3).join(' ') + ' ';
-            res.write(`data: ${JSON.stringify({ text: chunk })}\n\n`);
-            await new Promise((r) => setTimeout(r, 40));
-          }
-
-          res.write('data: [DONE]\n\n');
-          res.end();
-        } else {
-          res.json({
-            text: fallbackResponse,
-            model: validatedModel,
-          });
-        }
-      } catch (err: unknown) {
-        console.error('Error in /api/chat:', err);
-        let errorMessage =
-          err instanceof Error ? err.message : 'Unknown server error during SupremeAI inference';
-
-        try {
-          const parsed = JSON.parse(errorMessage);
-          if (parsed.error?.message) {
-            errorMessage = parsed.error.message;
-          }
-        } catch {
-          // Keep original
-        }
-
-        if (!res.headersSent) {
-          res.status(500).json({
-            error: errorMessage,
-            hint: errorMessage.includes('API_KEY')
-              ? 'Please ensure your gateway credentials are configured in the environment.'
-              : errorMessage.includes('demand')
-                ? 'Model is under temporary high demand. Try SupremeAI Spark for faster throughput.'
-                : 'SupremeAI inference failed.',
-          });
-        } else {
-          res.write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
-          res.end();
-        }
-      }
-    }
-  );
 }

@@ -44,6 +44,7 @@ import { createTtsRoutes, type OpenTtsSocket, type SynthesizeCloudTts } from './
 import { createGitOauthRoutes } from './routes/gitOauth';
 import { createSyncRoutes, type SyncBackend } from './routes/sync';
 import { createMediaRoutes } from './routes/media';
+import { createChatRoutes, type ChatBackend } from './routes/chat';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -83,6 +84,12 @@ export interface ApiDeps {
    * না দিলে (Edge) dedicated sync hub relay → `/api/v1/user/preferences` bridge।
    */
   syncBackend?: SyncBackend;
+  /**
+   * `/api/chat`: Node-এর governance + Gemini inference (GoogleGenAI SDK `src/server/`-এই
+   * থাকে — Public-Thin)। না দিলে (Edge) core gateway relay + MoA (পুরোনো `functions/api/chat.ts`)।
+   * Node-এ mountApiOnExpress default হিসেবে late-bound `nodeChatBackend` proxy বসায়।
+   */
+  chatBackend?: ChatBackend;
   /**
    * Node নিজেই Edge-এর core upstream (`/api/transcribe`, `/api/avatar/analyze-face`) — relay করলে
    * নিজের কাছেই loop হতো, তাই Node সরাসরি লোকাল tier চালায়। Edge-এ (না দিলে) আগে core relay।
@@ -127,6 +134,7 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createGitOauthRoutes(deps));
   app.route('/', createSyncRoutes(deps));
   app.route('/', createMediaRoutes(deps));
+  app.route('/', createChatRoutes(deps));
 
   return app;
 }

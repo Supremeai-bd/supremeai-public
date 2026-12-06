@@ -1,0 +1,27 @@
+{
+  "agent_name": "arena-69105b67",
+  "domain": "architecture",
+  "topic": "Late-binding an injected Hono route backend when the Express mount runs before the context exists (syncHub pattern), and porting an Express SSE handler to a Web ReadableStream without changing its contract",
+  "insight": "POST /api/chat had two drifted copies: Node (src/server/routes/stream.ts, SSE-by-default, no validation) and Edge (functions/api/chat.ts, strict validation, core relay + MoA, JSON-only). Unifying them required the shared route (src/api/routes/chat.ts) to own the HTTP contract (validation, 15 MiB/413, 60/min/IP, 405, SSE only on stream===true) while inference stayed injected as ChatBackend. The trap: server.ts calls mountApiOnExpress at line 164 but constructs the StreamContext literal at line 497, and server.ts is exactly at its 602-line budget (scripts/check-server-budget.mjs is a ratchet that may never be raised), so the wiring had to add zero lines. The solution reused the syncHub pattern: mountApiOnExpress passes a mutable late-bound proxy (nodeChatBackend) as the default ApiDeps.chatBackend, and registerStreamRoutes — the single place where ctx exists — calls installChatNodeBackend(ctx). A null backend answers 503 rather than silently falling through to the Edge relay, because Node governance (maintenance/quota/model-policy) must never be bypassed. The Express handler was ported to Web Response/ReadableStream: headers are sent before the body (preserving the old flushHeaders semantics, so in-stream failures still surface as SSE error events), client disconnect sets closed via request.signal abort plus stream cancel, and startSseKeepalive was generalized from express.Response to a structural {write, writableEnded, destroyed} sink so both runtimes share one keepalive. The GoogleGenAI SDK stayed in src/server/chatNodeBackend.ts (Public-Thin: provider SDKs and admin governance never enter shared or Edge code).",
+  "pitfalls": [
+    "server.ts line count equals BUDGET: any added line fails CI forever — use a late-bound holder assigned from the route-registration function instead of wiring in server.ts",
+    "Express-only helpers (startSseKeepalive(res), verifyAdminAuthorization(req), isIpBlocked(req.ip)) do not accept a Web Request — pass a structural sink or a {headers} shim rather than widening their signature",
+    "The old Node endpoint defaulted stream=true (SSE) while Edge always returned JSON; clients (chatService sends stream:false, gatewayAuth expects JSON, ModelMatrix only checks response.ok) only tolerate JSON, so the unified route must gate SSE on an explicit stream===true",
+    "Porting an SSE handler into a ReadableStream loses Express's headersSent flag — recreate it by writing headers on the Response and catching every error inside start(), otherwise errors after the headers become unhandled rejections",
+    "Deleting a 400-line handler leaves unused imports (moaVerifier trio, normalizeFinishReason) that fail eslint --max-warnings=0 even though the code it served is gone",
+    "The exact listApiPaths assertion in src/api/app.test.ts fails until the new path is inserted in sort order — a Hono route registration change is invisible until that test is updated"
+  ],
+  "reusable_pattern": "For any route whose context (DB handles, config, gateways) is built after mountApiOnExpress: export `let installed; export function install(ctx){ installed = build(ctx) }`, export a `const defaultBackend = { call: (...a) => installed ? installed.call(...a) : json({error},503) }`, pass `defaultBackend` as the ApiDeps default in node.ts, and call install() from the same function that builds ctx. Test via `createRoutes({backend: createBackend(buildCtx())}).request(path, {method, headers, body})` — no HTTP server needed. Run `python scripts/ci/detect_new_duplicates.py --base-ref origin/main --max-new 0` before pushing: moving code into a new file creates NEW jscpd clone pairs (the script is relationship-aware), so extract shared helpers (sseResponse, raceTimeout) or reuse exported types (VisionTokenUsage) instead of copying blocks.",
+  "touched_files": [
+    "src/api/routes/chat.ts",
+    "src/server/chatNodeBackend.ts",
+    "src/server/routes/stream.ts",
+    "src/server/routes/stream.test.ts",
+    "src/api/app.ts",
+    "src/api/node.ts",
+    "src/server/sseKeepalive.ts",
+    "functions/api/chat.ts"
+  ],
+  "source": "Partial implementation of public #582 (Hono migration: /api/chat with injected ChatBackend); verified by vitest full suite 1629/1629, tsc, eslint, prettier, jscpd --max-new 0",
+  "confidence": 0.95
+}

@@ -5,6 +5,8 @@ import express from 'express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as gv from '../geminiVision';
 import { classifyVisionHttpError } from '../../shared/visionRouting';
+import { createChatRoutes } from '../../api/routes/chat';
+import { createChatNodeBackend } from '../chatNodeBackend';
 import { registerStreamRoutes, type StreamContext } from './stream';
 
 const ENV_KEYS = ['GEMINI_API_KEY', 'STEALTH_WEBHOOK_URL', 'SUPREMEAI_BACKEND_URL'] as const;
@@ -53,6 +55,18 @@ async function post(path: string, body: unknown) {
   });
 }
 
+/**
+ * বাংলা মন্তব্য: `/api/chat`-এর HTTP স্তর এখন শেয়ার্ড Hono route — সেটা Express
+ * server-এ আর থাকে না, তাই Node backend (`createChatNodeBackend`) দিয়ে সরাসরি request করি।
+ */
+function postChat(ctx: StreamContext, body: unknown): Promise<Response> {
+  return createChatRoutes({ chatBackend: createChatNodeBackend(ctx) }).request('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
 beforeAll(async () => {
   for (const k of ENV_KEYS) {
     savedEnv[k] = process.env[k];
@@ -76,7 +90,7 @@ afterAll(async () => {
 
 describe('stream routes (no provider keys configured)', () => {
   it('POST /api/chat rejects an empty message list', async () => {
-    const res = await post('/api/chat', { messages: [] });
+    const res = await postChat(buildCtx(), { messages: [] });
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({
       error: 'Messages array is required and must not be empty.',
@@ -84,7 +98,7 @@ describe('stream routes (no provider keys configured)', () => {
   });
 
   it('POST /api/chat returns the offline fallback as JSON when stream=false', async () => {
-    const res = await post('/api/chat', {
+    const res = await postChat(buildCtx(), {
       stream: false,
       messages: [{ role: 'user', content: 'hello there' }],
     });
@@ -95,30 +109,50 @@ describe('stream routes (no provider keys configured)', () => {
   });
 
   it('POST /api/chat blocks attachments when multimodal is disabled', async () => {
-    const app = express();
-    app.use(express.json());
-    registerStreamRoutes(
-      app,
-      buildCtx({ runtimeFeatureFlags: { enable_multimodal_vision: false } })
+    const res = await postChat(
+      buildCtx({ runtimeFeatureFlags: { enable_multimodal_vision: false } }),
+      {
+        stream: false,
+        messages: [
+          { role: 'user', content: 'see', attachment: { data: 'AAAA', mimeType: 'image/png' } },
+        ],
+      }
     );
-    const s = http.createServer(app);
-    await new Promise<void>((resolve) => s.listen(0, '127.0.0.1', resolve));
-    try {
-      const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}/api/chat`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          stream: false,
-          messages: [
-            { role: 'user', content: 'see', attachment: { data: 'AAAA', mimeType: 'image/png' } },
-          ],
-        }),
-      });
-      expect(res.status).toBe(403);
-    } finally {
-      await new Promise<void>((resolve) => s.close(() => resolve()));
-    }
+    expect(res.status).toBe(403);
+  });
+
+  it('POST /api/chat streams SSE only when stream=true (deliberate drift: old Node defaulted to SSE)', async () => {
+    const res = await postChat(buildCtx(), {
+      stream: true,
+      messages: [{ role: 'user', content: 'hello' }],
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toContain('text/event-stream');
+    const text = await res.text();
+    expect(text).toContain('data: [DONE]');
+    // chunk boundary ছাড়া ম্যাচ না করে payload-এর textগুলো একসাথে করি
+    const joined = text
+      .split('\n')
+      .filter((line) => line.startsWith('data: {'))
+      .map((line) => {
+        try {
+          return (JSON.parse(line.slice(6)) as { text?: string }).text ?? '';
+        } catch {
+          return '';
+        }
+      })
+      .join('');
+    expect(joined).toContain('SupremeAI Studio Intelligence Engine');
+  });
+
+  it('POST /api/chat returns JSON when stream is omitted (VS Code gateway expects JSON)', async () => {
+    const res = await postChat(buildCtx(), {
+      messages: [{ role: 'user', content: 'hello' }],
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toContain('application/json');
+    const json = (await res.json()) as { text: string };
+    expect(json.text).toContain('SupremeAI Studio Intelligence Engine');
   });
 
   it('POST /api/v1/stream/chat streams a clear SSE error when nothing is configured', async () => {

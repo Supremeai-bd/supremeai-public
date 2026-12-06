@@ -17,6 +17,7 @@ import { getRequestListener } from '@hono/node-server';
 import type { Hono } from 'hono';
 import { createApiApp, listApiPaths, type ApiBindings, type ApiDeps, type ApiEnv } from './app';
 import { nodeSyncBackend } from '../server/syncHub';
+import { nodeChatBackend } from '../server/chatNodeBackend';
 
 export interface MountApiOptions {
   api?: Hono<ApiEnv>;
@@ -28,6 +29,12 @@ export interface MountApiOptions {
   synthesizeCloudTts?: ApiDeps['synthesizeCloudTts'];
   /** ডিফল্ট `nodeSyncBackend` — `registerPreferencesRoutes` পরে আসল hub বসায় (late binding)। */
   syncBackend?: ApiDeps['syncBackend'];
+  /**
+   * ডিফল্ট `nodeChatBackend` — `registerStreamRoutes` আসল ctx দিয়ে install করে
+   * (late binding; syncHub-এর মতোই)। না বসলে proxy 503 — Edge-রেলে পড়ে নয়,
+   * কারণ Node-এ governance বাধ্যতামূলক।
+   */
+  chatBackend?: ApiDeps['chatBackend'];
   /** ডিফল্ট `process.env` — হ্যান্ডলার `readEnv()` দিয়ে পড়ে। */
   env?: ApiBindings;
   /**
@@ -53,6 +60,9 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       // বাংলা মন্তব্য: Node সবসময় reverse proxy-র পেছনে — যাচাই করা forwarded host বিশ্বাসযোগ্য
       trustForwardedHost: true,
       syncBackend: options.syncBackend ?? nodeSyncBackend,
+      // বাংলা মন্তব্য: Node-এর /api/chat backend — registerStreamRoutes install করে;
+      // Edge (honoAdapter) এটা পায় না → core relay।
+      chatBackend: options.chatBackend ?? nodeChatBackend,
       // বাংলা মন্তব্য: Node-ই transcribe/avatar-এর upstream; নিজের কাছে relay নয়
       selfIsUpstream: true,
     });
