@@ -103,11 +103,11 @@ export const AdminToolAccessView: React.FC = () => {
 
   const sortedPolicies = useMemo(
     () => [...(overview?.policies ?? [])].sort((a, b) => a.priority - b.priority),
-    [overview?.policies],
+    [overview?.policies]
   );
   const sortedCapabilities = useMemo(
     () => [...(overview?.capabilities ?? [])].sort((a, b) => a.priority - b.priority),
-    [overview?.capabilities],
+    [overview?.capabilities]
   );
 
   const addPolicy = useCallback(async () => {
@@ -143,7 +143,7 @@ export const AdminToolAccessView: React.FC = () => {
         setPolicyMsg(adminWriteErrorMessage(err, 'Failed to delete policy'));
       }
     },
-    [load],
+    [load]
   );
 
   const addCapability = useCallback(async () => {
@@ -179,7 +179,7 @@ export const AdminToolAccessView: React.FC = () => {
         setCapMsg(adminWriteErrorMessage(err, 'Failed to clear capability'));
       }
     },
-    [load],
+    [load]
   );
 
   if (loading) {
@@ -200,9 +200,24 @@ export const AdminToolAccessView: React.FC = () => {
 
       {/* Overview strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard icon={<ShieldCheck className="h-5 w-5" />} label="Policy Rules" value={overview?.counts.policies ?? 0} tone="emerald" />
-        <StatCard icon={<Layers className="h-5 w-5" />} label="Capability Rows" value={overview?.counts.capabilities ?? 0} tone="sky" />
-        <StatCard icon={<Wrench className="h-5 w-5" />} label="Registered Tools" value={overview?.counts.tools ?? 0} tone="amber" />
+        <StatCard
+          icon={<ShieldCheck className="h-5 w-5" />}
+          label="Policy Rules"
+          value={overview?.counts.policies ?? 0}
+          tone="emerald"
+        />
+        <StatCard
+          icon={<Layers className="h-5 w-5" />}
+          label="Capability Rows"
+          value={overview?.counts.capabilities ?? 0}
+          tone="sky"
+        />
+        <StatCard
+          icon={<Wrench className="h-5 w-5" />}
+          label="Registered Tools"
+          value={overview?.counts.tools ?? 0}
+          tone="amber"
+        />
       </div>
 
       {/* Policy rules */}
@@ -222,26 +237,48 @@ export const AdminToolAccessView: React.FC = () => {
         <div className="border-b border-slate-200 p-4 dark:border-slate-800">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
             <Field label="Scope Type">
-              <select value={scopeType} onChange={(e) => setScopeType(e.target.value as ToolAccessScopeType)} className={INPUT_CLASS}>
+              <select
+                value={scopeType}
+                onChange={(e) => setScopeType(e.target.value as ToolAccessScopeType)}
+                className={INPUT_CLASS}
+              >
                 <option value="role">role</option>
                 <option value="client">client</option>
                 <option value="profile">profile</option>
               </select>
             </Field>
             <Field label="Scope Value">
-              <input className={INPUT_CLASS} value={scopeValue} onChange={(e) => setScopeValue(e.target.value)} placeholder="agent" />
+              <input
+                className={INPUT_CLASS}
+                value={scopeValue}
+                onChange={(e) => setScopeValue(e.target.value)}
+                placeholder="agent"
+              />
             </Field>
             <Field label="Tool Name">
-              <input className={INPUT_CLASS} value={toolName} onChange={(e) => setToolName(e.target.value)} placeholder="github_push_file" />
+              <input
+                className={INPUT_CLASS}
+                value={toolName}
+                onChange={(e) => setToolName(e.target.value)}
+                placeholder="github_push_file"
+              />
             </Field>
             <Field label="Effect">
-              <select value={effect} onChange={(e) => setEffect(e.target.value as ToolAccessEffect)} className={INPUT_CLASS}>
+              <select
+                value={effect}
+                onChange={(e) => setEffect(e.target.value as ToolAccessEffect)}
+                className={INPUT_CLASS}
+              >
                 <option value="allow">allow</option>
                 <option value="deny">deny</option>
               </select>
             </Field>
             <Field label="Priority">
-              <input className={INPUT_CLASS} value={priority} onChange={(e) => setPriority(e.target.value)} />
+              <input
+                className={INPUT_CLASS}
+                value={priority}
+                onChange={(e) => setPriority(e.target.value)}
+              />
             </Field>
           </div>
           <div className="mt-3 flex items-center gap-3">
@@ -251,7 +288,9 @@ export const AdminToolAccessView: React.FC = () => {
             >
               <Plus className="h-4 w-4" /> Grant Rule
             </button>
-            {policyMsg && <span className="text-xs text-slate-500 dark:text-slate-400">{policyMsg}</span>}
+            {policyMsg && (
+              <span className="text-xs text-slate-500 dark:text-slate-400">{policyMsg}</span>
+            )}
           </div>
         </div>
 
@@ -269,17 +308,29 @@ export const AdminToolAccessView: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {sortedPolicies.length === 0 && (
-                <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">No policy rules yet — grants default to static classification.</td></tr>
+                <tr>
+                  <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                    No policy rules yet — grants default to static classification.
+                  </td>
+                </tr>
               )}
               {sortedPolicies.map((p: ToolPolicyRow) => (
                 <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                  <td className="px-4 py-2 font-mono text-xs">{p.scope_type}:{p.scope_value}</td>
+                  <td className="px-4 py-2 font-mono text-xs">
+                    {p.scope_type}:{p.scope_value}
+                  </td>
                   <td className="px-4 py-2 font-mono text-xs">{p.tool_name}</td>
                   <td className="px-4 py-2">
-                    <span className={`inline-flex rounded border px-1.5 py-0.5 text-xs ${EFFECT_STYLE[p.effect]}`}>{p.effect}</span>
+                    <span
+                      className={`inline-flex rounded border px-1.5 py-0.5 text-xs ${EFFECT_STYLE[p.effect]}`}
+                    >
+                      {p.effect}
+                    </span>
                   </td>
                   <td className="px-4 py-2 text-xs text-slate-500">{p.priority}</td>
-                  <td className="px-4 py-2 text-xs text-slate-400">{formatDateTime(p.updated_at)}</td>
+                  <td className="px-4 py-2 text-xs text-slate-400">
+                    {formatDateTime(p.updated_at)}
+                  </td>
                   <DeleteRowButton onClick={() => void removePolicy(p.id)} />
                 </tr>
               ))}
@@ -299,29 +350,54 @@ export const AdminToolAccessView: React.FC = () => {
         <div className="border-b border-slate-200 p-4 dark:border-slate-800">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-6">
             <Field label="Pattern Type">
-              <select value={capPatternType} onChange={(e) => setCapPatternType(e.target.value as 'exact' | 'prefix')} className={INPUT_CLASS}>
+              <select
+                value={capPatternType}
+                onChange={(e) => setCapPatternType(e.target.value as 'exact' | 'prefix')}
+                className={INPUT_CLASS}
+              >
                 <option value="exact">exact</option>
                 <option value="prefix">prefix</option>
               </select>
             </Field>
             <Field label="Pattern">
-              <input className={INPUT_CLASS} value={capPattern} onChange={(e) => setCapPattern(e.target.value)} placeholder="supabase_*" />
+              <input
+                className={INPUT_CLASS}
+                value={capPattern}
+                onChange={(e) => setCapPattern(e.target.value)}
+                placeholder="supabase_*"
+              />
             </Field>
             <Field label="Access">
-              <select value={capAccess} onChange={(e) => setCapAccess(e.target.value as 'safe' | 'restricted')} className={INPUT_CLASS}>
+              <select
+                value={capAccess}
+                onChange={(e) => setCapAccess(e.target.value as 'safe' | 'restricted')}
+                className={INPUT_CLASS}
+              >
                 <option value="safe">safe</option>
                 <option value="restricted">restricted</option>
               </select>
             </Field>
             <Field label="Risk">
-              <select value={capRisk} onChange={(e) => setCapRisk(e.target.value as ToolRiskLevel)} className={INPUT_CLASS}>
-                {(['R0','R1','R2','R3','R4','R5','R6'] as ToolRiskLevel[]).map((r) => (
-                  <option key={r} value={r}>{r}</option>
+              <select
+                value={capRisk}
+                onChange={(e) => setCapRisk(e.target.value as ToolRiskLevel)}
+                className={INPUT_CLASS}
+              >
+                {(['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6'] as ToolRiskLevel[]).map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
                 ))}
               </select>
             </Field>
             <Field label="Data Class">
-              <select value={capDataClass} onChange={(e) => setCapDataClass(e.target.value as 'public' | 'internal' | 'secret')} className={INPUT_CLASS}>
+              <select
+                value={capDataClass}
+                onChange={(e) =>
+                  setCapDataClass(e.target.value as 'public' | 'internal' | 'secret')
+                }
+                className={INPUT_CLASS}
+              >
                 <option value="public">public</option>
                 <option value="internal">internal</option>
                 <option value="secret">secret</option>
@@ -354,17 +430,29 @@ export const AdminToolAccessView: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {sortedCapabilities.length === 0 && (
-                <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-400">No capability metadata rows.</td></tr>
+                <tr>
+                  <td colSpan={7} className="px-4 py-6 text-center text-slate-400">
+                    No capability metadata rows.
+                  </td>
+                </tr>
               )}
               {sortedCapabilities.map((c: ToolCapabilityRow) => (
                 <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                   <td className="px-4 py-2 font-mono text-xs">{c.pattern}</td>
                   <td className="px-4 py-2 text-xs text-slate-500">{c.pattern_type}</td>
                   <td className="px-4 py-2">
-                    <span className={`inline-flex rounded border px-1.5 py-0.5 text-xs ${c.access === 'safe' ? EFFECT_STYLE.allow : EFFECT_STYLE.deny}`}>{c.access}</span>
+                    <span
+                      className={`inline-flex rounded border px-1.5 py-0.5 text-xs ${c.access === 'safe' ? EFFECT_STYLE.allow : EFFECT_STYLE.deny}`}
+                    >
+                      {c.access}
+                    </span>
                   </td>
                   <td className="px-4 py-2">
-                    <span className={`inline-flex rounded border px-1.5 py-0.5 text-xs ${RISK_STYLE[c.risk_level]}`}>{c.risk_level}</span>
+                    <span
+                      className={`inline-flex rounded border px-1.5 py-0.5 text-xs ${RISK_STYLE[c.risk_level]}`}
+                    >
+                      {c.risk_level}
+                    </span>
                   </td>
                   <td className="px-4 py-2 text-xs text-slate-500">{c.data_class}</td>
                   <td className="px-4 py-2 text-xs text-slate-500">{c.priority}</td>
@@ -377,7 +465,8 @@ export const AdminToolAccessView: React.FC = () => {
       </section>
 
       <p className="flex items-center gap-1.5 text-xs text-slate-400">
-        <Lock className="h-3 w-3" /> All changes are admin-authenticated and written to the audit trail.
+        <Lock className="h-3 w-3" /> All changes are admin-authenticated and written to the audit
+        trail.
       </p>
     </div>
   );
@@ -401,7 +490,9 @@ function StatCard({
   } as const;
   return (
     <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-      <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${toneMap[tone]}`}>{icon}</div>
+      <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${toneMap[tone]}`}>
+        {icon}
+      </div>
       <div>
         <div className="text-2xl font-bold text-slate-800 dark:text-slate-100">{value}</div>
         <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>

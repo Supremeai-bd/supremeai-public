@@ -413,7 +413,8 @@ async function startServer() {
     auditRecords,
     persistPlatformState,
     resolveAuditActor,
-    recordAudit, verifyAdminAuthorization,
+    recordAudit,
+    verifyAdminAuthorization,
   });
 
   registerKnowledgeRoutes(app, {

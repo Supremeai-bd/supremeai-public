@@ -63,7 +63,7 @@ export const adminToolAccessService = {
 
   async listPolicies(): Promise<ToolPolicyRow[]> {
     const res = await apiClient.get<{ policies: ToolPolicyRow[] }>(
-      '/api/admin/tool-access/policies',
+      '/api/admin/tool-access/policies'
     );
     return res.policies ?? [];
   },
@@ -77,7 +77,7 @@ export const adminToolAccessService = {
   }): Promise<ToolPolicyRow> {
     const res = await apiClient.post<{ policy: ToolPolicyRow }>(
       '/api/admin/tool-access/policies',
-      input,
+      input
     );
     return res.policy;
   },
@@ -88,7 +88,7 @@ export const adminToolAccessService = {
 
   async listCapabilities(): Promise<ToolCapabilityRow[]> {
     const res = await apiClient.get<{ capabilities: ToolCapabilityRow[] }>(
-      '/api/admin/tool-access/capabilities',
+      '/api/admin/tool-access/capabilities'
     );
     return res.capabilities ?? [];
   },
@@ -106,7 +106,7 @@ export const adminToolAccessService = {
   }): Promise<ToolCapabilityRow> {
     const res = await apiClient.post<{ capability: ToolCapabilityRow }>(
       '/api/admin/tool-access/capabilities',
-      input,
+      input
     );
     return res.capability;
   },

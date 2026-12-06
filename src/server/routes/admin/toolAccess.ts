@@ -25,7 +25,7 @@ import { parseBody } from '../../validation';
 
 export interface AdminToolAccessContext {
   verifyAdminAuthorization: (
-    req: Request,
+    req: Request
   ) => Promise<{ ok: true; email: string } | { ok: false; status: number; error: string }>;
   resolveAuditActor: (req?: Request, explicitActor?: unknown) => string;
   recordAudit: (
@@ -33,7 +33,7 @@ export interface AdminToolAccessContext {
     action: string,
     resource: string,
     details: string,
-    req?: Request,
+    req?: Request
   ) => unknown;
 }
 
@@ -62,10 +62,7 @@ const capabilitySetSchema = z.object({
 
 const SAFE_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 
-export function registerAdminToolAccessRoutes(
-  app: Express,
-  ctx: AdminToolAccessContext,
-): void {
+export function registerAdminToolAccessRoutes(app: Express, ctx: AdminToolAccessContext): void {
   const rateLimit = routeRateLimit(120);
   const { verifyAdminAuthorization, resolveAuditActor, recordAudit } = ctx;
 
@@ -80,103 +77,91 @@ export function registerAdminToolAccessRoutes(
   };
 
   /** Overview: counts + recent rows for the dashboard summary strip. */
-  app.get(
-    '/api/admin/tool-access/overview',
-    rateLimit,
-    async (_req: Request, res: Response) => {
-      if (!isSupabaseAdminConfigured()) {
-        res.status(503).json({ error: 'Supabase admin credentials not configured' });
-        return;
-      }
-      try {
-        const [policies, capabilities, tools] = await Promise.all([
-          supabaseRestRequest('tool_access_policy?select=*', 'GET'),
-          supabaseRestRequest('tool_capabilities?select=*', 'GET'),
-          supabaseRestRequest('tools_registry?select=id,name,risk_level&limit=1000', 'GET'),
-        ]);
-        res.json({
-          policies: Array.isArray(policies) ? policies : [],
-          capabilities: Array.isArray(capabilities) ? capabilities : [],
-          tools: Array.isArray(tools) ? tools : [],
-          counts: {
-            policies: Array.isArray(policies) ? policies.length : 0,
-            capabilities: Array.isArray(capabilities) ? capabilities.length : 0,
-            tools: Array.isArray(tools) ? tools.length : 0,
-          },
-        });
-      } catch (err: unknown) {
-        res.status(502).json({
-          error: err instanceof Error ? err.message : 'Failed to read tool-access SSOT',
-        });
-      }
-    },
-  );
+  app.get('/api/admin/tool-access/overview', rateLimit, async (_req: Request, res: Response) => {
+    if (!isSupabaseAdminConfigured()) {
+      res.status(503).json({ error: 'Supabase admin credentials not configured' });
+      return;
+    }
+    try {
+      const [policies, capabilities, tools] = await Promise.all([
+        supabaseRestRequest('tool_access_policy?select=*', 'GET'),
+        supabaseRestRequest('tool_capabilities?select=*', 'GET'),
+        supabaseRestRequest('tools_registry?select=id,name,risk_level&limit=1000', 'GET'),
+      ]);
+      res.json({
+        policies: Array.isArray(policies) ? policies : [],
+        capabilities: Array.isArray(capabilities) ? capabilities : [],
+        tools: Array.isArray(tools) ? tools : [],
+        counts: {
+          policies: Array.isArray(policies) ? policies.length : 0,
+          capabilities: Array.isArray(capabilities) ? capabilities.length : 0,
+          tools: Array.isArray(tools) ? tools.length : 0,
+        },
+      });
+    } catch (err: unknown) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to read tool-access SSOT',
+      });
+    }
+  });
 
   /** List tool_access_policy rules. */
-  app.get(
-    '/api/admin/tool-access/policies',
-    rateLimit,
-    async (req: Request, res: Response) => {
-      if (!isSupabaseAdminConfigured()) {
-        res.status(503).json({ error: 'Supabase admin credentials not configured' });
-        return;
-      }
-      try {
-        const rows = await supabaseRestRequest('tool_access_policy?select=*', 'GET');
-        res.json({ policies: Array.isArray(rows) ? rows : [] });
-      } catch (err: unknown) {
-        res.status(502).json({
-          error: err instanceof Error ? err.message : 'Failed to read policy rules',
-        });
-      }
-    },
-  );
+  app.get('/api/admin/tool-access/policies', rateLimit, async (req: Request, res: Response) => {
+    if (!isSupabaseAdminConfigured()) {
+      res.status(503).json({ error: 'Supabase admin credentials not configured' });
+      return;
+    }
+    try {
+      const rows = await supabaseRestRequest('tool_access_policy?select=*', 'GET');
+      res.json({ policies: Array.isArray(rows) ? rows : [] });
+    } catch (err: unknown) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to read policy rules',
+      });
+    }
+  });
 
   /** Upsert a policy rule (allow/deny for a scope+tool). */
-  app.post(
-    '/api/admin/tool-access/policies',
-    rateLimit,
-    async (req: Request, res: Response) => {
-      if (!(await guard(req, res))) return;
-      const parsed = parseBody(policyUpsertSchema, req, res);
-      if (!parsed.ok) return;
-      const { scopeType, scopeValue, toolName, effect, priority } = parsed.data;
-      if (!isSupabaseAdminConfigured()) {
-        res.status(503).json({ error: 'Supabase admin credentials not configured' });
-        return;
-      }
-      try {
-        // Upsert by (scope_type, scope_value, tool_name) unique key.
-        const body: Record<string, unknown> = {
-          scope_type: scopeType,
-          scope_value: scopeValue,
-          tool_name: toolName,
-          effect,
-          priority: priority ?? 100,
-          updated_by: resolveAuditActor(req),
-        };
-        const upserted = await supabaseRestRequest(
-          'tool_access_policy?on_conflict=scope_type,scope_value,tool_name',
-          'POST',
-          body,
-          'return=representation',
-        );
-        const row = Array.isArray(upserted) ? upserted[0] : upserted;
-        recordAudit(
-          resolveAuditActor(req),
-          'TOOL_ACCESS_POLICY_SET',
-          `${scopeType}:${scopeValue}`,
-          `${effect} ${toolName} (priority ${priority ?? 100})`,
-          req,
-        );
-        res.json({ success: true, policy: row });
-      } catch (err: unknown) {
-        res.status(502).json({
-          error: err instanceof Error ? err.message : 'Failed to upsert policy rule',
-        });
-      }
-    },
-  );
+  app.post('/api/admin/tool-access/policies', rateLimit, async (req: Request, res: Response) => {
+    if (!(await guard(req, res))) return;
+    const parsed = parseBody(policyUpsertSchema, req, res);
+    if (!parsed.ok) return;
+    const { scopeType, scopeValue, toolName, effect, priority } = parsed.data;
+    if (!isSupabaseAdminConfigured()) {
+      res.status(503).json({ error: 'Supabase admin credentials not configured' });
+      return;
+    }
+    try {
+      // Upsert by (scope_type, scope_value, tool_name) unique key.
+      const body: Record<string, unknown> = {
+        scope_type: scopeType,
+        scope_value: scopeValue,
+        tool_name: toolName,
+        effect,
+        priority: priority ?? 100,
+        updated_by: resolveAuditActor(req),
+      };
+      const upserted = await supabaseRestRequest(
+        'tool_access_policy?on_conflict=scope_type,scope_value,tool_name',
+        'POST',
+        body,
+        'return=representation'
+      );
+      const row = Array.isArray(upserted) ? upserted[0] : upserted;
+      recordAudit(
+        resolveAuditActor(req),
+        'TOOL_ACCESS_POLICY_SET',
+        `${scopeType}:${scopeValue}`,
+        `${effect} ${toolName} (priority ${priority ?? 100})`,
+        req
+      );
+      res.json({ success: true, policy: row });
+    } catch (err: unknown) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Failed to upsert policy rule',
+      });
+    }
+  });
 
   /** Delete a policy rule by id. */
   app.delete(
@@ -196,14 +181,14 @@ export function registerAdminToolAccessRoutes(
       try {
         const deleted = await supabaseRestRequest(
           `tool_access_policy?id=eq.${encodeURIComponent(id)}`,
-          'DELETE',
+          'DELETE'
         );
         recordAudit(
           resolveAuditActor(req),
           'TOOL_ACCESS_POLICY_DELETE',
           id,
           'Deleted policy rule',
-          req,
+          req
         );
         res.json({ success: true, deleted });
       } catch (err: unknown) {
@@ -211,7 +196,7 @@ export function registerAdminToolAccessRoutes(
           error: err instanceof Error ? err.message : 'Failed to delete policy rule',
         });
       }
-    },
+    }
   );
 
   /** List tool_capabilities rows. */
@@ -231,7 +216,7 @@ export function registerAdminToolAccessRoutes(
           error: err instanceof Error ? err.message : 'Failed to read tool capabilities',
         });
       }
-    },
+    }
   );
 
   /** Set/upsert a tool capability metadata row (Rule 12 SSOT). */
@@ -264,7 +249,7 @@ export function registerAdminToolAccessRoutes(
           'tool_capabilities?on_conflict=pattern_type,pattern',
           'POST',
           body,
-          'return=representation',
+          'return=representation'
         );
         const row = Array.isArray(upserted) ? upserted[0] : upserted;
         recordAudit(
@@ -272,7 +257,7 @@ export function registerAdminToolAccessRoutes(
           'TOOL_CAPABILITY_SET',
           d.pattern,
           `${d.patternType}/${d.access}/${d.riskLevel} (${d.dataClass})`,
-          req,
+          req
         );
         res.json({ success: true, capability: row });
       } catch (err: unknown) {
@@ -280,7 +265,7 @@ export function registerAdminToolAccessRoutes(
           error: err instanceof Error ? err.message : 'Failed to set tool capability',
         });
       }
-    },
+    }
   );
 
   /** Clear a tool capability row by id. */
@@ -301,14 +286,14 @@ export function registerAdminToolAccessRoutes(
       try {
         const deleted = await supabaseRestRequest(
           `tool_capabilities?id=eq.${encodeURIComponent(id)}`,
-          'DELETE',
+          'DELETE'
         );
         recordAudit(
           resolveAuditActor(req),
           'TOOL_CAPABILITY_CLEAR',
           id,
           'Cleared tool capability row',
-          req,
+          req
         );
         res.json({ success: true, deleted });
       } catch (err: unknown) {
@@ -316,6 +301,6 @@ export function registerAdminToolAccessRoutes(
           error: err instanceof Error ? err.message : 'Failed to clear tool capability',
         });
       }
-    },
+    }
   );
 }
