@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../utils/i18n';
 import { adminWriteErrorMessage } from '../../utils/adminWriteError';
-import { DataSourceBadge } from '../ui/DataSourceBadge';
+import { DataSourceBadge } from './DataSourceBadge';
 import {
   adminToolAccessService,
   type ToolAccessEffect,
