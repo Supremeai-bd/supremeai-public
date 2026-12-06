@@ -51,6 +51,8 @@ describe('createApiApp â€” route registry', () => {
       '/api/share/artifact',
       '/api/share/generate',
       '/api/telemetry/client-error',
+      '/api/tts',
+      '/api/tts/edge',
       '/api/user/mcp-sync',
       '/api/user/mcp-sync/clients',
       '/api/user/mcp-sync/clients/:id',

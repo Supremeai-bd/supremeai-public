@@ -10,10 +10,18 @@
  */
 
 import { createApiApp } from '../../src/api/app';
-import { applyCorsHeaders, handleCorsPreflight, type PagesContext } from './edgeHelpers';
+import {
+  applyCorsHeaders,
+  handleCorsPreflight,
+  isAllowedEdgeOrigin,
+  type PagesContext,
+} from './edgeHelpers';
 
 // বাংলা মন্তব্য: isolate প্রতি একবার তৈরি — রুট-লেভেল ক্যাশ (যেমন releases) টিকে থাকে
-const api = createApiApp();
+// বাংলা মন্তব্য: origin allowlist (যেমন /api/tts-এর 403) Edge-নির্দিষ্ট — রুটে inject করা হয়।
+const api = createApiApp({
+  isOriginAllowed: (origin, requestOrigin, env) => isAllowedEdgeOrigin(origin, requestOrigin, env),
+});
 
 export async function onRequestViaHono(context: PagesContext): Promise<Response> {
   const { request, env = {} } = context;
