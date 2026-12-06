@@ -201,34 +201,55 @@ function buildIntentUserContent(body: JsonBody, prompt: string): string {
     .join('\n\n');
 }
 
-async function analyzeWithGemini(
+/**
+ * বাংলা মন্তব্য: Gemini 2.5 Pro REST-এ JSON-mode কল (intent ও avatar দুটোরই একই কাঠামো:
+ * header auth, thinkingBudget 128, responseSchema) — উত্তরের প্রথম text part parse করে।
+ */
+async function generateGeminiJson(
   send: typeof fetch,
   apiKey: string,
-  userContent: string
-): Promise<Record<string, unknown> | null> {
+  request: { contents: unknown; systemInstruction?: unknown; schema: unknown; timeoutMs: number }
+): Promise<{ ok: false } | { ok: true; parsed: Record<string, unknown> | null }> {
   const res = await send(GEMINI_PRO_URL, {
     method: 'POST',
-    signal: AbortSignal.timeout(4500),
+    signal: AbortSignal.timeout(request.timeoutMs),
     headers: {
       'Content-Type': 'application/json',
       'User-Agent': 'aistudio-build',
       'x-goog-api-key': apiKey,
     },
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: INTENT_SYSTEM_INSTRUCTION }] },
-      contents: [{ role: 'user', parts: [{ text: userContent }] }],
+      ...(request.systemInstruction ? { systemInstruction: request.systemInstruction } : {}),
+      contents: request.contents,
       generationConfig: {
         thinkingConfig: { thinkingBudget: 128 },
         responseMimeType: 'application/json',
-        responseSchema: INTENT_RESPONSE_SCHEMA,
+        responseSchema: request.schema,
       },
     }),
   });
-  if (!res.ok) return null;
+  if (!res.ok) return { ok: false };
   const json = (await res.json().catch(() => null)) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   } | null;
-  return parseIntentJson(json?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+  return {
+    ok: true,
+    parsed: parseIntentJson(json?.candidates?.[0]?.content?.parts?.[0]?.text || ''),
+  };
+}
+
+async function analyzeWithGemini(
+  send: typeof fetch,
+  apiKey: string,
+  userContent: string
+): Promise<Record<string, unknown> | null> {
+  const result = await generateGeminiJson(send, apiKey, {
+    systemInstruction: { parts: [{ text: INTENT_SYSTEM_INSTRUCTION }] },
+    contents: [{ role: 'user', parts: [{ text: userContent }] }],
+    schema: INTENT_RESPONSE_SCHEMA,
+    timeoutMs: 4500,
+  });
+  return result.ok ? result.parsed : null;
 }
 
 async function analyzeWithGateway(
@@ -363,31 +384,13 @@ async function analyzeFaceWithGemini(
   apiKey: string,
   image: { data: string; mimeType: string }
 ): Promise<Record<string, unknown> | null> {
-  const res = await send(GEMINI_PRO_URL, {
-    method: 'POST',
-    signal: AbortSignal.timeout(10_000),
-    headers: {
-      'Content-Type': 'application/json',
-      'User-Agent': 'aistudio-build',
-      'x-goog-api-key': apiKey,
-    },
-    body: JSON.stringify({
-      contents: [{ parts: [{ inlineData: image }, { text: FACE_PROMPT }] }],
-      generationConfig: {
-        thinkingConfig: { thinkingBudget: 128 },
-        responseMimeType: 'application/json',
-        responseSchema: FACE_RESPONSE_SCHEMA,
-      },
-    }),
+  const result = await generateGeminiJson(send, apiKey, {
+    contents: [{ parts: [{ inlineData: image }, { text: FACE_PROMPT }] }],
+    schema: FACE_RESPONSE_SCHEMA,
+    timeoutMs: 10_000,
   });
-  if (!res.ok) return null;
-  const json = (await res.json().catch(() => null)) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  } | null;
   // বাংলা মন্তব্য: অপার্স্য উত্তর = মুখ পাওয়া যায়নি (আগের দুই কপির আচরণ)
-  return toFaceTraits(
-    parseIntentJson(json?.candidates?.[0]?.content?.parts?.[0]?.text || '') ?? {}
-  );
+  return result.ok ? toFaceTraits(result.parsed ?? {}) : null;
 }
 
 export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
