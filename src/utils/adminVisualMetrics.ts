@@ -599,7 +599,8 @@ export function buildAdminVisualMap(
         primaryValue: 'SSOT',
         secondaryLabel: 'policy rules',
         status: 'ok',
-        vizKind: 'none',
+        vizKind: 'ratio',
+        ratio: { value: 1, total: 1 },
       },
       {
         tabId: 'hitl-policies',
