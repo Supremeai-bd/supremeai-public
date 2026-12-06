@@ -124,4 +124,36 @@ describe('functions/api/auth W6 hard-cut Edge validation & TOTP replay gates', (
     });
     expect(bad.status).toBe(400);
   });
+
+  it('verify-2fa & totp/confirm: unparseable JSON → catch-arrow → 400 token format', async () => {
+    // বাংলা মন্তব্য: `clone().json().catch(() => ({}))` শুধু যখন json() REJECT করে
+    // তখনই execute হয় (v8 function coverage) — আগের সব টেস্ট valid JSON পাঠাত।
+    const verify = await verify2faOnRequest({
+      env: {},
+      request: new Request('https://example.test/api/auth/verify-2fa', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer valid-user-session',
+        },
+        body: '{broken-json',
+      }),
+    });
+    expect(verify.status).toBe(400);
+    await expect(verify.json()).resolves.toMatchObject({ success: false });
+
+    const totpConfirm = await totpOnRequest({
+      env: {},
+      request: new Request('https://example.test/api/auth/totp/confirm', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer valid-admin-session',
+        },
+        body: '{broken-json',
+      }),
+    });
+    expect(totpConfirm.status).toBe(400);
+    await expect(totpConfirm.json()).resolves.toMatchObject({ success: false });
+  });
 });

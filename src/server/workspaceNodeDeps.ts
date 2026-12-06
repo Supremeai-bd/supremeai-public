@@ -44,6 +44,18 @@ type ExpressEmailResolver = (req: ExpressRequest) => Promise<string | null>;
  * `requireAuthMiddleware` (Bearer / X-SupremeAI-Key → verifyBearerIdentity) চালানো
  * Web Request-এর উপরে — headers-only shim; middleware যা response দিল সেটাই ফেরত।
  */
+/**
+ * workspace-guard identity — `requireAuthMiddleware` fake-req-এ
+ * `authIdentity` সেট করে; guarded request-প্রতিটি সেটি এখানে WeakMap-এ
+ * থাকে, যাতে admin-only project-run দ্বিতীয় একটি token verify ছাড়াই
+ * identity পায় (টেস্ট নিজের resolver দিয়ে override করে)।
+ */
+const guardedIdentities = new WeakMap<Request, unknown>();
+
+export function getGuardedAuthIdentity(request: Request): unknown {
+  return guardedIdentities.get(request);
+}
+
 function adaptExpressGuard(
   middleware: ExpressGuard
 ): (request: Request) => Promise<Response | null> {
@@ -73,7 +85,14 @@ function adaptExpressGuard(
         },
       } as unknown as ExpressResponse;
       Promise.resolve()
-        .then(() => middleware(req, res, () => finish(null)))
+        .then(() =>
+          middleware(req, res, () => {
+            // সফল auth: middleware আগে authIdentity সেট করে next() ডাকে — capture।
+            const identity = (req as unknown as Record<string, unknown>).authIdentity;
+            if (identity) guardedIdentities.set(request, identity);
+            finish(null);
+          })
+        )
         .catch(() => finish(Response.json({ error: 'Authentication failed.' }, { status: 500 })));
     });
 }

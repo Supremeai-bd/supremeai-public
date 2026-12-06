@@ -23,6 +23,7 @@ import {
   nodeBrowserSchedulesDeps,
   nodeWorkspaceDeps,
 } from '../server/workspaceNodeDeps';
+import { nodeWorkspaceTerminalDeps } from '../server/workspaceTerminalNode';
 
 export interface MountApiOptions {
   api?: Hono<ApiEnv>;
@@ -47,6 +48,7 @@ export interface MountApiOptions {
   workspace?: ApiDeps['workspace'];
   browserProxy?: ApiDeps['browserProxy'];
   browserSchedules?: ApiDeps['browserSchedules'];
+  terminal?: ApiDeps['terminal'];
   /** ডিফল্ট `process.env` — হ্যান্ডলার `readEnv()` দিয়ে পড়ে। */
   env?: ApiBindings;
   /**
@@ -78,6 +80,7 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       workspace: options.workspace ?? nodeWorkspaceDeps,
       browserProxy: options.browserProxy ?? nodeBrowserProxyDeps,
       browserSchedules: options.browserSchedules ?? nodeBrowserSchedulesDeps,
+      terminal: options.terminal ?? nodeWorkspaceTerminalDeps,
       // বাংলা মন্তব্য: Node-ই transcribe/avatar-এর upstream; নিজের কাছে relay নয়
       selfIsUpstream: true,
     });

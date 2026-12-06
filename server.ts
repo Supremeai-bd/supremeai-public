@@ -14,7 +14,7 @@ import { registerAdminSecurityRoutes } from './src/server/routes/admin/security'
 import { registerAdminPlatformRoutes } from './src/server/routes/admin/platform';
 import { registerAdminProvidersRoutes } from './src/server/routes/admin/providers';
 import { registerAdminSystemRoutes } from './src/server/routes/admin/system';
-import { registerWorkspaceTerminalRoutes } from './src/server/routes/workspace/terminal';
+import { installWorkspaceTerminalNodeDeps } from './src/server/workspaceTerminalNode';
 import { installWorkspaceNodeDeps } from './src/server/workspaceNodeDeps';
 import { registerConversationsRoutes } from './src/server/routes/conversations';
 import { registerProjectsRoutes } from './src/server/routes/projects';
@@ -520,16 +520,12 @@ async function startServer() {
   });
 
   app.use('/api/workspace', routeRateLimit(600, { scope: 'area' }), requireAuthMiddleware);
-  registerWorkspaceTerminalRoutes(app, {
-    get mcpClusterServices() {
-      return mcpClusterServices;
-    },
-    get PORT() {
-      return PORT;
-    },
-    get apiKey() {
-      return apiKey;
-    },
+  // W3: terminal + files/file + project-run এখন shared Hono route — Node deps
+  // (sandboxed shell, fs reader/walker, admin stdin-pipe runner) install হয়।
+  installWorkspaceTerminalNodeDeps({
+    mcpClusterServices: () => mcpClusterServices,
+    PORT: () => PORT,
+    apiKey: () => apiKey,
   });
 
   // বাংলা মন্তব্য: gmail-session, browser-vault, browser-proxy ও browser-schedules এখন

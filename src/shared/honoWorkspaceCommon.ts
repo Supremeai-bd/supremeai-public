@@ -83,11 +83,31 @@ export async function saveCorePreferences(
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
 /** method fallback — Express-এর auto-OPTIONS + 405 (রুট-নির্দিষ্ট বার্তা অক্ষত)। */
+/**
+ * workspace shell-এর সামান্য builtins (pwd/whoami/date/echo) — দুই runtime-এর
+ * মান আলাদা (spec দিয়ে আসে), কাঠামো অভিন্ন → একই কপি jscpd ধরত (W3 terminal)।
+ * help/health/ping/cat আলাদা কারণ তাদের আচরণ ও টেক্সট দুই shell-এ ভিন্ন।
+ */
+export function runShellBuiltins(
+  cmd: string,
+  args: string[],
+  spec: { pwd: string; whoami: string },
+  headers?: Record<string, string>
+): Response | null {
+  const out = (body: unknown): Response =>
+    Response.json(body, headers ? { headers } : undefined);
+  if (cmd === 'pwd') return out({ exitCode: 0, stdout: spec.pwd });
+  if (cmd === 'whoami') return out({ exitCode: 0, stdout: spec.whoami });
+  if (cmd === 'date') return out({ exitCode: 0, stdout: new Date().toUTCString() });
+  if (cmd === 'echo') return out({ exitCode: 0, stdout: args.join(' ') });
+  return null;
+}
+
 export function allowMethods(
   app: Hono<ApiEnv>,
   path: string,
   allow: string,
-  notAllowedBody: Record<string, string>
+  notAllowedBody: Record<string, unknown>
 ): void {
   app.all(path, (c) => {
     if (c.req.method === 'OPTIONS') {
