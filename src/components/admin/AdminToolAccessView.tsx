@@ -54,6 +54,14 @@ function formatDateTime(value: string): string {
 const INPUT_CLASS =
   'w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-slate-400';
 
+const DeleteRowButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
+  <td className="px-4 py-2 text-right">
+    <button onClick={onClick} className="text-rose-500 hover:text-rose-700" aria-label="Delete">
+      <Trash2 className="h-4 w-4" />
+    </button>
+  </td>
+);
+
 export const AdminToolAccessView: React.FC = () => {
   useI18n();
   const [overview, setOverview] = useState<ToolAccessOverview | null>(null);
@@ -273,11 +281,7 @@ export const AdminToolAccessView: React.FC = () => {
                   </td>
                   <td className="px-4 py-2 text-xs text-slate-500">{p.priority}</td>
                   <td className="px-4 py-2 text-xs text-slate-400">{formatDateTime(p.updated_at)}</td>
-                  <td className="px-4 py-2 text-right">
-                    <button onClick={() => void removePolicy(p.id)} className="text-rose-500 hover:text-rose-700">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </td>
+                  <DeleteRowButton onClick={() => void removePolicy(p.id)} />
                 </tr>
               ))}
             </tbody>
@@ -365,11 +369,7 @@ export const AdminToolAccessView: React.FC = () => {
                   </td>
                   <td className="px-4 py-2 text-xs text-slate-500">{c.data_class}</td>
                   <td className="px-4 py-2 text-xs text-slate-500">{c.priority}</td>
-                  <td className="px-4 py-2 text-right">
-                    <button onClick={() => void removeCapability(c.id)} className="text-rose-500 hover:text-rose-700">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </td>
+                  <DeleteRowButton onClick={() => void removeCapability(c.id)} />
                 </tr>
               ))}
             </tbody>

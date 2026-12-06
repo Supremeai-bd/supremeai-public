@@ -14,7 +14,6 @@ import { registerAdminSecurityRoutes } from './src/server/routes/admin/security'
 import { registerAdminPlatformRoutes } from './src/server/routes/admin/platform';
 import { registerAdminProvidersRoutes } from './src/server/routes/admin/providers';
 import { registerAdminSystemRoutes } from './src/server/routes/admin/system';
-import { registerAdminToolAccessRoutes } from './src/server/routes/admin/toolAccess';
 import { registerWorkspaceTerminalRoutes } from './src/server/routes/workspace/terminal';
 import { registerWorkspaceBrowserProxyRoutes } from './src/server/routes/workspace/browserProxy';
 import { registerWorkspaceBrowserVaultRoutes } from './src/server/routes/workspace/browserVault';
@@ -486,13 +485,6 @@ async function startServer() {
   });
 
   registerAdminSystemRoutes(app, {
-    resolveAuditActor,
-    recordAudit,
-  });
-
-  // Dynamic tool-access policy management (#1694 ধাপ ৩) — Supabase SSOT UI
-  registerAdminToolAccessRoutes(app, {
-    verifyAdminAuthorization,
     resolveAuditActor,
     recordAudit,
   });
