@@ -47,6 +47,8 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       getLlmLatencySnapshot: options.getLlmLatencySnapshot,
       openTtsSocket: options.openTtsSocket,
       synthesizeCloudTts: options.synthesizeCloudTts,
+      // বাংলা মন্তব্য: Node সবসময় reverse proxy-র পেছনে — যাচাই করা forwarded host বিশ্বাসযোগ্য
+      trustForwardedHost: true,
     });
   const env = options.env ?? (process.env as ApiBindings);
   const paths = listApiPaths(api);

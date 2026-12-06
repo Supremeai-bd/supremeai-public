@@ -41,6 +41,7 @@ import { createMcpModelRegistryRoutes } from './routes/mcpModelRegistry';
 import { createChatTitleRoutes } from './routes/chatTitle';
 import { createLlmLatencyRoutes, type LlmLatencySnapshot } from './routes/llmLatency';
 import { createTtsRoutes, type OpenTtsSocket, type SynthesizeCloudTts } from './routes/tts';
+import { createGitOauthRoutes } from './routes/gitOauth';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -69,6 +70,12 @@ export interface ApiDeps {
   openTtsSocket?: OpenTtsSocket;
   /** `/api/tts`: Node-এর Gemini cloud tier; না দিলে (Edge) free neural tier। */
   synthesizeCloudTts?: SynthesizeCloudTts;
+  /**
+   * `/api/git/oauth/*`: Node reverse proxy (Render)-এর পেছনে চলে, তাই যাচাই করা
+   * `x-forwarded-proto/host` থেকে callback URL বানানো যায়। Edge-এ এটা দেওয়া হয় না —
+   * সেখানে client-পাঠানো forwarded header বিশ্বাস করা যায় না, request URL-ই সত্য।
+   */
+  trustForwardedHost?: boolean;
   /** Edge adapter-এর origin allowlist (403); Node আগের মতোই origin যাচাই করে না। */
   isOriginAllowed?: (
     origin: string,
@@ -105,6 +112,7 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createChatTitleRoutes(deps));
   app.route('/', createLlmLatencyRoutes(deps));
   app.route('/', createTtsRoutes(deps));
+  app.route('/', createGitOauthRoutes(deps));
 
   return app;
 }
