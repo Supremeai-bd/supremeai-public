@@ -24,7 +24,6 @@ import { registerProjectsRoutes } from './src/server/routes/projects';
 import { registerTeamRoutes } from './src/server/routes/team';
 import { registerAuthTotpRoutes } from './src/server/routes/authTotp';
 import { registerBillingRoutes } from './src/server/routes/billing';
-import { registerGitOauthRoutes } from './src/server/routes/gitOauth';
 import { registerMediaRoutes } from './src/server/routes/media';
 import { registerAuthRoutes } from './src/server/routes/auth';
 import { mountApiOnExpress } from './src/api/node';
@@ -558,8 +557,6 @@ async function startServer() {
     resolveAuthenticatedEmail,
     safeFetchWithRedirectCheck,
   });
-
-  registerGitOauthRoutes(app, { PORT });
 
   registerGraphRoutes(app, {
     get mcpClusterServices() {
