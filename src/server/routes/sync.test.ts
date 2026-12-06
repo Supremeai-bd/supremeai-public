@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { registerPreferencesRoutes } from './preferences';
+import { mountApiOnExpress } from '../../api/node';
+import { installSyncHub } from '../syncHub';
 
 describe('Express Real-Time 4-Platform Sync Hub', () => {
   const servers: http.Server[] = [];
@@ -18,6 +20,7 @@ describe('Express Real-Time 4-Platform Sync Hub', () => {
       await new Promise<void>((resolve) => s.close(() => resolve()));
     }
     servers.length = 0;
+    installSyncHub(null);
     for (const f of ['.supremeai-sync-state.json', '.supremeai-user-preferences.json']) {
       try {
         const p = path.join(process.cwd(), f);
@@ -30,6 +33,9 @@ describe('Express Real-Time 4-Platform Sync Hub', () => {
 
   it('fans out real-time SSE updates across Web, Desktop, Mobile, and VS Code simultaneously', async () => {
     const app = express();
+    // বাংলা মন্তব্য (#582): sync HTTP route এখন unified Hono — server.ts-এর মতোই express.json-এর আগে mount;
+    // registerPreferencesRoutes পরে আসল hub late-bound backend-এ বসায়।
+    mountApiOnExpress(app);
     app.use(express.json());
 
     const activeAuthSessions = new Map<string, string>([['tok_4surface_user', 'u_1']]);
@@ -48,13 +54,10 @@ describe('Express Real-Time 4-Platform Sync Hub', () => {
 
     // 1. Web opens live SSE stream
     const sseAbort = new AbortController();
-    const sseRes = await fetch(
-      `${base}/api/v1/sync/stream?platform=web&device_id=dev-web-1`,
-      {
-        headers: { Authorization: 'Bearer tok_4surface_user' },
-        signal: sseAbort.signal,
-      }
-    );
+    const sseRes = await fetch(`${base}/api/v1/sync/stream?platform=web&device_id=dev-web-1`, {
+      headers: { Authorization: 'Bearer tok_4surface_user' },
+      signal: sseAbort.signal,
+    });
     expect(sseRes.status).toBe(200);
     const reader = sseRes.body!.getReader();
     const decoder = new TextDecoder();

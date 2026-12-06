@@ -42,6 +42,7 @@ import { createChatTitleRoutes } from './routes/chatTitle';
 import { createLlmLatencyRoutes, type LlmLatencySnapshot } from './routes/llmLatency';
 import { createTtsRoutes, type OpenTtsSocket, type SynthesizeCloudTts } from './routes/tts';
 import { createGitOauthRoutes } from './routes/gitOauth';
+import { createSyncRoutes, type SyncBackend } from './routes/sync';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -76,6 +77,11 @@ export interface ApiDeps {
    * সেখানে client-পাঠানো forwarded header বিশ্বাস করা যায় না, request URL-ই সত্য।
    */
   trustForwardedHost?: boolean;
+  /**
+   * `/api/(v1/)sync/*`: Node-এর stateful hub (লোকাল vault + Supabase + live SSE fan-out)।
+   * না দিলে (Edge) dedicated sync hub relay → `/api/v1/user/preferences` bridge।
+   */
+  syncBackend?: SyncBackend;
   /** Edge adapter-এর origin allowlist (403); Node আগের মতোই origin যাচাই করে না। */
   isOriginAllowed?: (
     origin: string,
@@ -113,6 +119,7 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createLlmLatencyRoutes(deps));
   app.route('/', createTtsRoutes(deps));
   app.route('/', createGitOauthRoutes(deps));
+  app.route('/', createSyncRoutes(deps));
 
   return app;
 }
