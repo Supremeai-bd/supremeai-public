@@ -20,6 +20,7 @@ sync = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sync)
 CREATE_SYNC_PR = sync.create_sync_pr
 CREATE_CLEANUP_PR = sync.create_source_cleanup_pr
+MERGED_SYNC_PR_FOR = sync.merged_sync_pr_for
 
 
 class TestSyncLifecycle(unittest.TestCase):
@@ -52,6 +53,10 @@ class TestSyncLifecycle(unittest.TestCase):
                 self.submit = mock
             elif name == "create_source_cleanup_pr":
                 self.cleanup = mock
+        # বাংলা মন্তব্য: merged-sync-PR lookup ডিফল্টে "নেই" — টেস্ট কখনো নেটওয়ার্কে gh চালায় না।
+        stub = patch.object(sync, "merged_sync_pr_for", return_value=None)
+        self.merged_lookup = stub.start()
+        self.addCleanup(stub.stop)
 
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.target, stderr=subprocess.STDOUT, text=True)
@@ -345,6 +350,55 @@ class TestSyncLifecycle(unittest.TestCase):
         self.submit.assert_called_once()
         self.assertTrue(pending.exists())
         self.assertTrue(self.patch_file.exists())
+
+
+    def reviewer_edited_landing(self):
+        # বাংলা মন্তব্য: reviewer merge-এর আগে patch-এর লাইন বদলেছে — forward/reverse কোনোটাই মেলে না।
+        (self.target / "hello.txt").write_text("after (reviewer edit)\n", encoding="utf-8")
+        self.git("add", "hello.txt")
+        self.git("commit", "-m", "land patch with reviewer edit")
+
+    def test_reviewer_edited_merge_is_consumed_via_merged_sync_pr(self):
+        self.reviewer_edited_landing()
+        self.merged_lookup.return_value = 1706
+        self.assertEqual(self.cli("--create-pr"), 0)
+        self.cleanup.assert_called_once_with("Supremeai-bd/supremeai", [self.patch_file], source_dir=self.source)
+        self.submit.assert_not_called()
+
+    def test_reviewer_edited_merge_without_merged_pr_stays_a_conflict(self):
+        self.reviewer_edited_landing()
+        self.assertEqual(self.cli("--create-pr"), 1)
+        self.cleanup.assert_not_called()
+        self.assertTrue(self.patch_file.exists())
+
+    def test_reviewer_edited_dry_run_never_requests_cleanup(self):
+        self.reviewer_edited_landing()
+        self.merged_lookup.return_value = 1706
+        self.assertEqual(self.cli("--dry-run"), 0)
+        self.cleanup.assert_not_called()
+
+    def run_merged_lookup(self, output=None, error=None):
+        side = error if error is not None else [json.dumps(item) for item in output]
+        with patch.object(sync.subprocess, "check_output", side_effect=side) as gh:
+            result = MERGED_SYNC_PR_FOR(self.target, "Supremeai-bd/supremeai", self.patch_file, [self.patch_file])
+        return result, gh
+
+    def test_merged_lookup_queries_the_content_hash_branch(self):
+        result, gh = self.run_merged_lookup([[{"number": 1706, "baseRefName": "main"}]])
+        self.assertEqual(result, 1706)
+        cmd = gh.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("--head") + 1], sync.sync_branch_name([self.patch_file]))
+        self.assertEqual(cmd[cmd.index("--state") + 1], "merged")
+
+    def test_merged_lookup_rejects_ambiguous_or_non_main_merges(self):
+        two = [{"number": 1, "baseRefName": "main"}, {"number": 2, "baseRefName": "main"}]
+        self.assertIsNone(self.run_merged_lookup([two])[0])
+        self.assertIsNone(self.run_merged_lookup([[{"number": 3, "baseRefName": "release"}]])[0])
+        self.assertIsNone(self.run_merged_lookup([[]])[0])
+
+    def test_merged_lookup_failure_is_not_merge_proof(self):
+        result, _ = self.run_merged_lookup(error=subprocess.CalledProcessError(1, "gh"))
+        self.assertIsNone(result)
 
 
 if __name__ == "__main__":

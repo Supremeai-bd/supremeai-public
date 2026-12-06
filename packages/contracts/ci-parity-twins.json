@@ -11,8 +11,8 @@
         "def create_source_cleanup_pr",
         "def sync_branch_name"
       ],
-      "sha256": "cafa19e968d9a7f8144a5daf52801b12f9035455233612cbfadc371954724c30",
-      "normalized_lf_sha256": "cafa19e968d9a7f8144a5daf52801b12f9035455233612cbfadc371954724c30"
+      "sha256": "b3c8b5d0f8a1835b8273852ab2a982aa913d5c009f4988dc150de0bd843245f6",
+      "normalized_lf_sha256": "b3c8b5d0f8a1835b8273852ab2a982aa913d5c009f4988dc150de0bd843245f6"
     },
     {
       "path": "scripts/ci/create_cross_repo_patch.py",
@@ -35,8 +35,8 @@
       "mode": "exact-twin",
       "rationale": "Rule 10 patch lifecycle unit test suite shared byte-identically across both repositories",
       "required_symbols": ["unittest"],
-      "sha256": "d4882bc4e570460cfc8da2ce73f69c6e652968a60ddfaf4ec114d6e9af5bb77d",
-      "normalized_lf_sha256": "d4882bc4e570460cfc8da2ce73f69c6e652968a60ddfaf4ec114d6e9af5bb77d"
+      "sha256": "feb34cb13fc24fad8d386199c47f3e2b8344c1c31a8e6b85832b219a69ce0e59",
+      "normalized_lf_sha256": "feb34cb13fc24fad8d386199c47f3e2b8344c1c31a8e6b85832b219a69ce0e59"
     },
     {
       "path": "scripts/ci/workflow_annotation_summary.py",

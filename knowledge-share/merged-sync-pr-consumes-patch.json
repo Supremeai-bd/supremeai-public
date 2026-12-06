@@ -1,0 +1,21 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "ci",
+  "topic": "A merged sync PR proves a Rule 10 patch landed, even when the private reviewer edited it",
+  "insight": "The sync job now has a third classification after forward-apply and exact reverse-apply. A patch that conflicts both ways counts as landed if exactly one MERGED PR with base main exists from its content-hash branch sync/patch-<sha256(name+bytes)[:24]>. sync_branch_name gives the same branch for a single patch or the whole batch. The job prints [landed-with-edits], adds the patch to the already-landed list, and the normal cleanup PR deletes it. As a result, small reviewer lint or test edits in private no longer turn public main red. Checked against real data: the #1706 patch hashes to sync/patch-fdeac9b8449d3388dcd6a4ae, which is exactly the head of private #1706.",
+  "pitfalls": [
+    "Only a lookup that confirms the patch counts as proof. A gh error, zero PRs, several PRs, or a non-main base all leave the patch as a conflict",
+    "The lookup runs only with --create-pr. Read-only and dry-run runs never trigger cleanup on their own",
+    "apply_cross_repo_patch.py is a directional twin, so add the same function and elif to both repos while keeping private's defaults. test_apply_cross_repo_patch.py is an exact twin and must be byte-identical; update the public manifest digests",
+    "Private's tests/test_apply_cross_repo_patch.py conflict test runs main() offline, so it must stub merged_sync_pr_for to keep the test hermetic"
+  ],
+  "reusable_pattern": "To decide whether content-addressed automation landed, look for a merged PR on its deterministic branch name. Do not rely only on byte-exact reverse-apply, which a reviewer edit breaks.",
+  "touched_files": [
+    "scripts/ci/apply_cross_repo_patch.py",
+    "scripts/ci/test_apply_cross_repo_patch.py",
+    "packages/contracts/ci-parity-twins.json",
+    ".patches/private/merged-sync-pr-consumes-patch.patch"
+  ],
+  "source": "Main run 47540335691 failure after private #1706 merged. The new lookup was checked read-only against private main b8737fb with the real #1706 patch on 2026-12-04",
+  "confidence": 0.9
+}

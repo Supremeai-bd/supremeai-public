@@ -285,6 +285,33 @@ def sync_pr_state(work_dir: Path, repo: str, branch_name: str, *, legacy_branch:
     return "new"
 
 
+def merged_sync_pr_for(target_dir: Path, target_repo: str, patch: Path, batch: list[Path]) -> int | None:
+    """বাংলা মন্তব্য: reviewer edit-সহ merge হওয়া patch চেনা — exact reverse-check ব্যর্থ হলেও এই
+    patch-এর content-hash sync branch থেকে target main-এ ঠিক একটি merged PR থাকলে সেটি landed।
+
+    owner/reviewer merge-এর আগে lint/test ঠিক করলে patch আর হুবহু মেলে না; আগে সেটিকে conflict ধরে
+    প্রতিটি main push লাল হতো। branch নাম patch-এর নাম+bytes-এর hash, তাই অন্য content মিলবে না।
+    lookup ব্যর্থ, শূন্য বা একাধিক merged PR, বা main ছাড়া অন্য base হলে None (আগের মতো conflict)।
+    """
+    branches = sorted({sync_branch_name([patch]), sync_branch_name(batch)})
+    for branch in branches:
+        try:
+            prs = json.loads(subprocess.check_output(
+                ["gh", "pr", "list", "--repo", target_repo, "--head", branch,
+                 "--state", "merged", "--json", "number,baseRefName"],
+                cwd=target_dir, text=True,
+            ))
+        except (subprocess.CalledProcessError, OSError, ValueError) as exc:
+            print(f"  [warn] Merged sync PR lookup failed for {patch.name}: {exc}")
+            return None
+        if not isinstance(prs, list):
+            return None
+        merged = [pr for pr in prs if isinstance(pr, dict) and pr.get("baseRefName") == "main"]
+        if len(merged) == 1 and isinstance(merged[0].get("number"), int):
+            return merged[0]["number"]
+    return None
+
+
 def create_sync_pr(
     target_dir: Path,
     target_repo: str,
@@ -438,6 +465,9 @@ def main() -> int:
             pending.append(p)
         elif is_already_applied(target_dir, p):
             print(f"  [already-landed] {p.name}: reverse-check OK on clean main.")
+            already.append(p)
+        elif (merged_pr := merged_sync_pr_for(target_dir, args.target_repo, p, patches)) is not None:
+            print(f"  [landed-with-edits] {p.name}: sync PR #{merged_pr} merged into main with reviewer edits.")
             already.append(p)
         else:
             print(f"Conflict error for {p.name}: {check_msg}")
