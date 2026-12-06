@@ -48,9 +48,16 @@ describe('Edge Gemini request defaults (#445)', () => {
         route === 'avatar' ? analyzeFace : route === 'intent' ? analyzeIntent : runSchedule;
       const response = await handler({
         env: { GEMINI_API_KEY: apiKey, SUPREMEAI_BACKEND_URL: 'https://backend.example.test' },
-        // বাংলা মন্তব্য: intent ও avatar এখন Hono route — path-ভিত্তিক routing, তাই আসল path দরকার।
+        // বাংলা মন্তব্য: intent, avatar ও schedule এখন Hono route — path-ভিত্তিক routing,
+        // তাই আসল path দরকার (W2 আগে schedule-এর হ্যান্ডলার path পড়ত না)।
         request: new Request(
-          `https://example.test/api/${route === 'intent' ? 'intent/analyze' : route === 'avatar' ? 'avatar/analyze-face' : route}`,
+          `https://example.test/api/${
+            route === 'intent'
+              ? 'intent/analyze'
+              : route === 'avatar'
+                ? 'avatar/analyze-face'
+                : 'workspace/browser-schedules'
+          }`,
           {
             method: 'POST',
             headers: { Authorization: 'Bearer test-user', 'Content-Type': 'application/json' },

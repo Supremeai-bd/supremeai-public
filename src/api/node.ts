@@ -18,7 +18,11 @@ import type { Hono } from 'hono';
 import { createApiApp, listApiPaths, type ApiBindings, type ApiDeps, type ApiEnv } from './app';
 import { nodeSyncBackend } from '../server/syncHub';
 import { nodeChatBackend } from '../server/chatNodeBackend';
-import { nodeWorkspaceDeps } from '../server/workspaceNodeDeps';
+import {
+  nodeBrowserProxyDeps,
+  nodeBrowserSchedulesDeps,
+  nodeWorkspaceDeps,
+} from '../server/workspaceNodeDeps';
 
 export interface MountApiOptions {
   api?: Hono<ApiEnv>;
@@ -41,6 +45,8 @@ export interface MountApiOptions {
    * ফিল্ডগুলো ভরে (late binding; chat-এর মতোই)।
    */
   workspace?: ApiDeps['workspace'];
+  browserProxy?: ApiDeps['browserProxy'];
+  browserSchedules?: ApiDeps['browserSchedules'];
   /** ডিফল্ট `process.env` — হ্যান্ডলার `readEnv()` দিয়ে পড়ে। */
   env?: ApiBindings;
   /**
@@ -70,6 +76,8 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       // Edge (honoAdapter) এটা পায় না → core relay।
       chatBackend: options.chatBackend ?? nodeChatBackend,
       workspace: options.workspace ?? nodeWorkspaceDeps,
+      browserProxy: options.browserProxy ?? nodeBrowserProxyDeps,
+      browserSchedules: options.browserSchedules ?? nodeBrowserSchedulesDeps,
       // বাংলা মন্তব্য: Node-ই transcribe/avatar-এর upstream; নিজের কাছে relay নয়
       selfIsUpstream: true,
     });

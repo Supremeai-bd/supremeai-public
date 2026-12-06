@@ -15,7 +15,23 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import type { BrowserProxyDeps } from '../api/routes/browserProxy';
+import {
+  nodeValidateTargetUrl,
+  type BrowserSchedulesDeps,
+  type ScheduleStore,
+  type StoredSchedule,
+} from '../api/routes/browserSchedules';
 import type { BrowserVaultStore, VaultRecord, WorkspaceDeps } from '../api/routes/workspace';
+import { GoogleGenAI, Type } from '@google/genai';
+import { getCronMinuteKey, matchesCronAtDate } from '../shared/cronMatcher';
+import {
+  buildScheduleEvaluationPrompt,
+  extractHtmlTitle,
+  extractReadablePageSnippet,
+  type ScheduleRunStage,
+} from '../shared/scheduleExecution';
+import { isRestrictedProxyTarget, resolveAndCheckProxyTarget } from '../shared/serverSecurity';
 
 type ExpressGuard = (
   req: ExpressRequest,
@@ -150,9 +166,373 @@ function createInMemoryVaultStore(): BrowserVaultStore {
   };
 }
 
+/**
+ * W2 browser-proxy Node deps — পুরোনো `registerWorkspaceBrowserProxyRoutes`-এর
+ * যা যা ছিল: auth নেই (mount-এর আগের workspace middleware চালায়), DNS-aware SSRF,
+ * `safeFetchWithRedirectCheck` (+signal), `http://127.0.0.1:${PORT}` local base,
+ * host-inference parent origin।
+ */
+export function createNodeBrowserProxyDeps(opts: {
+  PORT: number;
+  safeFetchWithRedirectCheck: (
+    initialUrl: string | URL,
+    init?: RequestInit,
+    isLocalRelative?: boolean,
+    maxRedirects?: number
+  ) => Promise<globalThis.Response>;
+}): BrowserProxyDeps {
+  return {
+    authenticate: async () => null,
+    checkTarget: (parsed, isLocalRelative) => resolveAndCheckProxyTarget(parsed, isLocalRelative),
+    checkRedirectTarget: (finalUrl) => {
+      const check = isRestrictedProxyTargetForRedirect(finalUrl);
+      return check;
+    },
+    fetchUpstream: (url, init, o) => opts.safeFetchWithRedirectCheck(url, init, o.isLocalRelative),
+    localBaseOrigin: () => `http://127.0.0.1:${opts.PORT}`,
+    parentOriginOf: (request) => {
+      const origin = (request.headers.get('Origin') || '').trim();
+      if (origin) return origin;
+      const host = (
+        request.headers.get('X-Forwarded-Host') ||
+        request.headers.get('Host') ||
+        ''
+      ).trim();
+      if (!host) return '';
+      const proto = (
+        (
+          request.headers.get('X-Forwarded-Proto') ||
+          new URL(request.url).protocol.replace(':', '') ||
+          'http'
+        ).split(',')[0] || 'http'
+      ).trim();
+      return `${proto}://${host}`;
+    },
+  };
+}
+
+function isRestrictedProxyTargetForRedirect(finalUrl: URL): {
+  restricted: boolean;
+  reason?: string;
+} {
+  return isRestrictedProxyTarget(finalUrl, false);
+}
+
+interface NodeScheduleStoreInstall {
+  APP_VERSION: string;
+  /** Optional override for persisted schedule directory (defaults to `.studio-data`)। */
+  dataDir?: string;
+  resolveAuthenticatedEmail: ExpressEmailResolver;
+  safeFetchWithRedirectCheck: (
+    initialUrl: string | URL,
+    init?: RequestInit,
+    isLocalRelative?: boolean,
+    maxRedirects?: number
+  ) => Promise<globalThis.Response>;
+}
+
+/**
+ * W2 browser-schedules Node store — পুরোনো `registerWorkspaceBrowserSchedulesRoutes` থেকে:
+ * file persistence, owner map, 30s cron, `safeFetchWithRedirectCheck` probe,
+ * Gemini SDK evaluation। `startCron` শুধু install চালায় (test factory চালায় না)।
+ */
+export function createNodeBrowserSchedulesDeps(
+  install: NodeScheduleStoreInstall
+): BrowserSchedulesDeps & {
+  startCron: () => void;
+} {
+  const studioDataDir = install.dataDir ?? path.join(process.cwd(), '.studio-data');
+  const schedulePersistFile = path.join(studioDataDir, 'browser-schedules.json');
+  const scheduleStore = new Map<string, StoredSchedule>();
+  const scheduleOwner = new Map<string, string>();
+  const lastCronRunMinuteById = new Map<string, string>();
+
+  const loadPersistedSchedules = (): void => {
+    try {
+      if (fs.existsSync(schedulePersistFile)) {
+        const raw = fs.readFileSync(schedulePersistFile, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (item?.id) {
+              const rec = item as StoredSchedule;
+              scheduleStore.set(String(rec.id), rec);
+              if (rec.ownerEmail) {
+                scheduleOwner.set(String(rec.id), String(rec.ownerEmail).toLowerCase());
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed schedule store file cleanly
+    }
+  };
+
+  const persistSchedules = (): void => {
+    try {
+      fs.mkdirSync(studioDataDir, { recursive: true });
+      fs.writeFileSync(
+        schedulePersistFile,
+        JSON.stringify(Array.from(scheduleStore.values()), null, 2),
+        'utf-8'
+      );
+    } catch {
+      // Non-fatal persistence failure
+    }
+  };
+
+  const getScheduleOwner = (record?: StoredSchedule): string => {
+    if (!record) return '';
+    return (record.ownerEmail || scheduleOwner.get(record.id) || '').toLowerCase();
+  };
+
+  const ownerList = (owner: string): StoredSchedule[] =>
+    Array.from(scheduleStore.values()).filter((s) => getScheduleOwner(s) === owner);
+
+  const evaluateFetchedScheduleWithAi = async (params: {
+    record: StoredSchedule;
+    statusCode: number;
+    pageTitle: string;
+    rawBody: string;
+  }): Promise<{ headline?: string; report?: string } | null> => {
+    const activeApiKey = process.env.GEMINI_API_KEY?.trim() || '';
+    if (!activeApiKey || activeApiKey === 'MY_GEMINI_API_KEY') return null;
+
+    const pageText = extractReadablePageSnippet(params.rawBody, 3500);
+    if (!pageText && !String(params.record.instruction || '').trim()) return null;
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey: activeApiKey,
+        httpOptions: {
+          apiVersion: 'v1beta',
+          headers: { 'User-Agent': 'aistudio-build' },
+        },
+      });
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-pro',
+        contents: buildScheduleEvaluationPrompt({
+          title: String(params.record.title || ''),
+          targetUrl: String(params.record.targetUrl || ''),
+          instruction: String(params.record.instruction || ''),
+          pageTitle: params.pageTitle,
+          statusCode: params.statusCode,
+          pageText,
+        }),
+        config: {
+          thinkingConfig: { thinkingBudget: 128 },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING },
+              report: { type: Type.STRING },
+            },
+            required: ['headline', 'report'],
+          },
+        },
+      });
+      const parsed = JSON.parse((response.text || '{}').trim()) as {
+        headline?: string;
+        report?: string;
+      };
+      return { headline: parsed.headline?.trim(), report: parsed.report?.trim() };
+    } catch (err: unknown) {
+      console.warn(
+        '[workspace:schedules] Gemini schedule summary evaluation failed:',
+        err instanceof Error ? err.message : String(err)
+      );
+      return null;
+    }
+  };
+
+  const executeServerScheduleRecord = async (
+    record: StoredSchedule,
+    targetUrl: string
+  ): Promise<StoredSchedule> => {
+    const nowIso = new Date().toISOString();
+    let status: 'ok' | 'error';
+    let stage: ScheduleRunStage;
+    let summary: string;
+    let aiReport: string | undefined;
+
+    try {
+      const parsedTarget = new URL(targetUrl);
+      const started = Date.now();
+      const resp = await install.safeFetchWithRedirectCheck(
+        parsedTarget,
+        {
+          method: 'GET',
+          headers: {
+            'User-Agent': `SupremeAI-Studio-Scheduler/${install.APP_VERSION}`,
+            Accept: 'text/html,application/json;q=0.9,*/*;q=0.8',
+          },
+          signal: AbortSignal.timeout(8000),
+        },
+        false
+      );
+      const latencyMs = Date.now() - started;
+      const rawBody = await resp.text().catch(() => '');
+      const pageTitle = extractHtmlTitle(rawBody, String(record.domain || 'web'));
+      status = resp.ok ? 'ok' : 'error';
+      stage = resp.ok ? 'fetched' : 'failed';
+      // Audit 2026-11-24 (item 1.6): HTTP 200 ≠ instruction completed — stage আলাদা করে বলে।
+      summary = resp.ok
+        ? `Fetched HTTP ${resp.status} · ${pageTitle} · ${latencyMs}ms (no AI evaluation yet)`
+        : `Fetch failed with HTTP ${resp.status} · ${latencyMs}ms`;
+
+      if (resp.ok) {
+        const evaluated = await evaluateFetchedScheduleWithAi({
+          record,
+          statusCode: resp.status,
+          pageTitle,
+          rawBody,
+        });
+        if (evaluated?.headline) {
+          stage = 'analyzed';
+          summary = `${evaluated.headline} (${latencyMs}ms)`;
+        }
+        if (evaluated?.report) {
+          aiReport = evaluated.report.slice(0, 1400);
+        }
+      }
+    } catch (err: unknown) {
+      status = 'error';
+      stage = 'failed';
+      summary = err instanceof Error ? err.message : 'Request failed';
+    }
+
+    const updated: StoredSchedule = {
+      ...record,
+      lastRunAt: nowIso,
+      lastRunStatus: status,
+      lastRunStage: stage,
+      lastRunSummary: summary.slice(0, 240),
+      ...(aiReport ? { lastRunAiReport: aiReport } : {}),
+      updatedAt: nowIso,
+    };
+    scheduleStore.set(String(record.id), updated);
+    persistSchedules();
+    return updated;
+  };
+
+  loadPersistedSchedules();
+
+  const store: ScheduleStore = {
+    list: async (owner, domainFilter) => ({
+      ok: true,
+      status: 200,
+      schedules: ownerList(owner).filter(
+        (s) =>
+          !domainFilter ||
+          String(s.domain || '')
+            .toLowerCase()
+            .includes(domainFilter)
+      ),
+    }),
+
+    run: async (_owner, _schedules, record, requestedTargetUrl) => {
+      const targetUrl = String(requestedTargetUrl || record.targetUrl || '').trim();
+      const updated = await executeServerScheduleRecord(record, targetUrl);
+      const success = updated.lastRunStatus === 'ok';
+      return {
+        success,
+        persisted: true,
+        status: success ? 'ok' : 'error',
+        summary: String(updated.lastRunSummary || ''),
+        ...(updated.lastRunAiReport ? { aiReport: updated.lastRunAiReport } : {}),
+        schedule: updated,
+        schedules: ownerList(_owner),
+      };
+    },
+
+    create: async (owner, record) => {
+      const existing = scheduleStore.get(String(record.id));
+      if (existing && getScheduleOwner(existing) !== owner) {
+        return {
+          ok: false,
+          status: 403,
+          error: 'Cannot overwrite another user schedule.',
+        };
+      }
+      const stamped: StoredSchedule = { ...record, ownerEmail: owner };
+      scheduleStore.set(String(record.id), stamped);
+      scheduleOwner.set(String(record.id), owner);
+      persistSchedules();
+      return { ok: true, schedule: stamped, schedules: ownerList(owner) };
+    },
+
+    update: async (owner, id, patch) => {
+      const existing = scheduleStore.get(id);
+      if (!existing || getScheduleOwner(existing) !== owner) {
+        return { ok: false, status: 404, error: 'Schedule not found.' };
+      }
+      const updated: StoredSchedule = {
+        ...existing,
+        ...patch,
+        id,
+        updatedAt: new Date().toISOString(),
+      };
+      scheduleStore.set(id, updated);
+      persistSchedules();
+      return { ok: true, schedule: updated, schedules: ownerList(owner) };
+    },
+
+    remove: async (owner, id) => {
+      const existing = scheduleStore.get(id);
+      if (!existing || getScheduleOwner(existing) !== owner) {
+        return { ok: false, status: 404, error: 'Schedule not found.' };
+      }
+      scheduleOwner.delete(id);
+      scheduleStore.delete(id);
+      persistSchedules();
+      return { ok: true, schedules: ownerList(owner) };
+    },
+  };
+
+  return {
+    store,
+    resolveScheduleOwner: async (request) => {
+      const raw = await install.resolveAuthenticatedEmail({
+        headers: Object.fromEntries(request.headers.entries()),
+      } as unknown as ExpressRequest);
+      return raw ? raw.trim().toLowerCase() : null;
+    },
+    validateTargetUrl: nodeValidateTargetUrl,
+    startCron: () => {
+      const timer = setInterval(() => {
+        const now = new Date();
+        const minuteKey = getCronMinuteKey(now);
+        for (const record of scheduleStore.values()) {
+          if (!record.enabled || !record.cronExpression) continue;
+          if (lastCronRunMinuteById.get(String(record.id)) === minuteKey) continue;
+          if (matchesCronAtDate(String(record.cronExpression), now)) {
+            lastCronRunMinuteById.set(String(record.id), minuteKey);
+            void executeServerScheduleRecord(
+              record,
+              String(record.targetUrl || `https://${record.domain || ''}`)
+            );
+          }
+        }
+      }, 30000);
+      timer.unref?.();
+    },
+  };
+}
+
 export interface WorkspaceNodeInstall {
   requireAuthMiddleware: ExpressGuard;
   resolveAuthenticatedEmail: ExpressEmailResolver;
+  /** W2 browser-proxy + browser-schedules (late-bound getters — প্রতি request-এ পড়া হয়)। */
+  PORT: number;
+  APP_VERSION: string;
+  safeFetchWithRedirectCheck: (
+    initialUrl: string | URL,
+    init?: RequestInit,
+    isLocalRelative?: boolean,
+    maxRedirects?: number
+  ) => Promise<globalThis.Response>;
 }
 
 /**
@@ -166,6 +546,25 @@ export function installWorkspaceNodeDeps(install: WorkspaceNodeInstall): void {
     resolveVaultIdentity: adaptEmailResolver(install.resolveAuthenticatedEmail),
     browserVaultStore: createInMemoryVaultStore(),
   });
+
+  // W2: browser-proxy + browser-schedules — holder-এ ভরা হয় (mount আগেই reference পেয়েছে)।
+  Object.assign(
+    nodeBrowserProxyDeps,
+    createNodeBrowserProxyDeps({
+      get PORT() {
+        return install.PORT;
+      },
+      safeFetchWithRedirectCheck: install.safeFetchWithRedirectCheck,
+    })
+  );
+  const schedulesDeps = createNodeBrowserSchedulesDeps({
+    APP_VERSION: install.APP_VERSION,
+    resolveAuthenticatedEmail: install.resolveAuthenticatedEmail,
+    safeFetchWithRedirectCheck: install.safeFetchWithRedirectCheck,
+  });
+  const { startCron, ...schedulesPublic } = schedulesDeps;
+  Object.assign(nodeBrowserSchedulesDeps, schedulesPublic);
+  startCron();
 }
 
 /**
@@ -173,3 +572,9 @@ export function installWorkspaceNodeDeps(install: WorkspaceNodeInstall): void {
  * install-এর পরে দৃশ্যমান (route প্রতি request-এ `deps.X` পড়ে, তাই late binding সঠিক)।
  */
 export const nodeWorkspaceDeps: WorkspaceDeps = {};
+
+/** `mountApiOnExpress`-এর default browser-proxy deps (late binding — একই pattern)। */
+export const nodeBrowserProxyDeps: BrowserProxyDeps = {};
+
+/** `mountApiOnExpress`-এর default browser-schedules deps (late binding — একই pattern)। */
+export const nodeBrowserSchedulesDeps: BrowserSchedulesDeps = {};

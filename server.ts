@@ -15,9 +15,7 @@ import { registerAdminPlatformRoutes } from './src/server/routes/admin/platform'
 import { registerAdminProvidersRoutes } from './src/server/routes/admin/providers';
 import { registerAdminSystemRoutes } from './src/server/routes/admin/system';
 import { registerWorkspaceTerminalRoutes } from './src/server/routes/workspace/terminal';
-import { registerWorkspaceBrowserProxyRoutes } from './src/server/routes/workspace/browserProxy';
 import { installWorkspaceNodeDeps } from './src/server/workspaceNodeDeps';
-import { registerWorkspaceBrowserSchedulesRoutes } from './src/server/routes/workspace/browserSchedules';
 import { registerConversationsRoutes } from './src/server/routes/conversations';
 import { registerProjectsRoutes } from './src/server/routes/projects';
 import { registerTeamRoutes } from './src/server/routes/team';
@@ -534,22 +532,18 @@ async function startServer() {
     },
   });
 
-  registerWorkspaceBrowserProxyRoutes(app, {
+  // বাংলা মন্তব্য: gmail-session, browser-vault, browser-proxy ও browser-schedules এখন
+  // শেয়ার্ড Hono route — এখান থেকে Node deps (auth guard, gmail secret, vault store,
+  // proxy SSRF/fetch, schedules file-store + cron) install হয় (mount-এর পরে, listen-এর আগে)।
+  installWorkspaceNodeDeps({
+    requireAuthMiddleware,
+    resolveAuthenticatedEmail,
     get PORT() {
       return PORT;
     },
-    safeFetchWithRedirectCheck,
-  });
-
-  // বাংলা মন্তব্য: gmail-session ও browser-vault এখন শেয়ার্ড Hono route-এ — এখান থেকে
-  // Node deps (auth guard, gmail secret, vault store) install হয় (mount-এর পরে, listen-এর আগে)।
-  installWorkspaceNodeDeps({ requireAuthMiddleware, resolveAuthenticatedEmail });
-
-  registerWorkspaceBrowserSchedulesRoutes(app, {
     get APP_VERSION() {
       return APP_VERSION;
     },
-    resolveAuthenticatedEmail,
     safeFetchWithRedirectCheck,
   });
 

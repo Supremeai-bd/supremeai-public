@@ -1,0 +1,38 @@
+{
+  "agent_name": "arena-69105b67",
+  "domain": "architecture",
+  "topic": "Unifying two heavily drifted runtime copies of stateful workspace endpoints (browser-proxy SSRF pipeline + browser-schedules store/cron) behind shared Hono routes with injected fetch/SSRF/store backends",
+  "insight": "browser-proxy (Edge 497 + Node 404 lines) and browser-schedules (Edge 414 + Node 472 lines) had diverged past cosmetic drift: proxy differed in auth (Edge presence+verifyUpstreamSession+40/min/IP vs Node global middleware), SSRF engine (Edge isRestrictedEdgeHost, no DNS vs Node resolveAndCheckProxyTarget with dns.lookup), fetch wrapper (safeEdgeFetch vs safeFetchWithRedirectCheck+AbortSignal), and local base (core backend origin vs 127.0.0.1:PORT); schedules differed in STORAGE ITSELF (Edge relayed the whole array through core /api/v1/user/preferences per-session, Node kept an owner-keyed file Map + 30s cron + Gemini SDK vs Edge Gemini REST/upstream-LLM). The unification keeps ONE HTTP skeleton per route (method fallbacks, strictest validations, superset response shapes) while each runtime-specific axis arrives through deps: BrowserProxyDeps {authenticate?, checkTarget?, checkRedirectTarget?, fetchUpstream?, localBaseOrigin?, parentOriginOf?} and BrowserSchedulesDeps {resolveScheduleOwner?, store?, validateTargetUrl?} with Edge defaults in-file and Node implementations installed late through the same holder pattern as W1 (installWorkspaceNodeDeps extended with PORT/APP_VERSION/safeFetchWithRedirectCheck getters). Key invariant preserved: Edge schedules run does exactly load+probe+save = 3 fetches (the pinned Edge test asserts fetchSpy call count), so the route must call store.list ONCE and pass the array into store.run rather than re-listing. Ported Express tests (13 proxy + 2 schedules) keep identical assertions by invoking the Hono sub-app directly with Node deps — no workspace middleware in scope, matching the old fake-Express capture.",
+  "pitfalls": [
+    "Hardcoded onrender.com hosts are banned in src/ by auditIssuesBatch2.test.ts (walks every handwritten .ts/.tsx) — Edge route files could hold DEFAULT_UPSTREAM_ORIGIN before, but once moved into src/ the default must live only inside functions/_lib/edgeHelpers.resolveUpstreamOrigin",
+    "Moving well-tested handlers OUT of functions/api/** drops that coverage bucket below its 45% functions threshold even when every test passes — budget the function count before deleting (W2 went 47.8% -> 39.58% and needed three genuine new home-relay tests: status mapping + worker_poll catch paths, targeting callbacks that only execute on rejected json()/fetch promises, not on the happy path)",
+    "A stale test URL that called an old path-agnostic Edge handler directly (geminiModelDefaults used /api/<name> instead of /api/workspace/<name>) breaks the moment the handler becomes path-routed via honoAdapter — fix the test path to the real one, same as intent/avatar already required",
+    "Registering allowMethods(app.all) inside a per-path loop before later specific handlers makes Hono's first-match win report the wrong Allow header — collect all method fallbacks and register them once per path after every specific verb",
+    "Hono sub-app middleware registered via app.route('/', sub) DOES run for routes mounted by a DIFFERENT sub-app as long as path matches (verified empirically) — this is what lets browser-proxy/schedules inherit workspace.ts's /api/workspace/* limiter+auth guard without re-injecting it",
+    "Test factories for the schedules store must NOT start the 30s cron timer (only installWorkspaceNodeDeps calls startCron) or vitest processes leak unref'd intervals across files"
+  ],
+  "reusable_pattern": "For a runtime-copied route pair with divergent storage: (1) split into one shared Hono file per endpoint group with deps typed as interfaces whose defaults are byte-compatible with the Edge copy; (2) push every runtime-specific axis behind a named dep function (auth, target-check, fetch, base-origin, parent-origin, store) rather than a boolean flag, so tests can construct either runtime's deps in one line (createNodeBrowserProxyDeps/createNodeBrowserSchedulesDeps exported from the Node deps module); (3) design the store interface so read-once invariants (Edge fetch counts) survive — pass loaded arrays into mutating store methods instead of letting the store re-load; (4) choose superset response keys so old assertions pass via toMatchObject/subset reads; (5) port Express tests by swapping fake req/res capture for app.request() with identical assertion values, documenting only the access-shape change.",
+  "touched_files": [
+    "src/api/routes/browserProxy.ts",
+    "src/api/routes/browserSchedules.ts",
+    "src/server/workspaceNodeDeps.ts",
+    "src/api/browserProxy.test.ts",
+    "src/api/browserSchedules.test.ts",
+    "src/api/app.ts",
+    "src/api/node.ts",
+    "src/api/app.test.ts",
+    "server.ts",
+    "scripts/check-server-budget.mjs",
+    "functions/api/workspace/browser-proxy.ts",
+    "functions/api/workspace/browser-schedules.ts",
+    "functions/api/workspace/home-relay.test.ts",
+    "functions/api/geminiModelDefaults.test.ts",
+    "src/server/routes/workspace/browserProxy.ts",
+    "src/server/routes/workspace/browserSchedules.ts",
+    "src/server/routes/workspace/browserProxy.test.ts",
+    "src/server/routes/workspace/browserSchedules.test.ts",
+    "docs/HONO_MIGRATION.md"
+  ],
+  "source": "Partial implementation of public #582 (Hono migration: workspace browser-proxy + browser-schedules); verified by vitest full suite 1640/1640, coverage gate functions/api 45.83% >= 45, tsc (node+edge), eslint, prettier, budget 591, boot smoke on PORT=3124, jscpd detect_new_duplicates --max-new 0",
+  "confidence": 0.9
+}

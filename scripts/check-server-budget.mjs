@@ -160,7 +160,7 @@ const TARGET = 'server.ts';
 // 605 → 602 after moving /api/avatar/analyze-face into the unified Hono media route
 //         (src/api/routes/media.ts) and deleting src/server/routes/media.ts; server.ts now
 //         registers /api/agent/execute directly (#582).
-const BUDGET = 597;
+const BUDGET = 591;
 
 // বাংলা মন্তব্য: server.ts-এর পাশাপাশি বড় মনোলিথ ফ্রন্টএন্ড ফাইলগুলোর পুনঃবৃদ্ধি রোধে স্ট্রাকচারাল লাইন-বাজেট র‍্যাচেট (#377)
 const FRONTEND_BUDGETS = [
