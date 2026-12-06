@@ -600,7 +600,7 @@ export function buildAdminVisualMap(
         secondaryLabel: 'policy rules',
         status: 'ok',
         vizKind: 'ratio',
-        ratio: { value: 1, total: 1 },
+        ratio: { value: 1, total: 1, tone: 'emerald' },
       },
       {
         tabId: 'hitl-policies',
