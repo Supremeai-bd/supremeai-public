@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApiApp, type ApiDeps } from './app';
-import { parseIntentJson, TRANSCRIBE_MAX_BODY_BYTES } from './routes/media';
+import { parseIntentJson, toFaceTraits, TRANSCRIBE_MAX_BODY_BYTES } from './routes/media';
 
 /**
  * বাংলা মন্তব্য: `/api/transcribe` ও `/api/intent/analyze` unified Hono route — দুই রানটাইমের
@@ -33,13 +33,13 @@ function geminiReply(intent: unknown, fenced = false) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('POST /api/transcribe (unified)', () => {
-  it('Node (serveSttLocally) skips the upstream relay and runs the STT cascade with latencyMs', async () => {
+  it('Node (selfIsUpstream) skips the upstream relay and runs the STT cascade with latencyMs', async () => {
     const calls: string[] = [];
     const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
       calls.push(String(input));
       return Response.json({ text: 'হ্যালো' });
     }) as unknown as typeof fetch;
-    const app = createApiApp({ fetch: fetchStub, serveSttLocally: true });
+    const app = createApiApp({ fetch: fetchStub, selfIsUpstream: true });
     const res = await app.fetch(post('/api/transcribe', { audioData: AUDIO }), {
       GROQ_API_KEY: GROQ,
       SUPREMEAI_CORE_URL: 'https://core.example',
@@ -81,7 +81,7 @@ describe('POST /api/transcribe (unified)', () => {
   });
 
   it('validates input: 400 bad JSON / empty audio, 413 oversize, 503 without keys (placeholder Gemini key ignored)', async () => {
-    const app = createApiApp({ serveSttLocally: true });
+    const app = createApiApp({ selfIsUpstream: true });
     expect((await app.fetch(post('/api/transcribe', '{bad'), {})).status).toBe(400);
     expect((await app.fetch(post('/api/transcribe', { audioData: '  ' }), {})).status).toBe(400);
     const big = await app.fetch(
@@ -157,6 +157,87 @@ describe('POST /api/intent/analyze (unified)', () => {
   });
 });
 
+describe('POST /api/avatar/analyze-face (unified)', () => {
+  const IMAGE = 'data:image/png;base64,iVBORw0KGgo=';
+
+  it('validates like Node: 400 for blank / empty data URL / non-image MIME; no key → fallback', async () => {
+    const app = createApiApp({ selfIsUpstream: true });
+    for (const payload of [
+      {},
+      { imageData: '   ' },
+      { imageData: 'data:image/jpeg;base64,' },
+      { imageData: 'AAAA', mimeType: 'text/html' },
+    ]) {
+      const res = await app.fetch(post('/api/avatar/analyze-face', payload), {});
+      expect(res.status).toBe(400);
+    }
+    const res = await app.fetch(post('/api/avatar/analyze-face', { imageData: IMAGE }), {});
+    expect(await res.json()).toEqual({ fallback: true, faceFound: false });
+  });
+
+  it('Edge accepts only a canonical core reply, otherwise uses Gemini Vision with the head-only schema', async () => {
+    const env = { GEMINI_API_KEY: 'real-gemini-key', SUPREMEAI_CORE_URL: 'https://core.example' };
+    const canonical = vi.fn(async () =>
+      Response.json({ faceFound: true, faceBox: { x: 0.1 } })
+    ) as unknown as typeof fetch;
+    const relayed = await createApiApp({ fetch: canonical }).fetch(
+      post('/api/avatar/analyze-face', { imageData: IMAGE }),
+      env
+    );
+    expect(await relayed.json()).toEqual({ faceFound: true, faceBox: { x: 0.1 } });
+
+    let geminiBody: Record<string, unknown> = {};
+    const nonCanonical = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input)).host === 'core.example') return Response.json({ face: null });
+      geminiBody = JSON.parse(String(init?.body));
+      return geminiReply({
+        faceFound: true,
+        genderCue: 'female',
+        hairStyle: 'long',
+        skinHex: '#c68',
+      });
+    }) as unknown as typeof fetch;
+    const viaGemini = await createApiApp({ fetch: nonCanonical }).fetch(
+      post('/api/avatar/analyze-face', { imageData: IMAGE, mimeType: 'image/PNG; charset=x' }),
+      env
+    );
+    expect(await viaGemini.json()).toMatchObject({
+      fallback: false,
+      faceFound: true,
+      genderCue: 'female',
+      hairStyle: 'long',
+      skinHex: '#c68',
+      hasGlasses: false,
+    });
+    const contents = geminiBody.contents as Array<{ parts: Array<Record<string, unknown>> }>;
+    expect(contents[0].parts[0]).toEqual({
+      inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' },
+    });
+    expect(String(contents[0].parts[1].text)).toContain('ONLY the head/face');
+    const config = geminiBody.generationConfig as Record<string, unknown>;
+    expect(config.responseSchema).toBeTruthy();
+  });
+
+  it('Node never relays to itself and Gemini failure degrades to the fallback contract', async () => {
+    const seen: string[] = [];
+    const failing = vi.fn(async (input: RequestInfo | URL) => {
+      seen.push(new URL(String(input)).host);
+      return new Response(null, { status: 500 });
+    }) as unknown as typeof fetch;
+    const res = await createApiApp({ fetch: failing, selfIsUpstream: true }).fetch(
+      post('/api/avatar/analyze-face', { imageData: IMAGE }),
+      { GEMINI_API_KEY: 'real-gemini-key', SUPREMEAI_CORE_URL: 'https://core.example' }
+    );
+    expect(await res.json()).toEqual({ fallback: true, faceFound: false });
+    expect(seen).toEqual(['generativelanguage.googleapis.com']);
+    expect(toFaceTraits({ genderCue: 'robot', hairStyle: 'spiky' })).toMatchObject({
+      faceFound: false,
+      genderCue: 'male',
+      hairStyle: 'short',
+    });
+  });
+});
+
 describe('shared guards', () => {
   it('405 with Allow, Node maintenance 503, 429 after 60 requests per IP per endpoint', async () => {
     const plain = createApiApp();
@@ -171,7 +252,7 @@ describe('shared guards', () => {
     expect(maint.status).toBe(503);
     expect(await maint.json()).toEqual({ error: 'Upgrade' });
 
-    const limited = createApiApp({ serveSttLocally: true });
+    const limited = createApiApp({ selfIsUpstream: true });
     const sameIp = { 'X-Real-IP': '203.0.113.9' };
     for (let i = 0; i < 60; i++) {
       await limited.fetch(post('/api/transcribe', { audioData: '' }, sameIp), {});

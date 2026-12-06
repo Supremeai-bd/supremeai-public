@@ -24,7 +24,7 @@ import { registerProjectsRoutes } from './src/server/routes/projects';
 import { registerTeamRoutes } from './src/server/routes/team';
 import { registerAuthTotpRoutes } from './src/server/routes/authTotp';
 import { registerBillingRoutes } from './src/server/routes/billing';
-import { registerMediaRoutes } from './src/server/routes/media';
+import { registerAgentExecuteRoutes } from './src/server/routes/agentExecute';
 import { registerAuthRoutes } from './src/server/routes/auth';
 import { mountApiOnExpress } from './src/api/node';
 import { createGatewayCatalogFetcher } from './src/server/routes/telemetry';
@@ -564,11 +564,8 @@ async function startServer() {
     },
   });
 
-  registerMediaRoutes(app, {
+  registerAgentExecuteRoutes(app, {
     isIpBlocked,
-    get platformConfig() {
-      return platformConfig;
-    },
     resolveAuthenticatedEmail,
     safeFetchWithRedirectCheck,
   });

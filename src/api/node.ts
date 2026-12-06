@@ -53,8 +53,8 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       // বাংলা মন্তব্য: Node সবসময় reverse proxy-র পেছনে — যাচাই করা forwarded host বিশ্বাসযোগ্য
       trustForwardedHost: true,
       syncBackend: options.syncBackend ?? nodeSyncBackend,
-      // বাংলা মন্তব্য: Node-ই transcribe-এর upstream; নিজের কাছে relay নয়
-      serveSttLocally: true,
+      // বাংলা মন্তব্য: Node-ই transcribe/avatar-এর upstream; নিজের কাছে relay নয়
+      selfIsUpstream: true,
     });
   const env = options.env ?? (process.env as ApiBindings);
   const paths = listApiPaths(api);

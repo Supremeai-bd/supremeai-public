@@ -3,10 +3,9 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { registerMediaRoutes } from './media';
 import { mountApiOnExpress } from '../../api/node';
 
-describe('src/server/routes/media — WAF, maintenance mode & payload validation', () => {
+describe('media routes on Node (unified Hono via mountApiOnExpress) — WAF, maintenance mode & payload validation', () => {
   let blocked = false;
   let maintenanceMode = false;
   let srv: http.Server;
@@ -14,18 +13,11 @@ describe('src/server/routes/media — WAF, maintenance mode & payload validation
 
   beforeAll(async () => {
     const app = express();
-    // বাংলা মন্তব্য: transcribe ও intent এখন unified Hono route — server.ts-এর মতোই
-    // express.json()-এর আগে mount (WAF ও maintenance একই closure দিয়ে)।
+    // বাংলা মন্তব্য: transcribe, intent ও avatar এখন unified Hono route (src/api/routes/media.ts) —
+    // server.ts-এর মতোই mount (WAF ও maintenance একই closure দিয়ে); Express কপি মুছে ফেলা হয়েছে।
     mountApiOnExpress(app, {
       isBlocked: () => blocked,
       getPlatformConfig: () => ({ maintenanceMode, maintenanceMessage: 'Scheduled upgrade' }),
-    });
-    app.use(express.json());
-    registerMediaRoutes(app, {
-      isIpBlocked: () => blocked,
-      get platformConfig() {
-        return { maintenanceMode, maintenanceMessage: 'Scheduled upgrade' };
-      },
     });
     srv = http.createServer(app);
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));

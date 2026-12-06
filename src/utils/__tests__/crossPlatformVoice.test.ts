@@ -175,7 +175,7 @@ describe('Cross-platform voice message & STT architecture', () => {
 
   it('eliminates defunct gemini-3.5-transcribe and cascades Groq Whisper -> OpenAI -> Gemini Flash', async () => {
     const edgeSrc = fs.readFileSync(path.join(repoRoot, 'functions/api/transcribe.ts'), 'utf8');
-    const expressSrc = fs.readFileSync(path.join(repoRoot, 'src/server/routes/media.ts'), 'utf8');
+    const expressSrc = fs.readFileSync(path.join(repoRoot, 'src/api/routes/media.ts'), 'utf8'); // বাংলা মন্তব্য: Node ও Edge-এর একক কপি (আগে src/server/routes/media.ts)
     expect(edgeSrc).not.toContain('gemini-3.5-transcribe');
     expect(expressSrc).not.toContain('gemini-3.5-transcribe');
 

@@ -15,7 +15,7 @@ import {
 import { createSlidingWindowRateLimiter, extractClientIp } from '../../shared/requestGuard';
 
 /**
- * `POST /api/transcribe` ও `POST /api/intent/analyze` — unified Hono route
+ * `POST /api/transcribe`, `POST /api/intent/analyze` ও `POST /api/avatar/analyze-face` — unified Hono route
  * (docs/HONO_MIGRATION.md; Issue #582)।
  *
  * WHY
@@ -31,17 +31,23 @@ import { createSlidingWindowRateLimiter, extractClientIp } from '../../shared/re
  *   - intent: Edge-এর REST (SDK নয়) — Gemini (4.5s) → core gateway completion (2.5s) →
  *     `{ source: 'heuristic' }`। নতুন schema, fence-সহনশীল parser, Node-এর turn ফিল্টার।
  *   - transcribe: Edge-এ প্রথমে core `/api/transcribe` relay (8s), তারপর shared STT cascade।
- *     Node নিজেই সেই upstream — তাই `deps.serveSttLocally` হলে relay বাদ (নইলে নিজের কাছে loop)।
+ *     Node নিজেই সেই upstream — তাই `deps.selfIsUpstream` হলে relay বাদ (নইলে নিজের কাছে loop)।
+ *   - avatar: Edge-এ core relay (6s, শুধু canonical `{ faceFound: boolean }` গ্রহণযোগ্য) → Gemini
+ *     Vision REST। Node-এর কড়া ইনপুট যাচাই (image/* MIME, খালি data URL → 400), Node-এর
+ *     head-only prompt + responseSchema (Edge-এর prompt/schema দুর্বল ছিল); সব ব্যর্থতায়
+ *     `{ fallback: true, faceFound: false }` — ক্লায়েন্ট তখন লোকাল detector চালায়।
  *   - দুই রানটাইমে: প্রতি IP মিনিটে ৬০ (Node-এর আগের সীমা) → 429; body সীমা (Hono mount
  *     `express.json()`-এর আগে, তাই নিজস্ব) → 413; ভাঙা JSON → 400; JSON উত্তর no-store।
  *   - Node-এর maintenance mode (`deps.getPlatformConfig`) → 503 আগের মতোই; WAF mount-এ।
  */
 
 export const INTENT_MAX_BODY_BYTES = 1024 * 1024;
+/** বাংলা মন্তব্য: ছবি base64 — Node-এর আগের `express.json` সীমা (15mb)। */
+export const AVATAR_MAX_BODY_BYTES = 15 * 1024 * 1024;
 /** বাংলা মন্তব্য: base64 অডিওর নিজস্ব সীমা (16M অক্ষর → 413) + JSON মোড়কের জায়গা। */
 export const TRANSCRIBE_MAX_BODY_BYTES = MAX_AUDIO_BASE64_CHARS + 64 * 1024;
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
-const GEMINI_INTENT_URL =
+const GEMINI_PRO_URL =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent';
 
 export const INTENT_SYSTEM_INSTRUCTION = `You are SupremeAI's zero-friction Intent Orchestrator. Understand English, Bengali (বাংলা), and Banglish seamlessly.
@@ -200,7 +206,7 @@ async function analyzeWithGemini(
   apiKey: string,
   userContent: string
 ): Promise<Record<string, unknown> | null> {
-  const res = await send(GEMINI_INTENT_URL, {
+  const res = await send(GEMINI_PRO_URL, {
     method: 'POST',
     signal: AbortSignal.timeout(4500),
     headers: {
@@ -284,6 +290,106 @@ async function relayTranscription(
   };
 }
 
+const FACE_PROMPT =
+  'Locate the primary human face in this image (even if full-body or wide shot). Return normalized 0..1 bounding box coordinates covering ONLY the head/face from top of forehead/hairline to bottom of chin and ear-to-ear (exclude torso, legs, and background). Also extract natural skin hex, hair hex, eye iris hex, lip hex, gender silhouette cue (female or male), hair length style (short, medium, or long), and whether eyeglasses are worn.';
+
+const FACE_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    faceFound: { type: 'BOOLEAN' },
+    faceBox: {
+      type: 'OBJECT',
+      properties: {
+        x: { type: 'NUMBER' },
+        y: { type: 'NUMBER' },
+        width: { type: 'NUMBER' },
+        height: { type: 'NUMBER' },
+      },
+    },
+    skinHex: { type: 'STRING' },
+    hairHex: { type: 'STRING' },
+    eyeHex: { type: 'STRING' },
+    lipHex: { type: 'STRING' },
+    genderCue: { type: 'STRING' },
+    hairStyle: { type: 'STRING' },
+    hasGlasses: { type: 'BOOLEAN' },
+  },
+};
+
+const FACE_FALLBACK = { fallback: true, faceFound: false } as const;
+
+/** বাংলা মন্তব্য: মডেলের কাঁচা JSON থেকে ক্লায়েন্টের স্থির face contract। */
+export function toFaceTraits(parsed: Record<string, unknown>): Record<string, unknown> {
+  const hex = (v: unknown) => (typeof v === 'string' ? v : undefined);
+  return {
+    fallback: false,
+    faceFound: Boolean(parsed.faceFound),
+    faceBox: parsed.faceBox || null,
+    skinHex: hex(parsed.skinHex),
+    hairHex: hex(parsed.hairHex),
+    eyeHex: hex(parsed.eyeHex),
+    lipHex: hex(parsed.lipHex),
+    genderCue: parsed.genderCue === 'female' ? 'female' : 'male',
+    hairStyle:
+      parsed.hairStyle === 'long' || parsed.hairStyle === 'medium' ? parsed.hairStyle : 'short',
+    hasGlasses: Boolean(parsed.hasGlasses),
+  };
+}
+
+/** বাংলা মন্তব্য: Edge-এর tier 1 — core-এর face analyzer; canonical contract না হলে null। */
+async function relayFaceAnalysis(
+  send: typeof fetch,
+  request: Request,
+  env: Env,
+  payload: { imageData: string; mimeType: string }
+): Promise<Record<string, unknown> | null> {
+  const authHeader = request.headers.get('Authorization');
+  const res = await send(`${resolveUpstreamOrigin(env)}/api/avatar/analyze-face`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(6000),
+    headers: {
+      'Content-Type': 'application/json',
+      ...(authHeader ? { Authorization: authHeader } : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) return null;
+  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  return data && typeof data.faceFound === 'boolean' ? data : null;
+}
+
+async function analyzeFaceWithGemini(
+  send: typeof fetch,
+  apiKey: string,
+  image: { data: string; mimeType: string }
+): Promise<Record<string, unknown> | null> {
+  const res = await send(GEMINI_PRO_URL, {
+    method: 'POST',
+    signal: AbortSignal.timeout(10_000),
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': 'aistudio-build',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify({
+      contents: [{ parts: [{ inlineData: image }, { text: FACE_PROMPT }] }],
+      generationConfig: {
+        thinkingConfig: { thinkingBudget: 128 },
+        responseMimeType: 'application/json',
+        responseSchema: FACE_RESPONSE_SCHEMA,
+      },
+    }),
+  });
+  if (!res.ok) return null;
+  const json = (await res.json().catch(() => null)) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  } | null;
+  // বাংলা মন্তব্য: অপার্স্য উত্তর = মুখ পাওয়া যায়নি (আগের দুই কপির আচরণ)
+  return toFaceTraits(
+    parseIntentJson(json?.candidates?.[0]?.content?.parts?.[0]?.text || '') ?? {}
+  );
+}
+
 export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
   const app = new Hono<ApiEnv>();
   const now = deps.now ?? Date.now;
@@ -291,6 +397,7 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
   const limiters = {
     transcribe: createSlidingWindowRateLimiter({ maxEvents: 60, windowMs: 60_000 }),
     intent: createSlidingWindowRateLimiter({ maxEvents: 60, windowMs: 60_000 }),
+    avatar: createSlidingWindowRateLimiter({ maxEvents: 60, windowMs: 60_000 }),
   };
 
   const guard = (c: ApiContext, bucket: keyof typeof limiters): Response | null => {
@@ -331,7 +438,7 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     const send = deps.fetch ?? fetch;
     const startMs = now();
 
-    if (!deps.serveSttLocally) {
+    if (!deps.selfIsUpstream) {
       try {
         const relayed = await relayTranscription(send, c.req.raw, env, {
           audioData: normalized.value.base64Data,
@@ -404,7 +511,53 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     return c.json({ source: 'heuristic' }, 200, NO_STORE);
   });
 
+  app.post('/api/avatar/analyze-face', async (c) => {
+    const blocked = guard(c, 'avatar');
+    if (blocked) return blocked;
+    const parsed = await readJsonBody(c, AVATAR_MAX_BODY_BYTES);
+    if (!parsed.ok) return parsed.response;
+    const { body } = parsed;
+
+    const rawData = typeof body.imageData === 'string' ? body.imageData.trim() : '';
+    const rawMime =
+      typeof body.mimeType === 'string' && body.mimeType.trim() ? body.mimeType.trim() : '';
+    const base64Image = (rawData.includes(',') ? rawData.split(',')[1] : rawData).trim();
+    const cleanMime = (rawMime.split(';')[0].trim() || 'image/jpeg').toLowerCase();
+    if (!base64Image) return c.json({ error: 'imageData is required.' }, 400, NO_STORE);
+    if (!cleanMime.startsWith('image/')) {
+      return c.json({ error: 'mimeType must be an image/* type.' }, 400, NO_STORE);
+    }
+
+    const env = (c.env ?? {}) as Env;
+    const send = deps.fetch ?? fetch;
+    if (!deps.selfIsUpstream) {
+      try {
+        const relayed = await relayFaceAnalysis(send, c.req.raw, env, {
+          imageData: rawData,
+          mimeType: rawMime || 'image/jpeg',
+        });
+        if (relayed) return c.json(relayed, 200, NO_STORE);
+      } catch {
+        // বাংলা মন্তব্য: core অনুপলব্ধ — Gemini Vision-এ পড়ে যাও
+      }
+    }
+
+    const geminiKey = env.GEMINI_API_KEY?.trim();
+    if (!geminiKey || geminiKey === 'MY_GEMINI_API_KEY')
+      return c.json(FACE_FALLBACK, 200, NO_STORE);
+    try {
+      const traits = await analyzeFaceWithGemini(send, geminiKey, {
+        mimeType: cleanMime,
+        data: base64Image,
+      });
+      return c.json(traits ?? FACE_FALLBACK, 200, NO_STORE);
+    } catch {
+      return c.json(FACE_FALLBACK, 200, NO_STORE);
+    }
+  });
+
   app.all('/api/transcribe', methodNotAllowed);
   app.all('/api/intent/analyze', methodNotAllowed);
+  app.all('/api/avatar/analyze-face', methodNotAllowed);
   return app;
 }
