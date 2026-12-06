@@ -1,0 +1,22 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "edge-gateway",
+  "topic": "Git OAuth popup flow as one Hono route: stateless state cookie and a per-runtime forwarded-host trust flag",
+  "insight": "Node's Express copy kept OAuth state in an in-memory Map. On more than one instance, or after a restart between /url and /callback, valid logins failed with 'expired state'. The Pages copy already used an HttpOnly SameSite=Lax cookie (provider:state[:gitlabHost], Path=/api/git/oauth, Max-Age=600), which works in any runtime and stores nothing on the server, so the unified route (src/api/routes/gitOauth.ts) uses the cookie on both. The callback requires the cookie's provider prefix to match the path, compares state with timingSafeEqualStrings, revalidates the pinned GitLab host against GITLAB_HOST, and always clears the cookie. The base URL needs a runtime decision: Node sits behind a reverse proxy, so validated x-forwarded-proto/host are trusted there (ApiDeps.trustForwardedHost, set by mountApiOnExpress). On Workers those headers come from the client and are ignored; request.url is authoritative. APP_URL overrides both.",
+  "pitfalls": [
+    "Express 5 (path-to-regexp v8) rejects optional segments such as '/callback/?'; register '/callback' and '/callback/' as two Hono paths so listApiPaths hands Express two valid strings",
+    "listApiPaths skips any path containing '*', so a Hono catch-all (404) or a use('/x/*') middleware runs only for paths that are also concretely registered on Node",
+    "AbortSignal.timeout rejects with a DOMException, which is not `instanceof Error` in Node; check err.name ('TimeoutError'/'AbortError') instead",
+    "The popup page carries the access token; JSON-escape '<' as \\u003c and send Referrer-Policy: no-referrer so the callback ?code is not leaked"
+  ],
+  "reusable_pattern": "Keep per-request flow state in a signed or HttpOnly cookie, not in process memory, when a route must run on both Node and Workers. Express runtime-trust differences (forwarded headers) as an explicit ApiDeps boolean that only the Node mount sets.",
+  "touched_files": [
+    "src/api/routes/gitOauth.ts",
+    "src/api/gitOauth.test.ts",
+    "src/api/app.ts",
+    "src/api/node.ts",
+    "functions/api/git/oauth/[[path]].ts"
+  ],
+  "source": "Side-by-side diff of src/server/routes/gitOauth.ts and functions/api/git/oauth/[[path]].ts; live tsx server.ts curl check (status 200, url + Secure state cookie behind forwarded https, gitlab 501, bad state 400, POST 405) on 2026-12-06",
+  "confidence": 0.9
+}
