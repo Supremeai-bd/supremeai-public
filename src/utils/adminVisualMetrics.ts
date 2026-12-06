@@ -595,6 +595,13 @@ export function buildAdminVisualMap(
         ],
       },
       {
+        tabId: 'tool-access',
+        primaryValue: 'SSOT',
+        secondaryLabel: 'policy rules',
+        status: 'ok',
+        vizKind: 'none',
+      },
+      {
         tabId: 'hitl-policies',
         primaryValue: String(pendingHitlCount),
         secondaryLabel: 'pending gates',
