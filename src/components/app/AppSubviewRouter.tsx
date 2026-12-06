@@ -117,6 +117,9 @@ const AdminSystemAuditView = React.lazy(() =>
 const AdminProviderKeysView = React.lazy(() =>
   import('../admin/AdminProviderKeysView').then((m) => ({ default: m.AdminProviderKeysView }))
 );
+const AdminToolAccessView = React.lazy(() =>
+  import('../admin/AdminToolAccessView').then((m) => ({ default: m.AdminToolAccessView }))
+);
 const ControlCenterHitlPoliciesView = React.lazy(() =>
   import('../admin/ControlCenterHitlPoliciesView').then((m) => ({
     default: m.ControlCenterHitlPoliciesView,
@@ -463,6 +466,7 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
                       <AdminPlatformSettingsView onNavigateTab={onSelectTab} />
                     )}
                     {activeTab === 'hitl-policies' && <ControlCenterHitlPoliciesView />}
+                    {activeTab === 'tool-access' && <AdminToolAccessView />}
                     {activeTab === 'release-gate' && <ControlCenterReleaseGateView />}
                     {activeTab === 'external-agents' && <ControlCenterAgentBridgeView />}
                     {activeTab === 'memory-graph' && <ControlCenterMemoryGraphView />}
