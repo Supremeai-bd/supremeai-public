@@ -30,26 +30,34 @@ vi.mock('ws', async () => {
         }
       });
     }
+    binaryType = 'nodebuffer';
     send() {}
     close() {}
+    terminate() {}
   }
   return { WebSocket: MockWebSocket };
 });
 
-import { registerTtsRoutes } from './tts';
+import { mountApiOnExpress } from '../../api/node';
+import { createGeminiCloudTts, openNodeTtsSocket } from '../ttsNodeDeps';
 
 const realFetch = globalThis.fetch;
 const TRANSLATE_ORIGIN = 'https://translate.google.com';
 
-describe('src/server/routes/tts — cloud Gemini TTS & Edge bilingual fallback', () => {
+// বাংলা মন্তব্য: Express-এর পুরনো `routes/tts.ts` এখন unified Hono রুট (`src/api/routes/tts.ts`);
+// এই টেস্ট Node-এর আসল wiring — mountApiOnExpress + Node deps (ws, Gemini) — একই তিন কেসে যাচাই করে।
+describe('Node /api/tts wiring — cloud Gemini TTS & Edge bilingual fallback (unified Hono route)', () => {
   let blocked = false;
   let srv: http.Server;
   let url = '';
 
   beforeAll(async () => {
     const app = express();
-    app.use(express.json());
-    registerTtsRoutes(app, { isIpBlocked: () => blocked });
+    mountApiOnExpress(app, {
+      isBlocked: () => blocked,
+      openTtsSocket: openNodeTtsSocket,
+      synthesizeCloudTts: createGeminiCloudTts(),
+    });
     srv = http.createServer(app);
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
@@ -72,7 +80,7 @@ describe('src/server/routes/tts — cloud Gemini TTS & Edge bilingual fallback',
     vi.restoreAllMocks();
   });
 
-  it('enforces WAF block (403), text required (400), and placeholder/missing GEMINI_API_KEY (503)', async () => {
+  it('enforces WAF block (403), text required (400); placeholder GEMINI_API_KEY serves the free neural tier', async () => {
     blocked = true;
     expect((await realFetch(`${url}/api/tts`, { method: 'POST' })).status).toBe(403);
     expect((await realFetch(`${url}/api/tts/edge`, { method: 'POST' })).status).toBe(403);
@@ -88,16 +96,25 @@ describe('src/server/routes/tts — cloud Gemini TTS & Edge bilingual fallback',
       ).status
     ).toBe(400);
 
+    // বাংলা মন্তব্য: আগে 503 দিত; এখন Edge-এর মতো key না থাকলে free neural tier (ws ব্যর্থ → MP3)।
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input)).origin === TRANSLATE_ORIGIN) {
+        return new Response(new Uint8Array([0x49, 0x44, 0x33]), { status: 200 });
+      }
+      return realFetch(input, init);
+    }) as unknown as typeof fetch;
     vi.stubEnv('GEMINI_API_KEY', 'MY_GEMINI_API_KEY');
-    expect(
-      (
-        await realFetch(`${url}/api/tts`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: 'Hello' }),
-        })
-      ).status
-    ).toBe(503);
+    const neural = await realFetch(`${url}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Hello' }),
+    });
+    expect(neural.status).toBe(200);
+    const neuralBody = (await neural.json()) as { tier: string; engine: string };
+    expect(neuralBody.tier).toBe('edge-neural');
+    expect(neuralBody.engine).toBe('free-bilingual-mp3');
+    expect(generateContentMock).not.toHaveBeenCalled();
   });
 
   it('normalizes unknown voiceName to Zephyr on /api/tts and returns 502 on empty model audio', async () => {

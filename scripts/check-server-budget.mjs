@@ -152,7 +152,9 @@ const TARGET = 'server.ts';
 //         needed so format-on-touch Prettier could reflow server.ts without growing it.
 // 617 → 613 after moving /api/llm-gateway/latency to the unified Hono registry
 //         (src/api/routes/llmLatency.ts) and deleting src/server/routes/llmLatency.ts (#591).
-const BUDGET = 613;
+// 613 → 611 after moving /api/tts + /api/tts/edge to the unified Hono registry
+//         (src/api/routes/tts.ts) and deleting src/server/routes/tts.ts (#582).
+const BUDGET = 611;
 
 // বাংলা মন্তব্য: server.ts-এর পাশাপাশি বড় মনোলিথ ফ্রন্টএন্ড ফাইলগুলোর পুনঃবৃদ্ধি রোধে স্ট্রাকচারাল লাইন-বাজেট র‍্যাচেট (#377)
 const FRONTEND_BUDGETS = [
