@@ -64,7 +64,7 @@
     "express-rate-limit": "^8.7.5",
     "firebase": "^13.4.0",
     "hono": "^4.13.22",
-    "lucide-react": "^1.75.0",
+    "lucide-react": "^1.77.0",
     "marked": "^18.2.1",
     "motion": "^14.14.0",
     "pdfjs-dist": "^6.5.438",
