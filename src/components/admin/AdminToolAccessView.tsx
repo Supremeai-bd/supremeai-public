@@ -5,7 +5,6 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
-  ShieldX,
   Trash2,
   Wrench,
   AlertTriangle,
