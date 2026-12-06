@@ -1,5 +1,6 @@
 import React from 'react';
 import { RefreshCw } from 'lucide-react';
+import { Button, IconButton } from '../../ui/Button';
 import type { GovernanceStorageSource } from '../../../services/adminDbGovernanceService';
 
 interface GovernanceSectionHeaderProps {
@@ -27,18 +28,18 @@ export const GovernanceSectionHeader: React.FC<GovernanceSectionHeaderProps> = (
         source: {storage}
       </span>
     </div>
-    <button
-      type="button"
-      onClick={onRefresh}
-      disabled={loading}
-      className={
-        compact
-          ? 'p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer'
-          : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer'
-      }
-    >
-      <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-      {refreshLabel ? <span>{refreshLabel}</span> : null}
-    </button>
+    {/* বাংলা মন্তব্য: compact রিফ্রেশ আগে নামহীন icon বাটন ছিল — এখন IconButton-এর label বাধ্যতামূলক। */}
+    {compact || !refreshLabel ? (
+      <IconButton
+        label={refreshLabel ?? 'Refresh'}
+        icon={<RefreshCw className="w-3.5 h-3.5" />}
+        onClick={onRefresh}
+        loading={loading}
+      />
+    ) : (
+      <Button icon={<RefreshCw className="w-3.5 h-3.5" />} onClick={onRefresh} loading={loading}>
+        {refreshLabel}
+      </Button>
+    )}
   </div>
 );

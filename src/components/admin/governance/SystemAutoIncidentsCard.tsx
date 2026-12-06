@@ -1,9 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, ArrowUpRight } from 'lucide-react';
-import { adminDbGovernanceService, type GovernanceStorageSource } from '../../../services/adminDbGovernanceService';
+import {
+  adminDbGovernanceService,
+  type GovernanceStorageSource,
+} from '../../../services/adminDbGovernanceService';
 import type { SystemAutoIncidentItem } from '../../../types/adminDbGovernance';
 import { adminWriteErrorMessage } from '../../../utils/adminGuard';
 import { toast } from '../../../stores/useToastStore';
+import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 import { GovernanceSectionHeader } from './GovernanceSectionHeader';
 
 interface SystemAutoIncidentsCardProps {
@@ -36,10 +41,7 @@ export const SystemAutoIncidentsCard: React.FC<SystemAutoIncidentsCardProps> = (
   }, [load]);
 
   return (
-    <div
-      data-testid="system-auto-incidents-card"
-      className="rounded-xl border theme-admin-panel p-4 space-y-3"
-    >
+    <Card data-testid="system-auto-incidents-card" padding="md" className="space-y-3">
       <GovernanceSectionHeader
         title={
           <>
@@ -85,19 +87,15 @@ export const SystemAutoIncidentsCard: React.FC<SystemAutoIncidentsCardProps> = (
                 )}
               </div>
               {onEscalateToWarRoom && !inc.is_auto_resolved && (
-                <button
-                  type="button"
-                  onClick={() => onEscalateToWarRoom(inc)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border theme-admin-subtle text-[11px] font-semibold shrink-0 cursor-pointer"
-                >
+                <Button size="sm" onClick={() => onEscalateToWarRoom(inc)}>
                   <span>Promote to Ticket</span>
-                  <ArrowUpRight className="w-3 h-3" />
-                </button>
+                  <ArrowUpRight aria-hidden="true" className="w-3 h-3" />
+                </Button>
               )}
             </div>
           ))}
         </div>
       )}
-    </div>
+    </Card>
   );
 };

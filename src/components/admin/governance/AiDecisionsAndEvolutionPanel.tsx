@@ -10,7 +10,10 @@ import {
   Archive,
   Play,
 } from 'lucide-react';
-import { adminDbGovernanceService, type GovernanceStorageSource } from '../../../services/adminDbGovernanceService';
+import {
+  adminDbGovernanceService,
+  type GovernanceStorageSource,
+} from '../../../services/adminDbGovernanceService';
 import type {
   AiDecisionCandidateItem,
   AiVerifiedMemoryItem,
@@ -19,6 +22,8 @@ import type {
 } from '../../../types/adminDbGovernance';
 import { guardAdminAction, adminWriteErrorMessage } from '../../../utils/adminGuard';
 import { toast } from '../../../stores/useToastStore';
+import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 
 interface AiDecisionsAndEvolutionPanelProps {
   mode: 'decisions' | 'evolution';
@@ -197,37 +202,28 @@ export const AiDecisionsAndEvolutionPanel: React.FC<AiDecisionsAndEvolutionPanel
           <div className="flex flex-wrap items-center gap-2">
             {(['pending_verification', 'approved', 'promoted', 'rejected', 'all'] as const).map(
               (st) => (
-                <button
+                <Button
+                  size="sm"
+                  pressed={statusFilter === st}
                   key={st}
-                  type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer ${
-                    statusFilter === st
-                      ? 'bg-slate-900 text-white dark:bg-cyan-500 dark:text-slate-950 border-transparent'
-                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-                  }`}
                 >
                   {st}
-                </button>
+                </Button>
               )
             )}
             <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
               source: {storage}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadDecisions()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer"
-          >
+          <Button onClick={() => void loadDecisions()} disabled={loading}>
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
-          </button>
+          </Button>
         </div>
 
         {/* Candidate Review Queue */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
+        <Card className="divide-y divide-[var(--theme-admin-border)]">
           <div className="px-4 py-3 flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
               AI Decision Candidates ({candidates.length})
@@ -270,35 +266,33 @@ export const AiDecisionsAndEvolutionPanel: React.FC<AiDecisionsAndEvolutionPanel
 
                 {cand.status !== 'promoted' && (
                   <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
+                    <Button
+                      variant="success"
                       data-testid={`promote-candidate-${cand.id}`}
                       onClick={() => handlePromote(cand)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Promote</span>
-                    </button>
+                    </Button>
                     {cand.status !== 'rejected' && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="danger-outline"
                         data-testid={`reject-candidate-${cand.id}`}
                         onClick={() => handleReject(cand)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold cursor-pointer"
                       >
                         <XCircle className="w-3.5 h-3.5" />
                         <span>Reject</span>
-                      </button>
+                      </Button>
                     )}
                   </div>
                 )}
               </div>
             ))
           )}
-        </div>
+        </Card>
 
         {/* Promoted Verified Memories */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
+        <Card className="divide-y divide-[var(--theme-admin-border)]">
           <div className="px-4 py-3 flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
               Promoted Verified Memories ({verifiedMemories.length})
@@ -306,10 +300,7 @@ export const AiDecisionsAndEvolutionPanel: React.FC<AiDecisionsAndEvolutionPanel
             <span className="text-[11px] text-slate-500">public.ai_verified_memories</span>
           </div>
           {verifiedMemories.slice(0, 25).map((mem) => (
-            <div
-              key={mem.id}
-              className="p-3.5 flex items-center justify-between gap-3 text-xs"
-            >
+            <div key={mem.id} className="p-3.5 flex items-center justify-between gap-3 text-xs">
               <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-2">
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
@@ -326,17 +317,13 @@ export const AiDecisionsAndEvolutionPanel: React.FC<AiDecisionsAndEvolutionPanel
                   {mem.decision}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => handleRevokeVerified(mem)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[11px] font-medium shrink-0 cursor-pointer"
-              >
+              <Button variant="danger-outline" size="sm" onClick={() => handleRevokeVerified(mem)}>
                 <Trash2 className="w-3 h-3" />
                 <span>Revoke</span>
-              </button>
+              </Button>
             </div>
           ))}
-        </div>
+        </Card>
       </div>
     );
   }
@@ -345,7 +332,7 @@ export const AiDecisionsAndEvolutionPanel: React.FC<AiDecisionsAndEvolutionPanel
     <div data-testid="evolution-storage-governance-panel" className="space-y-5">
       {/* Storage & Retention KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        <Card className="p-4">
           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
             <Database className="w-3.5 h-3.5 text-cyan-500" />
             <span>Total Database Size</span>
@@ -354,24 +341,25 @@ export const AiDecisionsAndEvolutionPanel: React.FC<AiDecisionsAndEvolutionPanel
             {overview?.total_db_pretty || '—'}
           </div>
           <div className="text-[11px] text-slate-400 font-mono mt-0.5">source: {storage}</div>
-        </div>
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        </Card>
+        <Card className="p-4">
           <div className="text-[11px] text-slate-500">evolution_logs Rows</div>
           <div className="text-xl font-bold mt-1 text-amber-600 dark:text-amber-400">
             {(overview?.evolution_logs_count ?? 0).toLocaleString()}
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5">
-            {overview?.tables?.find((t) => t.table_name === 'evolution_logs')?.pretty_size || '7d retention'}
+            {overview?.tables?.find((t) => t.table_name === 'evolution_logs')?.pretty_size ||
+              '7d retention'}
           </div>
-        </div>
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        </Card>
+        <Card className="p-4">
           <div className="text-[11px] text-slate-500">Pending Proposals</div>
           <div className="text-xl font-bold mt-1 text-slate-900 dark:text-white">
             {overview?.pending_proposals_count ?? proposals.length}
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5">public.improvement_proposals</div>
-        </div>
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2">
+        </Card>
+        <Card className="p-4 space-y-2">
           <div className="flex items-center justify-between text-[11px] text-slate-500">
             <span>Retention Prune RPC</span>
             <input
@@ -385,27 +373,23 @@ export const AiDecisionsAndEvolutionPanel: React.FC<AiDecisionsAndEvolutionPanel
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
+            <Button
+              variant="warning-outline"
+              size="sm"
               data-testid="prune-evolution-logs-btn"
               onClick={() => handlePruneStorage('evolution_logs')}
-              className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer"
             >
               Prune Logs
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePruneStorage('learning_data')}
-              className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 text-[11px] font-medium cursor-pointer"
-            >
+            </Button>
+            <Button size="sm" onClick={() => handlePruneStorage('learning_data')}>
               Prune Learning
-            </button>
+            </Button>
           </div>
-        </div>
+        </Card>
       </div>
 
       {/* pg_cron Jobs Control */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
+      <Card className="divide-y divide-[var(--theme-admin-border)]">
         <div className="px-4 py-3 flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-cyan-500" />
@@ -446,31 +430,27 @@ export const AiDecisionsAndEvolutionPanel: React.FC<AiDecisionsAndEvolutionPanel
               />
               {editingCronSchedule[job.jobid] &&
                 editingCronSchedule[job.jobid] !== job.schedule && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
+                    size="sm"
                     onClick={() =>
                       handleToggleCron(job.jobid, job.active, editingCronSchedule[job.jobid])
                     }
-                    className="px-2.5 py-1 rounded bg-cyan-600 text-white text-[11px] font-semibold cursor-pointer"
                   >
                     Save Cron
-                  </button>
+                  </Button>
                 )}
-              <button
-                type="button"
-                onClick={() => handleToggleCron(job.jobid, job.active)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 text-[11px] font-medium cursor-pointer"
-              >
+              <Button size="sm" onClick={() => handleToggleCron(job.jobid, job.active)}>
                 <Play className="w-3 h-3" />
                 <span>{job.active ? 'Pause' : 'Enable'}</span>
-              </button>
+              </Button>
             </div>
           </div>
         ))}
-      </div>
+      </Card>
 
       {/* Self-Evolution Proposals Queue */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
+      <Card className="divide-y divide-[var(--theme-admin-border)]">
         <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Sparkles className="w-3.5 h-3.5 text-purple-500" />
@@ -478,29 +458,24 @@ export const AiDecisionsAndEvolutionPanel: React.FC<AiDecisionsAndEvolutionPanel
               Self-Evolution Proposals ({proposals.length})
             </h3>
             {(['PROPOSED', 'APPROVED', 'REJECTED', 'ARCHIVED', 'ALL'] as const).map((st) => (
-              <button
+              <Button
+                size="sm"
+                pressed={proposalFilter === st}
                 key={st}
-                type="button"
                 onClick={() => setProposalFilter(st)}
-                className={`px-2 py-0.5 rounded text-[10px] font-mono cursor-pointer ${
-                  proposalFilter === st
-                    ? 'bg-slate-900 text-white dark:bg-cyan-500 dark:text-slate-950'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                }`}
               >
                 {st}
-              </button>
+              </Button>
             ))}
           </div>
-          <button
-            type="button"
+          <Button
+            variant="warning-outline"
             data-testid="bulk-archive-proposals-btn"
             onClick={handleBulkArchiveProposals}
-            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-semibold cursor-pointer"
           >
             <Archive className="w-3.5 h-3.5" />
             <span>Bulk Archive Pending</span>
-          </button>
+          </Button>
         </div>
         {proposals.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500">
@@ -530,33 +505,29 @@ export const AiDecisionsAndEvolutionPanel: React.FC<AiDecisionsAndEvolutionPanel
               </div>
               {prop.status === 'PROPOSED' && (
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
+                  <Button
+                    variant="success"
+                    size="sm"
                     onClick={() => handleProposalAction(prop, 'APPROVED')}
-                    className="px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
                   >
                     Approve
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="danger-outline"
+                    size="sm"
                     onClick={() => handleProposalAction(prop, 'REJECTED')}
-                    className="px-2.5 py-1 rounded border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 text-[11px] font-semibold cursor-pointer"
                   >
                     Reject
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleProposalAction(prop, 'ARCHIVED')}
-                    className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 text-[11px] cursor-pointer"
-                  >
+                  </Button>
+                  <Button size="sm" onClick={() => handleProposalAction(prop, 'ARCHIVED')}>
                     Archive
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
           ))
         )}
-      </div>
+      </Card>
     </div>
   );
 };

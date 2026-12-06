@@ -1,10 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Fingerprint, Ban, RotateCcw } from 'lucide-react';
-import { adminDbGovernanceService, type GovernanceStorageSource } from '../../../services/adminDbGovernanceService';
+import {
+  adminDbGovernanceService,
+  type GovernanceStorageSource,
+} from '../../../services/adminDbGovernanceService';
 import type { UserPasskeyAdminItem } from '../../../types/adminDbGovernance';
 import { guardAdminAction, adminWriteErrorMessage } from '../../../utils/adminGuard';
 import { toast } from '../../../stores/useToastStore';
 import { GovernanceSectionHeader } from './GovernanceSectionHeader';
+import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 
 // বাংলা মন্তব্য: হারিয়ে যাওয়া বা কম্প্রোমাইজড হার্ডওয়্যার WebAuthn Passkey (`user_passkeys`) রিভোক/রিস্টোর সেকশন।
 export const WebAuthnPasskeysCard: React.FC = () => {
@@ -45,9 +50,9 @@ export const WebAuthnPasskeysCard: React.FC = () => {
   };
 
   return (
-    <div
+    <Card
       data-testid="webauthn-passkeys-card"
-      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800"
+      className="divide-y divide-[var(--theme-admin-border)]"
     >
       <div className="px-4 py-3">
         <GovernanceSectionHeader
@@ -99,14 +104,10 @@ export const WebAuthnPasskeysCard: React.FC = () => {
               </div>
             </div>
 
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant={pk.revoked ? 'secondary' : 'danger-outline'}
               onClick={() => handleToggleRevoke(pk)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium shrink-0 cursor-pointer ${
-                pk.revoked
-                  ? 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                  : 'border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400'
-              }`}
             >
               {pk.revoked ? (
                 <>
@@ -119,10 +120,10 @@ export const WebAuthnPasskeysCard: React.FC = () => {
                   <span>Revoke</span>
                 </>
               )}
-            </button>
+            </Button>
           </div>
         ))
       )}
-    </div>
+    </Card>
   );
 };

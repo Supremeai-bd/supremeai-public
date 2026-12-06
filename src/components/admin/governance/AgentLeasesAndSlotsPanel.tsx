@@ -1,10 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { KeyRound, Unlock, Ban, CheckCircle2 } from 'lucide-react';
-import { adminDbGovernanceService, type GovernanceStorageSource } from '../../../services/adminDbGovernanceService';
+import {
+  adminDbGovernanceService,
+  type GovernanceStorageSource,
+} from '../../../services/adminDbGovernanceService';
 import type { AgentLeaseItem, ClientSlotItem } from '../../../types/adminDbGovernance';
 import { guardAdminAction, adminWriteErrorMessage } from '../../../utils/adminGuard';
 import { toast } from '../../../stores/useToastStore';
 import { GovernanceSectionHeader } from './GovernanceSectionHeader';
+import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 
 // বাংলা মন্তব্য: স্টাক/অরফান agent_leases ফোর্স-রিলিজ (Lease Gate আনব্লক) ও client_slots নিয়ন্ত্রণ।
 export const AgentLeasesAndSlotsPanel: React.FC = () => {
@@ -77,7 +82,7 @@ export const AgentLeasesAndSlotsPanel: React.FC = () => {
       />
 
       {/* Live Agent Leases */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
+      <Card className="divide-y divide-[var(--theme-admin-border)]">
         <div className="px-4 py-3 flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
             Live Agent Slot Leases (public.agent_leases)
@@ -114,22 +119,21 @@ export const AgentLeasesAndSlotsPanel: React.FC = () => {
                   {lease.expires_at || '—'}
                 </div>
               </div>
-              <button
-                type="button"
+              <Button
+                variant="danger"
                 data-testid={`force-release-lease-${lease.slot_id}`}
                 onClick={() => handleReleaseLease(lease)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shrink-0 cursor-pointer"
               >
                 <Unlock className="w-3.5 h-3.5" />
                 <span>Force Release</span>
-              </button>
+              </Button>
             </div>
           ))
         )}
-      </div>
+      </Card>
 
       {/* Provisioned Client Slots */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
+      <Card className="divide-y divide-[var(--theme-admin-border)]">
         <div className="px-4 py-3 flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
             External Client Slots (public.client_slots)
@@ -167,37 +171,33 @@ export const AgentLeasesAndSlotsPanel: React.FC = () => {
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {slot.status === 'active' ? (
-                  <button
-                    type="button"
+                  <Button
+                    variant="danger-outline"
+                    size="sm"
                     onClick={() => handleClientSlotAction(slot, 'suspend')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 text-[11px] font-medium cursor-pointer"
                   >
                     <Ban className="w-3 h-3" />
                     <span>Suspend</span>
-                  </button>
+                  </Button>
                 ) : (
-                  <button
-                    type="button"
+                  <Button
+                    variant="success"
+                    size="sm"
                     onClick={() => handleClientSlotAction(slot, 'activate')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-medium cursor-pointer"
                   >
                     <CheckCircle2 className="w-3 h-3" />
                     <span>Activate</span>
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handleClientSlotAction(slot, 'rotate')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 text-[11px] font-medium cursor-pointer"
-                >
+                <Button size="sm" onClick={() => handleClientSlotAction(slot, 'rotate')}>
                   <KeyRound className="w-3 h-3" />
                   <span>Rotate</span>
-                </button>
+                </Button>
               </div>
             </div>
           ))
         )}
-      </div>
+      </Card>
     </div>
   );
 };
