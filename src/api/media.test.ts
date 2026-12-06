@@ -1,0 +1,195 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApiApp, type ApiDeps } from './app';
+import { parseIntentJson, TRANSCRIBE_MAX_BODY_BYTES } from './routes/media';
+
+/**
+ * বাংলা মন্তব্য: `/api/transcribe` ও `/api/intent/analyze` unified Hono route — দুই রানটাইমের
+ * আচরণ (Node: লোকাল STT, maintenance; Edge: core relay → cascade) এক জায়গায় যাচাই।
+ */
+
+const AUDIO = btoa('fake-audio-binary-content-1234567890');
+const GROQ = 'gsk_test_key_123456789';
+let ipSeq = 0;
+
+function post(path: string, body: unknown, headers: Record<string, string> = {}) {
+  return new Request(`https://studio.example${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer tok_user',
+      'X-Real-IP': `10.0.0.${++ipSeq}`,
+      ...headers,
+    },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+}
+
+function geminiReply(intent: unknown, fenced = false) {
+  const text = fenced ? `\`\`\`json\n${JSON.stringify(intent)}\n\`\`\`` : JSON.stringify(intent);
+  return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('POST /api/transcribe (unified)', () => {
+  it('Node (serveSttLocally) skips the upstream relay and runs the STT cascade with latencyMs', async () => {
+    const calls: string[] = [];
+    const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return Response.json({ text: 'হ্যালো' });
+    }) as unknown as typeof fetch;
+    const app = createApiApp({ fetch: fetchStub, serveSttLocally: true });
+    const res = await app.fetch(post('/api/transcribe', { audioData: AUDIO }), {
+      GROQ_API_KEY: GROQ,
+      SUPREMEAI_CORE_URL: 'https://core.example',
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    const json = (await res.json()) as Record<string, unknown>;
+    expect(json).toMatchObject({ transcript: 'হ্যালো', source: 'groq' });
+    expect(typeof json.latencyMs).toBe('number');
+    expect(calls.some((u) => u.includes('core.example'))).toBe(false);
+  });
+
+  it('Edge relays to core /api/transcribe first and falls back to the cascade when it fails', async () => {
+    const ok = vi.fn(async (input: RequestInfo | URL) =>
+      String(input) === 'https://core.example/api/transcribe'
+        ? Response.json({ text: 'from core', model: 'core-stt' })
+        : new Response(null, { status: 500 })
+    ) as unknown as typeof fetch;
+    const relayed = await createApiApp({ fetch: ok }).fetch(
+      post('/api/transcribe', { audioData: AUDIO, language: 'bn' }),
+      { SUPREMEAI_CORE_URL: 'https://core.example' }
+    );
+    expect(await relayed.json()).toMatchObject({
+      transcript: 'from core',
+      model: 'core-stt',
+      source: 'upstream',
+    });
+
+    const down = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).startsWith('https://core.example')
+        ? new Response(null, { status: 502 })
+        : Response.json({ text: 'cascade text' })
+    ) as unknown as typeof fetch;
+    const fallback = await createApiApp({ fetch: down }).fetch(
+      post('/api/transcribe', { audioData: AUDIO }),
+      { SUPREMEAI_CORE_URL: 'https://core.example', GROQ_API_KEY: GROQ }
+    );
+    expect(await fallback.json()).toMatchObject({ transcript: 'cascade text', source: 'groq' });
+  });
+
+  it('validates input: 400 bad JSON / empty audio, 413 oversize, 503 without keys (placeholder Gemini key ignored)', async () => {
+    const app = createApiApp({ serveSttLocally: true });
+    expect((await app.fetch(post('/api/transcribe', '{bad'), {})).status).toBe(400);
+    expect((await app.fetch(post('/api/transcribe', { audioData: '  ' }), {})).status).toBe(400);
+    const big = await app.fetch(
+      post('/api/transcribe', 'x', { 'Content-Length': String(TRANSCRIBE_MAX_BODY_BYTES + 1) }),
+      {}
+    );
+    expect(big.status).toBe(413);
+    const noKeys = await app.fetch(post('/api/transcribe', { audioData: AUDIO }), {
+      GEMINI_API_KEY: 'MY_GEMINI_API_KEY',
+    });
+    expect(noKeys.status).toBe(503);
+  });
+});
+
+describe('POST /api/intent/analyze (unified)', () => {
+  it('uses Gemini REST with the full dashboard-action schema and tolerates ```json fences', async () => {
+    let sent: { body?: string; headers?: HeadersInit } = {};
+    const fetchStub = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      sent = { body: String(init?.body), headers: init?.headers };
+      return geminiReply({ primaryGoal: 'dashboard_action', dashboardAction: 'new_chat' }, true);
+    }) as unknown as typeof fetch;
+    const res = await createApiApp({ fetch: fetchStub }).fetch(
+      post('/api/intent/analyze', {
+        prompt: 'notun chat kholo',
+        recentTurns: [null, 'bad', { role: 'assistant', content: 'Hi' }],
+        memorySummary: 'Prefers Bangla',
+      }),
+      { GEMINI_API_KEY: 'real-gemini-key' }
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      source: 'gemini',
+      intent: { primaryGoal: 'dashboard_action', dashboardAction: 'new_chat' },
+    });
+    const body = JSON.parse(sent.body || '{}');
+    expect(body.generationConfig.responseSchema.properties.dashboardAction.enum).toContain(
+      'switch_lang_bn'
+    );
+    const userText = body.contents[0].parts[0].text as string;
+    // বাংলা মন্তব্য: null/string turn বাদ — শুধু আসল object turn থাকে
+    expect(userText).toContain('Recent Conversation:\nassistant: Hi');
+    expect(userText).not.toContain('user: \n');
+    expect(new Headers(sent.headers).get('x-goog-api-key')).toBe('real-gemini-key');
+  });
+
+  it('falls back to the core gateway, then to heuristic; blank prompt is 400', async () => {
+    const app = createApiApp({
+      fetch: vi.fn(async () => new Response(null, { status: 500 })) as unknown as typeof fetch,
+    });
+    const gateway = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input) =>
+        String(input) === 'https://core.example/v1/chat/completions'
+          ? Response.json({ choices: [{ message: { content: '{"primaryGoal":"live_web"}' } }] })
+          : new Response(null, { status: 503 })
+      );
+    const env = { GEMINI_API_KEY: 'real-gemini-key', SUPREMEAI_CORE_URL: 'https://core.example' };
+    const viaGateway = await app.fetch(
+      post('/api/intent/analyze', { prompt: 'aajker khobor' }),
+      env
+    );
+    expect(await viaGateway.json()).toEqual({
+      source: 'gemini',
+      intent: { primaryGoal: 'live_web' },
+    });
+
+    gateway.mockImplementation(async () => new Response(null, { status: 503 }));
+    const heuristic = await app.fetch(post('/api/intent/analyze', { prompt: 'hello there' }), env);
+    expect(await heuristic.json()).toEqual({ source: 'heuristic' });
+
+    const blank = await app.fetch(post('/api/intent/analyze', { prompt: '   ' }), env);
+    expect(blank.status).toBe(400);
+  });
+});
+
+describe('shared guards', () => {
+  it('405 with Allow, Node maintenance 503, 429 after 60 requests per IP per endpoint', async () => {
+    const plain = createApiApp();
+    const get = await plain.fetch(new Request('https://studio.example/api/transcribe'), {});
+    expect(get.status).toBe(405);
+    expect(get.headers.get('Allow')).toBe('POST');
+
+    const deps: ApiDeps = {
+      getPlatformConfig: () => ({ maintenanceMode: true, maintenanceMessage: 'Upgrade' }),
+    };
+    const maint = await createApiApp(deps).fetch(post('/api/intent/analyze', { prompt: 'x' }), {});
+    expect(maint.status).toBe(503);
+    expect(await maint.json()).toEqual({ error: 'Upgrade' });
+
+    const limited = createApiApp({ serveSttLocally: true });
+    const sameIp = { 'X-Real-IP': '203.0.113.9' };
+    for (let i = 0; i < 60; i++) {
+      await limited.fetch(post('/api/transcribe', { audioData: '' }, sameIp), {});
+    }
+    const over = await limited.fetch(post('/api/transcribe', { audioData: '' }, sameIp), {});
+    expect(over.status).toBe(429);
+    expect(over.headers.get('Retry-After')).toBeTruthy();
+    // বাংলা মন্তব্য: আলাদা endpoint-এর বাকেট আলাদা
+    const otherBucket = await limited.fetch(
+      post('/api/intent/analyze', { prompt: '' }, sameIp),
+      {}
+    );
+    expect(otherBucket.status).toBe(400);
+  });
+
+  it('parseIntentJson rejects arrays and garbage', () => {
+    expect(parseIntentJson('```\n{"a":1}\n```')).toEqual({ a: 1 });
+    expect(parseIntentJson('[1,2]')).toBeNull();
+    expect(parseIntentJson('not json')).toBeNull();
+  });
+});

@@ -266,10 +266,12 @@ describe('Cross-platform voice message & STT architecture', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://tauri.localhost');
     const json = (await res.json()) as { transcript?: string; source?: string };
+    // বাংলা মন্তব্য: unified Hono route-এ Node-এর `latencyMs` এখন Edge-এও আসে — বাকি shape অপরিবর্তিত।
     expect(json).toEqual({
       transcript: 'হ্যালো বাংলাদেশ',
       model: 'whisper-large-v3-turbo',
       source: 'groq',
+      latencyMs: expect.any(Number),
     });
   });
 

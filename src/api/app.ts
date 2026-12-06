@@ -43,6 +43,7 @@ import { createLlmLatencyRoutes, type LlmLatencySnapshot } from './routes/llmLat
 import { createTtsRoutes, type OpenTtsSocket, type SynthesizeCloudTts } from './routes/tts';
 import { createGitOauthRoutes } from './routes/gitOauth';
 import { createSyncRoutes, type SyncBackend } from './routes/sync';
+import { createMediaRoutes } from './routes/media';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -82,6 +83,11 @@ export interface ApiDeps {
    * না দিলে (Edge) dedicated sync hub relay → `/api/v1/user/preferences` bridge।
    */
   syncBackend?: SyncBackend;
+  /**
+   * `/api/transcribe`: Node নিজেই core-এর `/api/transcribe` upstream — relay করলে নিজের কাছেই
+   * loop হতো, তাই Node সরাসরি লোকাল STT cascade চালায়। Edge-এ (না দিলে) আগে core relay।
+   */
+  serveSttLocally?: boolean;
   /** Edge adapter-এর origin allowlist (403); Node আগের মতোই origin যাচাই করে না। */
   isOriginAllowed?: (
     origin: string,
@@ -120,6 +126,7 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createTtsRoutes(deps));
   app.route('/', createGitOauthRoutes(deps));
   app.route('/', createSyncRoutes(deps));
+  app.route('/', createMediaRoutes(deps));
 
   return app;
 }
