@@ -1,9 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Globe, Save, RefreshCw } from 'lucide-react';
-import { adminDbGovernanceService, type GovernanceStorageSource } from '../../../services/adminDbGovernanceService';
+import {
+  adminDbGovernanceService,
+  type GovernanceStorageSource,
+} from '../../../services/adminDbGovernanceService';
 import type { CrawlPolicyItem } from '../../../types/adminDbGovernance';
 import { guardAdminAction, adminWriteErrorMessage } from '../../../utils/adminGuard';
 import { toast } from '../../../stores/useToastStore';
+import { Button, IconButton } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 
 // বাংলা মন্তব্য: Rule 12 Universal Source Legitimacy অনুসারে crawl_policies ডোমেইন allow/block ও রেট-লিমিট নিয়ন্ত্রণ।
 export const CrawlDomainPolicyCard: React.FC = () => {
@@ -75,10 +80,7 @@ export const CrawlDomainPolicyCard: React.FC = () => {
   };
 
   return (
-    <div
-      data-testid="crawl-domain-policy-card"
-      className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4"
-    >
+    <Card data-testid="crawl-domain-policy-card" className="p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Globe className="w-4 h-4 text-cyan-500" />
@@ -88,23 +90,16 @@ export const CrawlDomainPolicyCard: React.FC = () => {
           <span className="text-[11px] font-mono text-slate-400">source: {storage}</span>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
+          <IconButton
+            label="Refresh crawl policy"
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
             onClick={() => void load()}
-            disabled={loading}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-          <button
-            type="button"
-            data-testid="save-crawl-policy-btn"
-            onClick={handleSave}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-semibold cursor-pointer"
-          >
+            loading={loading}
+          />
+          <Button variant="primary" data-testid="save-crawl-policy-btn" onClick={handleSave}>
             <Save className="w-3.5 h-3.5" />
             <span>Save Policy</span>
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -147,9 +142,7 @@ export const CrawlDomainPolicyCard: React.FC = () => {
           <input
             type="number"
             value={policy.max_results}
-            onChange={(e) =>
-              setPolicy((p) => ({ ...p, max_results: Number(e.target.value) || 1 }))
-            }
+            onChange={(e) => setPolicy((p) => ({ ...p, max_results: Number(e.target.value) || 1 }))}
             className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
           />
         </label>
@@ -179,6 +172,6 @@ export const CrawlDomainPolicyCard: React.FC = () => {
           />
         </label>
       </div>
-    </div>
+    </Card>
   );
 };

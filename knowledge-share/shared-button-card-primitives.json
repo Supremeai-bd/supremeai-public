@@ -1,0 +1,21 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "frontend",
+  "topic": "Shared Button/IconButton/Card primitives replace per-panel button styling and .admin-theme-scope utility-class matching",
+  "insight": "Admin panels hand-rolled every button (cyan, emerald or slate mixes, about 20-22px tall, below the WCAG 2.2 24px target) and painted cards with bg-white dark:bg-slate-900. Theme glass came only from index.css selectors like `.admin-theme-scope div.bg-white.rounded-xl`, which miss as soon as the tag or class mix changes. src/components/ui/Button.tsx names variants by meaning (primary = theme accent, success, danger, danger-outline, warning-outline, ghost) and defaults to type=button. loading sets aria-busy and disabled, pressed sets aria-pressed for filter chips, and the smallest size is min-h-7 (28px). IconButton requires a label. Card reuses the existing theme-admin-card and theme-admin-subtle classes, so no new CSS. The governance folder (10 panels, 33 buttons, about 20 surfaces) is migrated; governanceSurfaceRatchet.test.ts blocks regressions there.",
+  "pitfalls": [
+    "Before adding CSS, search index.css; .theme-admin-card and .theme-admin-subtle already existed, while .theme-admin-panel (used by SystemAutoIncidentsCard) was never defined, so that card rendered with no background",
+    "Remove the legacy .admin-theme-scope bg-white/slate-900 overrides only after every consumer is migrated; extend MIGRATED_DIRS in the ratchet as folders move",
+    "Keep text-white danger and success buttons on bg-rose-600 and bg-emerald-600: the index.css ink override excludes exactly those classes and would otherwise recolour the white label",
+    "Card's padding prop is optional; migrated cards keep their own p-4/p-5/p-6 in className so the layout does not shift"
+  ],
+  "reusable_pattern": "Migrate one folder at a time to the shared primitives, then add a source-level ratchet test so raw <button> and legacy surface classes cannot come back in that folder.",
+  "touched_files": [
+    "src/components/ui/Button.tsx",
+    "src/components/ui/Card.tsx",
+    "src/components/ui/primitives.test.tsx",
+    "src/components/admin/governance/governanceSurfaceRatchet.test.ts"
+  ],
+  "source": "Issue #512 P2 acceptance item 'shared Button/Card/Dialog primitives'; governance panel audit on 2026-12-06",
+  "confidence": 0.85
+}

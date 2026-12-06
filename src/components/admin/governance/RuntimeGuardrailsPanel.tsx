@@ -1,10 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ShieldAlert, Plus } from 'lucide-react';
-import { adminDbGovernanceService, type GovernanceStorageSource } from '../../../services/adminDbGovernanceService';
+import {
+  adminDbGovernanceService,
+  type GovernanceStorageSource,
+} from '../../../services/adminDbGovernanceService';
 import type { DbGuardrailItem } from '../../../types/adminDbGovernance';
 import { guardAdminAction, adminWriteErrorMessage } from '../../../utils/adminGuard';
 import { toast } from '../../../stores/useToastStore';
 import { GovernanceSectionHeader } from './GovernanceSectionHeader';
+import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 
 // বাংলা মন্তব্য: public.guardrails টেবিলের রানটাইম Prompt/Output/Tool গার্ডরেইল নিয়ম তৈরি ও অ্যাক্টিভেশন।
 export const RuntimeGuardrailsPanel: React.FC = () => {
@@ -13,7 +18,9 @@ export const RuntimeGuardrailsPanel: React.FC = () => {
   const [guardrails, setGuardrails] = useState<DbGuardrailItem[]>([]);
   const [layerName, setLayerName] = useState('prompt_injection_shield');
   const [priority, setPriority] = useState(10);
-  const [ruleJson, setRuleJson] = useState('{"action":"block","pattern":"ignore previous instructions"}');
+  const [ruleJson, setRuleJson] = useState(
+    '{"action":"block","pattern":"ignore previous instructions"}'
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -68,7 +75,10 @@ export const RuntimeGuardrailsPanel: React.FC = () => {
       riskLevel: g.is_active ? 'high' : 'medium',
       run: async () => {
         await adminDbGovernanceService.updateGuardrail(g.id, { is_active: !g.is_active });
-        toast.success('Guardrail Updated', `${g.layer_name} ${!g.is_active ? 'enabled' : 'disabled'}.`);
+        toast.success(
+          'Guardrail Updated',
+          `${g.layer_name} ${!g.is_active ? 'enabled' : 'disabled'}.`
+        );
         await load();
       },
     });
@@ -89,10 +99,7 @@ export const RuntimeGuardrailsPanel: React.FC = () => {
         refreshLabel="Refresh"
       />
 
-      <form
-        onSubmit={handleCreate}
-        className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 text-xs"
-      >
+      <Card as="form" onSubmit={handleCreate} className="p-4 space-y-3 text-xs">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <label className="space-y-1">
             <span className="text-[11px] text-slate-500">Layer Name</span>
@@ -113,13 +120,10 @@ export const RuntimeGuardrailsPanel: React.FC = () => {
             />
           </label>
           <div className="flex items-end">
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer"
-            >
+            <Button variant="danger" type="submit">
               <Plus className="w-3.5 h-3.5" />
               <span>Add Guardrail Rule</span>
-            </button>
+            </Button>
           </div>
         </div>
         <label className="block space-y-1">
@@ -131,9 +135,9 @@ export const RuntimeGuardrailsPanel: React.FC = () => {
             className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono"
           />
         </label>
-      </form>
+      </Card>
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
+      <Card className="divide-y divide-[var(--theme-admin-border)]">
         {guardrails.length === 0 ? (
           <div className="p-5 text-center text-xs text-slate-500">
             No persistent guardrails configured yet.
@@ -166,17 +170,13 @@ export const RuntimeGuardrailsPanel: React.FC = () => {
                   {JSON.stringify(g.rule_definition)}
                 </pre>
               </div>
-              <button
-                type="button"
-                onClick={() => handleToggle(g)}
-                className="px-3 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs font-medium shrink-0 cursor-pointer"
-              >
+              <Button size="sm" onClick={() => handleToggle(g)}>
                 {g.is_active ? 'Disable' : 'Enable'}
-              </button>
+              </Button>
             </div>
           ))
         )}
-      </div>
+      </Card>
     </div>
   );
 };

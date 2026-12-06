@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Ban, CheckCircle2, Coins } from 'lucide-react';
-import { adminDbGovernanceService, type GovernanceStorageSource } from '../../../services/adminDbGovernanceService';
+import {
+  adminDbGovernanceService,
+  type GovernanceStorageSource,
+} from '../../../services/adminDbGovernanceService';
 import type {
   CommunityContributedKeyItem,
   UserBonusQuotaItem,
@@ -8,6 +11,8 @@ import type {
 import { guardAdminAction, adminWriteErrorMessage } from '../../../utils/adminGuard';
 import { toast } from '../../../stores/useToastStore';
 import { GovernanceSectionHeader } from './GovernanceSectionHeader';
+import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 
 // বাংলা মন্তব্য: Community BYOK Pool (user_contributed_api_keys — encrypted_key ছাড়া) ও বোনাস কোটা মডারেশন।
 export const CommunityPoolModerationPanel: React.FC = () => {
@@ -65,7 +70,7 @@ export const CommunityPoolModerationPanel: React.FC = () => {
         refreshLabel="Refresh Pool"
       />
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
+      <Card className="divide-y divide-[var(--theme-admin-border)]">
         <div className="px-4 py-3 flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
             Contributed BYOK Keys (`user_contributed_api_keys` — secret never exposed)
@@ -99,39 +104,38 @@ export const CommunityPoolModerationPanel: React.FC = () => {
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {k.status !== 'active' && (
-                  <button
-                    type="button"
-                    onClick={() => handleModerate(k, 'active')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-medium cursor-pointer"
-                  >
+                  <Button variant="success" size="sm" onClick={() => handleModerate(k, 'active')}>
                     <CheckCircle2 className="w-3 h-3" />
                     <span>Activate</span>
-                  </button>
+                  </Button>
                 )}
                 {k.status !== 'revoked' && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="danger-outline"
+                    size="sm"
                     onClick={() => handleModerate(k, 'revoked')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 text-[11px] font-medium cursor-pointer"
                   >
                     <Ban className="w-3 h-3" />
                     <span>Revoke</span>
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
           ))
         )}
-      </div>
+      </Card>
 
       {quotas.length > 0 && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
+        <Card className="divide-y divide-[var(--theme-admin-border)]">
           <div className="px-4 py-3 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
             <Coins className="w-3.5 h-3.5 text-amber-500" />
             <span>Active Contributor Bonus Quotas ({quotas.length})</span>
           </div>
           {quotas.map((q) => (
-            <div key={q.user_id} className="p-3 flex items-center justify-between text-xs font-mono">
+            <div
+              key={q.user_id}
+              className="p-3 flex items-center justify-between text-xs font-mono"
+            >
               <span>{q.user_id}</span>
               <span>
                 {q.valid_keys_count} active key(s) · +{q.daily_bonus_tokens.toLocaleString()} daily
@@ -139,7 +143,7 @@ export const CommunityPoolModerationPanel: React.FC = () => {
               </span>
             </div>
           ))}
-        </div>
+        </Card>
       )}
     </div>
   );

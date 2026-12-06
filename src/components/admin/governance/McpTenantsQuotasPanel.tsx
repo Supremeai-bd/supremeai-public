@@ -1,10 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Save, Shield, Ban, CheckCircle2 } from 'lucide-react';
-import { adminDbGovernanceService, type GovernanceStorageSource } from '../../../services/adminDbGovernanceService';
+import {
+  adminDbGovernanceService,
+  type GovernanceStorageSource,
+} from '../../../services/adminDbGovernanceService';
 import type { McpTenantItem, TenantLimitItem } from '../../../types/adminDbGovernance';
 import { guardAdminAction, adminWriteErrorMessage } from '../../../utils/adminGuard';
 import { toast } from '../../../stores/useToastStore';
 import { GovernanceSectionHeader } from './GovernanceSectionHeader';
+import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 
 // বাংলা মন্তব্য: MCP Tower মাল্টি-টেন্যান্ট কোটা (mcp_tenants ও tenant_limits) নিয়ন্ত্রণ প্যানেল।
 export const McpTenantsQuotasPanel: React.FC = () => {
@@ -40,9 +45,7 @@ export const McpTenantsQuotasPanel: React.FC = () => {
           max_tools_per_min: t.max_tools_per_min,
           requests_per_minute: lim?.requests_per_minute ?? 120,
           max_tokens_per_day: lim?.max_tokens_per_day ?? 500_000,
-          categoriesCsv: Array.isArray(t.allowed_categories)
-            ? t.allowed_categories.join(', ')
-            : '',
+          categoriesCsv: Array.isArray(t.allowed_categories) ? t.allowed_categories.join(', ') : '',
         };
       }
       setDrafts(nextDrafts);
@@ -106,10 +109,10 @@ export const McpTenantsQuotasPanel: React.FC = () => {
           const lim = limits.find((l) => l.tenant_id === tenant.id);
           if (!d) return null;
           return (
-            <div
+            <Card
               key={tenant.id}
               data-testid={`mcp-tenant-card-${tenant.id}`}
-              className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3"
+              className="p-4 space-y-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -132,33 +135,33 @@ export const McpTenantsQuotasPanel: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   {tenant.status === 'active' ? (
-                    <button
-                      type="button"
+                    <Button
+                      variant="danger-outline"
+                      size="sm"
                       onClick={() => handleSaveTenant(tenant, 'suspended')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 text-xs font-medium cursor-pointer"
                     >
                       <Ban className="w-3 h-3" />
                       <span>Suspend</span>
-                    </button>
+                    </Button>
                   ) : (
-                    <button
-                      type="button"
+                    <Button
+                      variant="success"
+                      size="sm"
                       onClick={() => handleSaveTenant(tenant, 'active')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white text-xs font-medium cursor-pointer"
                     >
                       <CheckCircle2 className="w-3 h-3" />
                       <span>Activate</span>
-                    </button>
+                    </Button>
                   )}
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
+                    size="sm"
                     data-testid={`save-tenant-${tenant.id}`}
                     onClick={() => handleSaveTenant(tenant)}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-semibold cursor-pointer"
                   >
                     <Save className="w-3 h-3" />
                     <span>Save Quotas</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
 
@@ -238,7 +241,7 @@ export const McpTenantsQuotasPanel: React.FC = () => {
                   className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono text-xs"
                 />
               </label>
-            </div>
+            </Card>
           );
         })}
       </div>
