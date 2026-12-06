@@ -194,7 +194,10 @@ export const AdminToolAccessView: React.FC = () => {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <DataSourceBadge source={error ? 'degraded' : 'live'} />
+        <DataSourceBadge
+          source={error ? 'degraded' : 'live'}
+          reason={error || 'Supabase tool_access_policy & tool_capabilities SSOT'}
+        />
       </div>
       {error && (
         <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-600 dark:text-rose-400">
