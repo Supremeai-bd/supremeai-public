@@ -49,7 +49,7 @@ describe('POST /api/transcribe (unified)', () => {
     const json = (await res.json()) as Record<string, unknown>;
     expect(json).toMatchObject({ transcript: 'হ্যালো', source: 'groq' });
     expect(typeof json.latencyMs).toBe('number');
-    expect(calls.some((u) => u.includes('core.example'))).toBe(false);
+    expect(calls.some((u) => new URL(u).host === 'core.example')).toBe(false);
   });
 
   it('Edge relays to core /api/transcribe first and falls back to the cascade when it fails', async () => {
@@ -69,7 +69,7 @@ describe('POST /api/transcribe (unified)', () => {
     });
 
     const down = vi.fn(async (input: RequestInfo | URL) =>
-      String(input).startsWith('https://core.example')
+      new URL(String(input)).host === 'core.example'
         ? new Response(null, { status: 502 })
         : Response.json({ text: 'cascade text' })
     ) as unknown as typeof fetch;
