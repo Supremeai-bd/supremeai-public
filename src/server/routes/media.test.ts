@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerMediaRoutes } from './media';
+import { mountApiOnExpress } from '../../api/node';
 
 describe('src/server/routes/media — WAF, maintenance mode & payload validation', () => {
   let blocked = false;
@@ -13,6 +14,12 @@ describe('src/server/routes/media — WAF, maintenance mode & payload validation
 
   beforeAll(async () => {
     const app = express();
+    // বাংলা মন্তব্য: transcribe ও intent এখন unified Hono route — server.ts-এর মতোই
+    // express.json()-এর আগে mount (WAF ও maintenance একই closure দিয়ে)।
+    mountApiOnExpress(app, {
+      isBlocked: () => blocked,
+      getPlatformConfig: () => ({ maintenanceMode, maintenanceMessage: 'Scheduled upgrade' }),
+    });
     app.use(express.json());
     registerMediaRoutes(app, {
       isIpBlocked: () => blocked,
@@ -36,6 +43,9 @@ describe('src/server/routes/media — WAF, maintenance mode & payload validation
     vi.stubEnv('GEMINI_API_KEY', '');
     vi.stubEnv('GROQ_API_KEY', '');
     vi.stubEnv('OPENAI_API_KEY', '');
+    // বাংলা মন্তব্য: intent-এর core gateway tier বন্ধ পোর্টে — দ্রুত ব্যর্থ হয়ে heuristic
+    vi.stubEnv('SUPREMEAI_CORE_URL', 'http://127.0.0.1:9');
+    vi.stubEnv('SUPREMEAI_API_KEY', 'test-unified-key');
   });
 
   it('rejects WAF-blocked requests (403) and honors maintenanceMode (503) across all 3 endpoints', async () => {

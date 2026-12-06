@@ -48,17 +48,21 @@ describe('Edge Gemini request defaults (#445)', () => {
         route === 'avatar' ? analyzeFace : route === 'intent' ? analyzeIntent : runSchedule;
       const response = await handler({
         env: { GEMINI_API_KEY: apiKey, SUPREMEAI_BACKEND_URL: 'https://backend.example.test' },
-        request: new Request(`https://example.test/api/${route}`, {
-          method: 'POST',
-          headers: { Authorization: 'Bearer test-user', 'Content-Type': 'application/json' },
-          body: JSON.stringify(
-            route === 'avatar'
-              ? { imageData: 'ZmFrZQ==' }
-              : route === 'intent'
-                ? { prompt: 'Hello' }
-                : { action: 'run', id: 's1' }
-          ),
-        }),
+        // বাংলা মন্তব্য: intent এখন Hono route — path-ভিত্তিক routing, তাই আসল path দরকার।
+        request: new Request(
+          `https://example.test/api/${route === 'intent' ? 'intent/analyze' : route}`,
+          {
+            method: 'POST',
+            headers: { Authorization: 'Bearer test-user', 'Content-Type': 'application/json' },
+            body: JSON.stringify(
+              route === 'avatar'
+                ? { imageData: 'ZmFrZQ==' }
+                : route === 'intent'
+                  ? { prompt: 'Hello' }
+                  : { action: 'run', id: 's1' }
+            ),
+          }
+        ),
       });
       expect(response.status).toBe(200);
       expect(geminiCalls).toHaveLength(1);

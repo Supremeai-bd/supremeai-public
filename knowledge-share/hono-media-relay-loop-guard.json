@@ -1,0 +1,21 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "edge-gateway",
+  "topic": "Unifying an Edge relay-then-fallback route with the Node server that is its relay target",
+  "insight": "The Edge /api/transcribe first relays to resolveUpstreamOrigin(env)/api/transcribe and only then runs the local STT cascade. On Node, resolveUpstreamOrigin points at the backend, which is the Node server itself. A naive shared Hono route would make Node relay to itself in a loop (each hop adding the 8s timeout). The fix is an explicit ApiDeps.serveSttLocally flag that mountApiOnExpress always sets, so server.ts did not change. Relaying to the core LLM gateway (/v1/chat/completions, as intent and chat/title do) is fine on Node because that is a different service. Also, Hono routes by path while the old Pages handlers ignored request.url. Tests that called an Edge onRequest with a made-up URL (/api/intent instead of /api/intent/analyze) start returning 404 once the file becomes an onRequestViaHono re-export, so fix the fixture URL rather than the route.",
+  "pitfalls": [
+    "Edge relay targets can be the Node server itself; check before sharing relay code with the Node runtime",
+    "Re-exported Pages handlers route on request.url — old tests with placeholder URLs 404",
+    "Hand-copied Gemini responseSchema enums drift: Node's dashboardAction enum lacked 10 actions the client understands, so Gemini could never return them on Node",
+    "extractLlmCompletionText and mintOrExtractAuthHeaders use global fetch, not deps.fetch — mock globalThis.fetch for those tiers or point SUPREMEAI_CORE_URL at a closed port in Node integration tests"
+  ],
+  "reusable_pattern": "For relay→fallback routes, gate the relay tier with a runtime flag set by the runtime's own mount helper, and keep the fallback (shared provider cascade) common to both runtimes.",
+  "touched_files": [
+    "src/api/routes/media.ts",
+    "src/api/node.ts",
+    "src/api/media.test.ts",
+    "src/server/routes/media.ts"
+  ],
+  "source": "Side-by-side diff of src/server/routes/media.ts with functions/api/{transcribe,intent/analyze}.ts and functions/_lib/edgeHelpers.ts resolveUpstreamOrigin; failing fixtures in functions/api/geminiModelDefaults.test.ts during the port",
+  "confidence": 0.85
+}
