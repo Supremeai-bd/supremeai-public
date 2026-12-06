@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from 'express';
 import { isSupabaseAdminConfigured, supabaseRestRequest } from '../../supabaseRest';
 import type { AdminAuditContext } from './customers';
-import { registerAdminToolAccessRoutes } from './toolAccess';
+import { registerAdminToolAccessRoutes, type AdminToolAccessContext } from './toolAccess';
 
 /**
  * Admin Security — WAF IP blacklist + live security events + audit log
@@ -37,7 +37,7 @@ interface RuntimeAuditLike {
   ipAddress?: string;
 }
 
-export interface AdminSecurityContext extends AdminAuditContext {
+export interface AdminSecurityContext extends AdminAuditContext, AdminToolAccessContext {
   blockedIps: BlockedIp[];
   auditRecords: unknown[];
   persistPlatformState: () => void;

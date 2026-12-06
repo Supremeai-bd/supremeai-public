@@ -386,7 +386,7 @@ async function startServer() {
     isHttpsRequest,
     persistPlatformState,
     resolveAuditActor,
-    recordAudit,
+    recordAudit, verifyAdminAuthorization,
   });
 
   registerAdminCustomerRoutes(app, {
@@ -411,7 +411,7 @@ async function startServer() {
     auditRecords,
     persistPlatformState,
     resolveAuditActor,
-    recordAudit,
+    recordAudit, verifyAdminAuthorization,
   });
 
   registerKnowledgeRoutes(app, {
