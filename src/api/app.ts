@@ -45,6 +45,7 @@ import { createGitOauthRoutes } from './routes/gitOauth';
 import { createSyncRoutes, type SyncBackend } from './routes/sync';
 import { createMediaRoutes } from './routes/media';
 import { createChatRoutes, type ChatBackend } from './routes/chat';
+import { createWorkspaceRoutes, type WorkspaceDeps } from './routes/workspace';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -91,6 +92,12 @@ export interface ApiDeps {
    */
   chatBackend?: ChatBackend;
   /**
+   * `/api/workspace/*`: Node-এর session auth + gmail secret + local vault store
+   * (install হয় `src/server/workspaceNodeDeps.ts` থেকে — late binding)। না দিলে (Edge)
+   * route-এর নিজস্ব default: non-guest bearer যাচাই + core-preferences relay।
+   */
+  workspace?: WorkspaceDeps;
+  /**
    * Node নিজেই Edge-এর core upstream (`/api/transcribe`, `/api/avatar/analyze-face`) — relay করলে
    * নিজের কাছেই loop হতো, তাই Node সরাসরি লোকাল tier চালায়। Edge-এ (না দিলে) আগে core relay।
    */
@@ -135,6 +142,7 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createSyncRoutes(deps));
   app.route('/', createMediaRoutes(deps));
   app.route('/', createChatRoutes(deps));
+  app.route('/', createWorkspaceRoutes(deps.workspace));
 
   return app;
 }

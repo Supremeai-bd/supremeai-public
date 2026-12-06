@@ -18,6 +18,7 @@ import type { Hono } from 'hono';
 import { createApiApp, listApiPaths, type ApiBindings, type ApiDeps, type ApiEnv } from './app';
 import { nodeSyncBackend } from '../server/syncHub';
 import { nodeChatBackend } from '../server/chatNodeBackend';
+import { nodeWorkspaceDeps } from '../server/workspaceNodeDeps';
 
 export interface MountApiOptions {
   api?: Hono<ApiEnv>;
@@ -35,6 +36,11 @@ export interface MountApiOptions {
    * কারণ Node-এ governance বাধ্যতামূলক।
    */
   chatBackend?: ApiDeps['chatBackend'];
+  /**
+   * ডিফল্ট `nodeWorkspaceDeps` — `installWorkspaceNodeDeps` (server.ts startServer)
+   * ফিল্ডগুলো ভরে (late binding; chat-এর মতোই)।
+   */
+  workspace?: ApiDeps['workspace'];
   /** ডিফল্ট `process.env` — হ্যান্ডলার `readEnv()` দিয়ে পড়ে। */
   env?: ApiBindings;
   /**
@@ -63,6 +69,7 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       // বাংলা মন্তব্য: Node-এর /api/chat backend — registerStreamRoutes install করে;
       // Edge (honoAdapter) এটা পায় না → core relay।
       chatBackend: options.chatBackend ?? nodeChatBackend,
+      workspace: options.workspace ?? nodeWorkspaceDeps,
       // বাংলা মন্তব্য: Node-ই transcribe/avatar-এর upstream; নিজের কাছে relay নয়
       selfIsUpstream: true,
     });

@@ -16,8 +16,7 @@ import { registerAdminProvidersRoutes } from './src/server/routes/admin/provider
 import { registerAdminSystemRoutes } from './src/server/routes/admin/system';
 import { registerWorkspaceTerminalRoutes } from './src/server/routes/workspace/terminal';
 import { registerWorkspaceBrowserProxyRoutes } from './src/server/routes/workspace/browserProxy';
-import { registerWorkspaceBrowserVaultRoutes } from './src/server/routes/workspace/browserVault';
-import { registerWorkspaceGmailSessionRoutes } from './src/server/routes/workspace/gmailSession';
+import { installWorkspaceNodeDeps } from './src/server/workspaceNodeDeps';
 import { registerWorkspaceBrowserSchedulesRoutes } from './src/server/routes/workspace/browserSchedules';
 import { registerConversationsRoutes } from './src/server/routes/conversations';
 import { registerProjectsRoutes } from './src/server/routes/projects';
@@ -542,13 +541,9 @@ async function startServer() {
     safeFetchWithRedirectCheck,
   });
 
-  registerWorkspaceBrowserVaultRoutes(app, {
-    resolveAuthenticatedEmail,
-  });
-
-  registerWorkspaceGmailSessionRoutes(app, {
-    isHttpsRequest,
-  });
+  // বাংলা মন্তব্য: gmail-session ও browser-vault এখন শেয়ার্ড Hono route-এ — এখান থেকে
+  // Node deps (auth guard, gmail secret, vault store) install হয় (mount-এর পরে, listen-এর আগে)।
+  installWorkspaceNodeDeps({ requireAuthMiddleware, resolveAuthenticatedEmail });
 
   registerWorkspaceBrowserSchedulesRoutes(app, {
     get APP_VERSION() {
