@@ -6,7 +6,7 @@ import {
   supabaseRestRequest,
 } from '../../supabaseRest';
 import { registerAdminDbGovernanceRoutes } from './dbGovernance';
-import type { AdminAuditContext } from './customers';
+import type { AdminAuditContext } from './auditContext';
 
 /**
  * Admin System — live Supabase schema parity + live LLM gateway routes + incidents + DB governance

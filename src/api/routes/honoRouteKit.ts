@@ -63,6 +63,54 @@ export function createGuardedHandler<
   };
 }
 
+/**
+ * W7: `createGuardedHandler` + audit-helpers + path/method dispatch একসাথে
+ * (customers/platform-এর পুরনো ১০-লাইন scaffolding clone — jscpd hint মতো
+ * এক সোর্সে)। `run` পায় `dispatch` = {resolveActor, audit, path, method}।
+ */
+type DispatchDeps = {
+  rateLimit?: { windowMs: number; max: number; scope?: string };
+  authenticate?: (c: ApiContext) => Promise<globalThis.Response | null>;
+  resolveAuditActor?: (request?: Request, explicitActor?: unknown) => string;
+  recordAudit?: (
+    actor: string,
+    action: string,
+    resource: string,
+    details: string,
+    request?: Request
+  ) => unknown;
+};
+
+export function createAdminDispatchHandler<Deps extends DispatchDeps>(opts: {
+  deps: Deps | (() => Deps);
+  defaultRateLimit: { windowMs: number; max: number; scope?: string };
+  run: (
+    c: ApiContext,
+    d: Deps,
+    dispatch: {
+      resolveActor: (request?: Request, explicitActor?: unknown) => string;
+      audit: (
+        actor: string,
+        action: string,
+        resource: string,
+        details: string,
+        request?: Request
+      ) => void;
+      path: string;
+      method: string;
+    }
+  ) => Promise<globalThis.Response>;
+}): (c: ApiContext) => Promise<globalThis.Response> {
+  return createGuardedHandler<Deps>({
+    deps: opts.deps,
+    defaultRateLimit: opts.defaultRateLimit,
+    run: (c, d) => {
+      const { resolveActor, audit } = createAdminAuditHelpers(d);
+      return opts.run(c, d, { resolveActor, audit, path: c.req.path, method: c.req.method });
+    },
+  });
+}
+
 export function createAdminAuditHelpers(d: {
   resolveAuditActor?: (request?: Request, explicitActor?: unknown) => string;
   recordAudit?: (
