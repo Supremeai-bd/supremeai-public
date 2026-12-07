@@ -235,6 +235,14 @@ export type AdminLocalFallbackHandler = (
   fetchImpl: typeof fetch
 ) => Promise<Response | null>;
 
+/**
+ * W5: fallback handler-দুটোর (admin + control-plane) pathname normalization এক জায়গায় —
+ * প্রতিটি Edge fallback file-এ একই ৩ লাইন আবার লেখা যেন clone না হয়।
+ */
+export function normalizeFallbackPathname(context: PagesContext): string {
+  return new URL(context.request.url).pathname.replace(/\/+$/, '');
+}
+
 export function createAdminPagesRelay(localFallback?: AdminLocalFallbackHandler) {
   return async (context: PagesContext, fetchImpl: typeof fetch = fetch): Promise<Response> => {
     const { request, env } = context;

@@ -54,6 +54,7 @@ import {
 } from './routes/workspaceTerminal';
 import { createWorkspaceHomeRelayRoutes } from './routes/workspaceHomeRelay';
 import { createAdminIncidentsRoutes, type AdminIncidentsDeps } from './routes/adminIncidents';
+import { createAdminControlPlaneRoutes, type ControlPlaneDeps } from './routes/adminControlPlane';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -131,6 +132,13 @@ export interface ApiDeps {
    */
   adminIncidents?: AdminIncidentsDeps | (() => AdminIncidentsDeps);
   /**
+   * `/api/admin/control-plane/{step-up/verify,topology-action,memory/wipe}` (W5):
+   * L358 guard ও L566 stepUp MW দুটোই Hono path দেখে না → in-route auth + gate;
+   * holder `server/controlPlaneNodeDeps.ts` install করে (registerControlPlaneRoutes
+   * থেকে, late binding)। না দিলে auth-less (ইউনিট-হার্নেস)।
+   */
+  controlPlane?: ControlPlaneDeps | (() => ControlPlaneDeps);
+  /**
    * Node নিজেই Edge-এর core upstream (`/api/transcribe`, `/api/avatar/analyze-face`) — relay করলে
    * নিজের কাছেই loop হতো, তাই Node সরাসরি লোকাল tier চালায়। Edge-এ (না দিলে) আগে core relay।
    */
@@ -170,6 +178,8 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createMcpModelRegistryRoutes(deps));
   // W5 admin incidents: L358 guard bypass না হয় তাই auth in-route-এ (createAdminIncidentsRoutes)।
   if (deps.adminIncidents) app.route('/', createAdminIncidentsRoutes(deps.adminIncidents));
+  // W5 control-plane: তিনটি লোকাল রাউট — step-up gate ও auth দুটোই in-route।
+  if (deps.controlPlane) app.route('/', createAdminControlPlaneRoutes(deps.controlPlane));
   app.route('/', createChatTitleRoutes(deps));
   app.route('/', createLlmLatencyRoutes(deps));
   app.route('/', createTtsRoutes(deps));

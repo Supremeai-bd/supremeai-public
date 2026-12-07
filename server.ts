@@ -563,7 +563,7 @@ async function startServer() {
     resolveAuthenticatedEmail,
   });
 
-  registerControlPlaneRoutes(app, { recordAudit, isIpBlocked });
+  registerControlPlaneRoutes(app, { recordAudit, isIpBlocked, requireAdminMiddleware });
 
   // Federation `/api/*` catch-all proxy — must stay last for /api
   registerFederationProxy(app, { gatewayBase: GATEWAY_BASE });

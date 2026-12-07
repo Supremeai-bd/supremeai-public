@@ -12,6 +12,8 @@
  */
 import { Hono } from 'hono';
 import type { ApiContext, ApiEnv } from '../app';
+import { resetRouteRateLimitForTests } from './routeRateLimit';
+import { createGuardedHandler, defaultRespond, methodNotAllowed } from './honoRouteKit';
 import type { AdminIncident, IncidentSeverity, IncidentStatus } from '../../types/incidents';
 import {
   INCIDENT_SEVERITIES,
@@ -184,22 +186,11 @@ export interface AdminIncidentsRequestDeps {
   respond?: (body: Record<string, unknown>, status: number) => globalThis.Response;
 }
 
-function defaultRespond(body: Record<string, unknown>, status: number): globalThis.Response {
-  return globalThis.Response.json(body, { status });
-}
-
 /** session actor না থাকলে (`system-operator` fallback) body.actor চলে আসে — আগের নিয়মেই। */
 function pickActor(depsActor: string, body: Record<string, unknown>): string {
   if (depsActor && depsActor !== 'system-operator') return depsActor;
   const explicit = typeof body.actor === 'string' ? body.actor.trim() : '';
   return explicit || depsActor || 'system-operator';
-}
-
-function methodNotAllowed(allow: string[]): globalThis.Response {
-  return globalThis.Response.json(
-    { success: false, error: 'Method not allowed.' },
-    { status: 405, headers: { Allow: allow.join(', '), 'Content-Type': 'application/json' } }
-  );
 }
 
 /**
@@ -471,41 +462,8 @@ export interface AdminIncidentsDeps {
   rateLimit?: { windowMs: number; max: number };
 }
 
-const rateHits = new Map<string, { count: number; resetAt: number }>();
-
-export function resetAdminIncidentsRateLimitForTests(): void {
-  rateHits.clear();
-}
-
-function limiterKey(c: ApiContext): string {
-  const fwd = c.req.header('x-forwarded-for') || c.req.header('x-real-ip') || '';
-  return fwd.split(',')[0].trim() || 'unknown';
-}
-
-function checkRateLimit(
-  c: ApiContext,
-  { windowMs, max }: { windowMs: number; max: number },
-  now: () => number
-): globalThis.Response | null {
-  const key = limiterKey(c);
-  const ts = now();
-  const hit = rateHits.get(key);
-  if (!hit || hit.resetAt <= ts) {
-    rateHits.set(key, { count: 1, resetAt: ts + windowMs });
-    if (rateHits.size > 5_000) {
-      for (const [k, v] of rateHits) if (v.resetAt <= ts) rateHits.delete(k);
-    }
-    return null;
-  }
-  hit.count += 1;
-  if (hit.count > max) {
-    return globalThis.Response.json(
-      { success: false, error: 'Too many requests. Please wait a moment and retry.' },
-      { status: 429 }
-    );
-  }
-  return null;
-}
+// Limiter-এর একটিমাত্র কপি `./routeRateLimit.ts`-এ (control-plane-ও এটাই ব্যবহার করে)।
+export { resetRouteRateLimitForTests as resetAdminIncidentsRateLimitForTests };
 
 /**
  * Node mount entry — পূর্ণ path নিয়ে রেজিস্টার করে (`listApiPaths` wildcard বাদ দেয়,
@@ -515,30 +473,21 @@ export function createAdminIncidentsRoutes(
   deps: AdminIncidentsDeps | (() => AdminIncidentsDeps) = {}
 ): Hono<ApiEnv> {
   const app = new Hono<ApiEnv>();
-  const resolveDeps = (): AdminIncidentsDeps => (typeof deps === 'function' ? deps() : deps);
-
-  const handle = async (c: ApiContext): Promise<globalThis.Response> => {
-    const d = resolveDeps();
-    const limited = checkRateLimit(
-      c,
-      d.rateLimit ?? { windowMs: RATE_WINDOW_MS, max: RATE_MAX },
-      Date.now
-    );
-    if (limited) return limited;
-    if (d.authenticate) {
-      const denied = await d.authenticate(c);
-      if (denied) return denied;
-    }
-    const actor = d.resolveActor ? d.resolveActor(c) : 'admin';
-    const env = (c.env ?? {}) as Record<string, string | undefined>;
-    const res = await handleAdminIncidentsRequest(c.req.raw, {
-      env,
-      actor,
-      recordAudit: d.recordAudit,
-      supabaseFetch: d.supabaseFetch,
-    });
-    return res ?? c.json({ success: false, error: 'Not found.' }, 404);
-  };
+  const handle = createGuardedHandler({
+    deps,
+    defaultRateLimit: { windowMs: RATE_WINDOW_MS, max: RATE_MAX },
+    run: async (c, d) => {
+      const actor = d.resolveActor ? d.resolveActor(c) : 'admin';
+      const env = (c.env ?? {}) as Record<string, string | undefined>;
+      const res = await handleAdminIncidentsRequest(c.req.raw, {
+        env,
+        actor,
+        recordAudit: d.recordAudit,
+        supabaseFetch: d.supabaseFetch,
+      });
+      return res ?? c.json({ success: false, error: 'Not found.' }, 404);
+    },
+  });
 
   app.all('/api/admin/incidents', handle);
   app.all('/api/admin/incidents/:id', handle);

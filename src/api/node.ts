@@ -25,6 +25,7 @@ import {
 } from '../server/workspaceNodeDeps';
 import { nodeWorkspaceTerminalDeps } from '../server/workspaceTerminalNode';
 import { nodeAdminIncidentsDeps } from '../server/adminIncidentsNodeDeps';
+import { nodeControlPlaneDeps } from '../server/controlPlaneNodeDeps';
 
 export interface MountApiOptions {
   api?: Hono<ApiEnv>;
@@ -56,6 +57,12 @@ export interface MountApiOptions {
    * late binding like syncBackend). Empty until install => auth-less (unit harness).
    */
   adminIncidents?: ApiDeps['adminIncidents'];
+  /**
+   * `/api/admin/control-plane` তিনটি লোকাল রাউট (W5): ডিফল্ট holder
+   * `nodeControlPlaneDeps` — `registerControlPlaneRoutes` (server.ts L566) install
+   * করে (auth + audit + TOTP + federation defer, late binding)। খালি থাকলে auth-less।
+   */
+  controlPlane?: ApiDeps['controlPlane'];
   /** ডিফল্ট `process.env` — হ্যান্ডলার `readEnv()` দিয়ে পড়ে। */
   env?: ApiBindings;
   /**
@@ -91,6 +98,7 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       // W5: holder — server.ts startServer install করে (late binding; খালি থাকলেও
       // route mount থাকে, auth ফিল্ড প্রতি request-এ পড়া হয়)।
       adminIncidents: options.adminIncidents ?? nodeAdminIncidentsDeps,
+      controlPlane: options.controlPlane ?? nodeControlPlaneDeps,
       // বাংলা মন্তব্য: Node-ই transcribe/avatar-এর upstream; নিজের কাছে relay নয়
       selfIsUpstream: true,
     });

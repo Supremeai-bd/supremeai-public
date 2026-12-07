@@ -1,6 +1,7 @@
 import {
   buildSupabaseEdgeHeaders,
   createAdminPagesRelay,
+  normalizeFallbackPathname,
   handleCorsPreflight,
   jsonEdgeResponse,
   relayPagesToEdgeGateway,
@@ -45,7 +46,7 @@ async function handleEdgeAdminFallback(
   fetchImpl: typeof fetch
 ): Promise<Response | null> {
   const { request, env } = context;
-  const pathname = new URL(request.url).pathname.replace(/\/+$/, '');
+  const pathname = normalizeFallbackPathname(context);
   // 1. W5 incidents — একটিমাত্র shared handler (Node-এর সাথে এক সোর্স)। Gateway relay
   // createAdminPagesRelay এখানের আগেই করে (matched → gateway; unmatched-404/null → fallback)।
   if (pathname === '/api/admin/incidents' || pathname.startsWith('/api/admin/incidents/')) {

@@ -1,6 +1,8 @@
 import express from 'express';
+import { getRequestListener } from '@hono/node-server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerControlPlaneRoutes } from './controlPlaneRouter';
+import { createAdminControlPlaneRoutes } from '../api/routes/adminControlPlane';
 import { ADMIN_STEP_UP_HEADER } from '../shared/adminStepUp';
 
 describe('controlPlaneRouter hardened step-up & topology probe guards', () => {
@@ -19,6 +21,19 @@ describe('controlPlaneRouter hardened step-up & topology probe guards', () => {
     process.env.ADMIN_PASSKEY = 'test-admin-passkey-32-chars-secure!';
     process.env.ADMIN_STEP_UP_SECRET = 'test-stepup-hmac-secret-32-chars!!';
     const app = express();
+    // W5: তিনটি লোকাল রাউট এখন shared Hono core-তে — express.json()-এর আগে mount
+    // (নইলে body stream আগে পড়ে হারায়; server.ts-ও mountApiOnExpress ঠিক এভাবেই আগে
+    // বসায়)। auth-less (পুরোনো harness আচরণ); holder install নিচে আলাদা।
+    const cpRoutes = createAdminControlPlaneRoutes({ recordAudit: vi.fn() });
+    const cpListener = getRequestListener((request) => cpRoutes.fetch(request, process.env));
+    app.all(
+      [
+        '/api/admin/control-plane/step-up/verify',
+        '/api/admin/control-plane/topology-action',
+        '/api/admin/control-plane/memory/wipe',
+      ],
+      (req, res) => void cpListener(req, res)
+    );
     app.use(express.json());
     registerControlPlaneRoutes(app, {
       recordAudit: vi.fn(),
@@ -96,7 +111,8 @@ describe('controlPlaneRouter hardened step-up & topology probe guards', () => {
     const realFetch = globalThis.fetch;
     const observedExternalUrls: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.startsWith(base)) {
         return realFetch(input, init);
       }

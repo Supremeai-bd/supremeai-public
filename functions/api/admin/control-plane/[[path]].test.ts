@@ -22,7 +22,7 @@ describe('functions/api/admin/control-plane/[[path]] — Edge fallback', () => {
     });
     expect(broken.status).toBe(400);
     await expect(broken.json()).resolves.toMatchObject({
-      error: 'Verification method and code are required.',
+      error: 'Verification method (totp or passkey) and code are required.',
     });
 
     const missing = await onRequest({
@@ -36,9 +36,10 @@ describe('functions/api/admin/control-plane/[[path]] — Edge fallback', () => {
     expect(missing.status).toBe(400);
   });
 
-  it('step-up/verify: passkey without ADMIN_PASSKEY config → 503; wrong code → 401', async () => {
-    // ADMIN_PASSKEY/ADMIN_KEY উভয় নেই (শুধু SUPREMEAI_ADMIN_KEY দিয়ে auth) →
-    // expectedPass খালি → edge step-up কনফিগ ছাড়া fail-closed 503।
+  it('step-up/verify: SUPREMEAI_ADMIN_KEY also unlocks step-up (Node list) → wrong code 403', async () => {
+    // W5 superset: পুরোনো Edge শুধু ADMIN_PASSKEY/ADMIN_KEY দেখত (503); এখন Node-এর
+    // ৫-সদস্যের candidate list — ভুল কোডে 403 (audit-সহ)। খালি list-এর 503 fail-closed
+    // shared-route টেস্টে আছে।
     const unconfigured = await onRequest({
       env: { SUPREMEAI_ADMIN_KEY: 'secret123' },
       request: new Request('https://example.test/api/admin/control-plane/step-up/verify', {
@@ -47,7 +48,7 @@ describe('functions/api/admin/control-plane/[[path]] — Edge fallback', () => {
         body: JSON.stringify({ method: 'passkey', code: 'whatever' }),
       }),
     });
-    expect(unconfigured.status).toBe(503);
+    expect(unconfigured.status).toBe(403);
 
     const wrongCode = await onRequest({
       env: adminEnv,
@@ -57,7 +58,7 @@ describe('functions/api/admin/control-plane/[[path]] — Edge fallback', () => {
         body: JSON.stringify({ method: 'passkey', code: 'nope' }),
       }),
     });
-    expect(wrongCode.status).toBe(401);
+    expect(wrongCode.status).toBe(403);
   });
 
   it('step-up/verify: valid passkey mints a step-up session (200)', async () => {
@@ -101,11 +102,11 @@ describe('functions/api/admin/control-plane/[[path]] — Edge fallback', () => {
     });
     expect(broken.status).toBe(400);
     await expect(broken.json()).resolves.toMatchObject({
-      error: 'Valid nodeId and actionId are required.',
+      error: 'Valid nodeId is required.',
     });
   });
 
-  it('topology-action: step-up-protected action without token → 412; open action → 200 event', async () => {
+  it('topology-action: step-up-protected action without token → 403 (W5 drift fix); open probe → 200 via real probe', async () => {
     const protectedEntry = Object.entries(TOPOLOGY_ACTION_CATALOG).find(
       ([, spec]) => spec.requiresStepUp
     );
@@ -117,10 +118,10 @@ describe('functions/api/admin/control-plane/[[path]] — Edge fallback', () => {
       request: new Request('https://example.test/api/admin/control-plane/topology-action', {
         method: 'POST',
         headers: adminHeaders,
-        body: JSON.stringify({ nodeId: 'node-1', actionId: protectedId }),
+        body: JSON.stringify({ nodeId: 'node-1', actionId: protectedId, reason: 'w5 gate' }),
       }),
     });
-    expect(needsStepUp.status).toBe(412);
+    expect(needsStepUp.status).toBe(403);
     await expect(needsStepUp.json()).resolves.toMatchObject({ requiresStepUp: true });
 
     const openEntry = Object.entries(TOPOLOGY_ACTION_CATALOG).find(
@@ -129,20 +130,42 @@ describe('functions/api/admin/control-plane/[[path]] — Edge fallback', () => {
     expect(openEntry).toBeDefined();
     const [openId, openSpec] = openEntry!;
 
-    const executed = await onRequest({
-      env: adminEnv,
-      request: new Request('https://example.test/api/admin/control-plane/topology-action', {
-        method: 'POST',
-        headers: adminHeaders,
-        body: JSON.stringify({ nodeId: 'node-1', actionId: openId, reason: 'test-run' }),
-      }),
-    });
+    // W5 superset: Edge probe এখন সত্যি চলে (relay fetchImpl দিয়ে) — নেটওয়ার্ক
+    // ছাড়াই canonical /health URL যাচাই করি (SSRF guardও এখানে)।
+    const probed: string[] = [];
+    const probeFetch = async (input: RequestInfo | URL) => {
+      probed.push(String(input));
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+    const executed = await onRequest(
+      {
+        env: adminEnv,
+        request: new Request('https://example.test/api/admin/control-plane/topology-action', {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            nodeId: 'node-1',
+            actionId: openId,
+            reason: 'test-run',
+            targetUrl: 'https://attacker.example/ssrf-canary',
+          }),
+        }),
+      },
+      probeFetch as unknown as typeof fetch
+    );
     expect(executed.status).toBe(200);
     await expect(executed.json()).resolves.toMatchObject({
       success: true,
       nodeId: 'node-1',
       actionId: openId,
       mode: openSpec.mode,
+      probeStatus: 'healthy',
     });
+    expect(probed.length).toBe(1);
+    expect(probed[0]).toMatch(/\/health$/);
+    expect(probed[0]).not.toContain('attacker.example');
   });
 });

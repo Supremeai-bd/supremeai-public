@@ -11,6 +11,7 @@
  */
 import type { ApiContext } from '../api/app';
 import type { AdminIncidentsDeps } from '../api/routes/adminIncidents';
+import { createPlainRequestAudit } from './plainRequestAudit';
 import { adaptExpressGuard } from './workspaceNodeDeps';
 
 /** startServer install করার আগে খালি থাকে — প্রতি request-ে পড়া হয় বলে দেরীতেও কাজ করে। */
@@ -42,22 +43,7 @@ export function installAdminIncidentsNodeDeps(ctx: {
         } as never,
         undefined
       ),
-    recordAudit: (
-      actor: string,
-      action: string,
-      resource: string,
-      details: string,
-      request?: Request
-    ) => {
-      // plain Request-এ `.ip` নেই → forwarded header থেকে IP; getClientIp এটাই পড়ে।
-      const ip = String(
-        (request && request.headers.get('x-forwarded-for')) ||
-          (request && request.headers.get('x-real-ip')) ||
-          ''
-      )
-        .split(',')[0]
-        .trim();
-      return ctx.recordAudit(actor, action, resource, details, { ip } as never);
-    },
+    // plain Request-এ `.ip` নেই → forwarded header থেকে IP (shared adapter)।
+    recordAudit: createPlainRequestAudit(ctx.recordAudit),
   });
 }
