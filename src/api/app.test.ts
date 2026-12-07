@@ -80,6 +80,7 @@ describe('createApiApp â€” route registry', () => {
       '/api/workspace/file',
       '/api/workspace/files',
       '/api/workspace/gmail-session',
+      '/api/workspace/home-relay',
       '/api/workspace/project-run',
       '/api/workspace/terminal',
     ]);

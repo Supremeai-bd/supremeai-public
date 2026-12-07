@@ -1,6 +1,8 @@
 // @vitest-environment node
+// W4 (Issue #582): `functions/api/workspace/home-relay.test.ts` থেকে git-moved —
+// implementation এখন `src/api/routes/workspaceHomeRelay.ts`-এ (one-liner Edge)।
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { onRequest, resetHomeRelayRateLimitForTests } from './home-relay';
+import { onRequest, resetHomeRelayRateLimitForTests } from './routes/workspaceHomeRelay';
 
 describe('/api/workspace/home-relay', () => {
   beforeEach(() => {

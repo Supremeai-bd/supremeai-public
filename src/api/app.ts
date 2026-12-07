@@ -52,6 +52,7 @@ import {
   createWorkspaceTerminalRoutes,
   type WorkspaceTerminalDeps,
 } from './routes/workspaceTerminal';
+import { createWorkspaceHomeRelayRoutes } from './routes/workspaceHomeRelay';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -170,6 +171,7 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createBrowserProxyRoutes(deps.browserProxy));
   app.route('/', createBrowserSchedulesRoutes(deps.browserSchedules));
   app.route('/', createWorkspaceTerminalRoutes(deps.terminal));
+  app.route('/', createWorkspaceHomeRelayRoutes());
 
   return app;
 }

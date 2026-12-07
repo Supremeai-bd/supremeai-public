@@ -1,0 +1,26 @@
+{
+  "agent_name": "arena-69105b67",
+  "domain": "architecture",
+  "topic": "Moving an Edge-only 407-line route (home-relay) into shared src/api so Node serves it locally instead of federating through Pages, with the pure handler kept as the unit-test seam",
+  "insight": "home-relay was the last workspace route with NO Node copy: server.ts's federation catch-all forwarded /api/workspace/home-relay to Pages Edge, which optionally re-relayed to the core gateway — three hops for a handler that is already runtime-agnostic (env-driven Supabase keys, injectable fetchImpl, its own per-user enqueue rate limit, own session verification via verifyUpstreamSession). Moving it verbatim into src/api/routes/workspaceHomeRelay.ts and registering it in createApiApp means listApiPaths mounts it on Node (one hop less) while the Edge entry collapses to the canonical one-liner; the exported pure onRequest(context, fetchImpl) stays the test seam so the 9-test suite only changes its import path (git-moved), and the hygiene audit test repoints too. No install/late-binding needed because there are no runtime-specific deps — the handler reads c.env (process.env on Node) and defaults fetchImpl to global fetch.",
+  "pitfalls": [
+    "After a move, grep for module imports of the OLD path — URL strings are fine, but any `from '.../home-relay'` must be repointed (hygiene test imported both onRequest and resetHomeRelayRateLimitForTests, which a one-liner cannot re-export)",
+    "The moved test keeps calling the pure function with an injected fetchImpl — do NOT force it through app.request() or the fetch injection seam is lost",
+    "Node serving requires SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY in server env — verified present (supabaseRest/admin routes already depend on them) before removing the federation hop",
+    "Test Integrity Guard: git mv + import-line-only edits keeps rename similarity ~98% — safe; deleting without the move would fail",
+    "Edge one-liner must be `export { onRequestViaHono as onRequest }` — a local `export async function onRequest` shadows the imported name and infinitely recurses (W3 lesson, repeated risk)"
+  ],
+  "reusable_pattern": "For an Edge-only route with no drifted copy: (1) confirm the runtime-agnostic contract (env + injectable fetch + self-contained auth/rate-limit); (2) move the file into src/api/routes/ with a thin createXRoutes() Hono wrapper around the exported pure handler; (3) collapse the Pages entry to the honoAdapter one-liner; (4) git-move the test beside the code and repoint imports (audit tests too); (5) register in createApiApp so listApiPaths mounts it on Node — no server.ts/install changes needed when there are no deps; (6) document the hop reduction and env prerequisite in the HONO_MIGRATION row.",
+  "touched_files": [
+    "src/api/routes/workspaceHomeRelay.ts",
+    "src/api/workspaceHomeRelay.test.ts",
+    "functions/api/workspace/home-relay.ts",
+    "src/api/app.ts",
+    "src/api/app.test.ts",
+    "src/utils/__tests__/homeTunnelAndServerHygiene.test.ts",
+    "src/api/routes/workspace.ts",
+    "docs/HONO_MIGRATION.md"
+  ],
+  "source": "W4 of public #582 Hono migration (home-relay): Edge-only handler moved to shared src/api, Node gains local serving (federation+Pages hop removed), tests git-moved with import repoint; full suite + coverage gates",
+  "confidence": 0.9
+}
