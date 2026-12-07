@@ -192,4 +192,69 @@ describe('/api/workspace/home-relay', () => {
     );
     expect(res.status).toBe(400);
   });
+
+  it('enqueue_and_wait: nodes json reject → catch-arrow → 503 home_node_offline', async () => {
+    stubSessionUser('enq-user-token');
+    const sbFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('home_ip_relay_nodes')) {
+        return {
+          ok: true,
+          json: () => Promise.reject(new Error('nodes json corrupt')),
+        } as Response;
+      }
+      return Response.json([]);
+    });
+    const res = await onRequest(
+      {
+        env: { SUPABASE_SERVICE_ROLE_KEY: 'svc-role-key' },
+        request: new Request('https://example.test/api/workspace/home-relay', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer enq-user-token',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ action: 'enqueue_and_wait', url: 'https://example.com/page' }),
+        }),
+      },
+      sbFetch as unknown as typeof fetch
+    );
+    expect(res.status).toBe(503);
+    await expect(res.json()).resolves.toMatchObject({ code: 'home_node_offline' });
+  });
+
+  it('enqueue_and_wait: insert json reject → catch-arrow → 502 could-not-enqueue', async () => {
+    stubSessionUser('enq2-user-token');
+    const sbFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('home_ip_relay_nodes')) {
+        return Response.json([{ node_id: 'node-1' }]);
+      }
+      if (url.includes('home_ip_relay_jobs') && (init?.method || 'GET') === 'POST') {
+        return {
+          ok: true,
+          json: () => Promise.reject(new Error('insert json corrupt')),
+        } as Response;
+      }
+      return Response.json([]);
+    });
+    const res = await onRequest(
+      {
+        env: { SUPABASE_SERVICE_ROLE_KEY: 'svc-role-key' },
+        request: new Request('https://example.test/api/workspace/home-relay', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer enq2-user-token',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ action: 'enqueue_and_wait', url: 'https://example.com/page' }),
+        }),
+      },
+      sbFetch as unknown as typeof fetch
+    );
+    expect(res.status).toBe(502);
+    await expect(res.json()).resolves.toMatchObject({
+      error: 'Could not enqueue Home-IP relay request.',
+    });
+  });
 });

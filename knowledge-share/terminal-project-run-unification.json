@@ -1,0 +1,32 @@
+{
+  "agent_name": "arena-69105b67",
+  "domain": "architecture",
+  "topic": "Unifying three runtime copies of the workspace terminal (Edge shell vs Node sandboxed shell) and project-run (Edge no-op gate vs Node admin stdin-pipe runner) behind one shared Hono route file with injected shell/runner deps",
+  "insight": "terminal+project-run existed as Edge Pages handlers (189+46 lines, built-in shell + always-`supported:false` gate) and a Node Express module (526 lines: sandboxed shell with isProtectedWorkspaceFile+realpath containment+execFile allowlist, /files walk and /file reader, admin-gated stdin-pipe project runner) — three copies of HTTP concerns (method fallbacks, JSON body parsing, 400/405 shapes) and zero shared security policy. The unification keeps ONE HTTP skeleton in src/api/routes/workspaceTerminal.ts (OPTIONS 204, 405 {error,exitCode:1}, Edge presence-auth default vs Node no-op, empty-command 400) while each runtime-specific axis arrives through deps: runShellCommand (Edge shell default / Node sandboxed fs+exec), listWorkspaceFiles+readWorkspaceFile (Node-only; Edge absent → JSON 404, matching the old Pages 404 behavior), runProject (Edge always-false gate default / Node env-flag + admin identity + stdin-pipe spawn). Admin identity without double token verification: the shared workspace guard (adaptExpressGuard) captures req.authIdentity into a WeakMap keyed by the Web Request, so project-run reads it via getGuardedAuthIdentity — tests inject their own resolver instead.",
+  "pitfalls": [
+    "Exporting a Pages entry as `export async function onRequest(context)` while importing { onRequest } from honoAdapter causes infinite recursion — the export SHADOWS the import; canonical one-liner is `export { onRequestViaHono as onRequest } from '../../_lib/honoAdapter'` (module-level shared createApiApp already contains the new routes)",
+    "Conditional route registration (if deps.listWorkspaceFiles) reads holder fields at MOUNT time, before installWorkspaceNodeDeps runs → routes never register; always register the path and late-bind the handler (deps present ? handler : 404)",
+    "Coverage gates: deleting well-covered functions/api handlers (terminal 2 + project-run 2) drops the bucket below 45% even with every test green — budget function counts BEFORE deleting; v8 catch-arrows only count when the promise REJECTS (invalid JSON body), so add rejecting-json tests",
+    "coverage/coverage-summary.json goes stale if vitest is invoked with only --coverage.reporter flags — always pass explicit --coverage when re-measuring between edits",
+    "promisify(execFile) still routes through the child_process mock's node-style callback — ported sandbox tests keep their execFile assertions unchanged"
+  ],
+  "reusable_pattern": "For a route group where Edge and Node differ in the CORE of the handler (not just storage): (1) extract the HTTP skeleton (method/CORS/auth/body-parse/status shapes) into one shared Hono file with a deps object whose DEFAULTS reproduce the Edge behavior exactly (one-liner Edge entries then need zero local code); (2) port the Node handler verbatim into a createNode*Deps factory returning the same deps interface, install via a late-bound holder filled before listen; (3) capture middleware-assigned identity (req.authIdentity) in a WeakMap keyed by the request so downstream handlers avoid re-verification; (4) port old tests with git rename ≥50% by swapping fake req/res for app.request() and keeping every assertion body verbatim; (5) re-measure coverage bucket function counts immediately after deleting handlers and top up with genuine tests on uncovered catch-arrows/branches before committing.",
+  "touched_files": [
+    "src/api/routes/workspaceTerminal.ts",
+    "src/server/workspaceTerminalNode.ts",
+    "src/server/workspaceNodeDeps.ts",
+    "src/api/workspaceTerminal.test.ts",
+    "src/api/app.ts",
+    "src/api/node.ts",
+    "src/api/app.test.ts",
+    "functions/api/workspace/terminal.ts",
+    "functions/api/workspace/project-run.ts",
+    "functions/api/admin/control-plane/[[path]].test.ts",
+    "functions/api/auth.test.ts",
+    "functions/api/workspace/home-relay.test.ts",
+    "server.ts",
+    "docs/HONO_MIGRATION.md"
+  ],
+  "source": "Partial implementation of public #582 (Hono migration: workspace terminal + project-run); verified by vitest (25-test ported sandbox suite, Edge contract tests, auditIssuesBatch2 #295 battery), coverage gate functions/api 56.8% ≥ 45, tsc node+edge, eslint, server.ts budget",
+  "confidence": 0.9
+}
