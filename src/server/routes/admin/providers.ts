@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import type { InfisicalVaultKeyEntry, ProviderMeshEntry } from '../../providerRegistry';
-import type { AdminAuditContext } from './customers';
+import type { AdminAuditContext } from './auditContext';
 
 /**
  * Admin Providers & Infisical Vault — provider mesh + Infisical secrets

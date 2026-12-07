@@ -27,6 +27,7 @@ import { nodeWorkspaceTerminalDeps } from '../server/workspaceTerminalNode';
 import { nodeAdminIncidentsDeps } from '../server/adminIncidentsNodeDeps';
 import { nodeControlPlaneDeps } from '../server/controlPlaneNodeDeps';
 import { nodeAdminSecurityDeps, nodeAdminToolAccessDeps } from '../server/adminSecurityNodeDeps';
+import { nodeAdminCustomersDeps, nodeAdminPlatformDeps } from '../server/adminPlatformNodeDeps';
 
 export interface MountApiOptions {
   api?: Hono<ApiEnv>;
@@ -67,6 +68,9 @@ export interface MountApiOptions {
   /** W6 admin security + tool-access holders (server.ts install করে)। */
   adminSecurity?: ApiDeps['adminSecurity'];
   adminToolAccess?: ApiDeps['adminToolAccess'];
+  /** W7 admin customers + platform holders (server.ts install করে)। */
+  adminCustomers?: ApiDeps['adminCustomers'];
+  adminPlatform?: ApiDeps['adminPlatform'];
   /** ডিফল্ট `process.env` — হ্যান্ডলার `readEnv()` দিয়ে পড়ে। */
   env?: ApiBindings;
   /**
@@ -105,6 +109,8 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       controlPlane: options.controlPlane ?? nodeControlPlaneDeps,
       adminSecurity: options.adminSecurity ?? nodeAdminSecurityDeps,
       adminToolAccess: options.adminToolAccess ?? nodeAdminToolAccessDeps,
+      adminCustomers: options.adminCustomers ?? nodeAdminCustomersDeps,
+      adminPlatform: options.adminPlatform ?? nodeAdminPlatformDeps,
       // বাংলা মন্তব্য: Node-ই transcribe/avatar-এর upstream; নিজের কাছে relay নয়
       selfIsUpstream: true,
     });
