@@ -14,7 +14,7 @@ import {
   installAdminCustomersNodeDeps,
   installAdminPlatformNodeDeps,
 } from './src/server/adminPlatformNodeDeps';
-import { registerAdminProvidersRoutes } from './src/server/routes/admin/providers';
+import { installAdminProvidersNodeDeps } from './src/server/adminProvidersNodeDeps';
 import { registerAdminSystemRoutes } from './src/server/routes/admin/system';
 import { installWorkspaceTerminalNodeDeps } from './src/server/workspaceTerminalNode';
 import { installWorkspaceNodeDeps } from './src/server/workspaceNodeDeps';
@@ -391,26 +391,12 @@ async function startServer() {
     resolveAuthenticatedEmail,
   });
 
-  registerAdminProvidersRoutes(app, {
-    get providerMesh() {
-      return providerMesh;
-    },
-    set providerMesh(v) {
-      providerMesh = v;
-    },
-    get infisicalExtraVaultKeys() {
-      return infisicalExtraVaultKeys;
-    },
-    set infisicalExtraVaultKeys(v) {
-      infisicalExtraVaultKeys = v;
-    },
-    PROVIDER_KEY_ENV,
-    PROVIDER_DISPLAY_NAMES,
-    maskServerSecret,
-    probeProviderUpstream,
-    buildInfisicalVaultKeys,
-    resolveAuditActor,
-    recordAudit,
+  // prettier-ignore
+  installAdminProvidersNodeDeps({
+    guard: requireAdminMiddleware, get providerMesh() { return providerMesh; }, set providerMesh(v) { providerMesh = v; },
+    get infisicalExtraVaultKeys() { return infisicalExtraVaultKeys; }, set infisicalExtraVaultKeys(v) { infisicalExtraVaultKeys = v; },
+    PROVIDER_KEY_ENV, PROVIDER_DISPLAY_NAMES, maskServerSecret, probeProviderUpstream, buildInfisicalVaultKeys,
+    resolveAuditActor, recordAudit,
   });
 
   registerBillingRoutes(app, {

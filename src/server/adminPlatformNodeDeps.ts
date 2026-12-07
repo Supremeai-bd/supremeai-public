@@ -32,7 +32,7 @@ import { adaptExpressGuard } from './workspaceNodeDeps';
 export const nodeAdminCustomersDeps = {} as AdminCustomersDeps;
 export const nodeAdminPlatformDeps = {} as AdminPlatformDeps;
 
-type AuditCtx = {
+export type AuditCtx = {
   resolveAuditActor: (req?: never, explicitActor?: unknown) => string;
   recordAudit: (
     actor: string,
@@ -43,7 +43,8 @@ type AuditCtx = {
   ) => unknown;
 };
 
-function buildShims(guard: ReturnType<typeof adaptExpressGuard>, ctx: AuditCtx) {
+/** W8 holder-ও এটাই ব্যবহার করে — দুই holder-এ একই shim (jscpd এক সোর্স)। */
+export function buildAdminShims(guard: ReturnType<typeof adaptExpressGuard>, ctx: AuditCtx) {
   return {
     authenticate: (c: ApiContext) => guard(c.req.raw),
     resolveAuditActor: (request?: Request, explicitActor?: unknown) =>
@@ -94,7 +95,7 @@ export function installAdminCustomersNodeDeps(
     enumerable: true,
     configurable: true,
   });
-  Object.assign(nodeAdminCustomersDeps, buildShims(guard, ctx), {
+  Object.assign(nodeAdminCustomersDeps, buildAdminShims(guard, ctx), {
     supabase: {
       isConfigured: isSupabaseAdminConfigured,
       resolveCreds: resolveSupabaseAdminCredentials,
@@ -126,7 +127,7 @@ export function installAdminPlatformNodeDeps(
     enumerable: true,
     configurable: true,
   });
-  Object.assign(nodeAdminPlatformDeps, buildShims(guard, ctx), {
+  Object.assign(nodeAdminPlatformDeps, buildAdminShims(guard, ctx), {
     platformConfig: ctx.platformConfig,
     customerDirectory: ctx.customerDirectory,
     blockedIps: ctx.blockedIps,

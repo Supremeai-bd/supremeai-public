@@ -59,6 +59,7 @@ import { createAdminSecurityRoutes, type AdminSecurityDeps } from './routes/admi
 import { createAdminToolAccessRoutes, type AdminToolAccessDeps } from './routes/adminToolAccess';
 import { createAdminCustomersRoutes, type AdminCustomersDeps } from './routes/adminCustomers';
 import { createAdminPlatformRoutes, type AdminPlatformDeps } from './routes/adminPlatform';
+import { createAdminProvidersRoutes, type AdminProvidersDeps } from './routes/adminProviders';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -159,6 +160,13 @@ export interface ApiDeps {
   adminCustomers?: AdminCustomersDeps | (() => AdminCustomersDeps);
   adminPlatform?: AdminPlatformDeps | (() => AdminPlatformDeps);
   /**
+   * `/api/admin/providers` + `/api/admin/infisical/*` (W8): L358 guard Hono
+   * path দেখে না → in-route area authenticate; holder
+   * `server/adminProvidersNodeDeps.ts` install করে (server.ts)। না দিলে
+   * auth-less (ইউনিট-হার্নেস)।
+   */
+  adminProviders?: AdminProvidersDeps | (() => AdminProvidersDeps);
+  /**
    * Node নিজেই Edge-এর core upstream (`/api/transcribe`, `/api/avatar/analyze-face`) — relay করলে
    * নিজের কাছেই loop হতো, তাই Node সরাসরি লোকাল tier চালায়। Edge-এ (না দিলে) আগে core relay।
    */
@@ -208,6 +216,8 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   // দিলে Edge honoAdapter-এ mountই হয় না।
   if (deps.adminCustomers) app.route('/', createAdminCustomersRoutes(deps.adminCustomers));
   if (deps.adminPlatform) app.route('/', createAdminPlatformRoutes(deps.adminPlatform));
+  // W8 admin providers + Infisical vault: Node-only (Edge relay-first)।
+  if (deps.adminProviders) app.route('/', createAdminProvidersRoutes(deps.adminProviders));
   app.route('/', createChatTitleRoutes(deps));
   app.route('/', createLlmLatencyRoutes(deps));
   app.route('/', createTtsRoutes(deps));
