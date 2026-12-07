@@ -19,8 +19,8 @@
       "mode": "exact-twin",
       "rationale": "Rule 10 patch generator shared byte-identically across both repositories",
       "required_symbols": ["def main"],
-      "sha256": "38fd281fd392588c874ecb4c2241b9ba2de73624dd334b6c1658b8ca950380dd",
-      "normalized_lf_sha256": "38fd281fd392588c874ecb4c2241b9ba2de73624dd334b6c1658b8ca950380dd"
+      "sha256": "40995722f6049cf9cc6e8e1fad636b3a145689724e0ebd89a3af4f42d9e6ff4e",
+      "normalized_lf_sha256": "40995722f6049cf9cc6e8e1fad636b3a145689724e0ebd89a3af4f42d9e6ff4e"
     },
     {
       "path": "scripts/ci/detect_new_duplicates.py",
@@ -35,16 +35,16 @@
       "mode": "exact-twin",
       "rationale": "Rule 10 patch lifecycle unit test suite shared byte-identically across both repositories",
       "required_symbols": ["unittest"],
-      "sha256": "feb34cb13fc24fad8d386199c47f3e2b8344c1c31a8e6b85832b219a69ce0e59",
-      "normalized_lf_sha256": "feb34cb13fc24fad8d386199c47f3e2b8344c1c31a8e6b85832b219a69ce0e59"
+      "sha256": "03a977e23df2a1c6ff2fb382f3038d818527ba03d0cf983ae904fd765ccfa15f",
+      "normalized_lf_sha256": "03a977e23df2a1c6ff2fb382f3038d818527ba03d0cf983ae904fd765ccfa15f"
     },
     {
       "path": "scripts/ci/workflow_annotation_summary.py",
       "mode": "exact-twin",
       "rationale": "Issue #996 P0.5 GitHub Actions workflow warning/annotation aggregator",
       "required_symbols": ["def main"],
-      "sha256": "8e142dc61f3495531c4e12e0e97bec6dc4fe2deb512d1dd1fb218dd1b5c9c83e",
-      "normalized_lf_sha256": "8e142dc61f3495531c4e12e0e97bec6dc4fe2deb512d1dd1fb218dd1b5c9c83e"
+      "sha256": "bc3577bf40e66041511c2df243ba75132cd350cdf7fb488cf467df826cc13b03",
+      "normalized_lf_sha256": "bc3577bf40e66041511c2df243ba75132cd350cdf7fb488cf467df826cc13b03"
     }
   ]
 }

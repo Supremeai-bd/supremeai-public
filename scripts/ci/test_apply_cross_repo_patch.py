@@ -8,7 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
-import subprocess
+import subprocess  # nosec B404 - subprocess import for static list-argv tool invocation only
 import sys
 import tempfile
 import unittest
@@ -59,7 +59,7 @@ class TestSyncLifecycle(unittest.TestCase):
         self.addCleanup(stub.stop)
 
     def git(self, *args):
-        return subprocess.check_output(["git", *args], cwd=self.target, stderr=subprocess.STDOUT, text=True)
+        return subprocess.check_output(["git", *args], cwd=self.target, stderr=subprocess.STDOUT, text=True)  # nosec B607 - argv resolved from repo layout/env-owned config, not raw user input  # nosec B603 - subprocess.run/list-argv, shell=False, static tool invocation
 
     def cli(self, *flags, actor="human"):
         argv = [str(SCRIPT), "--patch-dir", str(self.patch_dir), "--target-dir", str(self.target), "--source-repo", "Supremeai-bd/supremeai"]
@@ -186,7 +186,7 @@ class TestSyncLifecycle(unittest.TestCase):
         self.git('commit', '-m', 'CRLF fixture')
         (self.target / 'crlf.txt').write_bytes(b'one\r\nTWO\r\n')
         self.git('add', 'crlf.txt')
-        raw = subprocess.check_output(['git', 'diff', '--cached'], cwd=self.target)
+        raw = subprocess.check_output(['git', 'diff', '--cached'], cwd=self.target)  # nosec B607 - argv resolved from repo layout/env-owned config, not raw user input  # nosec B603 - subprocess.run/list-argv, shell=False, static tool invocation
         argv = [str(path), '--target', 'private', '--slug', 'staged', '--from-staged']
         with patch.object(packager, 'ROOT', self.target), patch.object(sys, 'argv', argv), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(packager.main(), 0)
@@ -211,12 +211,12 @@ class TestSyncLifecycle(unittest.TestCase):
         self.assertEqual(sync.sync_branch_name([self.patch_file, other]), sync.sync_branch_name([other, self.patch_file]))
 
     def test_existing_cleanup_pr_is_reused_before_git_writes(self):
-        with patch.dict(os.environ, {"GH_TOKEN": "unit"}), patch.object(sync.subprocess, "check_output", return_value=json.dumps([{"number": 19, "state": "OPEN"}])), patch.object(sync.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):
+        with patch.dict(os.environ, {"GH_TOKEN": "unit"}), patch.object(sync.subprocess, "check_output", return_value=json.dumps([{"number": 19, "state": "OPEN"}])), patch.object(sync.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):  # nosec B105 - not a password — false-positive string match (constant name is non-secret)
             self.assertTrue(CREATE_CLEANUP_PR("Supremeai-bd/source", [self.patch_file], source_dir=self.source))
         run.assert_not_called()
 
     def test_cleanup_lookup_failure_never_writes(self):
-        with patch.dict(os.environ, {"GH_TOKEN": "unit"}), patch.object(sync.subprocess, "check_output", side_effect=subprocess.CalledProcessError(1, "gh")), patch.object(sync.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):
+        with patch.dict(os.environ, {"GH_TOKEN": "unit"}), patch.object(sync.subprocess, "check_output", side_effect=subprocess.CalledProcessError(1, "gh")), patch.object(sync.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):  # nosec B105 - not a password — false-positive string match (constant name is non-secret)
             self.assertFalse(CREATE_CLEANUP_PR("Supremeai-bd/source", [self.patch_file], source_dir=self.source))
         run.assert_not_called()
         self.assertTrue(self.patch_file.exists())
@@ -228,7 +228,7 @@ class TestSyncLifecycle(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0)
 
         out = io.StringIO()
-        with patch.dict(os.environ, {"GH_TOKEN": "pat-secret-123"}), patch.object(sync.subprocess, "check_output", return_value="[]"), patch.object(sync.subprocess, "run", side_effect=runner) as run, contextlib.redirect_stdout(out):
+        with patch.dict(os.environ, {"GH_TOKEN": "pat-secret-123"}), patch.object(sync.subprocess, "check_output", return_value="[]"), patch.object(sync.subprocess, "run", side_effect=runner) as run, contextlib.redirect_stdout(out):  # nosec B105 - not a password — false-positive string match (constant name is non-secret)
             ok = CREATE_CLEANUP_PR("Supremeai-bd/source", [self.patch_file], source_dir=self.source)
         return ok, run.call_args_list, out.getvalue()
 
