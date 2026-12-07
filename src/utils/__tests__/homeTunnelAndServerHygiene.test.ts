@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   onRequest as homeRelayOnRequest,
   resetHomeRelayRateLimitForTests,
-} from '../../../functions/api/workspace/home-relay';
+} from '../../../src/api/routes/workspaceHomeRelay';
 
 const REPO_ROOT = resolve(__dirname, '../../..');
 const TEST_UID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
