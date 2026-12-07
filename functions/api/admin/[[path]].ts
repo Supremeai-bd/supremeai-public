@@ -9,7 +9,15 @@ import {
   type EdgeBindings,
   type PagesContext,
 } from '../../_lib/edgeHelpers';
-import { handleAdminIncidentsRequest } from '../../../src/api/routes/adminIncidents';
+import {
+  INCIDENT_SEVERITIES,
+  adminIncidentToRow,
+  applyIncidentPatch,
+  buildNewIncident,
+  rowToAdminIncident,
+  summarizeIncidents,
+} from '../../../src/shared/incidentLifecycle';
+import type { IncidentSeverity, UpdateIncidentInput } from '../../../src/types/incidents';
 
 function resolveEdgeSupabase(env?: EdgeBindings): { url: string; serviceKey: string } | null {
   const url = String(
@@ -46,23 +54,137 @@ async function handleEdgeAdminFallback(
 ): Promise<Response | null> {
   const { request, env } = context;
   const pathname = new URL(request.url).pathname.replace(/\/+$/, '');
-  // 1. W5 incidents — একটিমাত্র shared handler (Node-এর সাথে এক সোর্স)। Gateway relay
-  // createAdminPagesRelay এখানের আগেই করে (matched → gateway; unmatched-404/null → fallback)।
-  if (pathname === '/api/admin/incidents' || pathname.startsWith('/api/admin/incidents/')) {
-    const sbCfg = resolveEdgeSupabase(env);
-    return handleAdminIncidentsRequest(request, {
-      env: (env ?? {}) as Record<string, string | undefined>,
-      actor: auth.actor || 'edge-admin',
-      // Supabase না থাকলে/ব্যর্থ হলে → shared handler-এর memory fallback (Node আচরণ)।
-      supabaseFetch: sbCfg
-        ? (path, init = {}) => edgeSupabaseRest(sbCfg, path, init, fetchImpl).catch(() => null)
-        : async () => null,
-      respond: (body, status) => jsonEdgeResponse(body, status, request, undefined, env),
-    });
-  }
-
   const cfg = resolveEdgeSupabase(env);
   if (!cfg) return null;
+
+  // 1. Live Edge Supabase Incidents (`/api/admin/incidents` & `/api/admin/incidents/:id`)
+  if (pathname === '/api/admin/incidents' && request.method === 'GET') {
+    const sbRes = await edgeSupabaseRest(
+      cfg,
+      'admin_incidents?select=*&order=updated_at.desc&limit=200',
+      { method: 'GET' },
+      fetchImpl
+    );
+    if (!sbRes.ok)
+      return jsonEdgeResponse(
+        { error: 'Supabase incidents query failed.' },
+        502,
+        request,
+        undefined,
+        env
+      );
+    const rows = (await sbRes.json().catch(() => [])) as Record<string, unknown>[];
+    const incidents = Array.isArray(rows) ? rows.map(rowToAdminIncident) : [];
+    return jsonEdgeResponse(
+      { incidents, summary: summarizeIncidents(incidents), provenance: 'live-supabase' },
+      200,
+      request,
+      undefined,
+      env
+    );
+  }
+
+  if (pathname === '/api/admin/incidents' && request.method === 'POST') {
+    const body = ((await request.json().catch(() => ({}))) || {}) as Record<string, unknown>;
+    const title = String(body.title || '').trim();
+    if (!title)
+      return jsonEdgeResponse(
+        { error: 'Incident title is required.' },
+        400,
+        request,
+        undefined,
+        env
+      );
+    const rawSev = String(body.severity || 'medium').toLowerCase() as IncidentSeverity;
+    const severity: IncidentSeverity = INCIDENT_SEVERITIES.has(rawSev) ? rawSev : 'medium';
+    const actor = auth.actor || 'edge-admin';
+    const created = buildNewIncident(
+      `inc_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 6)}`,
+      `tl_${crypto.randomUUID().slice(0, 8)}`,
+      {
+        title,
+        description: String(body.description || '').trim(),
+        severity,
+        service: String(body.service || 'platform').trim(),
+      },
+      actor
+    );
+    const ins = await edgeSupabaseRest(
+      cfg,
+      'admin_incidents',
+      {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify(adminIncidentToRow(created)),
+      },
+      fetchImpl
+    );
+    if (!ins.ok)
+      return jsonEdgeResponse(
+        { error: 'Failed to create incident in Supabase.' },
+        502,
+        request,
+        undefined,
+        env
+      );
+    const rows = (await ins.json().catch(() => [])) as Record<string, unknown>[];
+    const incident = rows[0] ? rowToAdminIncident(rows[0]) : created;
+    return jsonEdgeResponse({ success: true, incident }, 201, request, undefined, env);
+  }
+
+  if (pathname.startsWith('/api/admin/incidents/')) {
+    const id = decodeURIComponent(pathname.slice('/api/admin/incidents/'.length));
+    if (!id) return null;
+    if (request.method === 'DELETE') {
+      const del = await edgeSupabaseRest(
+        cfg,
+        `admin_incidents?id=eq.${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+        fetchImpl
+      );
+      return jsonEdgeResponse({ success: del.ok }, del.ok ? 200 : 502, request, undefined, env);
+    }
+    if (request.method === 'PATCH') {
+      const curRes = await edgeSupabaseRest(
+        cfg,
+        `admin_incidents?id=eq.${encodeURIComponent(id)}&select=*&limit=1`,
+        { method: 'GET' },
+        fetchImpl
+      );
+      const curRows = curRes.ok
+        ? ((await curRes.json().catch(() => [])) as Record<string, unknown>[])
+        : [];
+      if (!curRows[0])
+        return jsonEdgeResponse({ error: 'Incident not found.' }, 404, request, undefined, env);
+      const body = ((await request.json().catch(() => ({}))) || {}) as UpdateIncidentInput;
+      const updated = applyIncidentPatch(
+        rowToAdminIncident(curRows[0]),
+        body,
+        auth.actor || 'edge-admin',
+        () => `tl_${crypto.randomUUID().slice(0, 8)}`
+      );
+      const patchRes = await edgeSupabaseRest(
+        cfg,
+        `admin_incidents?id=eq.${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          headers: { Prefer: 'return=representation' },
+          body: JSON.stringify(adminIncidentToRow(updated)),
+        },
+        fetchImpl
+      );
+      if (!patchRes.ok)
+        return jsonEdgeResponse({ error: 'Incident update failed.' }, 502, request, undefined, env);
+      const pRows = (await patchRes.json().catch(() => [])) as Record<string, unknown>[];
+      return jsonEdgeResponse(
+        { success: true, incident: pRows[0] ? rowToAdminIncident(pRows[0]) : updated },
+        200,
+        request,
+        undefined,
+        env
+      );
+    }
+  }
 
   // 2. Live Edge Supabase 9-Domain Governance Suite (`/api/admin/governance/*`)
   const rpcMap: Record<string, { rpc: string; method: string }> = {
