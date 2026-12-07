@@ -63,6 +63,49 @@ export function createGuardedHandler<
   };
 }
 
+export function createAdminAuditHelpers(d: {
+  resolveAuditActor?: (request?: Request, explicitActor?: unknown) => string;
+  recordAudit?: (
+    actor: string,
+    action: string,
+    resource: string,
+    details: string,
+    request?: Request
+  ) => void;
+}) {
+  const resolveActor = (request?: Request, explicitActor?: unknown): string =>
+    d.resolveAuditActor
+      ? d.resolveAuditActor(request, explicitActor)
+      : typeof explicitActor === 'string' && explicitActor.trim()
+        ? explicitActor.trim()
+        : 'admin';
+  const audit = (
+    actor: string,
+    action: string,
+    resource: string,
+    details: string,
+    request?: Request
+  ): void => {
+    d.recordAudit?.(actor, action, resource, details, request);
+  };
+  return { resolveActor, audit };
+}
+
+export function formatZodValidationFailure(zodError: z.ZodError) {
+  const issues = zodError.issues.slice(0, 10).map((issue) => ({
+    path: issue.path.join('.') || '(root)',
+    message: issue.message,
+  }));
+  const first = issues[0];
+  return {
+    success: false as const,
+    error: first
+      ? `Invalid request body: ${first.path} — ${first.message}`
+      : 'Invalid request body.',
+    issues,
+  };
+}
+
 /**
  * Express `parseBody`-এর Web-Request সংস্করণ (W6): body একবার পড়ে zod validate,
  * ব্যর্থ হলে পুরোনো শেপ `{success:false, error, issues}` (400) সহ response।
@@ -74,23 +117,9 @@ export async function parseZodJsonBody<T extends z.ZodTypeAny>(
   const raw = await c.req.json().catch(() => null);
   const result = schema.safeParse(raw ?? {});
   if (!result.success) {
-    const issues = result.error.issues.slice(0, 10).map((issue) => ({
-      path: issue.path.join('.') || '(root)',
-      message: issue.message,
-    }));
-    const first = issues[0];
     return {
       ok: false,
-      response: globalThis.Response.json(
-        {
-          success: false,
-          error: first
-            ? `Invalid request body: ${first.path} — ${first.message}`
-            : 'Invalid request body.',
-          issues,
-        },
-        { status: 400 }
-      ),
+      response: globalThis.Response.json(formatZodValidationFailure(result.error), { status: 400 }),
     };
   }
   return { ok: true, data: result.data };

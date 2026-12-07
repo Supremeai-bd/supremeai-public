@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { ApiContext } from '../app';
-import { createGuardedHandler, parseZodJsonBody } from './honoRouteKit';
+import { createAdminAuditHelpers, createGuardedHandler, parseZodJsonBody } from './honoRouteKit';
 
 /**
  * Admin Tool-Access Policy routes (#1694 ধাপ ৩) — Hono port (W6, #582)।
@@ -88,21 +88,7 @@ export function createAdminToolAccessRoutes(
     deps,
     defaultRateLimit: DEFAULT_RATE,
     run: async (c, d) => {
-      const resolveActor = (request?: Request, explicitActor?: unknown): string =>
-        d.resolveAuditActor
-          ? d.resolveAuditActor(request, explicitActor)
-          : typeof explicitActor === 'string' && explicitActor.trim()
-            ? explicitActor.trim()
-            : 'admin';
-      const audit = (
-        actor: string,
-        action: string,
-        resource: string,
-        details: string,
-        request?: Request
-      ): void => {
-        d.recordAudit?.(actor, action, resource, details, request);
-      };
+      const { resolveActor, audit } = createAdminAuditHelpers(d);
       const supabaseConfigured = (): boolean => d.supabase?.isConfigured() ?? false;
       const rest = async (
         pathAndQuery: string,

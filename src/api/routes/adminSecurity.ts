@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { createGuardedHandler } from './honoRouteKit';
+import { createAdminAuditHelpers, createGuardedHandler } from './honoRouteKit';
 
 /**
  * Admin Security — WAF IP blacklist + live security events + audit log
@@ -211,21 +211,7 @@ export function createAdminSecurityRoutes(
     run: async (c, d) => {
       const blockedIps = d.blockedIps ?? [];
       const auditRecords = d.auditRecords ?? [];
-      const resolveActor = (request?: Request, explicitActor?: unknown): string =>
-        d.resolveAuditActor
-          ? d.resolveAuditActor(request, explicitActor)
-          : typeof explicitActor === 'string' && explicitActor.trim()
-            ? explicitActor.trim()
-            : 'admin';
-      const audit = (
-        actor: string,
-        action: string,
-        resource: string,
-        details: string,
-        request?: Request
-      ): void => {
-        d.recordAudit?.(actor, action, resource, details, request);
-      };
+      const { resolveActor, audit } = createAdminAuditHelpers(d);
       const eventsFor = async (): Promise<SecurityEvent[]> =>
         (await loadLiveSecurityEvents(d, blockedIps, auditRecords)).events;
 
