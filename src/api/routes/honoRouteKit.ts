@@ -50,6 +50,8 @@ export function createGuardedHandler<
 >(opts: {
   deps: Deps | (() => Deps);
   defaultRateLimit: { windowMs: number; max: number; scope?: string };
+  /** W9: এক handler-এ দুই path-group ভিন্ন রেট (admin 600 vs parity 60)। */
+  rateLimitFor?: (c: ApiContext) => { windowMs: number; max: number; scope?: string };
   run: (c: ApiContext, d: Deps) => Promise<globalThis.Response>;
 }): (c: ApiContext) => Promise<globalThis.Response> {
   const resolve = (): Deps => (typeof opts.deps === 'function' ? opts.deps() : opts.deps);
@@ -57,7 +59,10 @@ export function createGuardedHandler<
     const d = resolve();
     return runGuardedRoute(
       c,
-      { rateLimit: d.rateLimit ?? opts.defaultRateLimit, authenticate: d.authenticate },
+      {
+        rateLimit: opts.rateLimitFor?.(c) ?? d.rateLimit ?? opts.defaultRateLimit,
+        authenticate: d.authenticate,
+      },
       () => opts.run(c, d)
     );
   };
@@ -84,6 +89,7 @@ type DispatchDeps = {
 export function createAdminDispatchHandler<Deps extends DispatchDeps>(opts: {
   deps: Deps | (() => Deps);
   defaultRateLimit: { windowMs: number; max: number; scope?: string };
+  rateLimitFor?: (c: ApiContext) => { windowMs: number; max: number; scope?: string };
   run: (
     c: ApiContext,
     d: Deps,
@@ -104,6 +110,7 @@ export function createAdminDispatchHandler<Deps extends DispatchDeps>(opts: {
   return createGuardedHandler<Deps>({
     deps: opts.deps,
     defaultRateLimit: opts.defaultRateLimit,
+    rateLimitFor: opts.rateLimitFor,
     run: (c, d) => {
       const { resolveActor, audit } = createAdminAuditHelpers(d);
       return opts.run(c, d, { resolveActor, audit, path: c.req.path, method: c.req.method });

@@ -15,7 +15,8 @@ import {
   installAdminPlatformNodeDeps,
 } from './src/server/adminPlatformNodeDeps';
 import { installAdminProvidersNodeDeps } from './src/server/adminProvidersNodeDeps';
-import { registerAdminSystemRoutes } from './src/server/routes/admin/system';
+import { installAdminSystemNodeDeps } from './src/server/adminSystemNodeDeps';
+import { registerAdminDbGovernanceRoutes } from './src/server/routes/admin/dbGovernance';
 import { installWorkspaceTerminalNodeDeps } from './src/server/workspaceTerminalNode';
 import { installWorkspaceNodeDeps } from './src/server/workspaceNodeDeps';
 import { installAdminIncidentsNodeDeps } from './src/server/adminIncidentsNodeDeps';
@@ -442,10 +443,10 @@ async function startServer() {
     supabaseRestRequest,
   });
 
-  registerAdminSystemRoutes(app, {
-    resolveAuditActor,
-    recordAudit,
-  });
+  // prettier-ignore
+  installAdminSystemNodeDeps({ guard: requireAdminMiddleware, resolveAuditActor, recordAudit });
+  // W10 পর্যন্ত dbGovernance Express-এ (system Hono-তে সরে গেছে)।
+  registerAdminDbGovernanceRoutes(app, { resolveAuditActor, recordAudit });
 
   // Edge ↔ Node Parity Routes (/api/pool/*, /api/user/memories*, /api/research/*, & Supabase /api/admin/*)
   registerEdgeParityRoutes(app, {
