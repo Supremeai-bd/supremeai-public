@@ -3,6 +3,7 @@ import {
   Layers,
   Lock,
   Plus,
+  Pencil,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -78,9 +79,15 @@ export const AdminToolAccessView: React.FC = () => {
   // capability form
   const [capPatternType, setCapPatternType] = useState<'exact' | 'prefix'>('exact');
   const [capPattern, setCapPattern] = useState('');
-  const [capAccess, setCapAccess] = useState<'safe' | 'restricted'>('safe');
+  const [capAccess, setCapAccess] = useState<'safe' | 'restricted'>('restricted');
   const [capRisk, setCapRisk] = useState<ToolRiskLevel>('R0');
   const [capDataClass, setCapDataClass] = useState<'public' | 'internal' | 'secret'>('internal');
+
+  const [capRequiredScope, setCapRequiredScope] = useState('');
+  const [capApproval, setCapApproval] = useState(false);
+  const [capPriority, setCapPriority] = useState('100');
+  const [capDescription, setCapDescription] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const [policyMsg, setPolicyMsg] = useState<string | null>(null);
   const [capMsg, setCapMsg] = useState<string | null>(null);
@@ -103,38 +110,52 @@ export const AdminToolAccessView: React.FC = () => {
   }, [load]);
 
   const sortedPolicies = useMemo(
-    () => [...(overview?.policies ?? [])].sort((a, b) => a.priority - b.priority),
+    () => [...(overview?.policies ?? [])].sort((a, b) => b.priority - a.priority),
     [overview?.policies]
   );
   const sortedCapabilities = useMemo(
-    () => [...(overview?.capabilities ?? [])].sort((a, b) => a.priority - b.priority),
+    () => [...(overview?.capabilities ?? [])].sort((a, b) => b.priority - a.priority),
     [overview?.capabilities]
   );
 
   const addPolicy = useCallback(async () => {
     setPolicyMsg(null);
-    if (!toolName.trim()) {
-      setPolicyMsg('Tool name is required.');
+    if (
+      !toolName.trim() ||
+      !scopeValue.trim() ||
+      !/^\d+$/.test(priority) ||
+      Number(priority) > 10_000
+    ) {
+      setPolicyMsg('Tool, scope এবং 0–10000 integer priority প্রয়োজন।');
       return;
     }
+    setSaving(true);
     try {
       await adminToolAccessService.setPolicy({
         scopeType,
         scopeValue: scopeValue.trim(),
         toolName: toolName.trim(),
         effect,
-        priority: Number.parseInt(priority, 10) || 100,
+        priority: Number(priority),
       });
       setToolName('');
       await load();
-      setPolicyMsg(`Policy granted: ${effect} ${toolName.trim()} → ${scopeType}:${scopeValue}`);
+      setPolicyMsg(`Policy saved: ${effect} ${toolName.trim()} → ${scopeType}:${scopeValue}`);
     } catch (err) {
       setPolicyMsg(adminWriteErrorMessage(err, 'Failed to set policy'));
+    } finally {
+      setSaving(false);
     }
   }, [scopeType, scopeValue, toolName, effect, priority, load]);
 
   const removePolicy = useCallback(
     async (id: string) => {
+      if (
+        !window.confirm(
+          'এই policy মুছবেন? এরপর অন্য matching rule অথবা default-deny কার্যকর হতে পারে।'
+        )
+      )
+        return;
       setPolicyMsg(null);
       try {
         await adminToolAccessService.deletePolicy(id);
@@ -149,10 +170,11 @@ export const AdminToolAccessView: React.FC = () => {
 
   const addCapability = useCallback(async () => {
     setCapMsg(null);
-    if (!capPattern.trim()) {
-      setCapMsg('Pattern is required.');
+    if (!capPattern.trim() || !/^\d+$/.test(capPriority) || Number(capPriority) > 10_000) {
+      setCapMsg('Pattern এবং 0–10000 integer priority প্রয়োজন।');
       return;
     }
+    setSaving(true);
     try {
       await adminToolAccessService.setCapability({
         patternType: capPatternType,
@@ -160,17 +182,35 @@ export const AdminToolAccessView: React.FC = () => {
         access: capAccess,
         riskLevel: capRisk,
         dataClass: capDataClass,
+        requiredScope: capRequiredScope.trim() || null,
+        approvalRequired: capApproval,
+        priority: Number(capPriority),
+        description: capDescription.trim() || null,
       });
       setCapPattern('');
       await load();
       setCapMsg(`Capability set: ${capPatternType}:${capPattern.trim()} → ${capAccess}/${capRisk}`);
     } catch (err) {
       setCapMsg(adminWriteErrorMessage(err, 'Failed to set capability'));
+    } finally {
+      setSaving(false);
     }
-  }, [capPatternType, capPattern, capAccess, capRisk, capDataClass, load]);
+  }, [
+    capPatternType,
+    capPattern,
+    capAccess,
+    capRisk,
+    capDataClass,
+    capRequiredScope,
+    capApproval,
+    capPriority,
+    capDescription,
+    load,
+  ]);
 
   const removeCapability = useCallback(
     async (id: string) => {
+      if (!window.confirm('এই capability মুছবেন? Tower-এর fallback metadata কার্যকর হবে।')) return;
       setCapMsg(null);
       try {
         await adminToolAccessService.deleteCapability(id);
@@ -205,6 +245,11 @@ export const AdminToolAccessView: React.FC = () => {
         </div>
       )}
 
+      <p className="rounded-lg border border-amber-500/30 p-3 text-sm text-amber-700 dark:text-amber-300">
+        Allow rule RBAC, slot verification বা TOTP guard bypass করে না। শুধু প্রয়োজনীয় tool ও client-এ
+        অনুমতি দিন; prefix literal (supabase_), glob নয়। Capability পরিবর্তন Tower-এর পরবর্তী refresh-এ
+        (প্রায় ৩০ সেকেন্ড cache TTL শেষে, পরবর্তী tool call-এ) কার্যকর হয়।
+      </p>
       {/* Overview strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard
@@ -290,6 +335,7 @@ export const AdminToolAccessView: React.FC = () => {
           </div>
           <div className="mt-3 flex items-center gap-3">
             <button
+              disabled={saving || !!error}
               onClick={() => void addPolicy()}
               className="flex items-center gap-1 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
             >
@@ -310,14 +356,15 @@ export const AdminToolAccessView: React.FC = () => {
                 <th className="px-4 py-2 font-medium">Effect</th>
                 <th className="px-4 py-2 font-medium">Priority</th>
                 <th className="px-4 py-2 font-medium">Updated</th>
+                <th className="px-4 py-2">Edit</th>
                 <th className="px-4 py-2" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {sortedPolicies.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
-                    No policy rules yet — grants default to static classification.
+                  <td colSpan={7} className="px-4 py-6 text-center text-slate-400">
+                    কোনো policy নেই — SSOT সক্রিয় থাকলে unmatched tool default-deny হবে।
                   </td>
                 </tr>
               )}
@@ -337,6 +384,20 @@ export const AdminToolAccessView: React.FC = () => {
                   <td className="px-4 py-2 text-xs text-slate-500">{p.priority}</td>
                   <td className="px-4 py-2 text-xs text-slate-400">
                     {formatDateTime(p.updated_at)}
+                  </td>
+                  <td className="px-4 py-2 text-right">
+                    <button
+                      aria-label={`Edit policy ${p.tool_name}`}
+                      onClick={() => {
+                        setScopeType(p.scope_type);
+                        setScopeValue(p.scope_value);
+                        setToolName(p.tool_name);
+                        setEffect(p.effect);
+                        setPriority(String(p.priority));
+                      }}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
                   </td>
                   <DeleteRowButton onClick={() => void removePolicy(p.id)} />
                 </tr>
@@ -371,7 +432,7 @@ export const AdminToolAccessView: React.FC = () => {
                 className={INPUT_CLASS}
                 value={capPattern}
                 onChange={(e) => setCapPattern(e.target.value)}
-                placeholder="supabase_*"
+                placeholder="supabase_"
               />
             </Field>
             <Field label="Access">
@@ -412,12 +473,43 @@ export const AdminToolAccessView: React.FC = () => {
             </Field>
             <div className="flex items-end">
               <button
+                disabled={saving || !!error}
                 onClick={() => void addCapability()}
                 className="w-full rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-700"
               >
                 <Plus className="mr-1 inline h-4 w-4" /> Set
               </button>
             </div>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <Field label="Required Scope">
+              <input
+                className={INPUT_CLASS}
+                value={capRequiredScope}
+                onChange={(e) => setCapRequiredScope(e.target.value)}
+              />
+            </Field>
+            <Field label="Capability Priority">
+              <input
+                className={INPUT_CLASS}
+                value={capPriority}
+                onChange={(e) => setCapPriority(e.target.value)}
+              />
+            </Field>
+            <Field label="Description">
+              <input
+                className={INPUT_CLASS}
+                value={capDescription}
+                onChange={(e) => setCapDescription(e.target.value)}
+              />
+            </Field>
+            <Field label="Approval Required">
+              <input
+                type="checkbox"
+                checked={capApproval}
+                onChange={(e) => setCapApproval(e.target.checked)}
+              />
+            </Field>
           </div>
           {capMsg && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{capMsg}</p>}
         </div>
@@ -432,13 +524,14 @@ export const AdminToolAccessView: React.FC = () => {
                 <th className="px-4 py-2 font-medium">Risk</th>
                 <th className="px-4 py-2 font-medium">Data</th>
                 <th className="px-4 py-2 font-medium">Priority</th>
+                <th className="px-4 py-2">Edit</th>
                 <th className="px-4 py-2" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {sortedCapabilities.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-6 text-center text-slate-400">
+                  <td colSpan={8} className="px-4 py-6 text-center text-slate-400">
                     No capability metadata rows.
                   </td>
                 </tr>
@@ -463,6 +556,24 @@ export const AdminToolAccessView: React.FC = () => {
                   </td>
                   <td className="px-4 py-2 text-xs text-slate-500">{c.data_class}</td>
                   <td className="px-4 py-2 text-xs text-slate-500">{c.priority}</td>
+                  <td className="px-4 py-2 text-right">
+                    <button
+                      aria-label={`Edit capability ${c.pattern}`}
+                      onClick={() => {
+                        setCapPatternType(c.pattern_type);
+                        setCapPattern(c.pattern);
+                        setCapAccess(c.access);
+                        setCapRisk(c.risk_level);
+                        setCapDataClass(c.data_class);
+                        setCapRequiredScope(c.required_scope ?? '');
+                        setCapApproval(c.approval_required);
+                        setCapPriority(String(c.priority));
+                        setCapDescription(c.description ?? '');
+                      }}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                  </td>
                   <DeleteRowButton onClick={() => void removeCapability(c.id)} />
                 </tr>
               ))}
