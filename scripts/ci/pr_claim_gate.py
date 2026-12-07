@@ -208,7 +208,7 @@ def is_exempt_from_evidence(pr: dict[str, Any]) -> bool:
         return True
     if "cross-repo-sync:pair=" in body or "auto-sync" in title.lower():
         return True
-    if title.startswith(("chore(sync)", "chore(deps)", "fix(sync)")):
+    if title.startswith(("chore(sync)", "chore(deps)", "fix(sync)", "chore(mirror):")):
         return True
     return False
 
