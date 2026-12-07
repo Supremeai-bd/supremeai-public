@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildProxyAssetUrl,
   decodeBasicEntities,
   isSafeNavigableHref,
   processProxiedHtml,
+  rewriteCssUrlTokens,
+  rewriteProxiedSubresources,
   stripHtmlTags,
 } from './browserProxyHtml';
 
@@ -29,7 +32,7 @@ describe('browserProxyHtml sanitising helpers', () => {
     for (const bad of [
       'javascript:alert(1)',
       ' JavaScript:alert(1)',
-      'data:text/html,<script>alert(1)</script>',
+      'data:text/html,<script>alert(1)<\/script>',
       'vbscript:msgbox(1)',
       'not a url',
     ]) {
@@ -46,7 +49,7 @@ describe('processProxiedHtml', () => {
     <a href="data:text/html,hi">data</a>
     <a href="VBScript:x">vb</a>
     <p>Visible</p>
-    <script>secret()</script >
+    <script>secret()<\/script >
     <style>.x{}</style foo>
   </body></html>`;
 
@@ -61,5 +64,66 @@ describe('processProxiedHtml', () => {
     expect(out.textPreview).not.toContain('secret()');
     expect(out.textPreview).not.toContain('.x{}');
     expect(out.textPreview).not.toMatch(/[<>]/);
+  });
+});
+
+describe('subresource proxy rewriting (root-cause fix: CORP-blocked assets)', () => {
+  const base = 'https://site.example/dir/page.html';
+  const q = '&at=tok123';
+
+  it('builds asset proxy URLs with the auth query', () => {
+    expect(buildProxyAssetUrl('https://cdn.example/a b.css', q)).toBe(
+      `/api/workspace/browser-proxy?mode=asset&url=${encodeURIComponent('https://cdn.example/a b.css')}${q}`
+    );
+  });
+
+  it('rewrites css url()/@import but keeps data:, #hash and already-proxied URLs', () => {
+    const css = `@import "base.css"; .x{background:url('/img/bg.png')} .y{mask:url(data:image/png;base64,xx)} .z{background:url(#frag)}`;
+    const out = rewriteCssUrlTokens(css, base, q);
+    expect(out).toContain(buildProxyAssetUrl('https://site.example/img/bg.png', q));
+    expect(out).toContain(buildProxyAssetUrl('https://site.example/dir/base.css', q));
+    expect(out).toContain('url(data:image/png;base64,xx)');
+    expect(out).toContain('url(#frag)');
+    const again = rewriteCssUrlTokens(out, base, q);
+    expect(again).toBe(out); // idempotent — দ্বিতীয়বার প্রক্সি হয় না
+  });
+
+  it('rewrites subresource tags but leaves <a href>, <iframe src> and <link rel=canonical> alone', () => {
+    const html = [
+      '<img src="/hero.png" srcset="/h1.png 1x, /h2.png 2x" data-src="/lazy.png">',
+      '<script src="https://cdn.example/app.js"><\/script>',
+      '<link rel="stylesheet" href="/style.css">',
+      '<link rel="canonical" href="https://site.example/page">',
+      '<a href="/next">go</a>',
+      '<iframe src="https://frames.example/x"></iframe>',
+      '<video poster="/p.jpg"><source src="/v.mp4"></video>',
+    ].join('');
+    const out = rewriteProxiedSubresources(html, base, q);
+    expect(out).toContain(buildProxyAssetUrl('https://site.example/hero.png', q));
+    expect(out).toContain(buildProxyAssetUrl('https://site.example/h1.png', q));
+    expect(out).toContain(buildProxyAssetUrl('https://site.example/h2.png', q));
+    expect(out).toContain(buildProxyAssetUrl('https://site.example/lazy.png', q));
+    expect(out).toContain(buildProxyAssetUrl('https://cdn.example/app.js', q));
+    expect(out).toContain(buildProxyAssetUrl('https://site.example/style.css', q));
+    expect(out).toContain(buildProxyAssetUrl('https://site.example/p.jpg', q));
+    expect(out).toContain(buildProxyAssetUrl('https://site.example/v.mp4', q));
+    expect(out).toContain('<a href="/next">');
+    expect(out).toContain('<iframe src="https://frames.example/x">');
+    expect(out).toContain('<link rel="canonical" href="https://site.example/page">');
+  });
+
+  it('rewrites inline style url() and <style> blocks', () => {
+    const html = `<div style="background:url('bg.png')"></div><style>.a{background:url(../img/a.png)}</style>`;
+    const out = rewriteProxiedSubresources(html, base, q);
+    expect(out).toContain(buildProxyAssetUrl('https://site.example/dir/bg.png', q));
+    expect(out).toContain(buildProxyAssetUrl('https://site.example/img/a.png', q));
+  });
+
+  it('processProxiedHtml embeds rewritten assets, no-referrer meta and keeps base href', () => {
+    const html = `<!doctype html><html><head><title>T</title></head><body><img src="/x.png"></body></html>`;
+    const out = processProxiedHtml(html, base, 'site.example', 'https://studio.example', q);
+    expect(out.html).toContain(buildProxyAssetUrl('https://site.example/x.png', q));
+    expect(out.html).toContain('<meta name="referrer" content="no-referrer" />');
+    expect(out.html).toContain(`<base href="${base}" />`);
   });
 });

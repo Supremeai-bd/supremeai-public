@@ -128,6 +128,93 @@ export interface StreamContext {
   }) => ClassifiedVisionError;
 }
 
+/** SSE error-frame থেকে বের করা মেটাডেটা (গেটওয়ে string/object — দুই ফরম্যাটই চলে)। */
+export interface SseErrorFrame {
+  message: string;
+  status?: number;
+  provider?: string;
+  model?: string;
+  retryAfterSeconds?: number;
+  ocrSuggested?: boolean;
+}
+
+interface SseParsedFrame {
+  error?: unknown;
+  text?: unknown;
+  tool_calls?: unknown;
+  supremeai?: unknown;
+  choices?: Array<{ delta?: { content?: unknown; tool_calls?: unknown } }>;
+}
+
+/**
+ * বাংলা মন্তব্য (root-cause fix 2026-12-07): আংশিক SSE বাফার বিশ্লেষণ করে ঠিক
+ * করা হয় আপস্ট্রিম স্ট্রিম 'content' দিচ্ছে, নাকি কোনো টোকেন ছাড়াই শুধু
+ * 'error' frame দিচ্ছে (গেটওয়ের "Upstream stream failed" সফট-ফেইলিয়ার)।
+ * শুধু সম্পূর্ণ (\n\n-দ্বারা শেষ) ফ্রেম বিচার করা হয় — শেষ অসম্পূর্ণ অংশ pending।
+ */
+export function classifySseBuffer(buffer: string): {
+  verdict: 'pending' | 'content' | 'error';
+  errorObj?: SseErrorFrame;
+} {
+  const parts = buffer.split('\n\n');
+  const completeFrames = parts.slice(0, -1);
+  let errorObj: SseErrorFrame | undefined;
+  let sawDone = false;
+  for (const frame of completeFrames) {
+    const dataLines = frame
+      .split('\n')
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trimStart());
+    if (dataLines.length === 0) continue;
+    const dataStr = dataLines.join('\n').trim();
+    if (dataStr === '[DONE]') {
+      sawDone = true;
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(dataStr) as SseParsedFrame;
+      if (parsed.error) {
+        const rawErr = parsed.error;
+        const isObj = typeof rawErr === 'object' && rawErr !== null;
+        const errMeta = isObj ? (rawErr as Record<string, unknown>) : {};
+        const brandMeta =
+          parsed.supremeai && typeof parsed.supremeai === 'object'
+            ? (parsed.supremeai as Record<string, unknown>)
+            : {};
+        const message = isObj
+          ? String(errMeta.message ?? JSON.stringify(rawErr))
+          : String(rawErr);
+        const pickNum = (v: unknown): number | undefined =>
+          typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) || undefined : undefined;
+        const pickStr = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+        errorObj = {
+          message,
+          status: pickNum(errMeta.status),
+          provider: pickStr(errMeta.provider) ?? pickStr(brandMeta.provider),
+          model: pickStr(errMeta.model),
+          retryAfterSeconds: pickNum(errMeta.retryAfterSeconds),
+          ocrSuggested: errMeta.ocrSuggested === true,
+        };
+        continue;
+      }
+      const chunk =
+        (typeof parsed.choices?.[0]?.delta?.content === 'string'
+          ? (parsed.choices[0].delta.content as string)
+          : '') || (typeof parsed.text === 'string' ? (parsed.text as string) : '');
+      const toolCalls = parsed.choices?.[0]?.delta?.tool_calls ?? parsed.tool_calls;
+      if (chunk.length > 0 || (Array.isArray(toolCalls) && toolCalls.length > 0)) {
+        return { verdict: 'content' };
+      }
+    } catch {
+      // বাংলা মন্তব্য: non-JSON data frame — content ধরে নিই (ক্লায়েন্টও তাই করে)।
+      return { verdict: 'content' };
+    }
+  }
+  if (errorObj) return { verdict: 'error', errorObj };
+  if (sawDone) return { verdict: 'content' };
+  return { verdict: 'pending' };
+}
+
 export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
   // বাংলা মন্তব্য: shared Hono POST /api/chat-এর Node backend এখানেই বসানো হয় —
   // ctx তৈরি হয় এই ফাইলে, তাই server.ts-তে আলাদা wiring নেই (syncHub-এর
@@ -215,35 +302,105 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         clearTimeout(connectTimer);
 
         if (upstreamRes.ok && upstreamRes.body) {
-          res.status(upstreamRes.status);
-          res.setHeader(
-            'Content-Type',
-            upstreamRes.headers.get('content-type') || 'text/event-stream'
-          );
-          res.setHeader('Cache-Control', 'no-cache, no-transform');
-          res.setHeader('X-Accel-Buffering', 'no');
-          for (const hName of ['x-supremeai-provider', 'x-supremeai-slot', 'x-supremeai-tier']) {
-            const hVal = upstreamRes.headers.get(hName);
-            if (hVal) res.setHeader(hName, hVal);
-          }
-          res.flushHeaders?.();
-
           const reader = upstreamRes.body.getReader();
-          const keepalive = startSseKeepalive(res);
-          try {
-            while (true) {
+          const relayHeaders = (): void => {
+            res.status(upstreamRes.status);
+            res.setHeader(
+              'Content-Type',
+              upstreamRes.headers.get('content-type') || 'text/event-stream'
+            );
+            res.setHeader('Cache-Control', 'no-cache, no-transform');
+            res.setHeader('X-Accel-Buffering', 'no');
+            for (const hName of ['x-supremeai-provider', 'x-supremeai-slot', 'x-supremeai-tier']) {
+              const hVal = upstreamRes.headers.get(hName);
+              if (hVal) res.setHeader(hName, hVal);
+            }
+            res.flushHeaders?.();
+          };
+
+          if (hasImageInRequest) {
+            // বাংলা মন্তব্য (root-cause fix 2026-12-07): গেটওয়ে অনেক সময় HTTP 200
+            // সহ কোনো টোকেন ছাড়াই শুধু error frame ফেরত দেয় ("Upstream stream
+            // failed")। সেটা সরাসরি রিলে করলে নিচের local free-vision cascade
+            // (executeFreeVisionCascade) কখনোই চলত না — ইউজার অচল হয়ে পড়ত।
+            // token-ছাড়া soft-error ধরা পড়লে remoteVisionFailure সেট করে
+            // নিচের studio pool-এ নেমে পড়া হয়।
+            let buffered = '';
+            let verdict: 'pending' | 'content' | 'error' = 'pending';
+            let softErrorObj: SseErrorFrame | null = null;
+            while (verdict === 'pending') {
               const { value, done } = await reader.read();
               if (done) break;
-              if (value && !res.writableEnded) {
-                keepalive.touch();
-                res.write(Buffer.from(value));
-              }
+              buffered += Buffer.from(value).toString('utf8');
+              const classified = classifySseBuffer(buffered);
+              verdict = classified.verdict;
+              if (classified.errorObj) softErrorObj = classified.errorObj;
             }
-          } finally {
-            keepalive.stop();
+            if (verdict === 'error' && softErrorObj) {
+              remoteVisionFailure = ctx.classifyVisionHttpError({
+                status: softErrorObj.status,
+                message: softErrorObj.message,
+                retryAfterHeader:
+                  softErrorObj.retryAfterSeconds != null
+                    ? String(softErrorObj.retryAfterSeconds)
+                    : null,
+                provider:
+                  softErrorObj.provider ||
+                  upstreamRes.headers.get('x-supremeai-provider') ||
+                  'supremeai-gateway',
+                model:
+                  softErrorObj.model ||
+                  upstreamRes.headers.get('x-supremeai-slot') ||
+                  undefined,
+              });
+              console.warn('[VisionRouter]', {
+                provider: remoteVisionFailure.provider,
+                model: remoteVisionFailure.model,
+                status: remoteVisionFailure.status,
+                category: remoteVisionFailure.category,
+                softError: true,
+              });
+              // ফল-থ্রু: নিচে hasImageInRequest শাখা local free-vision cascade চালাবে।
+            } else {
+              relayHeaders();
+              const keepalive = startSseKeepalive(res);
+              try {
+                if (buffered && !res.writableEnded) {
+                  keepalive.touch();
+                  res.write(Buffer.from(buffered, 'utf8'));
+                }
+                while (true) {
+                  const { value, done } = await reader.read();
+                  if (done) break;
+                  if (value && !res.writableEnded) {
+                    keepalive.touch();
+                    res.write(Buffer.from(value));
+                  }
+                }
+              } finally {
+                keepalive.stop();
+              }
+              if (!res.writableEnded) res.end();
+              return;
+            }
+          } else {
+            relayHeaders();
+            const keepalive = startSseKeepalive(res);
+            try {
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                if (value && !res.writableEnded) {
+                  keepalive.touch();
+                  res.write(Buffer.from(value));
+                }
+              }
+            } finally {
+              keepalive.stop();
+            }
+            if (!res.writableEnded) res.end();
+            return;
           }
-          if (!res.writableEnded) res.end();
-          return;
         }
 
         if (hasImageInRequest) {

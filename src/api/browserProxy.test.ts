@@ -287,3 +287,85 @@ describe('W3.5 auth-fix — injected workspace guard (mount L161 bypasses Expres
     expect(lookupSpy).not.toHaveBeenCalled();
   });
 });
+
+describe('asset mode (root-cause fix: CORP-blocked subresources broke most sites)', () => {
+  it('rejects asset requests without an auth token (401, no upstream fetch)', async () => {
+    const res = await invokeProxy(
+      {},
+      { method: 'GET', query: { mode: 'asset', url: 'https://cdn.example.com/a.css' } }
+    );
+    expect(res.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects POST with mode=asset (assets are GET-only)', async () => {
+    const res = await invokeProxy(
+      { url: 'https://cdn.example.com/a.js', mode: 'asset' },
+      { method: 'POST', query: { at: 'test-user-session' } }
+    );
+    expect(res.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('serves assets with permissive CORS/CORP and drops upstream CSP/CORP', async () => {
+    fetchMock.mockResolvedValue(
+      new Response('body-bytes', {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/javascript',
+          'Cross-Origin-Resource-Policy': 'same-origin',
+          'Content-Security-Policy': "default-src 'none'",
+          'Set-Cookie': 'tracker=1',
+        },
+      })
+    );
+    const res = await invokeProxy(
+      {},
+      {
+        method: 'GET',
+        query: { mode: 'asset', url: 'https://cdn.example.com/app.js', at: 'test-user-session' },
+      }
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(res.headers.get('Cross-Origin-Resource-Policy')).toBe('cross-origin');
+    expect(res.headers.get('Content-Security-Policy')).toBeNull();
+    expect(res.headers.get('Set-Cookie')).toBeNull();
+    expect(await res.text()).toBe('body-bytes');
+  });
+
+  it('rewrites url()/@import inside proxied CSS to asset proxy URLs', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(`@import 'base.css'; .x{background:url('/img/bg.png')}`, {
+        status: 200,
+        headers: { 'Content-Type': 'text/css' },
+      })
+    );
+    const res = await invokeProxy(
+      {},
+      {
+        method: 'GET',
+        query: { mode: 'asset', url: 'https://site.example/css/main.css', at: 'test-user-session' },
+      }
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toContain('text/css');
+    const css = await res.text();
+    expect(css).toContain(
+      `/api/workspace/browser-proxy?mode=asset&url=${encodeURIComponent('https://site.example/css/base.css')}&at=test-user-session`
+    );
+    expect(css).toContain(encodeURIComponent('https://site.example/img/bg.png'));
+  });
+
+  it('still applies the SSRF guard to asset targets', async () => {
+    const res = await invokeProxy(
+      {},
+      {
+        method: 'GET',
+        query: { mode: 'asset', url: 'http://169.254.169.254/latest/meta-data/', at: 'test-user-session' },
+      }
+    );
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
