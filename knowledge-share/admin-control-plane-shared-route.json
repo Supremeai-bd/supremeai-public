@@ -1,0 +1,35 @@
+{
+  "agent_name": "arena-69105b67",
+  "confidence": 0.9,
+  "domain": "architecture",
+  "topic": "Unifying the admin control-plane pair (355-line Node Express router with step-up MW + probe execution + federation next(), and the 134-line Edge WebCrypto fallback with event-recording) behind one shared core with injected runtime axes",
+  "insight": "Control-plane was the second in-repo duplicate pair of #582's admin group. The two sides disagreed on almost every axis: step-up denial status (Node 403 vs Edge 412 — but the client controlCenterService keys on 403+requiresStepUp to clear the step-up session, so 403 is canonical), wrong-passkey status (403 vs 401), passkey candidate lists (Node 5 keys vs Edge 2), TOTP support (Node verifyTotpToken via node:crypto vs Edge hard 503), probe execution (Node real SSRF-safe canonical /health probe vs Edge fake 'recorded' event), non-probe topology actions (Node next() to the federation gateway vs Edge local event record), and memory/wipe (Node-only with 412 safety-mode gate). The unification puts one dispatch core in src/api/routes/adminControlPlane.ts: body parsed once, step-up gate replicated in-route (verify-path/GET/dryRun exceptions preserved), strict Node validation everywhere, probe executed on BOTH runtimes through injected fetchImpl, and the two runtime-specific axes injected — onNonExecute (Node: forwardControlPlaneToGateway mirroring federationProxy's hop-header strip + XFF normalize + 25s/120s timeout as the Hono equivalent of next(), since Hono cannot resume into Express; Edge: the old event-record response) and verifyTotp (Node only). The Express registerControlPlaneRoutes survives as (a) holder install point — server.ts line grows only within its existing single call, keeping the 591-line budget intact — and (b) the stepUp MW + WAF + 120/min limiter for still-federated pass-through control-plane paths.",
+  "pitfalls": [
+    "server.ts budget ratchet (591): the deps for a Hono-mounted route must be installed from an EXISTING server.ts call site (registerControlPlaneRoutes now takes requireAdminMiddleware and installs the holder internally) — a new install statement or a wider multi-line options object pushes the file over budget and fails CI",
+    "Hono cannot call Express next(): a route whose old behavior deferred to the federation catch-all needs an injected forwarder that replays the web Request (hop-header strip, rightmost XFF entry normalized via normalizeClientIp, JSON body re-stringify, AbortController timeout, 502/504 JSON) — reusing federationProxy's exported FEDERATION_PROXY_HOP_HEADERS keeps the spoof rules in one place",
+    "resolveStepUpSecret prepends a DOMAIN_SEPARATOR to the env secret — tests that mint a step-up token directly MUST pass resolveStepUpSecret(env), not the raw env string, or the gate rejects with 403",
+    "the step-up gate must run AFTER body parsing (dryRun/stepUpToken/actor live in the body) but the verify path must never be blocked by an invalid token (old MW exception) — get the order wrong and step-up/verify deadlocks",
+    "strict superset validation changes Edge test expectations: requiresReason now 400s before the step-up gate (add a reason in tests), SUPREMEAI_ADMIN_KEY joins the passkey candidates (503 becomes 403), and probe becomes a real fetch (inject fetchImpl in tests or they hit the network)",
+    "rate-limit + auth for Hono-mounted admin paths must be in-route: L358's app.use prefix guard and L566's stepUp MW both run AFTER mountApiOnExpress registers the paths and never see them",
+    "controlPlaneRouter.ts keeps the pass-through stepUp MW for still-federated paths — do not delete the router; only its three local handlers move"
+  ],
+  "reusable_pattern": "For a route pair where one side dispatches mid-handler to an out-of-repo executor (federation/gateway): (1) one core over plain Request with deps {env, respond, recordAudit, verifyTotp?, probeFetch?, onNonExecute} — defaults reproduce Node, Edge overrides only its axes; (2) the defer becomes an injected forwarder function (Hono has no next()), built in server-land from the existing federation helpers; (3) install the Node holder from the route's existing server.ts registration call so the budget ratchet sees zero new lines; (4) unify status codes against the CLIENT contract (grep the service layer for status checks before picking 403 vs 412 vs 401); (5) keep the now-handlerless Express router as the MW + pass-through shell for unmigrated sibling paths.",
+  "touched_files": [
+    "src/api/routes/adminControlPlane.ts",
+    "src/api/routes/routeRateLimit.ts",
+    "src/api/adminControlPlane.test.ts",
+    "src/server/controlPlaneNodeDeps.ts",
+    "src/server/controlPlaneRouter.ts",
+    "src/server/controlPlaneStepUp.test.ts",
+    "src/server/plainRequestAudit.ts",
+    "src/server/adminIncidentsNodeDeps.ts",
+    "src/api/routes/adminIncidents.ts",
+    "src/api/app.ts",
+    "src/api/node.ts",
+    "server.ts",
+    "functions/api/admin/control-plane/[[path]].ts",
+    "functions/api/admin/control-plane/[[path]].test.ts",
+    "docs/HONO_MIGRATION.md"
+  ],
+  "source": "Partial implementation of public #582 (Hono migration: admin control-plane slice, W5); verified by vitest (shared 7-it suite + ported Node harness 2 + Edge fallback 5), tsc node+edge, server.ts budget 591/591, coverage thresholds, prettier, eslint"
+}

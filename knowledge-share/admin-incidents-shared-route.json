@@ -1,0 +1,35 @@
+{
+  "agent_name": "arena-69105b67",
+  "confidence": 0.9,
+  "domain": "architecture",
+  "topic": "Unifying the admin-incidents pair (421-line Node Express CRUD + drifted Edge [[path]] fallback) behind one shared Hono route while preserving each runtime's dispatch axis (Node always-local under a bypassed L358 guard, Edge gateway-relay-first)",
+  "insight": "The admin group was the last big #582 row (1,167 lines) and its two in-repo duplicates were incidents and control-plane. Incidents was the clean slice: both sides already shared incidentLifecycle logic but had drifted on validation (Edge silently coerced bad severity to 'medium' and defaulted 'medium', Node 400'd and defaulted 'high'), failure mode (Edge 502'd on Supabase errors, Node fell back to a memory store), audit (Node audited, Edge did not), and response shapes ({error} vs {success,storage,...}). The unification keeps ONE dispatch core in src/api/routes/adminIncidents.ts with injected axes: supabaseFetch (Node: env-resolved service-key fetch with timeout; Edge: edgeSupabaseRest+fetchImpl), respond (Edge: jsonEdgeResponse for request-id/security headers), actor (Edge: auth.actor; Node: session headers via injected resolveActor with body.actor fallback replicating resolveAuditActor priority), recordAudit (Node: durable audit; Edge: absent no-op). Node mounts via createApiApp with in-route auth because server.ts L358's app.use(['/api/admin'], requireAdminMiddleware) runs AFTER mountApiOnExpress registers the paths, so the prefix guard never sees them (the W3.5 lesson generalized). Edge keeps createAdminPagesRelay(handleEdgeAdminFallback) untouched — matched gateways still relay, unmatched-404/null delegates incidents to the shared core before the Supabase-cfg check (so no-gateway+no-Supabase now serves memory CRUD instead of 503, matching Node).",
+  "pitfalls": [
+    "server.ts is ratcheted (scripts/check-server-budget.mjs, 591 budget, may only shrink): a late-bound deps getter inline in mountApiOnExpress pushed it to 617 and failed CI — move the construction into a src/server/*NodeDeps.ts holder (installAdminIncidentsNodeDeps) and keep server.ts to exactly +2 lines (import + install call)",
+    "L358's Express prefix guard cannot protect paths registered earlier by mountApiOnExpress — every Hono-mounted admin path must inject adaptExpressGuard(requireAdminMiddleware) in-route or it is fully unauthenticated",
+    "resolveAuditActor reads req.headers.authorization/cookie as plain properties — a Fetch Headers instance silently returns undefined, so the adapter must rebuild a plain {headers:{authorization,cookie}} object; getClientIp reads req.ip which a plain Request lacks, so recordAudit must pre-extract x-forwarded-for into {ip}",
+    "Express body parsing: a Hono listener mounted AFTER express.json() sees an already-consumed stream and parses {} — both server.ts and test harnesses must mount Hono paths before express.json()",
+    "Edge fallback delegation must happen BEFORE the resolveEdgeSupabase(cfg) null-return, otherwise no-config setups keep the old 503 instead of the shared memory fallback; governance RPCs keep the cfg check where it was",
+    "listApiPaths skips wildcard routes, so the shared Hono file must register full concrete paths (/api/admin/incidents and /api/admin/incidents/:id) for the Express app.all(paths) mount to pick them up",
+    "admin [[path]] line count drops 258 -> 161 after slicing; coverage-bucket: new shared src/api file must ship its own tests (adminIncidents.test.ts 6 its: memory CRUD, strict validation/405, in-route auth denial, injected audit+actor fallback, rate limit, injected Supabase storage) or functions/api statements fall"
+  ],
+  "reusable_pattern": "For a duplicated Node-Express + Edge-fallback route pair where dispatch differs but handler logic is shared: (1) extract one core handler over plain Request + deps {env, actor, supabaseFetch?, recordAudit?, respond?} — defaults reproduce Node behavior, each runtime overrides only its axis; (2) wrap in create*Deps Hono routes for Node with per-request deps resolution (deps may be an object OR getter) + in-route rate-limit/auth/actor; (3) Edge file keeps relay+auth and delegates just the fallback slice to the core; (4) move module state (memory store, summary caches) into the shared file and re-point every importer; (5) keep server.ts growth to a holder import + one install call to satisfy the budget ratchet; (6) superset contract: adopt the stricter validator and the more resilient failure mode from the two sides, document each dropped leniency as a drift fix.",
+  "touched_files": [
+    "src/api/routes/adminIncidents.ts",
+    "src/api/adminIncidents.test.ts",
+    "src/server/adminIncidentsNodeDeps.ts",
+    "src/api/app.ts",
+    "src/api/node.ts",
+    "src/api/node.test.ts",
+    "server.ts",
+    "src/server/routes/admin/incidents.ts",
+    "src/server/routes/admin/system.ts",
+    "src/server/routes/admin/system.test.ts",
+    "src/server/routes/admin/platform.ts",
+    "src/server/routes/admin/incidents.test.ts",
+    "functions/api/admin/[[path]].ts",
+    "functions/api/admin.test.ts",
+    "docs/HONO_MIGRATION.md"
+  ],
+  "source": "Partial implementation of public #582 (Hono migration: admin incidents slice, W5); verified by vitest targeted 30/30 + full suite with coverage thresholds, tsc node+edge, server.ts budget 591/591, prettier, eslint"
+}

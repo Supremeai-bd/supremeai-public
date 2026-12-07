@@ -5,7 +5,6 @@ import {
   resolveSupabaseAdminCredentials,
   supabaseRestRequest,
 } from '../../supabaseRest';
-import { registerAdminIncidentRoutes } from './incidents';
 import { registerAdminDbGovernanceRoutes } from './dbGovernance';
 import type { AdminAuditContext } from './customers';
 
@@ -52,7 +51,7 @@ const CANONICAL_SUPABASE_TABLES: ReadonlyArray<{
 ];
 
 export function registerAdminSystemRoutes(app: Express, ctx: AdminSystemContext): void {
-  registerAdminIncidentRoutes(app, ctx);
+  // W5: incidents Hono-তে সরে গেছে (`src/api/routes/adminIncidents.ts`) — এখানে নয়।
   registerAdminDbGovernanceRoutes(app, ctx);
 
   let schemaParityTables: SchemaParityEntry[] = CANONICAL_SUPABASE_TABLES.map((t) => ({

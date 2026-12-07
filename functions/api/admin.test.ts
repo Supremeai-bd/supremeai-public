@@ -105,4 +105,36 @@ describe('functions/api/admin/[[path]] W7 hard-cut Edge validation & relay gates
       tables: [{ tableName: 'users', rlsEnabled: true }],
     });
   });
+
+  it('serves incidents through the shared handler when gateway/Supabase are unset (W5)', async () => {
+    const fetchSpy = vi.fn(async () => new Response('{}', { status: 200 }));
+    const created = await onRequest(
+      {
+        env: { ADMIN_PASSKEY: 'secret123' },
+        request: new Request('https://example.test/api/admin/incidents', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Admin-Token': 'secret123' },
+          body: JSON.stringify({ title: 'Edge incident', severity: 'high' }),
+        }),
+      },
+      fetchSpy as unknown as typeof fetch
+    );
+    // পুরোনো আচরণ: cfg না থাকলে 503; নতুন: shared handler memory fallback (Node আচরণ)।
+    expect(created.status).toBe(201);
+    const body = (await created.json()) as { storage: string; incident: { title: string } };
+    expect(body.storage).toBe('memory');
+    expect(body.incident.title).toBe('Edge incident');
+    // Supabase config নেই → কোনো upstream fetch হয়নি।
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const invalid = await onRequest({
+      env: { ADMIN_PASSKEY: 'secret123' },
+      request: new Request('https://example.test/api/admin/incidents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Token': 'secret123' },
+        body: JSON.stringify({ title: '   ' }),
+      }),
+    });
+    expect(invalid.status).toBe(400);
+  });
 });
