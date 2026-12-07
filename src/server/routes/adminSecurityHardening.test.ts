@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import http from 'node:http';
+import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
-import { registerAdminPlatformRoutes } from './admin/platform';
+import { createAdminPlatformRoutes } from '../../api/routes/adminPlatform';
+import { resetRouteRateLimitForTests } from '../../api/routes/routeRateLimit';
 import { registerAuthRoutes } from './auth';
 
 // বাংলা মন্তব্য: অ্যাডমিন RBAC (/api/v1/admin/*), ফিচার-ফ্ল্যাগ লাইভ গেটার, মডেল-পলিসি পারসিস্টেন্স এবং লগআউট সেশন বাতিলের রিগ্রেশন টেস্ট
@@ -34,6 +36,7 @@ describe('Admin & Auth root-cause security hardening', () => {
     const platformConfig = {
       maintenanceMode: false,
       maintenanceMessage: 'Maintenance active',
+      announcementBanner: { active: false },
       allowNewSignups: true,
       globalSystemAnnouncement: '',
       defaultRateLimitRpm: 60,
@@ -44,95 +47,103 @@ describe('Admin & Auth root-cause security hardening', () => {
     const persistPlatformState = vi.fn();
     const recordAudit = vi.fn();
 
-    const requireAdminMiddleware = (req: Request, res: Response, next: NextFunction) => {
-      if (req.headers['x-admin-token'] !== 'valid-admin-token') {
-        res.status(401).json({ error: 'Administrator authentication is required.' });
-        return;
-      }
-      next();
-    };
-
     const downstreamStreamCtx = {
       get runtimeFeatureFlags() {
         return runtimeFeatureFlags;
       },
     };
 
-    await withServer(
-      (app) => {
-        app.use(['/api/admin', '/api/v1/admin'], requireAdminMiddleware);
-        registerAdminPlatformRoutes(app, {
-          get platformConfig() {
-            return platformConfig;
-          },
-          set platformConfig(_v) {
-            /* mutated by reference */
-          },
-          get runtimeFeatureFlags() {
-            return runtimeFeatureFlags;
-          },
-          set runtimeFeatureFlags(v) {
-            runtimeFeatureFlags = v;
-          },
-          customerDirectory: [],
-          blockedIps: [],
-          auditRecords: [],
-          SUPPORTED_MODELS: {
-            'supreme-spark': { provider: 'google', upstreamId: 'gemini-2.5-flash' },
-          },
-          activeAdminSessions: new Map(),
-          signLocalSessionToken: () => 'signed-admin-tok',
-          isHttpsRequest: () => false,
-          persistPlatformState,
-          resolveAuditActor: () => 'admin@supremeai.bd',
-          recordAudit,
-        });
-      },
-      async (baseUrl) => {
-        // Anonymous caller cannot read or toggle /api/v1/admin/feature-flags
-        const anonGet = await fetch(`${baseUrl}/api/v1/admin/feature-flags`);
-        expect(anonGet.status).toBe(401);
-
-        const anonPost = await fetch(`${baseUrl}/api/v1/admin/feature-flags`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ maintenance_mode: true }),
-        });
-        expect(anonPost.status).toBe(401);
-        expect(platformConfig.maintenanceMode).toBe(false);
-
-        // Authenticated admin updates feature flags; getter sees live update
-        const adminToggle = await fetch(`${baseUrl}/api/v1/admin/feature-flags`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-admin-token': 'valid-admin-token',
-          },
-          body: JSON.stringify({ key: 'maintenance_mode', enabled: true }),
-        });
-        expect(adminToggle.status).toBe(200);
-        expect(platformConfig.maintenanceMode).toBe(true);
-        expect(downstreamStreamCtx.runtimeFeatureFlags.maintenance_mode).toBe(true);
-        expect(persistPlatformState).toHaveBeenCalledTimes(1);
-
-        // Model policy update persists durable platform state
-        const policyRes = await fetch(`${baseUrl}/api/admin/models/policy`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-admin-token': 'valid-admin-token',
-          },
-          body: JSON.stringify({ modelId: 'supreme-spark', enabled: false, minTier: 'Enterprise' }),
-        });
-        expect(policyRes.status).toBe(200);
-        expect(platformConfig.modelPolicies['supreme-spark']).toEqual({
-          enabled: false,
-          minTier: 'Enterprise',
-        });
-        expect(persistPlatformState).toHaveBeenCalledTimes(2);
-        expect(recordAudit).toHaveBeenCalled();
-      }
+    // W7: L358 Express guard Hono path দেখে না → in-route authenticate
+    // (এখানে হার্নেস authenticate = পুরনো requireAdminMiddleware-এর সমতুল্য)।
+    resetRouteRateLimitForTests();
+    const app = new Hono();
+    app.route(
+      '/',
+      createAdminPlatformRoutes(() => ({
+        authenticate: async (c) =>
+          c.req.header('x-admin-token') === 'valid-admin-token'
+            ? null
+            : Response.json(
+                { error: 'Administrator authentication is required.' },
+                { status: 401 }
+              ),
+        platformConfig,
+        get runtimeFeatureFlags() {
+          return runtimeFeatureFlags;
+        },
+        set runtimeFeatureFlags(v) {
+          runtimeFeatureFlags = v;
+        },
+        customerDirectory: [],
+        blockedIps: [],
+        auditRecords: [],
+        SUPPORTED_MODELS: {
+          'supreme-spark': { provider: 'google', upstreamId: 'gemini-2.5-flash' },
+        },
+        activeAdminSessions: new Map(),
+        signLocalSessionToken: () => 'signed-admin-tok',
+        isHttpsRequest: () => false,
+        persistPlatformState,
+        resolveAuditActor: () => 'admin@supremeai.bd',
+        recordAudit,
+        overview: {
+          collectHealth: async () => null,
+          traffic: () => ({
+            rpm: 0,
+            totalRequests: 0,
+            avgLatencyMs: 0,
+            errorRatePercent: 0,
+            history: [],
+          }),
+          host: () => ({ cpuPercent: 0, systemMemUsedPct: 0, processRssMb: 0, uptimeSec: 0 }),
+        },
+      }))
     );
+
+    {
+      // Anonymous caller cannot read or toggle /api/v1/admin/feature-flags
+      const anonGet = await app.request('/api/v1/admin/feature-flags');
+      expect(anonGet.status).toBe(401);
+
+      const anonPost = await app.request('/api/v1/admin/feature-flags', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ maintenance_mode: true }),
+      });
+      expect(anonPost.status).toBe(401);
+      expect(platformConfig.maintenanceMode).toBe(false);
+
+      // Authenticated admin updates feature flags; getter sees live update
+      const adminToggle = await app.request('/api/v1/admin/feature-flags', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-token': 'valid-admin-token',
+        },
+        body: JSON.stringify({ key: 'maintenance_mode', enabled: true }),
+      });
+      expect(adminToggle.status).toBe(200);
+      expect(platformConfig.maintenanceMode).toBe(true);
+      expect(downstreamStreamCtx.runtimeFeatureFlags.maintenance_mode).toBe(true);
+      expect(persistPlatformState).toHaveBeenCalledTimes(1);
+
+      // Model policy update persists durable platform state
+      const policyRes = await app.request('/api/admin/models/policy', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-token': 'valid-admin-token',
+        },
+        body: JSON.stringify({ modelId: 'supreme-spark', enabled: false, minTier: 'Enterprise' }),
+      });
+      expect(policyRes.status).toBe(200);
+      expect(platformConfig.modelPolicies['supreme-spark']).toEqual({
+        enabled: false,
+        minTier: 'Enterprise',
+      });
+      expect(persistPlatformState).toHaveBeenCalledTimes(2);
+      expect(recordAudit).toHaveBeenCalled();
+    }
   });
 
   it('revokes local stateless tokens and purges upstream session caches on both /api/auth/logout and /api/v1/auth/logout', async () => {
@@ -244,55 +255,56 @@ describe('Admin & Auth root-cause security hardening', () => {
     };
     const runtimeFeatureFlags: Record<string, boolean> = { maintenance_mode: false };
 
-    await withServer(
-      (app) => {
-        registerAdminPlatformRoutes(app, {
-          get platformConfig() {
-            return platformConfig;
-          },
-          set platformConfig(_v) {
-            /* mutated by reference */
-          },
-          get runtimeFeatureFlags() {
-            return runtimeFeatureFlags;
-          },
-          set runtimeFeatureFlags(_v) {
-            /* unused */
-          },
-          customerDirectory: [],
-          blockedIps: [],
-          auditRecords: [],
-          SUPPORTED_MODELS: {
-            'supreme-spark': { provider: 'google', upstreamId: 'gemini-2.5-flash' },
-          },
-          activeAdminSessions: new Map(),
-          signLocalSessionToken: () => 'signed',
-          isHttpsRequest: () => false,
-          persistPlatformState: vi.fn(),
-          resolveAuditActor: () => 'admin@supremeai.bd',
-          recordAudit: vi.fn(),
-        });
-      },
-      async (baseUrl) => {
-        const res = await fetch(`${baseUrl}/api/admin/config`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            announcementBanner: {
-              active: true,
-              message: null,
-              level: 'bogus',
-              injected: 'evil',
-            },
+    resetRouteRateLimitForTests();
+    const app = new Hono();
+    app.route(
+      '/',
+      createAdminPlatformRoutes(() => ({
+        platformConfig,
+        runtimeFeatureFlags,
+        customerDirectory: [],
+        blockedIps: [],
+        auditRecords: [],
+        SUPPORTED_MODELS: {
+          'supreme-spark': { provider: 'google', upstreamId: 'gemini-2.5-flash' },
+        },
+        activeAdminSessions: new Map(),
+        signLocalSessionToken: () => 'signed',
+        isHttpsRequest: () => false,
+        persistPlatformState: vi.fn(),
+        resolveAuditActor: () => 'admin@supremeai.bd',
+        recordAudit: vi.fn(),
+        overview: {
+          collectHealth: async () => null,
+          traffic: () => ({
+            rpm: 0,
+            totalRequests: 0,
+            avgLatencyMs: 0,
+            errorRatePercent: 0,
+            history: [],
           }),
-        });
-        expect(res.status).toBe(200);
-        const banner = platformConfig.announcementBanner as Record<string, unknown>;
-        expect(banner.active).toBe(true);
-        expect(banner.message).toBe('Systems normal');
-        expect(banner.level).toBe('info');
-        expect('injected' in banner).toBe(false);
-      }
+          host: () => ({ cpuPercent: 0, systemMemUsedPct: 0, processRssMb: 0, uptimeSec: 0 }),
+        },
+      }))
     );
+
+    const res = await app.request('/api/admin/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        announcementBanner: {
+          active: true,
+          message: null,
+          level: 'bogus',
+          injected: 'evil',
+        },
+      }),
+    });
+    expect(res.status).toBe(200);
+    const banner = platformConfig.announcementBanner as Record<string, unknown>;
+    expect(banner.active).toBe(true);
+    expect(banner.message).toBe('Systems normal');
+    expect(banner.level).toBe('info');
+    expect('injected' in banner).toBe(false);
   });
 });
