@@ -12,7 +12,7 @@ import {
   getGlobalIncidentServiceCounts,
   getGlobalIncidentSummary,
   refreshGlobalIncidentsFromSupabase,
-} from './incidents';
+} from '../../../api/routes/adminIncidents';
 import { isSupabaseAdminConfigured, supabaseRestRequest } from '../../supabaseRest';
 import type { AdminAuditContext } from './customers';
 

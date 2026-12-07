@@ -53,6 +53,7 @@ import {
   type WorkspaceTerminalDeps,
 } from './routes/workspaceTerminal';
 import { createWorkspaceHomeRelayRoutes } from './routes/workspaceHomeRelay';
+import { createAdminIncidentsRoutes, type AdminIncidentsDeps } from './routes/adminIncidents';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -123,6 +124,13 @@ export interface ApiDeps {
    */
   terminal?: WorkspaceTerminalDeps;
   /**
+   * `/api/admin/incidents` (W5): server.ts L358-এর Express guard Hono-mounted path
+   * দেখে না → auth অবশ্যই in-route (getter হিসেবে দিতে হয়, কারণ resolveAuditActor/
+   * recordAudit mount-এর পরে define হয় — late binding)। না দিলে auth-less
+   * (ইউনিট-হার্নেস আচরণ) + env-ভিত্তিক supabase default।
+   */
+  adminIncidents?: AdminIncidentsDeps | (() => AdminIncidentsDeps);
+  /**
    * Node নিজেই Edge-এর core upstream (`/api/transcribe`, `/api/avatar/analyze-face`) — relay করলে
    * নিজের কাছেই loop হতো, তাই Node সরাসরি লোকাল tier চালায়। Edge-এ (না দিলে) আগে core relay।
    */
@@ -160,6 +168,8 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createPasskeyRoutes(deps));
   app.route('/', createMcpMemoryRoutes(deps));
   app.route('/', createMcpModelRegistryRoutes(deps));
+  // W5 admin incidents: L358 guard bypass না হয় তাই auth in-route-এ (createAdminIncidentsRoutes)।
+  if (deps.adminIncidents) app.route('/', createAdminIncidentsRoutes(deps.adminIncidents));
   app.route('/', createChatTitleRoutes(deps));
   app.route('/', createLlmLatencyRoutes(deps));
   app.route('/', createTtsRoutes(deps));
