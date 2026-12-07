@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createIncidentStore } from './incidents';
+import { createIncidentStore } from '../../../api/routes/adminIncidents';
 
 describe('createIncidentStore — Admin Incident Lifecycle', () => {
   it('creates an open incident and transitions through acknowledged -> mitigated -> resolved', () => {
@@ -38,7 +38,11 @@ describe('createIncidentStore — Admin Incident Lifecycle', () => {
     expect(resolved?.resolvedAt).toBeTruthy();
     expect(resolved?.timeline).toHaveLength(4);
 
-    const reopened = store.update(created.id, { status: 'open', severity: 'high' }, 'admin@supremeai.dev');
+    const reopened = store.update(
+      created.id,
+      { status: 'open', severity: 'high' },
+      'admin@supremeai.dev'
+    );
     expect(reopened?.status).toBe('open');
     expect(reopened?.severity).toBe('high');
     expect(reopened?.resolvedAt).toBeNull();

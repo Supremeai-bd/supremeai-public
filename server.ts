@@ -16,6 +16,7 @@ import { registerAdminProvidersRoutes } from './src/server/routes/admin/provider
 import { registerAdminSystemRoutes } from './src/server/routes/admin/system';
 import { installWorkspaceTerminalNodeDeps } from './src/server/workspaceTerminalNode';
 import { installWorkspaceNodeDeps } from './src/server/workspaceNodeDeps';
+import { installAdminIncidentsNodeDeps } from './src/server/adminIncidentsNodeDeps';
 import { registerConversationsRoutes } from './src/server/routes/conversations';
 import { registerProjectsRoutes } from './src/server/routes/projects';
 import { registerTeamRoutes } from './src/server/routes/team';
@@ -272,6 +273,7 @@ async function startServer() {
       }
     );
   };
+  installAdminIncidentsNodeDeps({ guard: requireAdminMiddleware, resolveAuditActor, recordAudit });
 
   registerMcpTowerRoutes(app, {
     mcpClusterServices,
