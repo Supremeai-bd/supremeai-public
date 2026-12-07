@@ -35,6 +35,7 @@ import {
 } from './mission-control/missionControlHelpers';
 import { MissionLevelAlertsStrip } from './mission-control/MissionLevelAlertsStrip';
 import { MissionCommandHeader } from './mission-control/MissionCommandHeader';
+import { AdminControlDirectory } from './AdminControlDirectory';
 
 export { formatRelativeTime };
 
@@ -650,6 +651,8 @@ export const AdminMissionControlView: React.FC<AdminMissionControlViewProps> = (
             onToggleShowAll={() => setShowAllAlerts((v) => !v)}
           />
         )}
+
+        {!isCanvasExpanded && <AdminControlDirectory onNavigateTab={onNavigateTab} />}
 
         <MissionCommandHeader
           graphPath={graphPath}

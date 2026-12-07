@@ -1,10 +1,5 @@
-import React, { useEffect, useMemo } from 'react';
-import {
-  ArrowRight,
-  ChevronRight,
-  RefreshCw,
-  SlidersHorizontal,
-} from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, ChevronRight, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -18,16 +13,14 @@ import {
 import {
   ADMIN_PRIMARY_GROUPS,
   ADMIN_SECTIONS,
+  getAdminUseCaseGroups,
   requestAdminSubView,
   type AdminPrimaryGroupId,
 } from '../../config/adminSections';
 import { useAdminVisualMap } from '../../hooks/useAdminVisualMap';
 import { useAdminStore } from '../../stores/useAdminStore';
 import { useAdminHealthStore } from '../../stores/useAdminHealthStore';
-import {
-  useAdminOnDemandStore,
-  type OnDemandDomain,
-} from '../../stores/useAdminOnDemandStore';
+import { useAdminOnDemandStore, type OnDemandDomain } from '../../stores/useAdminOnDemandStore';
 import {
   useAdminInspectorStore,
   type AdminInspectorEntity,
@@ -82,14 +75,22 @@ interface ChartRow {
   inspectEntity: AdminInspectorEntity;
 }
 
-export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
-  groupId,
-  onNavigateTab,
-}) => {
-  const group = useMemo(
-    () => ADMIN_PRIMARY_GROUPS.find((g) => g.id === groupId)!,
-    [groupId]
-  );
+export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({ groupId, onNavigateTab }) => {
+  const group = useMemo(() => ADMIN_PRIMARY_GROUPS.find((g) => g.id === groupId)!, [groupId]);
+
+  const [navigationQuery, setNavigationQuery] = useState('');
+  useEffect(() => setNavigationQuery(''), [groupId]);
+  const normalizedQuery = navigationQuery.trim().toLocaleLowerCase();
+  const useCaseGroups = getAdminUseCaseGroups(group)
+    .map((category) => ({
+      ...category,
+      children: category.children.filter((child) =>
+        `${category.label} ${child.label} ${child.subtitle}`
+          .toLocaleLowerCase()
+          .includes(normalizedQuery)
+      ),
+    }))
+    .filter((category) => category.children.length > 0);
 
   const { visualMap } = useAdminVisualMap();
   const mcpServices = useAdminStore((s) => s.mcpServices);
@@ -151,9 +152,19 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
           sourceKind: (lastRefreshedAt ? 'live' : 'degraded') as DataSourceKind,
           metrics: [
             { label: 'Category', value: svc.category },
-            { label: 'Errors', value: String(svc.errorCount), tone: svc.errorCount > 0 ? 'critical' : 'ok' },
-            { label: 'CPU', value: typeof svc.cpuPercent === 'number' ? `${svc.cpuPercent}%` : '—' },
-            { label: 'Memory', value: typeof svc.memoryMb === 'number' ? `${svc.memoryMb} MB` : '—' },
+            {
+              label: 'Errors',
+              value: String(svc.errorCount),
+              tone: svc.errorCount > 0 ? 'critical' : 'ok',
+            },
+            {
+              label: 'CPU',
+              value: typeof svc.cpuPercent === 'number' ? `${svc.cpuPercent}%` : '—',
+            },
+            {
+              label: 'Memory',
+              value: typeof svc.memoryMb === 'number' ? `${svc.memoryMb} MB` : '—',
+            },
           ],
           payload: { serviceId: svc.id },
         };
@@ -205,14 +216,26 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
           id: tier,
           label: tier,
           value: tierMrr > 0 ? tierMrr : list.length,
-          fill: tier === 'Enterprise' ? '#a78bfa' : tier === 'Team' ? '#38bdf8' : tier === 'Pro' ? '#10b981' : '#64748b',
+          fill:
+            tier === 'Enterprise'
+              ? '#a78bfa'
+              : tier === 'Team'
+                ? '#38bdf8'
+                : tier === 'Pro'
+                  ? '#10b981'
+                  : '#64748b',
           inspectEntity: topCust
             ? {
                 entityType: 'customer',
                 id: topCust.id,
                 title: topCust.name,
                 subtitle: `${topCust.email} · ${topCust.tier}`,
-                status: topCust.status === 'active' ? 'ok' : topCust.status === 'past_due' ? 'warning' : 'critical',
+                status:
+                  topCust.status === 'active'
+                    ? 'ok'
+                    : topCust.status === 'past_due'
+                      ? 'warning'
+                      : 'critical',
                 statusLabel: topCust.status,
                 sourceTab: 'customers',
                 sourceKind: (lastRefreshedAt ? 'live' : 'degraded') as DataSourceKind,
@@ -275,7 +298,10 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
         sourceKind: (lastRefreshedAt ? 'live' : 'degraded') as DataSourceKind,
         metrics: [
           { label: 'MRR', value: `$${c.mrr}/mo` },
-          { label: 'Tokens', value: `${c.tokensUsed.toLocaleString()} / ${c.tokenLimit.toLocaleString()}` },
+          {
+            label: 'Tokens',
+            value: `${c.tokensUsed.toLocaleString()} / ${c.tokenLimit.toLocaleString()}`,
+          },
         ],
         payload: { customer: c },
       }));
@@ -359,7 +385,11 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
         chartSubtitle: 'Click any route bar, worker, or queue job to run live actions',
         chartUnit: ' ms',
         chartRows: routeRows,
-        quickEntities: [...failedJobEntities, ...workerEntities, ...routeRows.map((r) => r.inspectEntity)].slice(0, 6),
+        quickEntities: [
+          ...failedJobEntities,
+          ...workerEntities,
+          ...routeRows.map((r) => r.inspectEntity),
+        ].slice(0, 6),
       };
     }
 
@@ -482,7 +512,7 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
   // Live per-tile metric helper using REAL on-demand data (zero proxy data!)
   const getLiveTileSummary = (
     tabId: string,
-    sectionId: Exclude<typeof group.sectionIds[number], never>
+    sectionId: Exclude<(typeof group.sectionIds)[number], never>
   ): { value: string; caption: string; status: AdminAreaStatus } => {
     if (tabId === 'team-access') {
       if (onDemandMeta.team.loading && !teamData) {
@@ -692,6 +722,147 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
           </div>
         </div>
 
+        {/* Lower Section: Clickable Level-2 Sub-Group Visual Tiles */}
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold text-slate-900 dark:text-white">
+              Find a tool ({group.childTabs.length})
+            </h2>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              Browse by task or search within this group
+            </span>
+          </div>
+
+          <label className="block max-w-md">
+            <span className="sr-only">Search this admin group</span>
+            <input
+              type="search"
+              value={navigationQuery}
+              onChange={(event) => setNavigationQuery(event.target.value)}
+              placeholder="Search tools in this group"
+              className="w-full min-h-11 px-3 rounded-xl border theme-admin-subtle text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-[var(--theme-accent)]"
+            />
+          </label>
+          {useCaseGroups.length === 0 && (
+            <p role="status" className="text-sm text-slate-500 dark:text-slate-400">
+              No tools match your search.
+            </p>
+          )}
+          {useCaseGroups.map((category) => (
+            <section
+              key={category.id}
+              data-testid={`admin-use-case-${category.id}`}
+              className="space-y-2 pt-2"
+            >
+              <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                {category.label}
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                {category.children.map((child) => {
+                  const live = getLiveTileSummary(child.tabId, child.sectionId);
+                  const secDef = ADMIN_SECTIONS.find((s) => s.id === child.sectionId);
+                  const tabDef = secDef?.tabs.find((t) => t.id === child.tabId);
+                  const secVis = visualMap[child.sectionId];
+                  const subVis = secVis?.subTabs.find((st) => st.tabId === child.tabId);
+
+                  return (
+                    <div
+                      key={child.tabId}
+                      data-testid={`group-subtile-${child.tabId}`}
+                      className="rounded-xl border theme-admin-card hover:border-sky-500/60 p-3.5 flex flex-col justify-between gap-3 transition-colors"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleOpenSubView(child.tabId)}
+                        className="text-left space-y-2 cursor-pointer group"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-[var(--theme-accent)] truncate transition-colors">
+                              {child.label}
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
+                              {child.subtitle}
+                            </p>
+                          </div>
+                          <span className="inline-flex items-center gap-1 shrink-0 text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${STATUS_DOT[live.status]}`}
+                            />
+                            <span>{child.badgeNote || STATUS_LABEL[live.status]}</span>
+                          </span>
+                        </div>
+
+                        <div className="flex items-baseline justify-between gap-2 pt-0.5">
+                          <span className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white leading-none">
+                            {live.value}
+                          </span>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {live.caption}
+                          </span>
+                        </div>
+
+                        {subVis?.segments ? (
+                          <StackedProportionBar segments={subVis.segments} height={4} />
+                        ) : (
+                          <StackedProportionBar
+                            height={4}
+                            segments={[
+                              {
+                                id: 'main',
+                                label: live.caption || child.label,
+                                value: 1,
+                                tone:
+                                  live.status === 'critical'
+                                    ? 'bad'
+                                    : live.status === 'warning'
+                                      ? 'warn'
+                                      : live.status === 'ok'
+                                        ? 'good'
+                                        : 'muted',
+                              },
+                            ]}
+                          />
+                        )}
+                      </button>
+
+                      {/* Optional Direct Level-3 Sub-View Slices (e.g., MCP: Mesh | Tools | Model Registry) */}
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--theme-admin-border)]">
+                        {tabDef?.subViews && tabDef.subViews.length > 0 ? (
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {tabDef.subViews.map((sv) => (
+                              <button
+                                key={sv.id}
+                                type="button"
+                                data-testid={`group-subview-${child.tabId}-${sv.id}`}
+                                onClick={() => handleOpenSubView(child.tabId, sv.id)}
+                                className="px-1.5 py-0.5 rounded text-[10px] font-medium border theme-admin-subtle hover:border-[var(--theme-accent)] hover:text-[var(--theme-accent)] cursor-pointer whitespace-nowrap"
+                              >
+                                {sv.label}
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-[10.5px] font-mono text-slate-400">Full view</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleOpenSubView(child.tabId)}
+                          aria-label={`Open ${child.label}`}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold theme-accent-text shrink-0 cursor-pointer"
+                        >
+                          <span>Open</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </section>
+
         {/* Round-Orb Radial Constellation & Obsidian/Cyan Interactive Minimap */}
         <GroupRadialConstellationMap
           groupId={group.id}
@@ -827,119 +998,6 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({
             )}
           </section>
         </div>
-
-        {/* Lower Section: Clickable Level-2 Sub-Group Visual Tiles */}
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold text-slate-900 dark:text-white">
-              Sub-Groups & Full Data Views ({group.childTabs.length})
-            </h2>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Select any sub-group to open its complete data table & controls
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-            {group.childTabs.map((child) => {
-              const live = getLiveTileSummary(child.tabId, child.sectionId);
-              const secDef = ADMIN_SECTIONS.find((s) => s.id === child.sectionId);
-              const tabDef = secDef?.tabs.find((t) => t.id === child.tabId);
-              const secVis = visualMap[child.sectionId];
-              const subVis = secVis?.subTabs.find((st) => st.tabId === child.tabId);
-
-              return (
-                <div
-                  key={child.tabId}
-                  data-testid={`group-subtile-${child.tabId}`}
-                  className="rounded-xl border theme-admin-card hover:border-sky-500/60 p-3.5 flex flex-col justify-between gap-3 transition-colors"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSubView(child.tabId)}
-                    className="text-left space-y-2 cursor-pointer group"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-[var(--theme-accent)] truncate transition-colors">
-                          {child.label}
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
-                          {child.subtitle}
-                        </p>
-                      </div>
-                      <span className="inline-flex items-center gap-1 shrink-0 text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                        <span className={`w-1.5 h-1.5 rounded-full ${STATUS_DOT[live.status]}`} />
-                        <span>{child.badgeNote || STATUS_LABEL[live.status]}</span>
-                      </span>
-                    </div>
-
-                    <div className="flex items-baseline justify-between gap-2 pt-0.5">
-                      <span className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white leading-none">
-                        {live.value}
-                      </span>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {live.caption}
-                      </span>
-                    </div>
-
-                    {subVis?.segments ? (
-                      <StackedProportionBar segments={subVis.segments} height={4} />
-                    ) : (
-                      <StackedProportionBar
-                        height={4}
-                        segments={[
-                          {
-                            id: 'main',
-                            label: live.caption || child.label,
-                            value: 1,
-                            tone:
-                              live.status === 'critical'
-                                ? 'bad'
-                                : live.status === 'warning'
-                                  ? 'warn'
-                                  : live.status === 'ok'
-                                    ? 'good'
-                                    : 'muted',
-                          },
-                        ]}
-                      />
-                    )}
-                  </button>
-
-                  {/* Optional Direct Level-3 Sub-View Slices (e.g., MCP: Mesh | Tools | Model Registry) */}
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--theme-admin-border)]">
-                    {tabDef?.subViews && tabDef.subViews.length > 0 ? (
-                      <div className="flex items-center gap-1 flex-wrap">
-                        {tabDef.subViews.map((sv) => (
-                          <button
-                            key={sv.id}
-                            type="button"
-                            data-testid={`group-subview-${child.tabId}-${sv.id}`}
-                            onClick={() => handleOpenSubView(child.tabId, sv.id)}
-                            className="px-1.5 py-0.5 rounded text-[10px] font-medium border theme-admin-subtle hover:border-[var(--theme-accent)] hover:text-[var(--theme-accent)] cursor-pointer whitespace-nowrap"
-                          >
-                            {sv.label}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-[10.5px] font-mono text-slate-400">Full view</span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleOpenSubView(child.tabId)}
-                      aria-label={`Open ${child.label}`}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold theme-accent-text shrink-0 cursor-pointer"
-                    >
-                      <span>Open</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
       </div>
     </div>
   );
