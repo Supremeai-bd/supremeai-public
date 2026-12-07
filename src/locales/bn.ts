@@ -517,6 +517,13 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   wsBrowserStartSubtitle:
     'উপরের বারে যেকোনো ওয়েবসাইটের ঠিকানা বা বিষয় লিখে খুঁজুন, অথবা আপনার বুকমার্ক থেকে খুলুন।',
   wsBrowserBlockedNotice: 'এই ওয়েবসাইটটি প্রক্সি রিকোয়েস্ট ব্লক করেছে। সরাসরি নতুন ট্যাবে খুলুন।',
+  wsBrowserChallengeNotice:
+    'সাইটটি যাচাই করতে বলছে। আপনার ব্রাউজারে খুলুন; সেখানেও যাচাই প্রয়োজন হতে পারে।',
+  wsBrowserRateLimitedNotice:
+    'সাইটটি অনুরোধের সীমা দিয়েছে। কিছুক্ষণ পর চেষ্টা করুন অথবা আপনার ব্রাউজারে খুলুন।',
+  wsBrowserForbiddenNotice:
+    'সাইটটি অনুরোধ প্রত্যাখ্যান করেছে। সাইন-ইন প্রয়োজন হতে পারে বা প্রক্সি সীমিত থাকতে পারে; ব্রাউজারে খুলে দেখুন।',
+  wsBrowserBadRequestNotice: 'সাইটটি অনুরোধ গ্রহণ করেনি। ঠিকানা যাচাই করুন অথবা ব্রাউজারে খুলে দেখুন।',
   wsGraphSearchPlaceholder: 'আর্কিটেকচার বা সার্ভিস নোড খুঁজুন...',
   wsGraphAllCategories: 'সব ক্যাটাগরি',
   wsGraphZoomIn: 'জুম ইন',
