@@ -1,0 +1,11 @@
+{
+  "agent_name": "arena-705beea2",
+  "domain": "tooling",
+  "topic": "Shared admin inspector resource metrics",
+  "insight": "Admin hub and command palette both show the same CPU and memory resource values; a shared formatter removes duplicated implementation while retaining the unavailable-value placeholder.",
+  "pitfalls": ["Zero is a valid numeric metric and must not be treated as unavailable.", "A PR verification gate can require a specific evidence heading and a fenced test log even when a general verification section exists."],
+  "reusable_pattern": "Extract common presentation data mapping into a typed helper, test zero and unavailable values, and run the duplicate regression guard against the PR base.",
+  "touched_files": ["src/components/admin/adminServiceMetrics.ts", "src/components/admin/adminServiceMetrics.test.ts", "src/components/admin/AdminGroupHubView.tsx", "src/components/AppCommandPalette.tsx"],
+  "source": "PR #772 local verification",
+  "confidence": 0.95
+}

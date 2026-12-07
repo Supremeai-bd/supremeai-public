@@ -27,6 +27,7 @@ import {
 } from '../../stores/useAdminInspectorStore';
 import { DataSourceBadge, type DataSourceKind } from '../common/DataSourceBadge';
 import { AdminChartTooltip } from './AdminChartTooltip';
+import { serviceResourceMetrics } from './adminServiceMetrics';
 import { StackedProportionBar } from './AdminDataVizPrimitives';
 import {
   GroupRadialConstellationMap,
@@ -157,14 +158,7 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({ groupId, o
               value: String(svc.errorCount),
               tone: svc.errorCount > 0 ? 'critical' : 'ok',
             },
-            {
-              label: 'CPU',
-              value: typeof svc.cpuPercent === 'number' ? `${svc.cpuPercent}%` : '—',
-            },
-            {
-              label: 'Memory',
-              value: typeof svc.memoryMb === 'number' ? `${svc.memoryMb} MB` : '—',
-            },
+            ...serviceResourceMetrics(svc),
           ],
           payload: { serviceId: svc.id },
         };
