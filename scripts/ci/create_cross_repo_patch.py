@@ -20,7 +20,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import subprocess
+import subprocess  # nosec B404 - subprocess import for static list-argv tool invocation only
 import sys
 from pathlib import Path
 
@@ -83,16 +83,16 @@ def main() -> int:
             return 1
         diff_content = diff_path.read_bytes().decode("utf-8")
     elif args.from_staged:
-        diff_content = subprocess.check_output(["git", "diff", "--cached"], cwd=ROOT).decode("utf-8")
+        diff_content = subprocess.check_output(["git", "diff", "--cached"], cwd=ROOT).decode("utf-8")  # nosec B607 B603 - argv resolved from repo layout/env-owned config, not raw user input  # nosec B603 - subprocess.run/list-argv, shell=False, static tool invocation
     elif args.from_head:
-        diff_content = subprocess.check_output(["git", "diff", "HEAD~1", "HEAD"], cwd=ROOT).decode("utf-8")
+        diff_content = subprocess.check_output(["git", "diff", "HEAD~1", "HEAD"], cwd=ROOT).decode("utf-8")  # nosec B607 B603 - argv resolved from repo layout/env-owned config, not raw user input  # nosec B603 - subprocess.run/list-argv, shell=False, static tool invocation
     elif not sys.stdin.isatty():
         diff_content = sys.stdin.buffer.read().decode("utf-8")
     else:
         # Default: try uncommitted changes first, then HEAD
-        diff_content = subprocess.check_output(["git", "diff"], cwd=ROOT).decode("utf-8")
+        diff_content = subprocess.check_output(["git", "diff"], cwd=ROOT).decode("utf-8")  # nosec B607 B603 - argv resolved from repo layout/env-owned config, not raw user input  # nosec B603 - subprocess.run/list-argv, shell=False, static tool invocation
         if not diff_content.strip():
-            diff_content = subprocess.check_output(["git", "diff", "--cached"], cwd=ROOT).decode("utf-8")
+            diff_content = subprocess.check_output(["git", "diff", "--cached"], cwd=ROOT).decode("utf-8")  # nosec B607 B603 - argv resolved from repo layout/env-owned config, not raw user input  # nosec B603 - subprocess.run/list-argv, shell=False, static tool invocation
 
     # বাংলা মন্তব্য: strip/newline normalization করলে CRLF ও শেষ context নষ্ট হয়।
     if not diff_content.strip():

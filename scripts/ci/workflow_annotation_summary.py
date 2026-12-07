@@ -101,7 +101,7 @@ def pages(path: str, token: str):
             f"{API}{path}{separator}per_page=100&page={page}",
             headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
         )
-        with urllib.request.urlopen(req, timeout=20) as response:
+        with urllib.request.urlopen(req, timeout=20) as response:  # nosec B310 - urlopen with env/config-owned https URL from repo SSOT (fixed scheme)
             body = json.load(response)
         yield body
         # Github endpoints may wrap arrays in named objects.
