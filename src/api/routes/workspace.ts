@@ -1,7 +1,7 @@
 /**
  * Workspace routes — `/api/workspace/gmail-session` + `/api/workspace/browser-vault`
- * (docs/HONO_MIGRATION.md; Issue #582। বাকি workspace/* — proxy, schedules, terminal,
- * project-run, home-relay — পরের PR-তে, এই ফাইলেই যোগ হবে)।
+ * (docs/HONO_MIGRATION.md; Issue #582। proxy/schedules/terminal/project-run আলাদা
+ * ফাইলে উঠে গেছে; বাকি শুধু home-relay — পরের PR-তে)।
  *
  * WHY
  *   দুই runtime-এ দুই স্বাধীন কপি ছিল আর contract আলাদা হয়ে গিয়েছিল:

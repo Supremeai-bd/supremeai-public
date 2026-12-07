@@ -26,7 +26,7 @@ import { promisify } from 'util';
 import type { ApiContext } from '../api/app';
 import type { WorkspaceTerminalDeps } from '../api/routes/workspaceTerminal';
 import { isProtectedWorkspaceFile } from '../shared/serverSecurity';
-import { getGuardedAuthIdentity } from './workspaceNodeDeps';
+import { adaptExpressGuard, getGuardedAuthIdentity, type ExpressGuard } from './workspaceNodeDeps';
 import { runShellBuiltins } from '../shared/honoWorkspaceCommon';
 
 const execFileAsync = promisify(execFile);
@@ -53,6 +53,12 @@ export interface NodeWorkspaceTerminalOptions {
   mcpClusterServices: () => readonly McpClusterService[];
   PORT: () => number;
   apiKey: () => string;
+  /**
+   * W3.5 auth-fix: mount (server.ts L161) Express workspace guard (L522)-এর আগে
+   * বসে → guard বাইরে থেকে কখনো চলে না; তাই terminal ও project-run-এ এটি
+   * রাউটের ভেতরেই চলবে (proxy-এর মতোই)। টেস্ট optional রাখে।
+   */
+  requireAuthMiddleware?: ExpressGuard;
   /** test override — default: workspace guard-এর WeakMap-captured identity। */
   resolveIdentity?: (request: Request) => TerminalAuthIdentity | null;
 }
@@ -343,6 +349,12 @@ async function runProject(
   body: ProjectRunBodyLike,
   opts: NodeWorkspaceTerminalOptions
 ): Promise<Response> {
+  // W3.5: guard চালু থাকলে প্রথমেই যাচাই + WeakMap identity capture (দ্বিতীয়
+  // verify ছাড়াই runProject পরে admin যাচাই করবে)। টেস্টে guard নেই → এড়িয়ে যায়।
+  if (opts.requireAuthMiddleware) {
+    const denied = await adaptExpressGuard(opts.requireAuthMiddleware)(request);
+    if (denied) return denied;
+  }
   const resolveIdentity =
     opts.resolveIdentity ??
     ((req: Request) => getGuardedAuthIdentity(req) as TerminalAuthIdentity | null);
@@ -506,8 +518,17 @@ export function createNodeWorkspaceTerminalDeps(
   opts: NodeWorkspaceTerminalOptions
 ): WorkspaceTerminalDeps {
   return {
-    // Node: workspace middleware আগে থেকেই auth করেছে — দ্বিতীয় যাচাই নয়।
-    authenticate: async () => null,
+    // W3.5: guard এখন রাউটের ভেতরে (mount L161 হওয়ায় L522 কখনো ছোঁয় না)।
+    authenticate: (() => {
+      if (!opts.requireAuthMiddleware) return async () => null;
+      const guard = adaptExpressGuard(opts.requireAuthMiddleware);
+      return async (c: { req: { raw: Request } }) => guard(c.req.raw);
+    })(),
+    authenticateProject: (() => {
+      if (!opts.requireAuthMiddleware) return undefined;
+      const guard = adaptExpressGuard(opts.requireAuthMiddleware);
+      return async (c: { req: { raw: Request } }) => guard(c.req.raw);
+    })(),
     runShellCommand: (c, rawCommand) => runShellCommand(c, rawCommand, opts),
     listWorkspaceFiles,
     readWorkspaceFile,

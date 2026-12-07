@@ -526,6 +526,8 @@ async function startServer() {
     mcpClusterServices: () => mcpClusterServices,
     PORT: () => PORT,
     apiKey: () => apiKey,
+    // W3.5 auth-fix: mount L161 হওয়ায় Express guard (L522) এই পাথে কখনো চলে না।
+    requireAuthMiddleware,
   });
 
   // বাংলা মন্তব্য: gmail-session, browser-vault, browser-proxy ও browser-schedules এখন

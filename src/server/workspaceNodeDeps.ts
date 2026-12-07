@@ -33,7 +33,7 @@ import {
 } from '../shared/scheduleExecution';
 import { isRestrictedProxyTarget, resolveAndCheckProxyTarget } from '../shared/serverSecurity';
 
-type ExpressGuard = (
+export type ExpressGuard = (
   req: ExpressRequest,
   res: ExpressResponse,
   next: NextFunction
@@ -56,7 +56,7 @@ export function getGuardedAuthIdentity(request: Request): unknown {
   return guardedIdentities.get(request);
 }
 
-function adaptExpressGuard(
+export function adaptExpressGuard(
   middleware: ExpressGuard
 ): (request: Request) => Promise<Response | null> {
   return (request) =>
@@ -187,7 +187,7 @@ function createInMemoryVaultStore(): BrowserVaultStore {
 
 /**
  * W2 browser-proxy Node deps — পুরোনো `registerWorkspaceBrowserProxyRoutes`-এর
- * যা যা ছিল: auth নেই (mount-এর আগের workspace middleware চালায়), DNS-aware SSRF,
+ * যা যা ছিল: auth = install-এ পাঠানো requireAuthMiddleware adapter (W3.5), DNS-aware SSRF,
  * `safeFetchWithRedirectCheck` (+signal), `http://127.0.0.1:${PORT}` local base,
  * host-inference parent origin।
  */
@@ -199,9 +199,20 @@ export function createNodeBrowserProxyDeps(opts: {
     isLocalRelative?: boolean,
     maxRedirects?: number
   ) => Promise<globalThis.Response>;
+  /**
+   * W3.5 auth-fix: `mountApiOnExpress` (server.ts L161) Express workspace guard
+   * (L522)-এর **আগে** register হয় → guard কখনো চলে না (mount আগে match করে,
+   * next() ডাকে না)। তাই guard এখন রাউটের ভেতরে চলতে হবে (W1-এর workspace.ts
+   * প্যাটার্ন)। টেস্ট optional রাখে; production install সবসময় পাঠায়।
+   */
+  requireAuthMiddleware?: ExpressGuard;
 }): BrowserProxyDeps {
   return {
-    authenticate: async () => null,
+    authenticate: (() => {
+      if (!opts.requireAuthMiddleware) return async () => null;
+      const guard = adaptExpressGuard(opts.requireAuthMiddleware);
+      return async (c: { req: { raw: Request } }) => guard(c.req.raw);
+    })(),
     checkTarget: (parsed, isLocalRelative) => resolveAndCheckProxyTarget(parsed, isLocalRelative),
     checkRedirectTarget: (finalUrl) => {
       const check = isRestrictedProxyTargetForRedirect(finalUrl);
@@ -574,6 +585,7 @@ export function installWorkspaceNodeDeps(install: WorkspaceNodeInstall): void {
         return install.PORT;
       },
       safeFetchWithRedirectCheck: install.safeFetchWithRedirectCheck,
+      requireAuthMiddleware: install.requireAuthMiddleware,
     })
   );
   const schedulesDeps = createNodeBrowserSchedulesDeps({

@@ -45,6 +45,8 @@ const buildApp = () =>
       PORT: () => 3777,
       apiKey: () => 'k',
       resolveIdentity: () => currentIdentity,
+      // W3.5: production install guard পাঠায় — pass-through দিয়ে adapter পাথ চলে।
+      requireAuthMiddleware: (_req, _res, next) => next(),
     }),
   });
 
@@ -413,5 +415,50 @@ describe('POST /api/workspace/project-run — fail-closed sandbox runner', () =>
       ['-'],
       expect.objectContaining({ cwd: os.tmpdir() })
     );
+  });
+});
+
+describe('W3.5 auth-fix — injected workspace guard on terminal + project-run', () => {
+  const denyingGuard = (
+    _req: unknown,
+    res: { status: (code: number) => { json: (body: unknown) => void } },
+    _next: (err?: unknown) => void
+  ): void => {
+    res.status(401).json({ error: 'Authentication is required.' });
+  };
+
+  const buildGuardedApp = (identity: { email: string; isAdmin: boolean; tier: string } | null) =>
+    createApiApp({
+      terminal: createNodeWorkspaceTerminalDeps({
+        mcpClusterServices: () => [],
+        PORT: () => 3777,
+        apiKey: () => 'k',
+        resolveIdentity: () => identity,
+        requireAuthMiddleware: denyingGuard,
+      }),
+    });
+
+  it('terminal: guard denial → 401, sandbox never runs', async () => {
+    const res = await buildGuardedApp(null).request('/api/workspace/terminal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command: 'pwd' }),
+    });
+    expect(res.status).toBe(401);
+    expect(cp.execFile).not.toHaveBeenCalled();
+  });
+
+  it('project-run: authenticateProject guard denial → 401 before env-flag 403', async () => {
+    vi.stubEnv('ALLOW_UNSANDBOXED_PROJECT_RUN', 'true');
+    const res = await buildGuardedApp({ email: 'a@b.test', isAdmin: true, tier: 'pro' }).request(
+      '/api/workspace/project-run',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ runtime: 'node', files: [{ path: 'main.js', content: '1' }] }),
+      }
+    );
+    expect(res.status).toBe(401);
+    expect(cp.spawn).not.toHaveBeenCalled();
   });
 });
