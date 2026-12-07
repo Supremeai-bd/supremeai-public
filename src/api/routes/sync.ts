@@ -5,6 +5,7 @@ import { readEnv } from '../app';
 import { createSlidingWindowRateLimiter, extractClientIp } from '../../shared/requestGuard';
 import { SYNC_DOMAINS, SYNC_PLATFORMS } from '../../shared/platformCatalog';
 import { resolveUpstreamOrigin } from '../../../functions/_lib/edgeHelpers';
+import { formatZodValidationFailure } from './honoRouteKit';
 
 /**
  * Cross-platform sync — `GET/POST/PUT /api(/v1)/sync/state` + `GET /api(/v1)/sync/stream` (Hono, এক কপি)।
@@ -175,24 +176,9 @@ async function parseEnvelope(c: ApiContext, now: number): Promise<ParsedEnvelope
   }
   const result = syncEnvelopeBodySchema.safeParse(json ?? {});
   if (!result.success) {
-    const issues = result.error.issues.slice(0, 10).map((issue) => ({
-      path: issue.path.join('.') || '(root)',
-      message: issue.message,
-    }));
-    const first = issues[0];
     return {
       ok: false,
-      response: c.json(
-        {
-          success: false,
-          error: first
-            ? `Invalid request body: ${first.path} — ${first.message}`
-            : 'Invalid request body.',
-          issues,
-        },
-        400,
-        NO_STORE
-      ),
+      response: c.json(formatZodValidationFailure(result.error), 400, NO_STORE),
     };
   }
   const body = result.data;

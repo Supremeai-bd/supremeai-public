@@ -20,13 +20,16 @@ function clientKey(c: ApiContext): string {
   return fwd.split(',')[0].trim() || 'unknown';
 }
 
-/** সীমা ছাড়ালে 429; নাহলে `null`। key = area scope (IP-only)। */
+/** সীমা ছাড়ালে 429; নাহলে `null`। key = area scope (IP-only); `scope` দিলে
+ * সেই group-এর জন্য আলাদা bucket (W6: tool-access-এর নিজস্ব ১২০/মিনিট,
+ * না দিলে incidents/control-plane-সহ সব Hono admin route একটাই counter-এ)। */
 export function checkRouteRateLimit(
   c: ApiContext,
-  { windowMs, max }: { windowMs: number; max: number },
+  { windowMs, max, scope }: { windowMs: number; max: number; scope?: string },
   now: () => number = Date.now
 ): globalThis.Response | null {
-  const key = clientKey(c);
+  const ip = clientKey(c);
+  const key = scope ? `${scope}:${ip}` : ip;
   const ts = now();
   const hit = rateHits.get(key);
   if (!hit || hit.resetAt <= ts) {
