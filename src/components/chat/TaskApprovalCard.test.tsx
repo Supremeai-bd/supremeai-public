@@ -47,6 +47,22 @@ describe('TaskApprovalCard', () => {
     cleanup();
   });
 
+  it('does not visually truncate the schedule details needed for approval', () => {
+    render(
+      <TaskApprovalCard
+        approval={sampleApproval}
+        onApprove={vi.fn()}
+        onSkip={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    );
+    const url = screen.getByText('https://example.com · 0 8 * * *');
+    const instruction = screen.getByText('Summarize any page changes.');
+    expect(url).toHaveClass('break-all');
+    expect(url).not.toHaveClass('truncate');
+    expect(instruction).not.toHaveClass('line-clamp-2');
+  });
+
   it('renders executed steps and pending side-effecting action details with approve/skip handlers', () => {
     const onApprove = vi.fn();
     const onSkip = vi.fn();
