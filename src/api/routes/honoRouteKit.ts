@@ -2,6 +2,7 @@
  * Hono admin route-এর ছোট্ট shared kit (W5) — যাতে প্রতিটি route file-এ একই
  * JSON/respond/guard sequence আবার না লেখা হয় (jscpd clone নয়, এক সোর্স)।
  */
+import type { z } from 'zod';
 import type { ApiContext } from '../app';
 import { checkRouteRateLimit } from './routeRateLimit';
 
@@ -23,7 +24,7 @@ export function methodNotAllowed(allow: string[]): globalThis.Response {
 export async function runGuardedRoute(
   c: ApiContext,
   opts: {
-    rateLimit: { windowMs: number; max: number };
+    rateLimit: { windowMs: number; max: number; scope?: string };
     authenticate?: (c: ApiContext) => Promise<globalThis.Response | null>;
   },
   run: () => Promise<globalThis.Response>
@@ -43,12 +44,12 @@ export async function runGuardedRoute(
  */
 export function createGuardedHandler<
   Deps extends {
-    rateLimit?: { windowMs: number; max: number };
+    rateLimit?: { windowMs: number; max: number; scope?: string };
     authenticate?: (c: ApiContext) => Promise<globalThis.Response | null>;
   },
 >(opts: {
   deps: Deps | (() => Deps);
-  defaultRateLimit: { windowMs: number; max: number };
+  defaultRateLimit: { windowMs: number; max: number; scope?: string };
   run: (c: ApiContext, d: Deps) => Promise<globalThis.Response>;
 }): (c: ApiContext) => Promise<globalThis.Response> {
   const resolve = (): Deps => (typeof opts.deps === 'function' ? opts.deps() : opts.deps);
@@ -60,4 +61,37 @@ export function createGuardedHandler<
       () => opts.run(c, d)
     );
   };
+}
+
+/**
+ * Express `parseBody`-এর Web-Request সংস্করণ (W6): body একবার পড়ে zod validate,
+ * ব্যর্থ হলে পুরোনো শেপ `{success:false, error, issues}` (400) সহ response।
+ */
+export async function parseZodJsonBody<T extends z.ZodTypeAny>(
+  c: ApiContext,
+  schema: T
+): Promise<{ ok: true; data: z.infer<T> } | { ok: false; response: globalThis.Response }> {
+  const raw = await c.req.json().catch(() => null);
+  const result = schema.safeParse(raw ?? {});
+  if (!result.success) {
+    const issues = result.error.issues.slice(0, 10).map((issue) => ({
+      path: issue.path.join('.') || '(root)',
+      message: issue.message,
+    }));
+    const first = issues[0];
+    return {
+      ok: false,
+      response: globalThis.Response.json(
+        {
+          success: false,
+          error: first
+            ? `Invalid request body: ${first.path} — ${first.message}`
+            : 'Invalid request body.',
+          issues,
+        },
+        { status: 400 }
+      ),
+    };
+  }
+  return { ok: true, data: result.data };
 }

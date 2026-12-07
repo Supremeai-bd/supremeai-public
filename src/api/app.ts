@@ -55,6 +55,8 @@ import {
 import { createWorkspaceHomeRelayRoutes } from './routes/workspaceHomeRelay';
 import { createAdminIncidentsRoutes, type AdminIncidentsDeps } from './routes/adminIncidents';
 import { createAdminControlPlaneRoutes, type ControlPlaneDeps } from './routes/adminControlPlane';
+import { createAdminSecurityRoutes, type AdminSecurityDeps } from './routes/adminSecurity';
+import { createAdminToolAccessRoutes, type AdminToolAccessDeps } from './routes/adminToolAccess';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -139,6 +141,14 @@ export interface ApiDeps {
    */
   controlPlane?: ControlPlaneDeps | (() => ControlPlaneDeps);
   /**
+   * `/api/admin/{security,audit}` + `/api/admin/tool-access/*` (W6): L358 guard
+   * Hono path দেখে না → in-route area authenticate + per-mutation
+   * `verifyAdminAuthorization`; holder `server/adminSecurityNodeDeps.ts`
+   * install করে (server.ts)। না দিলে auth-less (ইউনিট-হার্নেস)।
+   */
+  adminSecurity?: AdminSecurityDeps | (() => AdminSecurityDeps);
+  adminToolAccess?: AdminToolAccessDeps | (() => AdminToolAccessDeps);
+  /**
    * Node নিজেই Edge-এর core upstream (`/api/transcribe`, `/api/avatar/analyze-face`) — relay করলে
    * নিজের কাছেই loop হতো, তাই Node সরাসরি লোকাল tier চালায়। Edge-এ (না দিলে) আগে core relay।
    */
@@ -180,6 +190,10 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   if (deps.adminIncidents) app.route('/', createAdminIncidentsRoutes(deps.adminIncidents));
   // W5 control-plane: তিনটি লোকাল রাউট — step-up gate ও auth দুটোই in-route।
   if (deps.controlPlane) app.route('/', createAdminControlPlaneRoutes(deps.controlPlane));
+  // W6 admin security + tool-access: Node-only (Edge relay-first) — deps না
+  // দিলে Edge honoAdapter-এ mountই হয় না।
+  if (deps.adminSecurity) app.route('/', createAdminSecurityRoutes(deps.adminSecurity));
+  if (deps.adminToolAccess) app.route('/', createAdminToolAccessRoutes(deps.adminToolAccess));
   app.route('/', createChatTitleRoutes(deps));
   app.route('/', createLlmLatencyRoutes(deps));
   app.route('/', createTtsRoutes(deps));

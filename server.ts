@@ -10,7 +10,7 @@ import { registerControlPlaneRoutes } from './src/server/controlPlaneRouter';
 import { registerMcpTowerRoutes } from './src/server/routes/mcpTowerRoutes';
 import { registerEdgeParityRoutes } from './src/server/routes/edgeParityRoutes';
 import { registerAdminCustomerRoutes } from './src/server/routes/admin/customers';
-import { registerAdminSecurityRoutes } from './src/server/routes/admin/security';
+import { installAdminSecurityNodeDeps } from './src/server/adminSecurityNodeDeps';
 import { registerAdminPlatformRoutes } from './src/server/routes/admin/platform';
 import { registerAdminProvidersRoutes } from './src/server/routes/admin/providers';
 import { registerAdminSystemRoutes } from './src/server/routes/admin/system';
@@ -407,8 +407,8 @@ async function startServer() {
   });
 
   // prettier-ignore
-  registerAdminSecurityRoutes(app, {
-    blockedIps, auditRecords, persistPlatformState, resolveAuditActor, recordAudit, verifyAdminAuthorization,
+  installAdminSecurityNodeDeps({
+    guard: requireAdminMiddleware, blockedIps, auditRecords, persistPlatformState, resolveAuditActor, recordAudit, verifyAdminAuthorization,
   });
 
   registerKnowledgeRoutes(app, {

@@ -34,3 +34,21 @@ export function createPlainRequestAudit(
     return recordAudit(actor, action, resource, details, { ip } as never);
   };
 }
+
+/**
+ * Web `Request` → Express-সদৃশ `{headers}` shim (W6) — `verifyAdminAuthorization`
+ * ও `resolveAuditActor` দুটোই শুধু `req.headers` পড়ে, তাই implementation অক্ষত
+ * রেখে header record দিই (chatNodeBackend-এর `headersOnlyRequest`-এর মতোই,
+ * কিন্তু সব holder ব্যবহার করার জন্য এক সোর্সে)। `request` না থাকলে `undefined`
+ * (Express-ও req ছাড়া কল সহ্য করে)।
+ */
+export function plainHeadersRequest(
+  request?: Request
+): { headers: Record<string, string> } | undefined {
+  if (!request) return undefined;
+  const headers: Record<string, string> = {};
+  request.headers.forEach((value, key) => {
+    headers[key] = value;
+  });
+  return { headers };
+}
