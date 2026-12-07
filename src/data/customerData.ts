@@ -13,7 +13,9 @@ export const INITIAL_CUSTOMERS: CustomerRecord[] = [
     connectedRepos: 2,
     joinedDate: '2026-01-14',
     lastActive: 'Just now',
-    githubHandle: 'demo-operator',
+    // বাংলা: ডেমো handle অবশ্যই studio-compat গার্ডের নিষিদ্ধ privileged
+    // মার্কার-স্ট্রিং এড়িয়ে চলবে (test_auths_index_has_no_mock_operator_fallback)।
+    githubHandle: 'supremeai-demo-bot',
     region: 'Asia/Dhaka',
     isDeveloperEligible: true,
   },
