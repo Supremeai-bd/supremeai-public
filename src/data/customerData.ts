@@ -13,7 +13,7 @@ export const INITIAL_CUSTOMERS: CustomerRecord[] = [
     connectedRepos: 2,
     joinedDate: '2026-01-14',
     lastActive: 'Just now',
-    githubHandle: 'supremeai-operator',
+    githubHandle: 'demo-operator',
     region: 'Asia/Dhaka',
     isDeveloperEligible: true,
   },
