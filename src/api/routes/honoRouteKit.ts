@@ -73,7 +73,7 @@ export function createGuardedHandler<
  * (customers/platform-এর পুরনো ১০-লাইন scaffolding clone — jscpd hint মতো
  * এক সোর্সে)। `run` পায় `dispatch` = {resolveActor, audit, path, method}।
  */
-type DispatchDeps = {
+export type DispatchDeps = {
   rateLimit?: { windowMs: number; max: number; scope?: string };
   authenticate?: (c: ApiContext) => Promise<globalThis.Response | null>;
   resolveAuditActor?: (request?: Request, explicitActor?: unknown) => string;

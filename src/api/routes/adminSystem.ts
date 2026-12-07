@@ -13,49 +13,12 @@
  * সব injected — holder `server/adminSystemNodeDeps.ts`।
  */
 import { Hono } from 'hono';
-import type { ApiContext } from '../app';
-import { createAdminDispatchHandler } from './honoRouteKit';
+import type { LlmGatewayRoute, SchemaParityTable as SchemaParityEntry } from '../../types';
+import { createAdminDispatchHandler, type DispatchDeps } from './honoRouteKit';
 
 const AREA_RATE = { windowMs: 60_000, max: 600 } as const;
 
-interface SchemaParityEntry {
-  id: string;
-  tableName: string;
-  localColumns: number;
-  stagingColumns: number;
-  prodColumns: number;
-  driftDetected: boolean;
-  driftSummary?: string;
-  rlsEnabled: boolean;
-  lastMigrated: string;
-}
-
-interface LlmGatewayRoute {
-  id: string;
-  modelId: string;
-  displayName: string;
-  primaryProvider: string;
-  fallbackProvider: string;
-  currentLatencyMs: number;
-  errorRatePercent: number;
-  requestsPerMin: number;
-  costPer1MIn: number;
-  costPer1MOut: number;
-  customerPricePer1M: number;
-  autoFailoverActive: boolean;
-}
-
-export interface AdminSystemDeps {
-  rateLimit?: { windowMs: number; max: number; scope?: string };
-  authenticate?: (c: ApiContext) => Promise<globalThis.Response | null>;
-  resolveAuditActor?: (request?: Request, explicitActor?: unknown) => string;
-  recordAudit?: (
-    actor: string,
-    action: string,
-    resource: string,
-    details: string,
-    request?: Request
-  ) => unknown;
+export interface AdminSystemDeps extends DispatchDeps {
   /** injected — পুরনো route সরাসরি supabaseRest/mcpHealthCollector import করত। */
   isSupabaseAdminConfigured: () => boolean;
   resolveSupabaseAdminCredentials: () => { url: string; key: string } | null;
