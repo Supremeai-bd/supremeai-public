@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createIncidentStore } from '../../../api/routes/adminIncidents';
+import { createIncidentStore } from './incidents';
 
 describe('createIncidentStore — Admin Incident Lifecycle', () => {
   it('creates an open incident and transitions through acknowledged -> mitigated -> resolved', () => {

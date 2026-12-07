@@ -2,9 +2,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import { getRequestListener } from '@hono/node-server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAdminIncidentsRoutes } from '../../../api/routes/adminIncidents';
 import { registerAdminSystemRoutes } from './system';
 
 const realFetch = globalThis.fetch;
@@ -17,16 +15,6 @@ describe('admin/system routes — schema parity, gateway pricing guards & mounte
 
   beforeAll(async () => {
     const app = express();
-    // W5: incidents এখন Hono route — express.json()-এর আগে mount (নইলে body stream
-    // আগে পড়ে হারায়; server.ts-ও mountApiOnExpress ঠিক এভাবেই আগে বসায়)।
-    const incidentsApi = createAdminIncidentsRoutes({});
-    const incidentsListener = getRequestListener((request) =>
-      incidentsApi.fetch(request, process.env)
-    );
-    app.all(
-      ['/api/admin/incidents', '/api/admin/incidents/:id'],
-      (req, res) => void incidentsListener(req, res)
-    );
     app.use(express.json());
     registerAdminSystemRoutes(app, {
       resolveAuditActor: () => 'ops@local',

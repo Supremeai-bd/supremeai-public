@@ -217,7 +217,7 @@ describe('Android release certificate policy', () => {
       expect(sign(value, keys[0]).status).toBe(1);
     }
     expect(signing).toContain(
-      "github.event_name == 'workflow_dispatch' && inputs.verification_only == true"
+      "github.event_name == 'workflow_dispatch' && inputs.publish_release == true"
     );
   });
 
@@ -282,8 +282,11 @@ describe('Android signing preflight (fail fast)', () => {
     ].map((name) => job.indexOf(name));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // #1792: fail-fast (VERIFICATION_ONLY=false) only on v* tag push or manual
+    // publish dispatch; every other run degrades to ephemeral-cert warning.
+    expect(step).toContain("startsWith(github.ref, 'refs/tags/v')");
     expect(step).toContain(
-      "github.event_name == 'workflow_dispatch' && inputs.verification_only == true"
+      "github.event_name == 'workflow_dispatch' && inputs.publish_release == true"
     );
   });
 
