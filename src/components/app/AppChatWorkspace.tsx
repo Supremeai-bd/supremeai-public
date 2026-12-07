@@ -11,8 +11,6 @@ import {
   Search,
   Share2,
   Trash2,
-  Wand2,
-  Lightbulb,
 } from 'lucide-react';
 import { ChatThread } from '../ChatThread';
 import { ChatContextChip } from '../chat/ChatContextChip';
@@ -20,7 +18,7 @@ import { ChatEmptyState } from '../chat/ChatEmptyState';
 import { ChatInput } from '../ChatInput';
 import { GuestOnboardingCard } from '../chat/GuestOnboardingCard';
 import { IntentClarificationCard } from '../chat/IntentClarificationCard';
-import { SessionTaskApproval } from '../chat/SessionTaskApproval';
+import { TaskApprovalCard } from '../chat/TaskApprovalCard';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { shareService } from '../../services/shareService';
 import type { PendingClarification } from '../../services/intentOrchestrator';
@@ -176,7 +174,6 @@ export const AppChatWorkspace: React.FC<AppChatWorkspaceProps> = ({
       {pendingClarification && (
         <div className={wrapperClassName}>
           <IntentClarificationCard
-            key={pendingClarification.id}
             clarification={pendingClarification}
             onSelectOption={onSelectClarificationOption}
             onSkip={onSkipClarification}
@@ -186,13 +183,8 @@ export const AppChatWorkspace: React.FC<AppChatWorkspaceProps> = ({
       )}
       {pendingTaskApproval && (
         <div className={wrapperClassName}>
-          <SessionTaskApproval
+          <TaskApprovalCard
             approval={pendingTaskApproval}
-            activeSessionId={activeSessionId}
-            sourceSessionExists={sessions.some(
-              (session) => session.id === pendingTaskApproval.sessionId
-            )}
-            onSelectSession={onSelectSession}
             onApprove={() => void onApprovePendingTask()}
             onSkip={onDismissPendingTask}
             onCancel={onClearPendingTaskApproval}
@@ -511,46 +503,6 @@ export const AppChatWorkspace: React.FC<AppChatWorkspaceProps> = ({
                 </div>
                 <div data-testid="chat-empty-composer" className="workspace-input-container mt-2">
                   <ChatInput {...sharedChatInputProps} />
-                  <div className="chat-quick-starts" aria-label={t.quickStartersHeader}>
-                    {[
-                      {
-                        title: t.starterBuildAppTitle,
-                        prompt: t.starterBuildAppPrompt,
-                        Icon: Wand2,
-                      },
-                      {
-                        title: t.starterResearchTitle,
-                        prompt: t.starterResearchPrompt,
-                        Icon: Search,
-                      },
-                      {
-                        title: t.starterAnalyzeTitle,
-                        prompt: t.starterAnalyzePrompt,
-                        Icon: Lightbulb,
-                      },
-                    ].map(({ title, prompt, Icon }) => (
-                      <button
-                        key={title}
-                        type="button"
-                        className="chat-quick-start"
-                        onClick={() =>
-                          window.dispatchEvent(
-                            new CustomEvent('supremeai-insert-chat-prompt', {
-                              detail: { text: prompt, focus: true },
-                            })
-                          )
-                        }
-                      >
-                        <Icon size={16} aria-hidden="true" />
-                        <span>{title}</span>
-                        <ChevronRight
-                          size={14}
-                          className="chat-quick-start-arrow"
-                          aria-hidden="true"
-                        />
-                      </button>
-                    ))}
-                  </div>
                 </div>
               </div>
             </div>

@@ -28,7 +28,8 @@ export const TaskApprovalCard: React.FC<TaskApprovalCardProps> = ({
   const approveLabel =
     t.taskApprovalApproveBtn || (isBn ? 'অনুমোদন ও চালু করুন' : 'Approve & Execute');
   const skipLabel = t.taskApprovalSkipBtn || (isBn ? 'বাতিল করুন' : 'Skip Actions');
-  const stepsHeader = t.taskApprovalStepsLabel || (isBn ? 'সম্পন্ন ধাপসমূহ' : 'Executed steps');
+  const stepsHeader =
+    t.taskApprovalStepsLabel || (isBn ? 'সম্পন্ন ধাপসমূহ' : 'Executed steps');
 
   return (
     <div
@@ -92,23 +93,23 @@ export const TaskApprovalCard: React.FC<TaskApprovalCardProps> = ({
               </div>
               {action.type === 'create_schedule' && (
                 <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5 pl-5">
-                  <div className="font-mono text-[10px] text-cyan-600 dark:text-cyan-400 break-all whitespace-pre-wrap">
+                  <div className="font-mono text-[10px] text-cyan-600 dark:text-cyan-400 truncate">
                     {action.payload.targetUrl} · {action.payload.cronExpression}
                   </div>
-                  <p className="break-words whitespace-pre-wrap">{action.payload.instruction}</p>
+                  <p className="line-clamp-2">{action.payload.instruction}</p>
                 </div>
               )}
               {action.type === 'run_terminal' && (
-                <div className="font-mono text-[11px] text-slate-700 dark:text-slate-300 pl-5 break-all whitespace-pre-wrap">
+                <div className="font-mono text-[11px] text-slate-700 dark:text-slate-300 pl-5 truncate">
                   {action.payload.command}
                 </div>
               )}
               {action.type === 'invoke_mcp' && (
                 <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5 pl-5">
-                  <div className="font-mono text-[10px] text-cyan-600 dark:text-cyan-400 break-all whitespace-pre-wrap">
+                  <div className="font-mono text-[10px] text-cyan-600 dark:text-cyan-400 truncate">
                     {action.payload.serverUrl} · {action.payload.toolName}
                   </div>
-                  <p className="font-mono text-[10px] break-all whitespace-pre-wrap opacity-80">
+                  <p className="font-mono text-[10px] line-clamp-2 opacity-80">
                     {action.payload.argumentsJson}
                   </p>
                 </div>

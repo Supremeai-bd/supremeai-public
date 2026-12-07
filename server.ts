@@ -9,11 +9,9 @@ import { attachWebSocketBridges } from './src/server/wsBridge';
 import { registerControlPlaneRoutes } from './src/server/controlPlaneRouter';
 import { registerMcpTowerRoutes } from './src/server/routes/mcpTowerRoutes';
 import { registerEdgeParityRoutes } from './src/server/routes/edgeParityRoutes';
+import { registerAdminCustomerRoutes } from './src/server/routes/admin/customers';
 import { installAdminSecurityNodeDeps } from './src/server/adminSecurityNodeDeps';
-import {
-  installAdminCustomersNodeDeps,
-  installAdminPlatformNodeDeps,
-} from './src/server/adminPlatformNodeDeps';
+import { registerAdminPlatformRoutes } from './src/server/routes/admin/platform';
 import { registerAdminProvidersRoutes } from './src/server/routes/admin/providers';
 import { registerAdminSystemRoutes } from './src/server/routes/admin/system';
 import { installWorkspaceTerminalNodeDeps } from './src/server/workspaceTerminalNode';
@@ -365,20 +363,47 @@ async function startServer() {
   );
   app.use('/api/schema-parity', routeRateLimit(60, { scope: 'area' }), requireAdminMiddleware);
 
-  // prettier-ignore
-  installAdminPlatformNodeDeps({
-    guard: requireAdminMiddleware, platformConfig,
-    get runtimeFeatureFlags() { return runtimeFeatureFlags; }, set runtimeFeatureFlags(v) { runtimeFeatureFlags = v; },
-    customerDirectory, blockedIps, auditRecords, SUPPORTED_MODELS, activeAdminSessions,
-    signLocalSessionToken: (payload, ttlMs) => signLocalSessionToken(payload as Parameters<typeof signLocalSessionToken>[0], ttlMs),
-    persistPlatformState, resolveAuditActor, recordAudit,
+  registerAdminPlatformRoutes(app, {
+    get platformConfig() {
+      return platformConfig;
+    },
+    set platformConfig(_v) {
+      /* property mutations via reference */
+    },
+    get runtimeFeatureFlags() {
+      return runtimeFeatureFlags;
+    },
+    set runtimeFeatureFlags(v) {
+      runtimeFeatureFlags = v;
+    },
+    customerDirectory,
+    blockedIps,
+    auditRecords,
+    SUPPORTED_MODELS,
+    activeAdminSessions,
+    signLocalSessionToken: (payload, ttlMs) =>
+      signLocalSessionToken(payload as Parameters<typeof signLocalSessionToken>[0], ttlMs),
+    isHttpsRequest,
+    persistPlatformState,
+    resolveAuditActor,
+    recordAudit,
   });
 
-  // prettier-ignore
-  installAdminCustomersNodeDeps({
-    guard: requireAdminMiddleware, get customerDirectory() { return customerDirectory; }, set customerDirectory(v) { customerDirectory = v; },
-    get usersDb() { return usersDb; }, set usersDb(v) { usersDb = v; },
-    resolveAuditActor, recordAudit,
+  registerAdminCustomerRoutes(app, {
+    get customerDirectory() {
+      return customerDirectory;
+    },
+    set customerDirectory(v) {
+      customerDirectory = v;
+    },
+    get usersDb() {
+      return usersDb;
+    },
+    set usersDb(v) {
+      usersDb = v;
+    },
+    resolveAuditActor,
+    recordAudit,
   });
 
   // prettier-ignore

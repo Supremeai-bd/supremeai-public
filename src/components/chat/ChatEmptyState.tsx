@@ -101,7 +101,7 @@ export const ChatEmptyState: React.FC<ChatEmptyStateProps> = ({
         initial={motionEnabled ? { opacity: 0, y: 10 } : false}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: motionEnabled ? 0.45 : 0, ease: 'easeOut' }}
-        className="text-2xl @[400px]/chat:text-3xl @[540px]/chat:text-4xl @[680px]/chat:text-5xl font-semibold tracking-tight leading-tight text-balance chat-theme-text"
+        className="text-xl @[400px]/chat:text-2xl @[540px]/chat:text-3xl @[680px]/chat:text-4xl font-semibold tracking-tight leading-snug text-balance chat-theme-text"
       >
         {isGuestName ? (
           t.emptyGuestGreeting

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { ArrowRight, Sparkles, X } from 'lucide-react';
 import type { PendingClarification } from '../../services/intentOrchestrator';
 import { isBanglaAppLanguage } from '../../utils/appLanguage';
@@ -16,7 +16,6 @@ export const IntentClarificationCard: React.FC<IntentClarificationCardProps> = (
   onSkip,
   onCancel,
 }) => {
-  const [customAnswer, setCustomAnswer] = useState('');
   // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডের ক্ষেত্রেও বাংলা UI লেবেল নিশ্চিত করা হচ্ছে (Issue #307)।
   const isBn = isBanglaAppLanguage(clarification.language);
   const isBanglish = clarification.language === 'banglish';
@@ -71,39 +70,6 @@ export const IntentClarificationCard: React.FC<IntentClarificationCardProps> = (
           </button>
         ))}
       </div>
-
-      <form
-        className="flex flex-wrap gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const answer = customAnswer.trim();
-          if (answer) onSelectOption(answer);
-        }}
-      >
-        <label htmlFor={`clarification-answer-${clarification.id}`} className="sr-only">
-          {isBn ? 'নিজের উত্তর লিখুন' : isBanglish ? 'Nijer uttor likhun' : 'Write your own answer'}
-        </label>
-        <input
-          id={`clarification-answer-${clarification.id}`}
-          value={customAnswer}
-          onChange={(event) => setCustomAnswer(event.target.value)}
-          placeholder={
-            isBn
-              ? 'অথবা নিজের উত্তর লিখুন…'
-              : isBanglish
-                ? 'Ba nijer uttor likhun…'
-                : 'Or write your own answer…'
-          }
-          className="min-w-0 flex-1 min-h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-[var(--theme-accent)]"
-        />
-        <button
-          type="submit"
-          disabled={!customAnswer.trim()}
-          className="min-h-11 px-4 rounded-xl theme-btn-primary text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-        >
-          {isBn ? 'চালিয়ে যান' : isBanglish ? 'Egiye jan' : 'Continue'}
-        </button>
-      </form>
 
       <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 text-xs">
         <span className="text-slate-500 dark:text-slate-400 truncate">

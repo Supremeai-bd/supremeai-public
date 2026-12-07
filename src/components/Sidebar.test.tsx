@@ -50,19 +50,6 @@ describe('Sidebar chat search (replaces the All Conversations tab)', () => {
     localStorage.clear();
   });
 
-  it('keeps projects visible and secondary tools available under Workspace', () => {
-    const props = renderSidebar([]);
-    fireEvent.click(screen.getByText('My Projects'));
-    expect(props.onSelectTab).toHaveBeenCalledWith('user-projects');
-    expect(screen.queryByTestId('sidebar-boost-limit')).toBeNull();
-    const workspace = screen.getByRole('button', { name: 'Workspace' });
-    expect(workspace).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(workspace);
-    expect(workspace).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(screen.getByTestId('sidebar-boost-limit'));
-    expect(props.onSelectTab).toHaveBeenCalledWith('boost-limit');
-  });
-
   it('has no Plan & Usage or Team & Members tab (even with Workspace expanded)', () => {
     renderSidebar([]);
     fireEvent.click(screen.getByText('Workspace'));
