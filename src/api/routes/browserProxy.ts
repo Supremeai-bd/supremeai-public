@@ -15,7 +15,8 @@
  *   - HTTP স্তর এখানে: OPTIONS → 204 + Allow; GET/POST ছাড়া সব → 405 (আগে Edge-এ
  *     ছিল না — client শুধু GET/POST পাঠায়); POST JSON parse fail → 400; no-store।
  *   - `deps.authenticate` — Edge default: presence → verifyUpstreamSession (503/401 codes)
- *     → ৪০/মিনিট/IP (429); Node: no-op (mount-এর আগের workspace middleware-ই চালায়)।
+ *     → ৪০/মিনিট/IP (429); Node: `requireAuthMiddleware` adapter (W3.5 — mount L161
+ *     Express guard L522-এর আগে বসে, তাই guard রাউটের ভেতরেই চালাতে হয়)।
  *   - `deps.checkTarget` / `checkRedirectTarget` — Edge default: local-path denylist +
  *     `isRestrictedEdgeHost`; Node: `resolveAndCheckProxyTarget`/`isRestrictedProxyTarget`
  *     (DNS rebinding ধরে, কারণ Node DNS resolve করতে পারে)। প্রোটোকল এখন দুই runtime-এ
@@ -57,9 +58,10 @@ export interface ProxyTargetCheck {
 
 export interface BrowserProxyDeps {
   /**
-   * Node: কোনো যাচাই নেই — mount-এর আগে workspace middleware (`requireAuthMiddleware`)
-   * + area limiter ইতিমধ্যে চলেছে। না দিলে (Edge) presence + verifyUpstreamSession +
-   * ৪০/মিনিট/IP চলে (পুরোনো Pages ফাইলের মতো)।
+   * Node: install `requireAuthMiddleware` adapter দেয় (W3.5 — mount L161 Express
+   * guard L522-এর আগে বসে, তাই বাইরের guard কখনো ছোঁয় না)। টেস্ট pass-through
+   * দেয়। না দিলে (Edge) presence + verifyUpstreamSession + ৪০/মিনিট/IP চলে
+   * (পুরনো Pages ফাইলের মতো)।
    */
   authenticate?: (c: ApiContext) => Promise<Response | null>;
   /** pre-proxy SSRF — Node: `resolveAndCheckProxyTarget` (DNS-aware)। */

@@ -12,8 +12,9 @@
  *   - HTTP স্তর এখানে: OPTIONS → 204 + Allow; অন্য method → 405
  *     `{error:'Method not allowed', exitCode:1}` (Edge-এর শেপ canonical);
  *     `deps.authenticate` — Edge default: Bearer/X-SupremeAI-Key presence → 401
- *     `{error:'Authentication is required.', exitCode:1}`; Node: no-op
- *     (mount-এর আগের workspace middleware ইতিমধ্যে চলেছে); terminal-এ empty
+ *     `{error:'Authentication is required.', exitCode:1}`; Node: install
+ *     `requireAuthMiddleware` adapter (W3.5 — mount L161 Express guard L522-এর
+ *     আগে বসে, তাই guard রাউটের ভেতরেই চলে); terminal-এ empty
  *     command → 400 `{error:'Command cannot be empty.', exitCode:1}`; no-store।
  *   - `deps.runShellCommand` — Edge default: edge shell (help/pwd/whoami/date/
  *     echo/health-upstream/ping + ১২৬ fallback); Node: sandboxed host shell
@@ -57,6 +58,13 @@ export interface WorkspaceTerminalDeps {
   listWorkspaceFiles?: () => Response;
   /** file reader (Node only) — অনুপস্থিত হলে 404 (Edge)। */
   readWorkspaceFile?: (relPath: string) => Response;
+  /**
+   * project-run-এর আগে চলে (W3.5 auth-fix) — Edge default: নেই (পুরনো Pages gate
+   * মতোই); Node: workspace guard (`requireAuthMiddleware`) — guard চললেই
+   * WeakMap-এ identity ক্যাপচার হয়, তাই runProject দ্বিতীয় verify ছাড়াই
+   * admin যাচাই করতে পারে।
+   */
+  authenticateProject?: (c: ApiContext) => Promise<Response | null>;
   /** project runner — Node: env flag + admin + stdin pipe; না দিলে Edge no-op gate। */
   runProject?: (request: Request, body: ProjectRunBody) => Promise<Response>;
 }
@@ -260,6 +268,10 @@ export function createWorkspaceTerminalRoutes(deps: WorkspaceTerminalDeps = {}):
   // ─── POST /api/workspace/project-run ─────────────────────────────────────
   const projectRunPath = '/api/workspace/project-run';
   app.post(projectRunPath, async (c) => {
+    if (deps.authenticateProject) {
+      const denied = await deps.authenticateProject(c);
+      if (denied) return denied;
+    }
     let body: ProjectRunBody;
     try {
       body = (await c.req.json()) as ProjectRunBody;

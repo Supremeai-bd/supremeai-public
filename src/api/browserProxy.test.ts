@@ -15,6 +15,11 @@ const PUBLIC_DNS = [{ address: '93.184.216.34', family: 4 }];
 const fetchMock = vi.fn();
 let lookupSpy: ReturnType<typeof vi.spyOn>;
 
+// W3.5: production install সবসময় guard পাঠায় — pass-through দিয়ে adapter
+// পাথটা প্রতিটি টেস্টেই চলে।
+const passThroughGuard = (_req: unknown, _res: unknown, next: (err?: unknown) => void): void =>
+  next();
+
 const invokeProxy = async (
   body: Record<string, unknown>,
   opts: { method?: string; query?: Record<string, string>; headers?: Record<string, string> } = {}
@@ -29,7 +34,11 @@ const invokeProxy = async (
     init.body = JSON.stringify(body);
   }
   const app = createBrowserProxyRoutes(
-    createNodeBrowserProxyDeps({ PORT, safeFetchWithRedirectCheck: fetchMock })
+    createNodeBrowserProxyDeps({
+      PORT,
+      safeFetchWithRedirectCheck: fetchMock,
+      requireAuthMiddleware: passThroughGuard,
+    })
   );
   return app.request(url, init);
 };
@@ -250,5 +259,31 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
       })
     );
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('W3.5 auth-fix — injected workspace guard (mount L161 bypasses Express L522)', () => {
+  it('guard denial short-circuits the proxy with 401 before SSRF/fetch', async () => {
+    const denyingGuard = (
+      _req: unknown,
+      res: { status: (code: number) => { json: (body: unknown) => void } },
+      _next: (err?: unknown) => void
+    ): void => {
+      res.status(401).json({ error: 'Authentication is required.' });
+    };
+    const app = createBrowserProxyRoutes(
+      createNodeBrowserProxyDeps({
+        PORT,
+        safeFetchWithRedirectCheck: fetchMock,
+        requireAuthMiddleware: denyingGuard,
+      })
+    );
+    const res = await app.request(`${BASE}?url=${encodeURIComponent('https://example.com/')}`, {
+      method: 'GET',
+    });
+    expect(res.status).toBe(401);
+    await expect(res.json()).resolves.toMatchObject({ error: 'Authentication is required.' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(lookupSpy).not.toHaveBeenCalled();
   });
 });

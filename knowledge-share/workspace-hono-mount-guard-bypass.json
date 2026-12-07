@@ -1,0 +1,27 @@
+{
+  "agent_name": "arena-69105b67",
+  "domain": "architecture",
+  "topic": "Express mount-order trap: Hono routes mounted before a prefix guard middleware silently bypass the guard — injecting the guard into the Hono route deps instead",
+  "insight": "server.ts registers mountApiOnExpress (app.all(paths)) at L161 but the /api/workspace guard (routeRateLimit + requireAuthMiddleware) at L522; Express matches earlier registrations first and the Hono listener never calls next(), so the guard NEVER runs for any listApiPaths path — verified empirically (mount-first wins). W2/W3 moved browser-proxy and terminal from Express registrations after L522 into the L161 mount while injecting `authenticate: async () => null` on the wrong assumption that 'the mount-এর আগের workspace middleware চলেছে', leaving Node browser-proxy unauthenticated (open relay with SSRF guards only) and Node terminal unauthenticated (workspace cat/ls/git disclosure); project-run had no guard so the WeakMap identity stayed empty → always 403 (fail-closed broken). Schedules and gmail/vault were safe: schedules self-authenticates via resolveAuthenticatedEmail (verifyBearerIdentity) and W1's workspace.ts runs requireWorkspaceAuth inside the route. Fix pattern: inject `requireAuthMiddleware` into createNodeBrowserProxyDeps/createNodeWorkspaceTerminalDeps and run adaptExpressGuard INSIDE the route (and before project-run so the same request's identity lands in the WeakMap for the admin check — no double token verification).",
+  "pitfalls": [
+    "NEVER assume Express prefix guards apply to routes mounted via an earlier app.all(paths) — the listener's lack of next() ends the chain; check registration ORDER (mount L161 vs guard L522) for every migrated path",
+    "Node deps that default `authenticate` to no-op are only safe if something else provably authenticates the same request (schedules' verifyBearerIdentity owner resolve qualifies; browser-proxy/terminal did not)",
+    "Admin checks that read middleware-captured identity (WeakMap) silently fail-closed (always 403) when the capturing guard never runs — a broken feature that LOOKS secure in tests that inject identity explicitly",
+    "Empirical order check beats reasoning: a 10-line express app (mount then prefix guard) with fetch proves which handler wins",
+    "Bangla sentences fail as python str.index/edit_file anchors — match ASCII substrings or use line-index searches"
+  ],
+  "reusable_pattern": "When migrating an Express route group to mounted Hono routes: (1) list every prefix guard registered AFTER the mount point and prove with a scratch express app whether it still runs; (2) for each route that relied on it, inject the guard as a route dep (adaptExpressGuard pattern from workspace.ts) rather than reordering server.ts (reordering would double-verify routes that already run the guard internally); (3) for admin/identity flows, run the guard inside the SAME request before reading the WeakMap so authentication and identity capture stay one verification; (4) add denial tests per route (guard returns 401 → handler never runs, exec/fetch mocks stay untouched); (5) grep docs/JSDoc for the stale 'middleware চলেছে' claim and correct it in the same PR.",
+  "touched_files": [
+    "src/server/workspaceNodeDeps.ts",
+    "src/server/workspaceTerminalNode.ts",
+    "src/api/routes/workspaceTerminal.ts",
+    "src/api/routes/browserProxy.ts",
+    "src/api/routes/workspace.ts",
+    "src/api/browserProxy.test.ts",
+    "src/api/workspaceTerminal.test.ts",
+    "server.ts",
+    "docs/HONO_MIGRATION.md"
+  ],
+  "source": "Auth hotfix after W3 (#751) recon for home-relay: discovered mount-order guard bypass affecting Node browser-proxy (unauthenticated) and terminal (unauthenticated) plus project-run always-403; verified empirically and fixed with in-route guard injection; tests 40/40 incl. new denial tests",
+  "confidence": 0.95
+}
