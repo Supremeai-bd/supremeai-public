@@ -94,8 +94,7 @@ export function runShellBuiltins(
   spec: { pwd: string; whoami: string },
   headers?: Record<string, string>
 ): Response | null {
-  const out = (body: unknown): Response =>
-    Response.json(body, headers ? { headers } : undefined);
+  const out = (body: unknown): Response => Response.json(body, headers ? { headers } : undefined);
   if (cmd === 'pwd') return out({ exitCode: 0, stdout: spec.pwd });
   if (cmd === 'whoami') return out({ exitCode: 0, stdout: spec.whoami });
   if (cmd === 'date') return out({ exitCode: 0, stdout: new Date().toUTCString() });
