@@ -61,6 +61,10 @@ import { createAdminCustomersRoutes, type AdminCustomersDeps } from './routes/ad
 import { createAdminPlatformRoutes, type AdminPlatformDeps } from './routes/adminPlatform';
 import { createAdminProvidersRoutes, type AdminProvidersDeps } from './routes/adminProviders';
 import { createAdminSystemRoutes, type AdminSystemDeps } from './routes/adminSystem';
+import {
+  createAdminDbGovernanceRoutes,
+  type AdminDbGovernanceDeps,
+} from './routes/adminDbGovernance';
 
 /** দুই রানটাইমেই env হলো string ম্যাপ (Cloudflare `context.env` / Node `process.env`)। */
 export type ApiBindings = Record<string, string | undefined>;
@@ -175,6 +179,13 @@ export interface ApiDeps {
    */
   adminSystem?: AdminSystemDeps | (() => AdminSystemDeps);
   /**
+   * `/api/admin/governance/*` (W10 — admin group শেষ): L358 guard Hono path
+   * দেখে না → in-route area authenticate; holder
+   * `server/adminDbGovernanceNodeDeps.ts` install করে (server.ts)। না দিলে
+   * auth-less (ইউনিট-হার্নেস)।
+   */
+  adminDbGovernance?: AdminDbGovernanceDeps | (() => AdminDbGovernanceDeps);
+  /**
    * Node নিজেই Edge-এর core upstream (`/api/transcribe`, `/api/avatar/analyze-face`) — relay করলে
    * নিজের কাছেই loop হতো, তাই Node সরাসরি লোকাল tier চালায়। Edge-এ (না দিলে) আগে core relay।
    */
@@ -228,6 +239,8 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   if (deps.adminProviders) app.route('/', createAdminProvidersRoutes(deps.adminProviders));
   // W9 admin system (schema parity + LLM gateway): Node-only (Edge relay-first)।
   if (deps.adminSystem) app.route('/', createAdminSystemRoutes(deps.adminSystem));
+  // W10 admin DB governance (26 endpoints): Node-only (Edge relay-first)।
+  if (deps.adminDbGovernance) app.route('/', createAdminDbGovernanceRoutes(deps.adminDbGovernance));
   app.route('/', createChatTitleRoutes(deps));
   app.route('/', createLlmLatencyRoutes(deps));
   app.route('/', createTtsRoutes(deps));
