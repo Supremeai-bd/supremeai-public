@@ -270,3 +270,9 @@ class TestSelfMerge(unittest.TestCase):
         from pr_claim_gate import self_merge_violation
         pr = {"state": "closed", "merged": False, "user": {"login": "a"}, "merged_by": None}
         self.assertIsNone(self_merge_violation(pr))
+
+    def test_owner_self_merge_exempt(self):
+        from pr_claim_gate import self_merge_violation
+        pr = {"state": "closed", "merged": True, "number": 795,
+              "user": {"login": "paykaribazaronline"}, "merged_by": {"login": "paykaribazaronline"}}
+        self.assertIsNone(self_merge_violation(pr))

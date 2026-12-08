@@ -265,11 +265,16 @@ def discovery_gate(body: str) -> str | None:
 # ── Self-Merge Gate (AGENTS: নিজের PR নিজে merge → signal) ──────────────
 
 
+OWNER_EXEMPT_LOGINS = frozenset({"paykaribazaronline"})
+
+
 def self_merge_violation(pr: dict[str, Any]) -> str | None:
-    """closed+merged PR-এ merged_by == author হলে reason।"""
+    """closed+merged PR-এ merged_by == author হলে reason (repo owner exempt)।"""
     if pr.get("state") != "closed" or not pr.get("merged"):
         return None
     author = ((pr.get("user") or {}).get("login") or "").lower()
+    if author in OWNER_EXEMPT_LOGINS:
+        return None
     merger = ((pr.get("merged_by") or {}).get("login") or "").lower()
     if author and merger and author == merger:
         return (
