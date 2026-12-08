@@ -65,6 +65,28 @@ function sanitizeStringArray(val: unknown, maxItems = 50, maxLen = 120): string[
     .slice(0, maxItems);
 }
 
+function numericIdOr400(raw: string | undefined, label: string): number | globalThis.Response {
+  const id = Number(raw);
+  if (!Number.isInteger(id) || id <= 0) {
+    return globalThis.Response.json(
+      { success: false, error: `Valid numeric ${label} is required.` },
+      { status: 400 }
+    );
+  }
+  return id;
+}
+
+function safeIdOr400(raw: string | undefined, label: string): string | globalThis.Response {
+  const val = String(raw || '').trim();
+  if (!isSafeId(val)) {
+    return globalThis.Response.json(
+      { success: false, error: `Valid ${label} is required.` },
+      { status: 400 }
+    );
+  }
+  return val;
+}
+
 export function createAdminDbGovernanceRoutes(
   getDeps: AdminDbGovernanceDeps | (() => AdminDbGovernanceDeps)
 ): Hono {
@@ -217,6 +239,17 @@ export function createAdminDbGovernanceRoutes(
   const memPasskeys: UserPasskeyAdminItem[] = [];
   const memSystemIncidents: SystemAutoIncidentItem[] = [];
 
+  const candidateOr404 = (id: number): AiDecisionCandidateItem | globalThis.Response => {
+    const found = memCandidates.find((cc) => cc.id === id);
+    if (!found) {
+      return globalThis.Response.json(
+        { success: false, error: 'Decision candidate not found.' },
+        { status: 404 }
+      );
+    }
+    return found;
+  };
+
   const handler = createAdminDispatchHandler<AdminDbGovernanceDeps>({
     deps: getDeps,
     defaultRateLimit: AREA_RATE,
@@ -269,13 +302,8 @@ export function createAdminDbGovernanceRoutes(
       }
 
       if (method === 'POST' && /^\/api\/admin\/governance\/decisions\/[^/]+\/promote$/.test(path)) {
-        const id = Number(c.req.param('id'));
-        if (!Number.isInteger(id) || id <= 0) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid numeric candidate ID is required.' },
-            { status: 400 }
-          );
-        }
+        const id = numericIdOr400(c.req.param('id'), 'candidate ID');
+        if (id instanceof globalThis.Response) return id;
         const actor = actorOf();
         const taskFamily =
           typeof body?.taskFamily === 'string' ? body.taskFamily.trim().slice(0, 60) : null;
@@ -300,13 +328,8 @@ export function createAdminDbGovernanceRoutes(
           // Fall back to memory store when Supabase is not configured
         }
 
-        const cand = memCandidates.find((cc) => cc.id === id);
-        if (!cand) {
-          return globalThis.Response.json(
-            { success: false, error: 'Decision candidate not found.' },
-            { status: 404 }
-          );
-        }
+        const cand = candidateOr404(id);
+        if (cand instanceof globalThis.Response) return cand;
         cand.status = 'promoted';
         cand.ai_reviewed_by = actor;
         const memItem: AiVerifiedMemoryItem = {
@@ -338,13 +361,8 @@ export function createAdminDbGovernanceRoutes(
       }
 
       if (method === 'POST' && /^\/api\/admin\/governance\/decisions\/[^/]+\/reject$/.test(path)) {
-        const id = Number(c.req.param('id'));
-        if (!Number.isInteger(id) || id <= 0) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid numeric candidate ID is required.' },
-            { status: 400 }
-          );
-        }
+        const id = numericIdOr400(c.req.param('id'), 'candidate ID');
+        if (id instanceof globalThis.Response) return id;
         const actor = actorOf();
         const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
 
@@ -378,13 +396,8 @@ export function createAdminDbGovernanceRoutes(
           // Fall back to memory store
         }
 
-        const cand = memCandidates.find((cc) => cc.id === id);
-        if (!cand) {
-          return globalThis.Response.json(
-            { success: false, error: 'Decision candidate not found.' },
-            { status: 404 }
-          );
-        }
+        const cand = candidateOr404(id);
+        if (cand instanceof globalThis.Response) return cand;
         cand.status = 'rejected';
         cand.ai_verdict = 'trash';
         cand.ai_reviewed_by = actor;
@@ -401,13 +414,8 @@ export function createAdminDbGovernanceRoutes(
         method === 'DELETE' &&
         /^\/api\/admin\/governance\/verified-memories\/[^/]+$/.test(path)
       ) {
-        const id = Number(c.req.param('id'));
-        if (!Number.isInteger(id) || id <= 0) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid numeric memory ID is required.' },
-            { status: 400 }
-          );
-        }
+        const id = numericIdOr400(c.req.param('id'), 'memory ID');
+        if (id instanceof globalThis.Response) return id;
         const actor = resolveActor(c.req.raw);
 
         try {
@@ -520,13 +528,8 @@ export function createAdminDbGovernanceRoutes(
       }
 
       if (method === 'PATCH' && /^\/api\/admin\/governance\/proposals\/[^/]+$/.test(path)) {
-        const id = Number(c.req.param('id'));
-        if (!Number.isInteger(id) || id <= 0) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid numeric proposal ID is required.' },
-            { status: 400 }
-          );
-        }
+        const id = numericIdOr400(c.req.param('id'), 'proposal ID');
+        if (id instanceof globalThis.Response) return id;
         const allowedStatuses = new Set([
           'PROPOSED',
           'APPROVED',
@@ -728,13 +731,8 @@ export function createAdminDbGovernanceRoutes(
       }
 
       if (method === 'PATCH' && /^\/api\/admin\/governance\/cron\/[^/]+$/.test(path)) {
-        const jobId = Number(c.req.param('jobId'));
-        if (!Number.isInteger(jobId) || jobId <= 0) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid numeric cron jobId is required.' },
-            { status: 400 }
-          );
-        }
+        const jobId = numericIdOr400(c.req.param('jobId'), 'cron jobId');
+        if (jobId instanceof globalThis.Response) return jobId;
         const active = typeof body?.active === 'boolean' ? body.active : null;
         const schedule =
           typeof body?.schedule === 'string' && body.schedule.trim()
@@ -824,13 +822,8 @@ export function createAdminDbGovernanceRoutes(
         method === 'POST' &&
         /^\/api\/admin\/governance\/agent-leases\/[^/]+\/release$/.test(path)
       ) {
-        const slotId = String(c.req.param('slotId') || '').trim();
-        if (!isSafeId(slotId)) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid slotId is required.' },
-            { status: 400 }
-          );
-        }
+        const slotId = safeIdOr400(c.req.param('slotId'), 'slotId');
+        if (slotId instanceof globalThis.Response) return slotId;
         const actor = actorOf();
 
         try {
@@ -873,13 +866,8 @@ export function createAdminDbGovernanceRoutes(
       }
 
       if (method === 'PATCH' && /^\/api\/admin\/governance\/client-slots\/[^/]+$/.test(path)) {
-        const slotId = String(c.req.param('slotId') || '').trim();
-        if (!isSafeId(slotId)) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid slotId is required.' },
-            { status: 400 }
-          );
-        }
+        const slotId = safeIdOr400(c.req.param('slotId'), 'slotId');
+        if (slotId instanceof globalThis.Response) return slotId;
         const action = String(body?.action || '').trim();
         const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 240) : null;
         const actor = actorOf();
@@ -990,13 +978,8 @@ export function createAdminDbGovernanceRoutes(
       }
 
       if (method === 'PATCH' && /^\/api\/admin\/governance\/tenants\/[^/]+$/.test(path)) {
-        const tenantId = String(c.req.param('tenantId') || '').trim();
-        if (!isSafeId(tenantId)) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid tenantId is required.' },
-            { status: 400 }
-          );
-        }
+        const tenantId = safeIdOr400(c.req.param('tenantId'), 'tenantId');
+        if (tenantId instanceof globalThis.Response) return tenantId;
         const actor = actorOf();
         const nowIso = new Date().toISOString();
 
@@ -1138,13 +1121,8 @@ export function createAdminDbGovernanceRoutes(
       }
 
       if (method === 'PUT' && /^\/api\/admin\/governance\/feature-flags\/[^/]+$/.test(path)) {
-        const featureName = String(c.req.param('featureName') || '').trim();
-        if (!isSafeId(featureName)) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid featureName is required.' },
-            { status: 400 }
-          );
-        }
+        const featureName = safeIdOr400(c.req.param('featureName'), 'featureName');
+        if (featureName instanceof globalThis.Response) return featureName;
         const actor = actorOf();
         const item: DbFeatureFlagItem = {
           feature_name: featureName,
@@ -1287,13 +1265,8 @@ export function createAdminDbGovernanceRoutes(
       }
 
       if (method === 'PATCH' && /^\/api\/admin\/governance\/guardrails\/[^/]+$/.test(path)) {
-        const id = String(c.req.param('id') || '').trim();
-        if (!isSafeId(id)) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid guardrail ID is required.' },
-            { status: 400 }
-          );
-        }
+        const id = safeIdOr400(c.req.param('id'), 'guardrail ID');
+        if (id instanceof globalThis.Response) return id;
         const actor = actorOf();
         const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
         if (typeof body?.is_active === 'boolean') patch.is_active = body.is_active;
@@ -1387,13 +1360,8 @@ export function createAdminDbGovernanceRoutes(
       }
 
       if (method === 'PATCH' && /^\/api\/admin\/governance\/community-keys\/[^/]+$/.test(path)) {
-        const id = String(c.req.param('id') || '').trim();
-        if (!isSafeId(id)) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid key ID is required.' },
-            { status: 400 }
-          );
-        }
+        const id = safeIdOr400(c.req.param('id'), 'key ID');
+        if (id instanceof globalThis.Response) return id;
         const actor = actorOf();
         const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
         const allowedStatuses = new Set(['active', 'revoked', 'invalid', 'rate_limited']);
@@ -1486,13 +1454,8 @@ export function createAdminDbGovernanceRoutes(
       }
 
       if (method === 'PUT' && /^\/api\/admin\/governance\/crawl-policies\/[^/]+$/.test(path)) {
-        const id = String(c.req.param('id') || '').trim();
-        if (!isSafeId(id)) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid policy id is required.' },
-            { status: 400 }
-          );
-        }
+        const id = safeIdOr400(c.req.param('id'), 'policy id');
+        if (id instanceof globalThis.Response) return id;
         const actor = actorOf();
         const nowIso = new Date().toISOString();
         const policy: CrawlPolicyItem = {
@@ -1575,13 +1538,8 @@ export function createAdminDbGovernanceRoutes(
       }
 
       if (method === 'PATCH' && /^\/api\/admin\/governance\/passkeys\/[^/]+$/.test(path)) {
-        const credentialId = String(c.req.param('credentialId') || '').trim();
-        if (!isSafeId(credentialId)) {
-          return globalThis.Response.json(
-            { success: false, error: 'Valid credentialId is required.' },
-            { status: 400 }
-          );
-        }
+        const credentialId = safeIdOr400(c.req.param('credentialId'), 'credentialId');
+        if (credentialId instanceof globalThis.Response) return credentialId;
         const revoked = Boolean(body?.revoked);
         const actor = actorOf();
 
