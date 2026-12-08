@@ -117,13 +117,16 @@ describe('AdminGroupHubView & AdminEntityInspectorDrawer', () => {
     const drawer = screen.getByTestId('admin-entity-inspector-drawer');
     expect(drawer.textContent).toContain('Tariq Karim');
     expect(drawer.textContent).toContain('$49/mo');
+    // #512 — shared focus trap: backdrop Close-এ initial focus
+    expect(document.activeElement).toBe(within(drawer).getByLabelText('Close details drawer'));
 
     // Destructive Suspend button requires 2-step inline confirmation
     fireEvent.click(within(drawer).getByRole('button', { name: /Suspend/i }));
     expect(screen.getByTestId('inspector-confirm-box')).toBeTruthy();
 
-    // Pressing Escape closes the drawer cleanly
-    fireEvent.keyDown(window, { key: 'Escape' });
+    // Pressing Escape closes the drawer cleanly (#512: container-scoped trap —
+    // focus ড্রয়ারের ভেতরে আটকে থাকে, তাই dialog element-এই dispatch হয়)
+    fireEvent.keyDown(drawer, { key: 'Escape' });
     expect(screen.queryByTestId('admin-entity-inspector-drawer')).toBeNull();
   });
 
@@ -163,7 +166,9 @@ describe('AdminGroupHubView & AdminEntityInspectorDrawer', () => {
 
     // Clicking a round entity orb opens the slide-out inspector drawer
     fireEvent.click(screen.getByTestId('group-radial-entity-c-1'));
-    expect(screen.getByTestId('admin-entity-inspector-drawer').textContent).toContain('Tariq Karim');
+    expect(screen.getByTestId('admin-entity-inspector-drawer').textContent).toContain(
+      'Tariq Karim'
+    );
 
     // Clicking a round sub-group orb navigates directly to that sub-tab
     fireEvent.click(screen.getByTestId('group-radial-subnode-team-access'));
