@@ -1,14 +1,8 @@
 // বাংলা মন্তব্য: জরুরি মেইনটেন্যান্স অ্যাকশন (Restart Node / Drain Traffic) চালানোর আগে বাধ্যতামূলক কনফার্মেশন ডায়ালগ।
 
-import React, { useEffect, useState } from 'react';
-import {
-  AlertTriangle,
-  Loader2,
-  PauseCircle,
-  RotateCcw,
-  ShieldAlert,
-  X,
-} from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { AlertTriangle, Loader2, PauseCircle, RotateCcw, ShieldAlert, X } from 'lucide-react';
+import { useDialogFocusTrap } from '../../../hooks/useDialogFocusTrap';
 import { normalizeOverlayHealth } from './NodeStatusIconOverlay';
 
 export type EmergencyMaintenanceAction = 'restart' | 'drain';
@@ -90,6 +84,15 @@ export const NodeMaintenanceConfirmModal: React.FC<NodeMaintenanceConfirmModalPr
   );
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // #512 P1-37 (phase 2): আগের hand-rolled window-Escape listener-এর বদলে
+  // shared hook — Tab containment + close-এ focus restore এখন এই dialog-ও পায়;
+  // pending (busy) অবস্থায় Escape বন্ধ থাকে (hook-এর onEscape undefined = ignore)।
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useDialogFocusTrap<HTMLFormElement>({
+    active: pending !== null,
+    onEscape: busy ? undefined : onCancel,
+    initialFocusRef: cancelRef,
+  });
 
   if (pendingKey !== lastKey) {
     setLastKey(pendingKey);
@@ -97,18 +100,6 @@ export const NodeMaintenanceConfirmModal: React.FC<NodeMaintenanceConfirmModalPr
     setBusy(false);
     setErrorMsg(null);
   }
-
-  useEffect(() => {
-    if (!pending) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) {
-        e.stopPropagation();
-        onCancel();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pending, busy, onCancel]);
 
   if (!pending) return null;
 
@@ -142,6 +133,7 @@ export const NodeMaintenanceConfirmModal: React.FC<NodeMaintenanceConfirmModalPr
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4"
     >
       <form
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="node-maintenance-confirm-title"
@@ -162,7 +154,9 @@ export const NodeMaintenanceConfirmModal: React.FC<NodeMaintenanceConfirmModalPr
               )}
             </div>
             <div className="min-w-0">
-              <div className={`text-[10px] font-mono font-bold tracking-wider uppercase ${copy.accentText}`}>
+              <div
+                className={`text-[10px] font-mono font-bold tracking-wider uppercase ${copy.accentText}`}
+              >
                 {copy.riskLabel}
               </div>
               <h2
@@ -207,7 +201,9 @@ export const NodeMaintenanceConfirmModal: React.FC<NodeMaintenanceConfirmModalPr
           </div>
 
           {/* Explicit Impact Statement */}
-          <div className={`rounded-lg border ${copy.accentBorder} ${copy.accentBg} p-3 flex items-start gap-2`}>
+          <div
+            className={`rounded-lg border ${copy.accentBorder} ${copy.accentBg} p-3 flex items-start gap-2`}
+          >
             <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${copy.accentText}`} />
             <p className="text-slate-200 leading-relaxed">{copy.impact}</p>
           </div>
@@ -246,6 +242,7 @@ export const NodeMaintenanceConfirmModal: React.FC<NodeMaintenanceConfirmModalPr
         {/* Footer Buttons */}
         <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-800 bg-[#080e1c]">
           <button
+            ref={cancelRef}
             type="button"
             data-testid="cancel-maintenance-btn"
             disabled={busy}
