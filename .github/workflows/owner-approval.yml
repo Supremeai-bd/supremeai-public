@@ -1,0 +1,65 @@
+# বাংলা মন্তব্য: org owner (paykaribazaronline) PR-এ "Approve" করলে এবং CI সবুজ থাকলে অটো-মার্জ করে।
+# CI চলতে থাকলে pr-landing-decision শেষ হয়ে অটো-মার্জ করবে; BEHIND হলে branch update করবে।
+
+name: Owner Approval Auto-Merge
+
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions: {}
+
+concurrency:
+  group: owner-approval-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  merge-on-owner-approval:
+    name: 'Auto-merge on Owner Approval + CI Pass'
+    if: >-
+      github.event.review.state == 'approved' &&
+      github.event.review.user.login == 'paykaribazaronline' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Evaluate CI checks and merge if green
+        env:
+          GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.SYNC_PAT || github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          PR_JSON=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,isDraft,mergeStateStatus,statusCheckRollup)
+          STATE=$(echo "$PR_JSON" | jq -r '.state')
+          IS_DRAFT=$(echo "$PR_JSON" | jq -r '.isDraft')
+          MERGE_STATE=$(echo "$PR_JSON" | jq -r '.mergeStateStatus')
+
+          if [[ "$STATE" != "OPEN" || "$IS_DRAFT" == "true" ]]; then
+            echo "PR #$PR_NUMBER is not open/ready (state=$STATE, draft=$IS_DRAFT); skipping."
+            exit 0
+          fi
+
+          PENDING=$(echo "$PR_JSON" | jq '[.statusCheckRollup[]? | select(.status != "COMPLETED" and (.name // "") != "Auto-merge on Owner Approval + CI Pass")] | length')
+          if [[ "$PENDING" -gt 0 ]]; then
+            echo "⏳ $PENDING CI check(s) still running; pr-landing-decision will auto-merge once CI passes."
+            exit 0
+          fi
+
+          FAILED=$(echo "$PR_JSON" | jq '[.statusCheckRollup[]? | select(.conclusion != null and .conclusion != "SUCCESS" and .conclusion != "SKIPPED" and .conclusion != "NEUTRAL")] | length')
+          if [[ "$FAILED" -gt 0 ]]; then
+            echo "❌ $FAILED CI check(s) failed; waiting for fixes before auto-merge."
+            exit 0
+          fi
+
+          if [[ "$MERGE_STATE" == "BEHIND" ]]; then
+            echo "🔄 PR #$PR_NUMBER is BEHIND main; updating branch so CI re-runs and auto-merges..."
+            gh pr update-branch "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" || true
+            exit 0
+          fi
+
+          echo "🚀 Owner approved + all CI checks passed for PR #$PR_NUMBER (head: $HEAD_SHA); merging..."
+          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$HEAD_SHA" --admin
