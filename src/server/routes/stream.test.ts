@@ -182,7 +182,8 @@ describe('classifySseBuffer (vision soft-fail root-cause fix)', () => {
   });
 
   it('string-form gateway error surfaces as error with message', () => {
-    const buf = 'data: {"error":"Upstream stream failed","supremeai":{"channel":"a"}}\n\ndata: [DONE]\n\n';
+    const buf =
+      'data: {"error":"Upstream stream failed","supremeai":{"channel":"a"}}\n\ndata: [DONE]\n\n';
     const out = classifySseBuffer(buf);
     expect(out.verdict).toBe('error');
     expect(out.errorObj?.message).toBe('Upstream stream failed');
@@ -208,8 +209,7 @@ describe('classifySseBuffer (vision soft-fail root-cause fix)', () => {
   });
 
   it('content after an error frame still passes through untouched', () => {
-    const buf =
-      'data: {"error":"mid"}\n\ndata: {"choices":[{"delta":{"content":"ok"}}]}\n\n';
+    const buf = 'data: {"error":"mid"}\n\ndata: {"choices":[{"delta":{"content":"ok"}}]}\n\n';
     expect(classifySseBuffer(buf).verdict).toBe('content');
   });
 });
@@ -232,7 +232,9 @@ describe('vision soft-fail fallback to local studio pool (root-cause fix)', () =
         'x-supremeai-slot': 'adaptive-route',
       });
       if (upstreamMode === 'error-frame') {
-        res.end('data: {"error":"Upstream stream failed","supremeai":{"channel":"a"}}\n\ndata: [DONE]\n\n');
+        res.end(
+          'data: {"error":"Upstream stream failed","supremeai":{"channel":"a"}}\n\ndata: [DONE]\n\n'
+        );
       } else {
         res.end('data: {"choices":[{"delta":{"content":"upstream-hi"}}]}\n\ndata: [DONE]\n\n');
       }
@@ -240,9 +242,11 @@ describe('vision soft-fail fallback to local studio pool (root-cause fix)', () =
     await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
     upstreamBase = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
 
-    cascade = vi.fn(async ({ res }: { res: { status: (code: number) => { end: (b: string) => void } } }) => {
-      res.status(200).end('vision-cascade');
-    });
+    cascade = vi.fn(
+      async ({ res }: { res: { status: (code: number) => { end: (b: string) => void } } }) => {
+        res.status(200).end('vision-cascade');
+      }
+    );
     const app = express();
     app.use(express.json());
     registerStreamRoutes(app, buildCtx({ executeFreeVisionCascade: cascade }));

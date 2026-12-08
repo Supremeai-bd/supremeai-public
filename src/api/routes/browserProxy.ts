@@ -105,6 +105,35 @@ interface ProxyRequestPayload {
   mode?: 'navigate' | 'rpc' | 'asset';
 }
 
+/** Upstream session যাচাই করে ব্যর্থ হলে 503/401 JSON রেসপন্স ফেরত দেয়। */
+async function verifySessionOrError(
+  probeRequest: Request,
+  upstreamOrigin: string,
+  headers: HeadersInit,
+  unverifiedMessage: string
+): Promise<Response | null> {
+  const session = await verifyUpstreamSession(probeRequest, upstreamOrigin);
+  if (session.unavailable) {
+    return new Response(
+      JSON.stringify({
+        error: 'Session check is temporarily unavailable. Please retry.',
+        code: 'session_check_unavailable',
+      }),
+      { status: 503, headers }
+    );
+  }
+  if (!session.valid) {
+    return new Response(
+      JSON.stringify({
+        error: unverifiedMessage,
+        code: 'session_unverified',
+      }),
+      { status: 401, headers }
+    );
+  }
+  return null;
+}
+
 /** Edge default auth — presence → upstream session verify → per-IP abuse budget। */
 async function defaultEdgeAuthenticate(c: ApiContext): Promise<Response | null> {
   const request = c.req.raw;
@@ -128,25 +157,13 @@ async function defaultEdgeAuthenticate(c: ApiContext): Promise<Response | null> 
 
   // বাংলা মন্তব্য: default host শুধু edgeHelpers-এ (src/ এ hardcoded onrender URL নিষিদ্ধ — audit gate)।
   const upstreamOrigin = resolveUpstreamOrigin(env);
-  const session = await verifyUpstreamSession(request, upstreamOrigin);
-  if (session.unavailable) {
-    return new Response(
-      JSON.stringify({
-        error: 'Session check is temporarily unavailable. Please retry.',
-        code: 'session_check_unavailable',
-      }),
-      { status: 503, headers: jsonHeaders }
-    );
-  }
-  if (!session.valid) {
-    return new Response(
-      JSON.stringify({
-        error: 'Session could not be verified. Sign in again to use the workspace browser proxy.',
-        code: 'session_unverified',
-      }),
-      { status: 401, headers: jsonHeaders }
-    );
-  }
+  const authError = await verifySessionOrError(
+    request,
+    upstreamOrigin,
+    jsonHeaders,
+    'Session could not be verified. Sign in again to use the workspace browser proxy.'
+  );
+  if (authError) return authError;
 
   const clientIp = extractClientIp(request.headers);
   const limit = proxyRateLimit(clientIp);
@@ -206,39 +223,23 @@ async function defaultEdgeAuthenticateAsset(
   // হাতে `at` টোকেন সই করে দেয়; না থাকলে asset request-এর নিজের Cookie চেষ্টা হয়।
   const cookieHeader = request.headers.get('Cookie') || '';
   if (!atToken && !cookieHeader) {
-    return new Response(
-      JSON.stringify({ error: 'Asset authentication token is required.' }),
-      { status: 401, headers: jsonHeaders }
-    );
+    return new Response(JSON.stringify({ error: 'Asset authentication token is required.' }), {
+      status: 401,
+      headers: jsonHeaders,
+    });
   }
   const probe = new Request(request.url, {
     headers: {
-      ...(atToken
-        ? { Authorization: `Bearer ${atToken}`, 'X-SupremeAI-Key': atToken }
-        : {}),
+      ...(atToken ? { Authorization: `Bearer ${atToken}`, 'X-SupremeAI-Key': atToken } : {}),
       ...(cookieHeader ? { Cookie: cookieHeader } : {}),
     },
   });
-  const session = await verifyUpstreamSession(probe, resolveUpstreamOrigin(env));
-  if (session.unavailable) {
-    return new Response(
-      JSON.stringify({
-        error: 'Session check is temporarily unavailable. Please retry.',
-        code: 'session_check_unavailable',
-      }),
-      { status: 503, headers: jsonHeaders }
-    );
-  }
-  if (!session.valid) {
-    return new Response(
-      JSON.stringify({
-        error: 'Session could not be verified for asset loading.',
-        code: 'session_unverified',
-      }),
-      { status: 401, headers: jsonHeaders }
-    );
-  }
-  return null;
+  return verifySessionOrError(
+    probe,
+    resolveUpstreamOrigin(env),
+    jsonHeaders,
+    'Session could not be verified for asset loading.'
+  );
 }
 
 /** Edge default pre-proxy SSRF — local denylist + Edge host classification (DNS নেই)। */
@@ -312,9 +313,7 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
     const atToken = (incomingUrl.searchParams.get('at') || '').trim();
     const isAssetMode = queryMode === 'asset';
 
-    const denied = isAssetMode
-      ? await authenticateAsset(c, atToken)
-      : await authenticate(c);
+    const denied = isAssetMode ? await authenticateAsset(c, atToken) : await authenticate(c);
     if (denied) return denied;
 
     let payload: ProxyRequestPayload = {
@@ -689,10 +688,9 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
       const parentOrigin = parentOriginOf(request);
       // বাংলা মন্তব্য: রিরাইট করা subresource URL-এ navigate request-এর সেশন
       // টোকেন `at` হিসেবে সই হয়ে যায় (Referer no-referrer — headInject-এ)।
-      const navToken = (
+      const navToken =
         (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim() ||
-        (request.headers.get('x-supremeai-key') || '').trim()
-      );
+        (request.headers.get('x-supremeai-key') || '').trim();
       const assetAuthQuery = navToken ? `&at=${encodeURIComponent(navToken)}` : '';
       const {
         title,

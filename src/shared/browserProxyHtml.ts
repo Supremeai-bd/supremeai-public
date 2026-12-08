@@ -296,7 +296,6 @@ export function buildSrcdocRuntimeShims(
   return { headInject, bodyInject };
 }
 
-
 // বাংলা মন্তব্য (root-cause fix 2026-12-07): sandboxed srcdoc iframe-এ ডকুমেন্ট
 // opaque origin পায়। সেই অবস্থায় তৃতীয় পক্ষের CORP: same-origin সাবরিসোর্স
 // (Google Fonts, gstatic, আধুনিক সাইটের CSS/JS) ব্রাউজার ব্লক করে — পেজ
@@ -406,8 +405,9 @@ export function rewriteProxiedSubresources(
     const value = dq !== undefined ? dq : sq;
     return `style="${rewriteCssUrlTokens(value, finalUrl, assetAuthQuery).replace(/"/g, '&quot;')}"`;
   });
-  out = out.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_m, open, css, close) =>
-    `${open}${rewriteCssUrlTokens(css, finalUrl, assetAuthQuery)}${close}`
+  out = out.replace(
+    /(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi,
+    (_m, open, css, close) => `${open}${rewriteCssUrlTokens(css, finalUrl, assetAuthQuery)}${close}`
   );
   return out;
 }

@@ -181,12 +181,15 @@ export function classifySseBuffer(buffer: string): {
           parsed.supremeai && typeof parsed.supremeai === 'object'
             ? (parsed.supremeai as Record<string, unknown>)
             : {};
-        const message = isObj
-          ? String(errMeta.message ?? JSON.stringify(rawErr))
-          : String(rawErr);
+        const message = isObj ? String(errMeta.message ?? JSON.stringify(rawErr)) : String(rawErr);
         const pickNum = (v: unknown): number | undefined =>
-          typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) || undefined : undefined;
-        const pickStr = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+          typeof v === 'number'
+            ? v
+            : typeof v === 'string' && v.trim()
+              ? Number(v) || undefined
+              : undefined;
+        const pickStr = (v: unknown): string | undefined =>
+          typeof v === 'string' && v ? v : undefined;
         errorObj = {
           message,
           status: pickNum(errMeta.status),
@@ -317,6 +320,27 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
             }
             res.flushHeaders?.();
           };
+          const pipeSseStream = async (initialBuffered?: string): Promise<void> => {
+            relayHeaders();
+            const keepalive = startSseKeepalive(res);
+            try {
+              if (initialBuffered && !res.writableEnded) {
+                keepalive.touch();
+                res.write(Buffer.from(initialBuffered, 'utf8'));
+              }
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                if (value && !res.writableEnded) {
+                  keepalive.touch();
+                  res.write(Buffer.from(value));
+                }
+              }
+            } finally {
+              keepalive.stop();
+            }
+            if (!res.writableEnded) res.end();
+          };
 
           if (hasImageInRequest) {
             // বাংলা মন্তব্য (root-cause fix 2026-12-07): গেটওয়ে অনেক সময় HTTP 200
@@ -349,9 +373,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
                   upstreamRes.headers.get('x-supremeai-provider') ||
                   'supremeai-gateway',
                 model:
-                  softErrorObj.model ||
-                  upstreamRes.headers.get('x-supremeai-slot') ||
-                  undefined,
+                  softErrorObj.model || upstreamRes.headers.get('x-supremeai-slot') || undefined,
               });
               console.warn('[VisionRouter]', {
                 provider: remoteVisionFailure.provider,
@@ -362,43 +384,11 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
               });
               // ফল-থ্রু: নিচে hasImageInRequest শাখা local free-vision cascade চালাবে।
             } else {
-              relayHeaders();
-              const keepalive = startSseKeepalive(res);
-              try {
-                if (buffered && !res.writableEnded) {
-                  keepalive.touch();
-                  res.write(Buffer.from(buffered, 'utf8'));
-                }
-                while (true) {
-                  const { value, done } = await reader.read();
-                  if (done) break;
-                  if (value && !res.writableEnded) {
-                    keepalive.touch();
-                    res.write(Buffer.from(value));
-                  }
-                }
-              } finally {
-                keepalive.stop();
-              }
-              if (!res.writableEnded) res.end();
+              await pipeSseStream(buffered);
               return;
             }
           } else {
-            relayHeaders();
-            const keepalive = startSseKeepalive(res);
-            try {
-              while (true) {
-                const { value, done } = await reader.read();
-                if (done) break;
-                if (value && !res.writableEnded) {
-                  keepalive.touch();
-                  res.write(Buffer.from(value));
-                }
-              }
-            } finally {
-              keepalive.stop();
-            }
-            if (!res.writableEnded) res.end();
+            await pipeSseStream();
             return;
           }
         }

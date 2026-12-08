@@ -362,7 +362,11 @@ describe('asset mode (root-cause fix: CORP-blocked subresources broke most sites
       {},
       {
         method: 'GET',
-        query: { mode: 'asset', url: 'http://169.254.169.254/latest/meta-data/', at: 'test-user-session' },
+        query: {
+          mode: 'asset',
+          url: 'http://169.254.169.254/latest/meta-data/',
+          at: 'test-user-session',
+        },
       }
     );
     expect(res.status).toBe(403);
