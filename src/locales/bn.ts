@@ -665,6 +665,7 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   wsAutofillTitle: 'সেভ করা লগইন পাওয়া গেছে',
   wsAutofillBtn: 'অটোফিল ক্রেডেনশিয়াল',
   wsAutofillApplied: 'লগইন ফর্মে ক্রেডেনশিয়াল পূরণ হয়েছে।',
+  wsProxyRuntimeHint: 'এই সাইট রিয়েলটাইম ফিচার (Worker/WebSocket) ব্যবহার করে যা প্রক্সি-প্রিভিউ চালাতে পারে না — সম্পূর্ণ অভিজ্ঞতার জন্য আসল ব্রাউজারে খুলুন।',
   wsAutofillDetectedHint: 'ডোমেইন-লকড ১-ক্লিক অটোফিল · কোনো পাসওয়ার্ড লিক হয় না',
   wsVaultCloudSync: 'ক্লাউড সিঙ্ক',
   wsVaultCloudSyncing: 'সিঙ্ক হচ্ছে...',
