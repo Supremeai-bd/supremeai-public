@@ -79,3 +79,22 @@ describe('ControlCenterSafetyGateModal real step-up verification', () => {
     expect(executeBtn.disabled).toBe(false);
   });
 });
+
+describe('ControlCenterSafetyGateModal shared focus-trap contract (#512 P1-37)', () => {
+  it('moves initial focus to the safe Cancel button', () => {
+    render(<ControlCenterSafetyGateModal />);
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(document.activeElement).toBe(cancel);
+  });
+
+  it('closes the gate on Escape (never executes)', () => {
+    render(<ControlCenterSafetyGateModal />);
+    const dialog = screen
+      .getByTestId('control-center-safety-gate-modal')
+      .querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    fireEvent.keyDown(dialog as Element, { key: 'Escape' });
+    expect(useControlCenterStore.getState().pendingGate).toBeNull();
+    expect(screen.queryByTestId('control-center-safety-gate-modal')).toBeNull();
+  });
+});

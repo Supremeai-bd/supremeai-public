@@ -27,6 +27,7 @@ import {
 } from '../../services/gitExportService';
 import { toast } from '../../stores/useToastStore';
 import { useI18n } from '../../utils/i18n';
+import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap';
 import type { VirtualProjectFile } from '../../utils/artifactStreamParser';
 import { downloadProjectZip } from '../../utils/projectZipExport';
 
@@ -121,6 +122,14 @@ export const GitExportModal: React.FC<GitExportModalProps> = ({
       setIsOAuthConnecting(false);
     }
   };
+
+  // #512 P1-37 phase 2 — shared focus trap: Escape দিয়ে বন্ধ (push/OAuth চলাকালে অগ্রাহ্য), Close-এ initial focus, Tab containment
+  const closeRef = React.useRef<HTMLButtonElement>(null);
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>({
+    active: isOpen,
+    onEscape: isPushing || isOAuthConnecting ? undefined : onClose,
+    initialFocusRef: closeRef,
+  });
 
   if (!isOpen) return null;
 
@@ -221,6 +230,7 @@ export const GitExportModal: React.FC<GitExportModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={t.gitModalTitle}
@@ -631,6 +641,7 @@ export const GitExportModal: React.FC<GitExportModalProps> = ({
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
               <button
+                ref={closeRef}
                 type="button"
                 onClick={onClose}
                 className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
