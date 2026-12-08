@@ -30,6 +30,7 @@ import { nodeAdminSecurityDeps, nodeAdminToolAccessDeps } from '../server/adminS
 import { nodeAdminCustomersDeps, nodeAdminPlatformDeps } from '../server/adminPlatformNodeDeps';
 import { nodeAdminProvidersDeps } from '../server/adminProvidersNodeDeps';
 import { nodeAdminSystemDeps } from '../server/adminSystemNodeDeps';
+import { nodeAdminDbGovernanceDeps } from '../server/adminDbGovernanceNodeDeps';
 
 export interface MountApiOptions {
   api?: Hono<ApiEnv>;
@@ -77,6 +78,8 @@ export interface MountApiOptions {
   adminProviders?: ApiDeps['adminProviders'];
   /** W9 admin system holder (server.ts install করে)। */
   adminSystem?: ApiDeps['adminSystem'];
+  /** W10 admin DB governance holder (server.ts install করে)। */
+  adminDbGovernance?: ApiDeps['adminDbGovernance'];
   /** ডিফল্ট `process.env` — হ্যান্ডলার `readEnv()` দিয়ে পড়ে। */
   env?: ApiBindings;
   /**
@@ -119,6 +122,7 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       adminPlatform: options.adminPlatform ?? nodeAdminPlatformDeps,
       adminProviders: options.adminProviders ?? nodeAdminProvidersDeps,
       adminSystem: options.adminSystem ?? nodeAdminSystemDeps,
+      adminDbGovernance: options.adminDbGovernance ?? nodeAdminDbGovernanceDeps,
       // বাংলা মন্তব্য: Node-ই transcribe/avatar-এর upstream; নিজের কাছে relay নয়
       selfIsUpstream: true,
     });

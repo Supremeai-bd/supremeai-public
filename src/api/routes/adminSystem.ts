@@ -6,11 +6,10 @@
  * GET/POST `schema-parity` (দুই path — `/api/admin/*` ৬০০/মিনিট, পুরনো
  * Express-registered `/api/schema-parity` ৬০/মিনিট অক্ষত), GET
  * `llm-gateway` (live traffic + `mcp_model_registry`), failover toggle,
- * price update (null/''/boolean/negative → 400)। dbGovernance registration
- * এখান থেকে সরানো হয়েছে — সেটা W10 পর্যন্ত server.ts-এ Express-এ
- * (`registerAdminDbGovernanceRoutes`)। Node/Edge contract: Node-only (Edge
- * `/api/admin/*` relay-first)। Supabase creds, traffic collector ও audit
- * সব injected — holder `server/adminSystemNodeDeps.ts`।
+ * price update (null/''/boolean/negative → 400)। dbGovernance আলাদা
+ * হোনো রুট (W10 `adminDbGovernance.ts`)। Node/Edge contract: Node-only
+ * (Edge `/api/admin/*` relay-first)। Supabase creds, traffic collector ও
+ * audit সব injected — holder `server/adminSystemNodeDeps.ts`।
  */
 import { Hono } from 'hono';
 import type { LlmGatewayRoute, SchemaParityTable as SchemaParityEntry } from '../../types';
