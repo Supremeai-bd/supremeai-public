@@ -9,37 +9,32 @@ export const billingService = {
     if (env.isMockEnabled) {
       return INITIAL_INVOICES;
     }
-    try {
-      const res = await apiClient.get<{ history?: BillingInvoice[]; invoices?: BillingInvoice[] }>(
-        '/api/billing/history'
-      );
-      if (res && Array.isArray(res.invoices)) {
-        return res.invoices;
-      }
-      if (res && Array.isArray(res.history)) {
-        return res.history;
-      }
-      return [];
-    } catch {
-      return [];
+    // বাংলা মন্তব্য (audit P1, fail-honest): আগে ত্রুটিতে [] দিত — store আসল ইনভয়েস মুছে
+    // "কোনো ইনভয়েস নেই" দেখাত। এখন ত্রুটি উপরে যায়; store আগের ক্যাশ রাখে।
+    const res = await apiClient.get<{ history?: BillingInvoice[]; invoices?: BillingInvoice[] }>(
+      '/api/billing/history'
+    );
+    if (res && Array.isArray(res.invoices)) {
+      return res.invoices;
     }
+    if (res && Array.isArray(res.history)) {
+      return res.history;
+    }
+    return [];
   },
 
   async fetchWallet(): Promise<{ balanceUsd: number }> {
     if (env.isMockEnabled) {
       return { balanceUsd: 0 };
     }
-    try {
-      const res = await apiClient.get<{
-        balance_usd?: number;
-        wallet?: { balance?: number };
-        balance?: number;
-      }>('/api/billing/wallet');
-      const bal = res?.balance_usd ?? res?.wallet?.balance ?? res?.balance ?? 0;
-      return { balanceUsd: Number.isFinite(Number(bal)) ? Number(bal) : 0 };
-    } catch {
-      return { balanceUsd: 0 };
-    }
+    // fail-honest: an unreachable wallet is unknown, never a fabricated $0 balance.
+    const res = await apiClient.get<{
+      balance_usd?: number;
+      wallet?: { balance?: number };
+      balance?: number;
+    }>('/api/billing/wallet');
+    const bal = res?.balance_usd ?? res?.wallet?.balance ?? res?.balance ?? 0;
+    return { balanceUsd: Number.isFinite(Number(bal)) ? Number(bal) : 0 };
   },
 
   async createTopUp(

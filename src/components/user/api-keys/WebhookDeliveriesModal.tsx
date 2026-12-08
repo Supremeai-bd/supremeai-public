@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Send, Check, AlertCircle, RefreshCw } from 'lucide-react';
 import { WebhookDeliveryLog } from '../../../types';
 import { INITIAL_WEBHOOK_DELIVERIES } from '../../../data/customerWorkspaceData';
+import { env } from '../../../config/env';
 
 interface WebhookDeliveriesModalProps {
   isOpen: boolean;
@@ -12,7 +13,13 @@ export const WebhookDeliveriesModal: React.FC<WebhookDeliveriesModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const [deliveries, setDeliveries] = useState<WebhookDeliveryLog[]>(INITIAL_WEBHOOK_DELIVERIES);
+  // বাংলা মন্তব্য (audit P1, honest live status): ব্যাকএন্ডে delivery-receipt endpoint নেই।
+  // আগে লাইভ মোডেও বানানো লগ দেখাত আর Retry ৮০০ms পরে ভুয়া 200 বসাত। এখন ডেমো ডেটা
+  // শুধু মক মোডে; লাইভে স্পষ্ট "রিপোর্ট হয় না" অবস্থা, কোনো ভুয়া retry নেই।
+  const isDemo = env.isMockEnabled;
+  const [deliveries, setDeliveries] = useState<WebhookDeliveryLog[]>(() =>
+    isDemo ? INITIAL_WEBHOOK_DELIVERIES : []
+  );
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -38,7 +45,9 @@ export const WebhookDeliveriesModal: React.FC<WebhookDeliveriesModalProps> = ({
               Webhook Delivery Logs
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Live HTTP payload delivery receipts and retry history
+              {isDemo
+                ? 'Demo data — mock mode is on'
+                : 'Delivery receipts are not reported by the backend yet'}
             </p>
           </div>
           <button
@@ -62,6 +71,18 @@ export const WebhookDeliveriesModal: React.FC<WebhookDeliveriesModalProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-sans">
+              {deliveries.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="py-6 px-3 text-center text-slate-500 dark:text-slate-400"
+                    data-testid="webhook-deliveries-unavailable"
+                  >
+                    No delivery receipts available. Your webhook endpoint's own logs are the source
+                    of truth until the backend reports deliveries.
+                  </td>
+                </tr>
+              )}
               {deliveries.map((del) => {
                 const isSuccess = del.statusCode >= 200 && del.statusCode < 300;
                 return (
@@ -89,7 +110,7 @@ export const WebhookDeliveriesModal: React.FC<WebhookDeliveriesModalProps> = ({
                       {del.timestamp}
                     </td>
                     <td className="py-3 px-3 text-right">
-                      {!isSuccess && (
+                      {!isSuccess && isDemo && (
                         <button
                           onClick={() => handleRetry(del.id)}
                           disabled={retryingId === del.id}
