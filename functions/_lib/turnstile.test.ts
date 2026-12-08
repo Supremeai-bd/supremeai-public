@@ -81,17 +81,19 @@ describe('verifyTurnstileToken', () => {
 });
 
 describe('enforceAuthCaptcha', () => {
-  it('is a no-op when TURNSTILE_SECRET_KEY is not configured', async () => {
+  it('is a no-op when TURNSTILE_SECRET_KEY is not configured and preserves the token header', async () => {
     const fetchImpl = siteverifyFetch(false);
+    const forwardHeaders = new Headers({ [TURNSTILE_TOKEN_HEADER]: 'tok' });
     const result = await enforceAuthCaptcha(
-      loginRequest(),
+      loginRequest({ [TURNSTILE_TOKEN_HEADER]: 'tok' }),
       '/api/v1/auth/login',
       {},
-      new Headers(),
+      forwardHeaders,
       fetchImpl
     );
     expect(result).toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
+    expect(forwardHeaders.get(TURNSTILE_TOKEN_HEADER)).toBe('tok');
   });
 
   it('rejects a web login without a token with 403 CAPTCHA_FAILED', async () => {
@@ -206,11 +208,12 @@ describe('/api/auth/captcha-config', () => {
     const unconfigured = await onRequest({ request: req(), env: {} });
     expect(unconfigured.status).toBe(503);
 
-    const fetchMock = vi.fn(async () =>
-      new Response(JSON.stringify({ provider: 'turnstile', enabled: true, siteKey: '0xSITE' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ provider: 'turnstile', enabled: true, siteKey: '0xSITE' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
     );
     vi.stubGlobal('fetch', fetchMock);
     try {

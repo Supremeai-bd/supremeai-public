@@ -46,13 +46,10 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
   const forwardedHeaders = buildUpstreamForwardHeaders(request, incomingUrl);
 
-  // Turnstile gate for login/register (no-op until TURNSTILE_SECRET_KEY is set).
-  const captchaRejection = await enforceAuthCaptcha(
-    request,
-    incomingUrl.pathname,
-    env,
-    forwardedHeaders
-  );
+  // Turnstile gate for login/register when Pages talks directly to core (edge-gateway verifies & strips it itself).
+  const captchaRejection = edgeGatewayOrigin
+    ? null
+    : await enforceAuthCaptcha(request, incomingUrl.pathname, env, forwardedHeaders);
   if (captchaRejection) {
     applyCorsHeaders(captchaRejection.headers, requestOrigin, incomingUrl.origin, env);
     return captchaRejection;
