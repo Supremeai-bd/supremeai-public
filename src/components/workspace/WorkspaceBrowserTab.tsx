@@ -185,6 +185,7 @@ export const WorkspaceBrowserTab: React.FC = () => {
     navigateBrowser,
     submitBrowserForm,
     executeBrowserProxyRpc,
+    executeBrowserProxyStream,
     browserBack,
     browserForward,
     refreshBrowser,
@@ -312,6 +313,8 @@ export const WorkspaceBrowserTab: React.FC = () => {
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const backupFileInputRef = useRef<HTMLInputElement>(null);
+  // বাংলা মন্তব্য (#1841): চলমান SSE স্ট্রিমের abort রেজিস্ট্রি — iframe নেভিগেট/আনমাউন্টে বন্ধ
+  const proxyStreamControllersRef = useRef(new Map<string, AbortController>());
 
   useEffect(() => {
     setUrlInput(browserUrl);
@@ -411,6 +414,50 @@ export const WorkspaceBrowserTab: React.FC = () => {
           });
         return;
       }
+      if (data.type === 'proxy-stream') {
+        // বাংলা মন্তব্য (#1841): EventSource shim-এর স্ট্রিম অনুরোধ — chunk ধরে iframe-এ ফরওয়ার্ড
+        const streamRequestId = typeof data.requestId === 'string' ? data.requestId : '';
+        const streamUrl = typeof data.url === 'string' ? data.url : '';
+        if (!streamRequestId || !streamUrl) return;
+        const streamHeaders =
+          data.headers && typeof data.headers === 'object'
+            ? (data.headers as Record<string, string>)
+            : {};
+        const controller = new AbortController();
+        proxyStreamControllersRef.current.set(streamRequestId, controller);
+        const postToIframe = (payload: Record<string, unknown>) => {
+          iframeRef.current?.contentWindow?.postMessage(
+            { channel: 'supremeai-browser-host', ...payload },
+            '*'
+          );
+        };
+        void executeBrowserProxyStream({
+          url: streamUrl,
+          headers: streamHeaders,
+          signal: controller.signal,
+          onChunk: (chunk) => postToIframe({ type: 'proxy-stream-chunk', requestId: streamRequestId, chunk }),
+          onDone: () => postToIframe({ type: 'proxy-stream-end', requestId: streamRequestId }),
+          onError: (message) =>
+            postToIframe({ type: 'proxy-stream-error', requestId: streamRequestId, error: message }),
+        }).finally(() => {
+          proxyStreamControllersRef.current.delete(streamRequestId);
+        });
+        return;
+      }
+      if (data.type === 'proxy-stream-abort') {
+        const abortRequestId = typeof data.requestId === 'string' ? data.requestId : '';
+        const controller = abortRequestId ? proxyStreamControllersRef.current.get(abortRequestId) : undefined;
+        if (controller) {
+          controller.abort();
+          proxyStreamControllersRef.current.delete(abortRequestId);
+        }
+        return;
+      }
+      if (data.type === 'worker-unsupported') {
+        // বাংলা মন্তব্য (#1841): Worker/WebSocket fail-closed নোটিশ — সৎ fallback পরামর্শ
+        setAutofillAppliedMsg(t.wsProxyRuntimeHint);
+        return;
+      }
       if (
         data.type === 'cookies-captured' &&
         typeof data.cookies === 'string' &&
@@ -430,7 +477,15 @@ export const WorkspaceBrowserTab: React.FC = () => {
     };
     window.addEventListener('message', handleIframeMessage);
     return () => window.removeEventListener('message', handleIframeMessage);
-  }, [navigateBrowser, submitBrowserForm, executeBrowserProxyRpc, browserUrl, t.wsAutofillApplied]);
+  }, [navigateBrowser, submitBrowserForm, executeBrowserProxyRpc, executeBrowserProxyStream, browserUrl, t.wsAutofillApplied, t.wsProxyRuntimeHint]);
+
+  // বাংলা মন্তব্য (#1841): iframe নতুন HTML-এ রিলোড হলে/আনমাউন্টে সব খোলা SSE স্ট্রিম বন্ধ
+  useEffect(() => {
+    return () => {
+      proxyStreamControllersRef.current.forEach((controller) => controller.abort());
+      proxyStreamControllersRef.current.clear();
+    };
+  }, [browserHtml]);
 
   useEffect(() => {
     setAutofillAppliedMsg(null);
