@@ -122,4 +122,35 @@ describe('AuthPage Turnstile wiring', () => {
       )
     );
   });
+
+  it('shows each signup password condition separately and updates live as typed', () => {
+    siteKeyMock.mockResolvedValue('');
+    const { container } = render(<AuthPage onLoginSuccess={vi.fn()} />);
+
+    expect(screen.queryByTestId('password-policy-checklist')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }));
+
+    const list = screen.getByTestId('password-policy-checklist');
+    const rule = (key: string) =>
+      list.querySelector(`[data-rule="${key}"]`)?.getAttribute('data-met');
+
+    expect(rule('length')).toBe('false');
+    expect(rule('uppercase')).toBe('false');
+    expect(rule('lowercase')).toBe('false');
+    expect(rule('digit')).toBe('false');
+    expect(rule('symbol')).toBe('false');
+
+    const pwInput = container.querySelector('input[type="password"]') as HTMLInputElement;
+    fireEvent.change(pwInput, { target: { value: 'Ab1!' } });
+
+    expect(rule('length')).toBe('false');
+    expect(rule('uppercase')).toBe('true');
+    expect(rule('lowercase')).toBe('true');
+    expect(rule('digit')).toBe('true');
+    expect(rule('symbol')).toBe('true');
+
+    fireEvent.change(pwInput, { target: { value: 'Ab1!abcdefgh' } });
+    expect(rule('length')).toBe('true');
+  });
 });

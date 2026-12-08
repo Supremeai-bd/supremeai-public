@@ -11,6 +11,8 @@ import {
   Eye,
   EyeOff,
   Fingerprint,
+  Check,
+  Circle,
 } from 'lucide-react';
 import { isPasskeySupported, loginWithPasskey } from '../../services/passkeyService';
 import { AuthUser } from '../../types';
@@ -158,6 +160,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   };
 
   const signupPaused = mode === 'signup' && !config.allowNewSignups;
+  const passwordPolicy = mode === 'signup' ? validateSignupPassword(password) : null;
+  const passwordRules = [
+    { key: 'length', label: t.authPasswordRuleLength },
+    { key: 'uppercase', label: t.authPasswordRuleUppercase },
+    { key: 'lowercase', label: t.authPasswordRuleLowercase },
+    { key: 'digit', label: t.authPasswordRuleDigit },
+    { key: 'symbol', label: t.authPasswordRuleSymbol },
+  ] as const;
 
   return (
     <div
@@ -380,10 +390,36 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   )}
                 </button>
               </div>
-              {mode === 'signup' && (
-                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  {t.authPasswordPolicyHint}
-                </p>
+              {mode === 'signup' && passwordPolicy && (
+                <ul
+                  data-testid="password-policy-checklist"
+                  aria-live="polite"
+                  className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-[11px]"
+                >
+                  {passwordRules.map((rule) => {
+                    const met = !passwordPolicy.missing.includes(rule.key);
+                    const toneClass = met
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : password.length > 0
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-slate-500 dark:text-slate-400';
+                    return (
+                      <li
+                        key={rule.key}
+                        data-rule={rule.key}
+                        data-met={met ? 'true' : 'false'}
+                        className={`flex items-center gap-1.5 ${toneClass}`}
+                      >
+                        {met ? (
+                          <Check className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <Circle className="w-3 h-3 shrink-0" />
+                        )}
+                        <span>{rule.label}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
             </div>
 
