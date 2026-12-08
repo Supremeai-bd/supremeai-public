@@ -13,6 +13,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useControlCenterStore } from '../../stores/useControlCenterStore';
+import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { secureRandomToken } from '../../utils/secureRandom';
 import {
@@ -133,6 +134,14 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
   const [idempotencyKey, setIdempotencyKey] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
+  // #512 P1-37 phase 2 — shared focus trap: Escape দিয়ে বন্ধ, Cancel-এ initial focus, Tab containment
+  const cancelRef = React.useRef<HTMLButtonElement>(null);
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>({
+    active: true,
+    onEscape: closeGuardedAction,
+    initialFocusRef: cancelRef,
+  });
+
   useEffect(() => {
     const unsub = subscribeStepUpSession(() => {
       setStepUpSession(getActiveStepUpSession());
@@ -200,6 +209,7 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
     >
       {/* বাংলা মন্তব্য (#585): স্ক্রিন রিডার ও E2E যেন এটিকে শিরোনামসহ modal dialog হিসেবে চেনে */}
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="safety-gate-title"
@@ -433,6 +443,7 @@ export const ControlCenterSafetyGateModal: React.FC = () => {
 
           <div className="flex items-center gap-2">
             <button
+              ref={cancelRef}
               type="button"
               onClick={closeGuardedAction}
               className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
