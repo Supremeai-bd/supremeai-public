@@ -373,3 +373,51 @@ describe('asset mode (root-cause fix: CORP-blocked subresources broke most sites
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('#1841 mode=sse (EventSource shim ইন্ধন — streaming passthrough)', () => {
+  it('streams upstream SSE body with event-stream headers (no buffering)', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: hello\n\n'));
+        controller.enqueue(new TextEncoder().encode('event: ping\ndata: 2\n\n'));
+        controller.close();
+      },
+    });
+    fetchMock.mockResolvedValue(
+      new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+      })
+    );
+    const res = await invokeProxy({ url: 'https://up.example/feed', method: 'GET', mode: 'sse' });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toContain('text/event-stream');
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    await expect(res.text()).resolves.toBe('data: hello\n\nevent: ping\ndata: 2\n\n');
+    // বাংলা: upstream fetch GET ছিল এবং Accept সঠিকভাবে event-stream সেট হয়েছে
+    const call = fetchMock.mock.calls[0] as unknown[];
+    const init = call[1] as { headers: Record<string, string>; method: string };
+    expect(init.method).toBe('GET');
+    expect(init.headers.Accept).toBe('text/event-stream');
+  });
+
+  it('upstream failure → honest JSON envelope (fail-closed, no fake stream)', async () => {
+    fetchMock.mockResolvedValue(
+      new Response('forbidden by upstream', { status: 403, headers: { 'Content-Type': 'text/plain' } })
+    );
+    const res = await invokeProxy({ url: 'https://up.example/feed', mode: 'sse' });
+    expect(res.status).toBe(403);
+    const payload = (await res.json()) as { error: string; status: number; url: string };
+    expect(payload.error).toBe('SSE upstream failed (403)');
+    expect(payload.status).toBe(403);
+    expect(payload.url).toBe('https://up.example/feed');
+  });
+
+  it('keeps the SSRF guard in front of sse mode (private network denied)', async () => {
+    lookupSpy.mockResolvedValue([{ address: '127.0.0.1', family: 4 }] as never);
+    const res = await invokeProxy({ url: 'http://169.254.169.254/latest/meta-data', mode: 'sse' });
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
