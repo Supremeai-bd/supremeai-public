@@ -45,6 +45,7 @@ import {
   buildTextViewerHtml,
   extractCapturedCookieHeader,
   processProxiedHtml,
+  rewriteCssUrlTokens,
 } from '../../shared/browserProxyHtml';
 import { createSlidingWindowRateLimiter, extractClientIp } from '../../shared/requestGuard';
 import { isRestrictedProxyTarget } from '../../shared/serverSecurity';
@@ -78,6 +79,13 @@ export interface BrowserProxyDeps {
   localBaseOrigin?: (c: ApiContext) => string;
   /** postMessage parent origin — Edge: `Origin || incoming.origin`; Node: host-inference। */
   parentOriginOf?: (request: Request) => string;
+  /**
+   * বাংলা মন্তব্য (root-cause fix 2026-12-07): asset subresource GET (img/script/link)
+   * কোনো auth header বহন করে না — navigate-রিকোয়েস্টের টোকেন `at` query-তে সই হয়ে
+   * আসে। default: `at` (বা asset request-এর নিজের Cookie) দিয়ে verifyUpstreamSession
+   * (ভেতরেই 60s/token-hash ক্যাশড)। Test runtime-এ `test-*` টোকেন সরাসরি valid।
+   */
+  authenticateAsset?: (c: ApiContext, atToken: string) => Promise<Response | null>;
 }
 
 /** Audit 2026-11-24 (item 1.1): proxy renders arbitrary pages → session + abuse budget। */
@@ -94,7 +102,36 @@ interface ProxyRequestPayload {
   body?: string;
   contentType?: string;
   cookie?: string;
-  mode?: 'navigate' | 'rpc';
+  mode?: 'navigate' | 'rpc' | 'asset';
+}
+
+/** Upstream session যাচাই করে ব্যর্থ হলে 503/401 JSON রেসপন্স ফেরত দেয়। */
+async function verifySessionOrError(
+  probeRequest: Request,
+  upstreamOrigin: string,
+  headers: HeadersInit,
+  unverifiedMessage: string
+): Promise<Response | null> {
+  const session = await verifyUpstreamSession(probeRequest, upstreamOrigin);
+  if (session.unavailable) {
+    return new Response(
+      JSON.stringify({
+        error: 'Session check is temporarily unavailable. Please retry.',
+        code: 'session_check_unavailable',
+      }),
+      { status: 503, headers }
+    );
+  }
+  if (!session.valid) {
+    return new Response(
+      JSON.stringify({
+        error: unverifiedMessage,
+        code: 'session_unverified',
+      }),
+      { status: 401, headers }
+    );
+  }
+  return null;
 }
 
 /** Edge default auth — presence → upstream session verify → per-IP abuse budget। */
@@ -120,25 +157,13 @@ async function defaultEdgeAuthenticate(c: ApiContext): Promise<Response | null> 
 
   // বাংলা মন্তব্য: default host শুধু edgeHelpers-এ (src/ এ hardcoded onrender URL নিষিদ্ধ — audit gate)।
   const upstreamOrigin = resolveUpstreamOrigin(env);
-  const session = await verifyUpstreamSession(request, upstreamOrigin);
-  if (session.unavailable) {
-    return new Response(
-      JSON.stringify({
-        error: 'Session check is temporarily unavailable. Please retry.',
-        code: 'session_check_unavailable',
-      }),
-      { status: 503, headers: jsonHeaders }
-    );
-  }
-  if (!session.valid) {
-    return new Response(
-      JSON.stringify({
-        error: 'Session could not be verified. Sign in again to use the workspace browser proxy.',
-        code: 'session_unverified',
-      }),
-      { status: 401, headers: jsonHeaders }
-    );
-  }
+  const authError = await verifySessionOrError(
+    request,
+    upstreamOrigin,
+    jsonHeaders,
+    'Session could not be verified. Sign in again to use the workspace browser proxy.'
+  );
+  if (authError) return authError;
 
   const clientIp = extractClientIp(request.headers);
   const limit = proxyRateLimit(clientIp);
@@ -158,6 +183,63 @@ async function defaultEdgeAuthenticate(c: ApiContext): Promise<Response | null> 
     );
   }
   return null;
+}
+
+/**
+ * বাংলা মন্তব্য: একটি পেজের শত অ্যাসেট একসাথে আসে — navigate-লিমিটারের চেয়ে
+ * ঢিলেঢালা বাজেট, তবে আলাদা key-স্পেসে (navigate ফেলে যায় না)।
+ */
+const assetRateLimit = createSlidingWindowRateLimiter({
+  maxEvents: 300,
+  windowMs: 60_000,
+  maxTrackedKeys: 4000,
+});
+
+/** Edge default asset auth — `at` query টোকেন (বা Cookie) দিয়ে upstream session verify। */
+async function defaultEdgeAuthenticateAsset(
+  c: ApiContext,
+  atToken: string
+): Promise<Response | null> {
+  const request = c.req.raw;
+  const env = (c.env ?? {}) as Record<string, string | undefined>;
+  const jsonHeaders = { 'Content-Type': 'application/json; charset=utf-8' } as const;
+
+  const clientIp = extractClientIp(request.headers);
+  const limit = assetRateLimit(clientIp);
+  if (!limit.allowed) {
+    return new Response(
+      JSON.stringify({
+        error: 'Browser proxy asset rate limit reached. Please wait before retrying.',
+        retryAfterSec: limit.retryAfterSec,
+      }),
+      {
+        status: 429,
+        headers: { ...jsonHeaders, 'Retry-After': String(limit.retryAfterSec) },
+      }
+    );
+  }
+
+  // বাংলা মন্তব্য: img/script/link রিকোয়েস্ট auth header বহন করে না — navigate
+  // হাতে `at` টোকেন সই করে দেয়; না থাকলে asset request-এর নিজের Cookie চেষ্টা হয়।
+  const cookieHeader = request.headers.get('Cookie') || '';
+  if (!atToken && !cookieHeader) {
+    return new Response(JSON.stringify({ error: 'Asset authentication token is required.' }), {
+      status: 401,
+      headers: jsonHeaders,
+    });
+  }
+  const probe = new Request(request.url, {
+    headers: {
+      ...(atToken ? { Authorization: `Bearer ${atToken}`, 'X-SupremeAI-Key': atToken } : {}),
+      ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+    },
+  });
+  return verifySessionOrError(
+    probe,
+    resolveUpstreamOrigin(env),
+    jsonHeaders,
+    'Session could not be verified for asset loading.'
+  );
 }
 
 /** Edge default pre-proxy SSRF — local denylist + Edge host classification (DNS নেই)। */
@@ -209,6 +291,7 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
     deps.parentOriginOf ??
     ((request: Request): string =>
       (request.headers.get('Origin') || '').trim() || new URL(request.url).origin);
+  const authenticateAsset = deps.authenticateAsset ?? defaultEdgeAuthenticateAsset;
   const localBaseOrigin =
     deps.localBaseOrigin ??
     ((c: ApiContext): string =>
@@ -225,14 +308,18 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
       return c.json({ error: 'Method not allowed' }, 405, { Allow: 'GET, POST', ...NO_STORE });
     }
 
-    const denied = await authenticate(c);
+    const incomingUrl = new URL(request.url);
+    const queryMode = (incomingUrl.searchParams.get('mode') || '').trim();
+    const atToken = (incomingUrl.searchParams.get('at') || '').trim();
+    const isAssetMode = queryMode === 'asset';
+
+    const denied = isAssetMode ? await authenticateAsset(c, atToken) : await authenticate(c);
     if (denied) return denied;
 
-    const incomingUrl = new URL(request.url);
     let payload: ProxyRequestPayload = {
       url: (incomingUrl.searchParams.get('url') || '').trim(),
       method: 'GET',
-      mode: 'navigate',
+      mode: isAssetMode ? 'asset' : 'navigate',
     };
 
     if (c.req.method === 'POST') {
@@ -259,6 +346,9 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
         cookie: typeof parsedBody.cookie === 'string' ? parsedBody.cookie.trim() : '',
         mode: parsedBody.mode === 'rpc' ? 'rpc' : 'navigate',
       };
+      if (parsedBody.mode === 'asset') {
+        return c.json({ error: 'Asset mode is GET-only.' }, 400, NO_STORE);
+      }
     }
 
     const rawTarget = payload.url;
@@ -305,6 +395,7 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
     const startTime = Date.now();
     const upstreamMethod = payload.method || 'GET';
     const isRpc = payload.mode === 'rpc';
+    const isAsset = payload.mode === 'asset';
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 14000);
@@ -321,7 +412,9 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
         Accept: isRpc
           ? 'application/json, text/plain, */*'
-          : 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+          : isAsset
+            ? '*/*'
+            : 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
         'Cache-Control': 'max-age=0',
         'Sec-Ch-Ua': '"Chromium";v="134", "Not:A-Brand";v="24", "Google Chrome";v="134"',
@@ -466,6 +559,38 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
           return parsed.hostname;
         }
       })();
+      if (isAsset) {
+        // বাংলা মন্তব্য (root-cause fix 2026-12-07): asset subresource রেসপন্সে
+        // CORP/CSP/XFO/set-cookie ফেলে দিয়ে CORS খুলে দেওয়া হয়, যাতে opaque-origin
+        // srcdoc iframe-ও অ্যাসেট লোড করতে পারে (CORP-ব্লক = ভাঙা পেজের রুট-কজ)।
+        const upstreamType = response.headers.get('content-type') || '';
+        const assetAuthQuery = atToken ? `&at=${encodeURIComponent(atToken)}` : '';
+        // বাংলা মন্তব্য: `private` ব্রাউজার-ক্যাশ — shared/CDN ক্যাশে সেশন-স্কোপড
+        // কন্টেন্ট জমা হয় না, আবার একই পেজের পুনরায় লোড দ্রুত হয়।
+        const permissiveHeaders: Record<string, string> = {
+          'Access-Control-Allow-Origin': '*',
+          'Cross-Origin-Resource-Policy': 'cross-origin',
+          'Cache-Control': 'private, max-age=300',
+          'X-SupremeAI-Asset': 'browser-proxy',
+        };
+        const etagVal = response.headers.get('etag');
+        if (etagVal) permissiveHeaders['ETag'] = etagVal;
+        if (upstreamType.includes('text/css')) {
+          const cssText = await response.text();
+          return c.body(rewriteCssUrlTokens(cssText, finalUrl, assetAuthQuery), 200, {
+            ...permissiveHeaders,
+            'Content-Type': 'text/css; charset=utf-8',
+          });
+        }
+        return new Response(response.body, {
+          status: response.status,
+          headers: {
+            ...permissiveHeaders,
+            ...(upstreamType ? { 'Content-Type': upstreamType } : {}),
+          },
+        });
+      }
+
       const contentType = response.headers.get('content-type') || 'text/html';
       const capturedCookieHeader = extractCapturedCookieHeader(response.headers);
       const rawBody = await response.text();
@@ -561,12 +686,18 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
 
       // বাংলা মন্তব্য: postMessage targetOrigin প্যারেন্ট অরিজিনে লক (দুই runtime-এ একই যুক্তি)
       const parentOrigin = parentOriginOf(request);
+      // বাংলা মন্তব্য: রিরাইট করা subresource URL-এ navigate request-এর সেশন
+      // টোকেন `at` হিসেবে সই হয়ে যায় (Referer no-referrer — headInject-এ)।
+      const navToken =
+        (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim() ||
+        (request.headers.get('x-supremeai-key') || '').trim();
+      const assetAuthQuery = navToken ? `&at=${encodeURIComponent(navToken)}` : '';
       const {
         title,
         html: cleanHtml,
         extractedLinks,
         textPreview,
-      } = processProxiedHtml(rawBody, finalUrl, finalHostname, parentOrigin);
+      } = processProxiedHtml(rawBody, finalUrl, finalHostname, parentOrigin, assetAuthQuery);
 
       return c.json(
         {

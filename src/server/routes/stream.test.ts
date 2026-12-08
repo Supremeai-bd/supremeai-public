@@ -7,7 +7,7 @@ import * as gv from '../geminiVision';
 import { classifyVisionHttpError } from '../../shared/visionRouting';
 import { createChatRoutes } from '../../api/routes/chat';
 import { createChatNodeBackend } from '../chatNodeBackend';
-import { registerStreamRoutes, type StreamContext } from './stream';
+import { classifySseBuffer, registerStreamRoutes, type StreamContext } from './stream';
 
 const ENV_KEYS = ['GEMINI_API_KEY', 'STEALTH_WEBHOOK_URL', 'SUPREMEAI_BACKEND_URL'] as const;
 const savedEnv: Record<string, string | undefined> = {};
@@ -159,5 +159,154 @@ describe('stream routes (no provider keys configured)', () => {
     const res = await post('/api/v1/stream/chat', { prompt: 'hi' });
     const text = await res.text();
     expect(text).toContain('No GEMINI_API_KEY or remote backend token configured for inference.');
+  });
+});
+
+describe('classifySseBuffer (vision soft-fail root-cause fix)', () => {
+  it('partial frame without trailing separator stays pending', () => {
+    expect(classifySseBuffer('data: {"choices":[{"delta":{"content":"x"}}]}\n').verdict).toBe(
+      'pending'
+    );
+  });
+
+  it('content frame (OpenAI delta) wins immediately', () => {
+    const buf = 'data: {"choices":[{"delta":{"content":"hello"}}]}\n\ndata: [DONE]\n\n';
+    expect(classifySseBuffer(buf).verdict).toBe('content');
+  });
+
+  it('legacy text frame and tool_calls frame count as content', () => {
+    expect(classifySseBuffer('data: {"text":"hi"}\n\n').verdict).toBe('content');
+    expect(
+      classifySseBuffer('data: {"choices":[{"delta":{"tool_calls":[{"id":"1"}]}}]}\n\n').verdict
+    ).toBe('content');
+  });
+
+  it('string-form gateway error surfaces as error with message', () => {
+    const buf =
+      'data: {"error":"Upstream stream failed","supremeai":{"channel":"a"}}\n\ndata: [DONE]\n\n';
+    const out = classifySseBuffer(buf);
+    expect(out.verdict).toBe('error');
+    expect(out.errorObj?.message).toBe('Upstream stream failed');
+  });
+
+  it('object-form error carries status/provider/model/retryAfterSeconds', () => {
+    const buf =
+      'data: {"error":{"message":"Vision model unavailable: quota exhausted","status":429,"provider":"gemini","model":"g-2.5-flash","retryAfterSeconds":30}}\n\n';
+    const out = classifySseBuffer(buf);
+    expect(out.verdict).toBe('error');
+    expect(out.errorObj).toMatchObject({
+      message: 'Vision model unavailable: quota exhausted',
+      status: 429,
+      provider: 'gemini',
+      model: 'g-2.5-flash',
+      retryAfterSeconds: 30,
+    });
+  });
+
+  it('branding-only frames then [DONE] replay as empty success', () => {
+    const buf = 'data: {"supremeai":{"channel":"a"}}\n\ndata: [DONE]\n\n';
+    expect(classifySseBuffer(buf).verdict).toBe('content');
+  });
+
+  it('content after an error frame still passes through untouched', () => {
+    const buf = 'data: {"error":"mid"}\n\ndata: {"choices":[{"delta":{"content":"ok"}}]}\n\n';
+    expect(classifySseBuffer(buf).verdict).toBe('content');
+  });
+});
+
+describe('vision soft-fail fallback to local studio pool (root-cause fix)', () => {
+  let upstream: http.Server;
+  let local: http.Server;
+  let upstreamBase = '';
+  let localBase = '';
+  let cascade: ReturnType<typeof vi.fn>;
+  let savedBackend: string | undefined;
+  let upstreamMode: 'error-frame' | 'content-frame' = 'error-frame';
+
+  beforeAll(async () => {
+    upstream = http.createServer((req, res) => {
+      void req;
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'x-supremeai-provider': 'supremeai-dynamic-squad',
+        'x-supremeai-slot': 'adaptive-route',
+      });
+      if (upstreamMode === 'error-frame') {
+        res.end(
+          'data: {"error":"Upstream stream failed","supremeai":{"channel":"a"}}\n\ndata: [DONE]\n\n'
+        );
+      } else {
+        res.end('data: {"choices":[{"delta":{"content":"upstream-hi"}}]}\n\ndata: [DONE]\n\n');
+      }
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    upstreamBase = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
+
+    cascade = vi.fn(
+      async ({ res }: { res: { status: (code: number) => { end: (b: string) => void } } }) => {
+        res.status(200).end('vision-cascade');
+      }
+    );
+    const app = express();
+    app.use(express.json());
+    registerStreamRoutes(app, buildCtx({ executeFreeVisionCascade: cascade }));
+    local = http.createServer(app);
+    await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
+    localBase = `http://127.0.0.1:${(local.address() as AddressInfo).port}`;
+
+    savedBackend = process.env.SUPREMEAI_BACKEND_URL;
+    process.env.SUPREMEAI_BACKEND_URL = upstreamBase;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    await new Promise<void>((resolve) => local.close(() => resolve()));
+    if (savedBackend === undefined) delete process.env.SUPREMEAI_BACKEND_URL;
+    else process.env.SUPREMEAI_BACKEND_URL = savedBackend;
+  });
+
+  const visionBody = {
+    task_type: 'vision',
+    messages: [{ role: 'user', content: 'এই ছবিটা কী?' }],
+    stream: true,
+  };
+
+  it('token-less upstream soft-error frame falls through to the local vision cascade', async () => {
+    upstreamMode = 'error-frame';
+    cascade.mockClear();
+    const res = await fetch(`${localBase}/api/v1/stream/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer remote-test-token',
+      },
+      body: JSON.stringify(visionBody),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('vision-cascade');
+    expect(cascade).toHaveBeenCalledTimes(1);
+    const prior = (cascade.mock.calls[0] as unknown[])[0] as {
+      priorRemoteError?: { safeSummary: string; category: string };
+    };
+    expect(prior.priorRemoteError?.safeSummary).toBeTruthy();
+    expect(prior.priorRemoteError?.category).toBeTruthy();
+  });
+
+  it('upstream streams with real content are relayed untouched (no cascade)', async () => {
+    upstreamMode = 'content-frame';
+    cascade.mockClear();
+    const res = await fetch(`${localBase}/api/v1/stream/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer remote-test-token',
+      },
+      body: JSON.stringify(visionBody),
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain('upstream-hi');
+    expect(text).not.toBe('vision-cascade');
+    expect(cascade).not.toHaveBeenCalled();
   });
 });

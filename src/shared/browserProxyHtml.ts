@@ -116,6 +116,10 @@ export function buildSrcdocRuntimeShims(
     `function postToHost(msg){try{if(window.parent!==window.top||window.parent===window)return;window.parent.postMessage(msg,_resolveTargetOrigin());}catch(_){}}`;
 
   const headInject =
+    // বাংলা মন্তব্য (root-cause fix 2026-12-07): subresource URL-এ সেশন টোকেন (`at`)
+    // থাকে — তাই Referer লিক বন্ধ করতে no-referrer; সব অ্যাসেট আমাদের নিজের
+    // proxy origin-এই যায়, তৃতীয় পক্ষের কাছে টোকেন যায় না।
+    `<meta name="referrer" content="no-referrer" />` +
     `<base href="${safeBase}" />` +
     `<script>(function(){` +
     postToHostHelper +
@@ -220,7 +224,7 @@ export function buildSrcdocRuntimeShims(
     `};` +
     `window.XMLHttpRequest=ProxyXHR;` +
     `}` +
-    `})();</script>`;
+    `})();<\/script>`;
 
   const bodyInject =
     `<script>(function(){` +
@@ -287,16 +291,133 @@ export function buildSrcdocRuntimeShims(
     `ev.ports[0].onmessage=function(pe){applyAutofill(pe&&pe.data);};return;}` +
     `applyAutofill(d);` +
     `});` +
-    `})();</script>`;
+    `})();<\/script>`;
 
   return { headInject, bodyInject };
+}
+
+// বাংলা মন্তব্য (root-cause fix 2026-12-07): sandboxed srcdoc iframe-এ ডকুমেন্ট
+// opaque origin পায়। সেই অবস্থায় তৃতীয় পক্ষের CORP: same-origin সাবরিসোর্স
+// (Google Fonts, gstatic, আধুনিক সাইটের CSS/JS) ব্রাউজার ব্লক করে — পেজ
+// অস্টাইলড/ভাঙা দেখায়। তাই সব subresource URL আমাদের নিজের browser-proxy-এর
+// asset mode-এর মধ্য দিয়ে আনা হয় (আমরা উত্তরে CORP/CSP শিথিল করে CORS খুলে
+// দিই) — এটাই "বেশিরভাগ সাইট ভাঙা" সমস্যার রুট-কজ ফিক্স।
+export const BROWSER_PROXY_PATH = '/api/workspace/browser-proxy';
+
+export function buildProxyAssetUrl(absUrl: string, assetAuthQuery = ''): string {
+  return `${BROWSER_PROXY_PATH}?mode=asset&url=${encodeURIComponent(absUrl)}${assetAuthQuery}`;
+}
+
+/** শুধু http(s) রিসল্ভ হলে proxy URL-এর জন্য abs দেয়; data:/javascript:/#/ইতিমধ্যে proxied → null। */
+function resolveProxyableUrl(raw: string, baseUrl: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(BROWSER_PROXY_PATH)) return null;
+  try {
+    const abs = new URL(trimmed, baseUrl);
+    if (abs.protocol === 'http:' || abs.protocol === 'https:') return abs.href;
+  } catch {
+    // malformed URL — অক্ষত রাখা হয়
+  }
+  return null;
+}
+
+const CSS_IMPORT_STRING_RE = /@import\s+(['"])([^'"]+)\1/gi;
+const CSS_URL_TOKEN_RE = /url\(\s*(['"]?)([^'")]+)\1\s*\)/gi;
+
+export function rewriteCssUrlTokens(
+  cssText: string,
+  cssBaseUrl: string,
+  assetAuthQuery = ''
+): string {
+  let out = cssText.replace(CSS_IMPORT_STRING_RE, (match, quote, value) => {
+    const proxied = resolveProxyableUrl(value, cssBaseUrl);
+    return proxied
+      ? `@import ${quote}${buildProxyAssetUrl(proxied, assetAuthQuery)}${quote}`
+      : match;
+  });
+  out = out.replace(CSS_URL_TOKEN_RE, (match, quote, value) => {
+    const proxied = resolveProxyableUrl(value, cssBaseUrl);
+    return proxied ? `url(${quote}${buildProxyAssetUrl(proxied, assetAuthQuery)}${quote})` : match;
+  });
+  return out;
+}
+
+function rewriteSrcsetAttr(value: string, baseUrl: string, assetAuthQuery: string): string {
+  return value
+    .split(',')
+    .map((candidate) => {
+      const trimmed = candidate.trim();
+      if (!trimmed) return candidate;
+      const sep = trimmed.search(/\s/);
+      const rawUrl = sep === -1 ? trimmed : trimmed.slice(0, sep);
+      const descriptor = sep === -1 ? '' : trimmed.slice(sep);
+      const proxied = resolveProxyableUrl(rawUrl, baseUrl);
+      return proxied ? `${buildProxyAssetUrl(proxied, assetAuthQuery)}${descriptor}` : candidate;
+    })
+    .join(', ');
+}
+
+const SIMPLE_SUBRESOURCE_ATTRS = ['src', 'poster', 'data-src'] as const;
+const SUBRESOURCE_TAGS = ['script', 'img', 'source', 'video', 'audio', 'track', 'input'] as const;
+const LINK_REL_SUBRESOURCE_RE =
+  /\brel\s*=\s*["']?(?:stylesheet|icon|preload|prefetch|manifest|apple-touch-icon|mask-icon|modulepreload)/i;
+
+function rewriteTagAttrs(
+  tagHtml: string,
+  baseUrl: string,
+  assetAuthQuery: string,
+  attrs: readonly string[]
+): string {
+  let out = tagHtml;
+  for (const attr of attrs) {
+    const re = new RegExp(`\\b${attr}\\s*=\\s*("([^"]*)"|'([^']*)')`, 'i');
+    out = out.replace(re, (match, _g, dq, sq) => {
+      const value = dq !== undefined ? dq : sq;
+      const proxied = resolveProxyableUrl(value, baseUrl);
+      return proxied ? `${attr}="${buildProxyAssetUrl(proxied, assetAuthQuery)}"` : match;
+    });
+  }
+  out = out.replace(/\bsrcset\s*=\s*("([^"]*)"|'([^']*)')/i, (match, _g, dq, sq) => {
+    const value = dq !== undefined ? dq : sq;
+    return `srcset="${rewriteSrcsetAttr(value, baseUrl, assetAuthQuery)}"`;
+  });
+  return out;
+}
+
+export function rewriteProxiedSubresources(
+  html: string,
+  finalUrl: string,
+  assetAuthQuery = ''
+): string {
+  let out = html;
+  for (const tag of SUBRESOURCE_TAGS) {
+    const tagRe = new RegExp(`<${tag}\\b[^>]*>`, 'gi');
+    out = out.replace(tagRe, (m) =>
+      rewriteTagAttrs(m, finalUrl, assetAuthQuery, SIMPLE_SUBRESOURCE_ATTRS)
+    );
+  }
+  // <link>: শুধু subresource rel হলে href রিরাইট (rel="canonical" মেটাডেটা অক্ষত)।
+  out = out.replace(/<link\b[^>]*>/gi, (m) =>
+    LINK_REL_SUBRESOURCE_RE.test(m) ? rewriteTagAttrs(m, finalUrl, assetAuthQuery, ['href']) : m
+  );
+  // inline style= অ্যাট্রিবিউট ও <style> ব্লকের url()/@import — CSS টোকেন হিসেবেই রিরাইট।
+  out = out.replace(/\bstyle\s*=\s*("([^"]*)"|'([^']*)')/gi, (match, _g, dq, sq) => {
+    const value = dq !== undefined ? dq : sq;
+    return `style="${rewriteCssUrlTokens(value, finalUrl, assetAuthQuery).replace(/"/g, '&quot;')}"`;
+  });
+  out = out.replace(
+    /(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi,
+    (_m, open, css, close) => `${open}${rewriteCssUrlTokens(css, finalUrl, assetAuthQuery)}${close}`
+  );
+  return out;
 }
 
 export function processProxiedHtml(
   rawBody: string,
   finalUrl: string,
   fallbackHost: string,
-  parentOrigin?: string | null
+  parentOrigin?: string | null,
+  assetAuthQuery = ''
 ): {
   title: string;
   html: string;
@@ -327,6 +448,9 @@ export function processProxiedHtml(
   let cleanHtml = rawBody
     .replace(/<meta[^>]*http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '')
     .replace(/<meta[^>]*http-equiv=["']?X-Frame-Options["']?[^>]*>/gi, '');
+  // বাংলা মন্তব্য (root-cause fix): subresource URL গুলো আমাদের asset proxy-দিয়ে
+  // আনা হয় — opaque-origin srcdoc-এ CORP-ব্লকড সাবরিসোর্সে পেজ ভাঙত না।
+  cleanHtml = rewriteProxiedSubresources(cleanHtml, finalUrl, assetAuthQuery);
 
   if (/<head[^>]*>/i.test(cleanHtml)) {
     cleanHtml = cleanHtml.replace(/<head([^>]*)>/i, `<head$1>${headInject}`);
