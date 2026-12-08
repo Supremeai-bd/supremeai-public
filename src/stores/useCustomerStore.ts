@@ -127,6 +127,37 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
     return fallback;
   };
 
+  // বাংলা: optimistic mutation — UI আগে বদলায়, সার্ভার ব্যর্থ হলে আগের অবস্থা ফেরত + সৎ error toast।
+  // আগে service-গুলো ভুল গিলে ফেলত (false/null ফেরত), তাই "Removed" দেখিয়ে refresh-এ আইটেম ফিরে আসত।
+  const commitOptimistic = async <K extends keyof CustomerState>(opts: {
+    key: K;
+    next: (current: CustomerState[K]) => CustomerState[K];
+    storageKey?: string;
+    request: () => Promise<unknown>;
+    onSuccess: () => void;
+    failTitle: string;
+  }): Promise<void> => {
+    const previous = get()[opts.key];
+    const persist = (value: CustomerState[K]) => {
+      if (opts.storageKey) safeStorage.setItem(opts.storageKey, JSON.stringify(value));
+    };
+    const optimistic = opts.next(previous);
+    set({ [opts.key]: optimistic } as unknown as Partial<CustomerState>);
+    persist(optimistic);
+    try {
+      await opts.request();
+      opts.onSuccess();
+    } catch (err) {
+      set({ [opts.key]: previous } as unknown as Partial<CustomerState>);
+      persist(previous);
+      logger.warn(`${opts.failTitle}:`, err);
+      toast.error(
+        opts.failTitle,
+        err instanceof Error ? err.message : 'Server did not confirm the change.'
+      );
+    }
+  };
+
   const initialApiKeys: ApiKeyItem[] = env.isMockEnabled ? INITIAL_API_KEYS : [];
   const initialWebhooks = getInitialStorage<WebhookItem[]>(
     WEBHOOKS_KEY,
@@ -209,7 +240,17 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
     },
 
     updateApiKey: async (id, updates) => {
-      const serverUpdated = await apiKeyService.updateApiKey(id, updates);
+      let serverUpdated: ApiKeyItem | null;
+      try {
+        serverUpdated = await apiKeyService.updateApiKey(id, updates);
+      } catch (err) {
+        logger.warn('API key update failed:', err);
+        toast.error(
+          'API Key Update Failed',
+          err instanceof Error ? err.message : 'Server did not save the change.'
+        );
+        return;
+      }
       set((state) => {
         const updated = state.apiKeys.map((k) => {
           if (k.id !== id) return k;
@@ -233,33 +274,23 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       toast.success('API Key Updated', 'Credential configuration saved.');
     },
 
-    revokeApiKey: async (id: string) => {
-      set((state) => {
-        const updated = state.apiKeys.map((k) =>
-          k.id === id ? { ...k, status: 'revoked' as const } : k
-        );
-        return { apiKeys: updated };
-      });
-      toast.warning('API Key Revoked', 'The key is permanently decommissioned.');
-      try {
-        await apiKeyService.revokeApiKey(id);
-      } catch (err) {
-        console.error('Error revoking API key on server:', err);
-      }
-    },
+    revokeApiKey: (id: string) =>
+      commitOptimistic({
+        key: 'apiKeys',
+        next: (keys) => keys.map((k) => (k.id === id ? { ...k, status: 'revoked' as const } : k)),
+        request: () => apiKeyService.revokeApiKey(id),
+        onSuccess: () => toast.warning('API Key Revoked', 'The key is permanently decommissioned.'),
+        failTitle: 'API Key Revoke Failed',
+      }),
 
-    deleteApiKey: async (id: string) => {
-      set((state) => {
-        const updated = state.apiKeys.filter((k) => k.id !== id);
-        return { apiKeys: updated };
-      });
-      toast.info('API Key Removed', 'Credential permanently deleted.');
-      try {
-        await apiKeyService.deleteApiKey(id);
-      } catch (err) {
-        console.error('Error deleting API key on server:', err);
-      }
-    },
+    deleteApiKey: (id: string) =>
+      commitOptimistic({
+        key: 'apiKeys',
+        next: (keys) => keys.filter((k) => k.id !== id),
+        request: () => apiKeyService.deleteApiKey(id),
+        onSuccess: () => toast.info('API Key Removed', 'Credential permanently deleted.'),
+        failTitle: 'API Key Delete Failed',
+      }),
 
     probeApiKey: async (id: string) => {
       try {
@@ -318,19 +349,15 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       }
     },
 
-    deleteWebhook: async (id: string) => {
-      set((state) => {
-        const updated = state.webhooks.filter((w) => w.id !== id);
-        safeStorage.setItem(WEBHOOKS_KEY, JSON.stringify(updated));
-        return { webhooks: updated };
-      });
-      toast.info('Webhook Removed', 'Endpoint unregistered.');
-      try {
-        await webhookService.deleteWebhook(id);
-      } catch (err) {
-        console.error('Error deleting webhook on server:', err);
-      }
-    },
+    deleteWebhook: (id: string) =>
+      commitOptimistic({
+        key: 'webhooks',
+        next: (whs) => whs.filter((w) => w.id !== id),
+        storageKey: WEBHOOKS_KEY,
+        request: () => webhookService.deleteWebhook(id),
+        onSuccess: () => toast.info('Webhook Removed', 'Endpoint unregistered.'),
+        failTitle: 'Webhook Delete Failed',
+      }),
 
     testWebhook: async (id: string) => {
       try {
@@ -387,39 +414,30 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       }
     },
 
-    toggleKnowledgeGrounding: async (id: string) => {
-      let targetState = true;
-      set((state) => {
-        const match = state.knowledgeDocs.find((d) => d.id === id);
-        if (match) {
-          targetState = !match.isGroundingActive;
-        }
-        const updated = state.knowledgeDocs.map((d) =>
-          d.id === id ? { ...d, isGroundingActive: !d.isGroundingActive } : d
-        );
-        safeStorage.setItem(KNOWLEDGE_KEY, JSON.stringify(updated));
-        return { knowledgeDocs: updated };
+    toggleKnowledgeGrounding: (id: string) => {
+      const match = get().knowledgeDocs.find((d) => d.id === id);
+      const targetState = match ? !match.isGroundingActive : true;
+      return commitOptimistic({
+        key: 'knowledgeDocs',
+        next: (docs) =>
+          docs.map((d) => (d.id === id ? { ...d, isGroundingActive: targetState } : d)),
+        storageKey: KNOWLEDGE_KEY,
+        request: () => knowledgeService.toggleGrounding(id, targetState),
+        onSuccess: () => undefined,
+        failTitle: 'Grounding Update Failed',
       });
-      try {
-        await knowledgeService.toggleGrounding(id, targetState);
-      } catch (err) {
-        console.error('Error toggling grounding:', err);
-      }
     },
 
-    deleteKnowledgeDoc: async (id: string) => {
-      set((state) => {
-        const updated = state.knowledgeDocs.filter((d) => d.id !== id);
-        safeStorage.setItem(KNOWLEDGE_KEY, JSON.stringify(updated));
-        return { knowledgeDocs: updated };
-      });
-      toast.info('Document Removed', 'Source removed from knowledge base index.');
-      try {
-        await knowledgeService.deleteDoc(id);
-      } catch (err) {
-        console.error('Error deleting doc:', err);
-      }
-    },
+    deleteKnowledgeDoc: (id: string) =>
+      commitOptimistic({
+        key: 'knowledgeDocs',
+        next: (docs) => docs.filter((d) => d.id !== id),
+        storageKey: KNOWLEDGE_KEY,
+        request: () => knowledgeService.deleteDoc(id),
+        onSuccess: () =>
+          toast.info('Document Removed', 'Source removed from knowledge base index.'),
+        failTitle: 'Document Delete Failed',
+      }),
 
     fetchTeamMembers: async () => {
       try {
@@ -621,19 +639,15 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       }
     },
 
-    deleteProject: async (id: string) => {
-      set((state) => {
-        const updated = state.userProjects.filter((p) => p.id !== id);
-        safeStorage.setItem(PROJECTS_KEY, JSON.stringify(updated));
-        return { userProjects: updated };
-      });
-      toast.info('Project Disconnected', 'Repository removed from studio.');
-      try {
-        await projectService.deleteProject(id);
-      } catch (err) {
-        console.error('Error disconnecting project on server:', err);
-      }
-    },
+    deleteProject: (id: string) =>
+      commitOptimistic({
+        key: 'userProjects',
+        next: (projects) => projects.filter((p) => p.id !== id),
+        storageKey: PROJECTS_KEY,
+        request: () => projectService.deleteProject(id),
+        onSuccess: () => toast.info('Project Disconnected', 'Repository removed from studio.'),
+        failTitle: 'Project Disconnect Failed',
+      }),
 
     togglePlugin: (id: string) => {
       let updatedPlugins: PluginItem[] = [];

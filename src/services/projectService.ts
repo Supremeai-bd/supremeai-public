@@ -36,15 +36,11 @@ export const projectService = {
     if (env.isMockEnabled) {
       return INITIAL_USER_PROJECTS;
     }
-    try {
-      const res = await apiClient.get<{ projects?: UserProject[] }>('/api/v1/projects');
-      if (res && Array.isArray(res.projects)) {
-        return res.projects;
-      }
-      return [];
-    } catch {
-      return [];
+    const res = await apiClient.get<{ projects?: UserProject[] }>('/api/v1/projects');
+    if (res && Array.isArray(res.projects)) {
+      return res.projects;
     }
+    throw new Error('Unexpected /api/v1/projects response from server');
   },
 
   async createProject(
@@ -147,47 +143,35 @@ export const projectService = {
       };
     }
 
-    try {
-      const headers: Record<string, string> = {};
-      if (githubToken && githubToken.trim()) {
-        headers['x-github-token'] = githubToken.trim();
-      }
-      const res = await apiClient.post<ForkProjectApiResponse>(
-        '/api/v1/projects/fork',
-        {
-          sourceId: source.id,
-          name: source.name,
-          description: source.description,
-          repoUrl: source.repoUrl,
-          branch: source.branch,
-          language: source.language,
-          buildStatus: source.buildStatus,
-        },
-        { headers, timeoutMs: 8000 }
-      );
-      return {
-        project: res?.project ? { ...fallbackProject, ...res.project } : fallbackProject,
-        remoteForked: Boolean(res?.remoteForked),
-        githubForkUrl: res?.githubForkUrl ?? githubForkUrl,
-      };
-    } catch {
-      return {
-        project: fallbackProject,
-        remoteForked: false,
-        githubForkUrl,
-      };
+    const headers: Record<string, string> = {};
+    if (githubToken && githubToken.trim()) {
+      headers['x-github-token'] = githubToken.trim();
     }
+    const res = await apiClient.post<ForkProjectApiResponse>(
+      '/api/v1/projects/fork',
+      {
+        sourceId: source.id,
+        name: source.name,
+        description: source.description,
+        repoUrl: source.repoUrl,
+        branch: source.branch,
+        language: source.language,
+        buildStatus: source.buildStatus,
+      },
+      { headers, timeoutMs: 8000 }
+    );
+    return {
+      project: res?.project ? { ...fallbackProject, ...res.project } : fallbackProject,
+      remoteForked: Boolean(res?.remoteForked),
+      githubForkUrl: res?.githubForkUrl ?? githubForkUrl,
+    };
   },
 
   async deleteProject(id: string): Promise<boolean> {
     if (env.isMockEnabled) {
       return true;
     }
-    try {
-      await apiClient.delete(`/api/v1/projects/${encodeURIComponent(id)}`);
-      return true;
-    } catch {
-      return false;
-    }
+    await apiClient.delete(`/api/v1/projects/${encodeURIComponent(id)}`);
+    return true;
   },
 };
