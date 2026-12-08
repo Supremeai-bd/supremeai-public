@@ -100,6 +100,192 @@ export function normalizeProxyParentOrigin(rawOrigin?: string | null): string {
   return '';
 }
 
+/**
+ * বাংলা মন্তব্য (#1841): srcdoc opaque-origin iframe-এ `new EventSource(...)` নেটিভভাবে
+ * ব্যর্থ — তাই host streaming proxy (`mode=sse`) দিয়ে spec-সামঞ্জস্য SSE emulation।
+ * এই installer স্ট্রিং হেড-ইনজেক্টেও বসে এবং vitest-এও eval করা হয় — একক সত্য উৎস।
+ * (প্রত্যাবর্তন: reconnect, Last-Event-ID, retry:, named events, \r\n|\r|\n লাইন-এন্ডিং।)
+ */
+export function buildEventSourceShimJs(): string {
+  return (
+    '(function(window, postToHost){' +
+    'var CONNECTING=0,OPEN=1,CLOSED=2;' +
+    'function ProxyEventSource(url){' +
+    'var resolved;' +
+    'try{resolved=new URL(String(url),document.baseURI).toString();}catch(_e){throw new SyntaxError("Invalid EventSource URL");}' +
+    'this.url=resolved;this.withCredentials=false;this.readyState=CONNECTING;' +
+    'this.onopen=null;this.onmessage=null;this.onerror=null;' +
+    'this._listeners={};this._lastEventId="";this._retryMs=3000;this._closed=false;' +
+    'this._origin="";try{this._origin=new URL(resolved).origin;}catch(_e){}' +
+    'this._requestId="sse_"+Date.now()+"_"+Math.floor(Math.random()*1000000);' +
+    'this._buffer="";this._openFired=false;this._reconnectTimer=null;' +
+    'var self=this;' +
+    'this._onHostMessage=function(ev){' +
+    'var d=ev&&ev.data;' +
+    'if(!d||d.channel!=="supremeai-browser-host"||d.requestId!==self._requestId)return;' +
+    'if(d.type==="proxy-stream-chunk"){self._handleChunk(d.chunk);}' +
+    'else if(d.type==="proxy-stream-end"){self._handleEnd();}' +
+    'else if(d.type==="proxy-stream-error"){self._handleError(d.error||"stream error");}' +
+    '};' +
+    'window.addEventListener("message",this._onHostMessage);' +
+    'this._connect();' +
+    '}' +
+    'ProxyEventSource.CONNECTING=0;ProxyEventSource.OPEN=1;ProxyEventSource.CLOSED=2;' +
+    'ProxyEventSource.prototype.CONNECTING=0;ProxyEventSource.prototype.OPEN=1;ProxyEventSource.prototype.CLOSED=2;' +
+    'ProxyEventSource.prototype.addEventListener=function(type,cb){if(!this._listeners[type])this._listeners[type]=[];this._listeners[type].push(cb);};' +
+    'ProxyEventSource.prototype.removeEventListener=function(type,cb){var l=this._listeners[type];if(!l)return;this._listeners[type]=l.filter(function(f){return f!==cb;});};' +
+    'ProxyEventSource.prototype._emit=function(type,data,extra){' +
+    'var ev={type:type,target:this,currentTarget:this,data:data===undefined?null:data,lastEventId:this._lastEventId,origin:this._origin};' +
+    'if(extra&&extra.lastEventId!==undefined)ev.lastEventId=extra.lastEventId;' +
+    'var prop=this["on"+type];' +
+    'if(typeof prop==="function"){try{prop.call(this,ev);}catch(_e){}}' +
+    'var list=this._listeners[type]||[];' +
+    'for(var i=0;i<list.length;i++){try{list[i].call(this,ev);}catch(_e){}}' +
+    '};' +
+    'ProxyEventSource.prototype._handleChunk=function(chunk){' +
+    'if(this._closed)return;' +
+    'if(!this._openFired){this._openFired=true;this.readyState=OPEN;this._emit("open");}' +
+    'this._buffer+=String(chunk==null?"":chunk);' +
+    'var lines=this._buffer.split(/\\r\\n|\\r|\\n/);' +
+    'this._buffer=lines.pop();' +
+    'var eventName="",dataLines=[],pendingId=undefined,pendingRetry=null;' +
+    'for(var i=0;i<lines.length;i++){' +
+    'var line=lines[i];' +
+    'if(line===""){' +
+    'if(pendingId!==undefined){this._lastEventId=pendingId;}' +
+    'if(pendingRetry!==null&&!isNaN(pendingRetry)){this._retryMs=pendingRetry;}' +
+    'if(dataLines.length){this._emit(eventName||"message",dataLines.join("\\n"));}else if(eventName){this._emit(eventName,"");}' +
+    'eventName="";dataLines=[];pendingId=undefined;pendingRetry=null;' +
+    'continue;}' +
+    'if(line.charAt(0)===":")continue;' +
+    'var colonIdx=line.indexOf(":");' +
+    'var field=colonIdx===-1?line:line.slice(0,colonIdx);' +
+    'var value=colonIdx===-1?"":line.slice(colonIdx+1);' +
+    'if(value.charAt(0)===" ")value=value.slice(1);' +
+    'if(field==="event")eventName=value;' +
+    'else if(field==="data")dataLines.push(value);' +
+    'else if(field==="id")pendingId=value;' +
+    'else if(field==="retry"){var n=parseInt(value,10);if(!isNaN(n))pendingRetry=n;}' +
+    '}' +
+    '};' +
+    'ProxyEventSource.prototype._handleEnd=function(){' +
+    'if(this._closed)return;' +
+    'if(this._reconnectTimer){clearTimeout(this._reconnectTimer);this._reconnectTimer=null;}' +
+    'this.readyState=CONNECTING;this._buffer="";this._openFired=false;' +
+    'var self=this;' +
+    'this._reconnectTimer=setTimeout(function(){if(!self._closed)self._connect();},this._retryMs);' +
+    '};' +
+    'ProxyEventSource.prototype._handleError=function(msg){' +
+    'if(this._closed)return;' +
+    'if(this._reconnectTimer){clearTimeout(this._reconnectTimer);this._reconnectTimer=null;}' +
+    'this.readyState=CLOSED;this._emit("error");' +
+    'try{if(window.console&&window.console.warn)window.console.warn("SupremeAI proxied EventSource error: "+String(msg||"")); }catch(_e){}' +
+    '};' +
+    'ProxyEventSource.prototype._connect=function(){' +
+    'if(this._closed)return;' +
+    'this._requestId="sse_"+Date.now()+"_"+Math.floor(Math.random()*1000000);' +
+    'this._buffer="";this._openFired=false;' +
+    'var headers={"Accept":"text/event-stream"};' +
+    'if(this._lastEventId){headers["Last-Event-ID"]=this._lastEventId;}' +
+    'postToHost({channel:"supremeai-browser",type:"proxy-stream",requestId:this._requestId,url:this.url,headers:headers});' +
+    '};' +
+    'ProxyEventSource.prototype.close=function(){' +
+    'this._closed=true;this.readyState=CLOSED;' +
+    'try{postToHost({channel:"supremeai-browser",type:"proxy-stream-abort",requestId:this._requestId});}catch(_e){}' +
+    'if(this._reconnectTimer){clearTimeout(this._reconnectTimer);this._reconnectTimer=null;}' +
+    'window.removeEventListener("message",this._onHostMessage);' +
+    '};' +
+    'window.EventSource=ProxyEventSource;' +
+    '})'
+  );
+}
+
+/**
+ * বাংলা মন্তব্য (#1841): opaque origin-এ `indexedDB.open()` SecurityError ছোড়ে —
+ * তাই প্রোব-ভিত্তিক memory-backed IDB subset ফলব্যাক (open/deleteDatabase,
+ * createObjectStore/deleteObjectStore, put/add/get/getAll/getAllKeys/delete/clear/count,
+ * সাধারণ single-field index, autoIncrement)। নেটিভ IDB কাজ করলে shim বসে না।
+ * সীমা (সৎ সাবসেট): cursor, multi-entry/compound index, structured-clone আদর্শ নয় —
+ * সব মেমোরি-ভিত্তিক, iframe নেভিগেট করলে মুছে যায় (localStorage ফলব্যাকের মতোই)।
+ */
+export function buildIndexedDbShimJs(): string {
+  return (
+    '(function(window){' +
+    'var nativeFactory=window.indexedDB;' +
+    'if(!nativeFactory||typeof nativeFactory.open!=="function")return;' +
+    'var broken=true;' +
+    'try{var probe=nativeFactory.open("__sai_idb_probe__");if(probe){broken=false;probe.onsuccess=function(){try{probe.result.close();}catch(_e){}};probe.onerror=function(){};}}catch(_e){broken=true;}' +
+    'if(!broken)return;' +
+    'var DBS=Object.create(null);' +
+    'function MemRequest(){this.readyState="pending";this.result=undefined;this.error=null;this.onsuccess=null;this.onerror=null;this.onupgradeneeded=null;this.transaction=null;}' +
+    'MemRequest.prototype._done=function(result){var rq=this;setTimeout(function(){rq.readyState="done";rq.result=result;if(typeof rq.onsuccess==="function")rq.onsuccess({target:rq});},0);return rq;};' +
+    'MemRequest.prototype._fail=function(err){var rq=this;setTimeout(function(){rq.readyState="done";rq.error=err;if(typeof rq.onerror==="function")rq.onerror({target:rq});},0);return rq;};' +
+    'function keyString(k){try{return JSON.stringify(k);}catch(_e){return String(k);}}' +
+    'function makeStore(db,name){' +
+    'var rec=db.stores[name];if(!rec)throw new Error("NotFoundError: object store not found");' +
+    'var store={name:name,keyPath:rec.keyPath||null,autoIncrement:!!rec.autoIncrement,indexNames:makeNameList(Object.keys(rec.indexes||{})),transaction:null};' +
+    'store._resolveKey=function(value,key){' +
+    'if(key!==undefined&&key!==null)return key;' +
+    'if(rec.keyPath){var v=value;if(v&&typeof v==="object"&&rec.keyPath in v)return v[rec.keyPath];throw new Error("DataError: keyPath value missing");}' +
+    'if(rec.autoIncrement){rec._ai=(rec._ai||0)+1;return rec._ai;}' +
+    'throw new Error("DataError: no key supplied and store has no keyPath");};' +
+    'store.put=function(value,key){try{var k=this._resolveKey(value,key);var ks=keyString(k);rec.map[ks]={key:k,value:value};rec.order=rec.order.filter(function(x){return x!==ks;});rec.order.push(ks);return reqDone(this,k);}catch(e){return reqFail(this,e);}};' +
+    'store.add=function(value,key){try{var k=this._resolveKey(value,key);var ks=keyString(k);if(Object.prototype.hasOwnProperty.call(rec.map,ks))throw new Error("ConstraintError: key already exists");rec.map[ks]={key:k,value:value};rec.order.push(ks);return reqDone(this,k);}catch(e){return reqFail(this,e);}};' +
+    'store.get=function(key){try{var rec2=rec.map[keyString(key)];return reqDone(this,rec2?rec2.value:undefined);}catch(e){return reqFail(this,e);}};' +
+    'store.getAll=function(queryArg){var out=[];for(var i=0;i<rec.order.length;i++){out.push(rec.map[rec.order[i]].value);}return reqDone(this,out);};' +
+    'store.getAllKeys=function(){var out=[];for(var i=0;i<rec.order.length;i++){out.push(rec.map[rec.order[i]].key);}return reqDone(this,out);};' +
+    'store.delete=function(key){try{var ks=keyString(key);delete rec.map[ks];rec.order=rec.order.filter(function(x){return x!==ks;});return reqDone(this,undefined);}catch(e){return reqFail(this,e);}};' +
+    'store.clear=function(){rec.map=Object.create(null);rec.order=[];return reqDone(this,undefined);};' +
+    'store.count=function(){return reqDone(this,rec.order.length);};' +
+    'store.createIndex=function(idxName,keyPath){rec.indexes=rec.indexes||{};rec.indexes[idxName]={name:idxName,keyPath:keyPath,records:rec};return makeIndex(rec,idxName);};' +
+    'store.index=function(idxName){var idx=rec.indexes&&rec.indexes[idxName];if(!idx)throw new Error("NotFoundError: index not found");return makeIndex(rec,idxName);};' +
+    'return store;}' +
+    'function makeIndex(rec,idxName){var idx=rec.indexes[idxName];' +
+    'var index={name:idxName,keyPath:idx.keyPath,objectStore:null,isUnique:false,multiEntry:false};' +
+    'index.get=function(k){var out=undefined;for(var i=0;i<rec.order.length;i++){var v=rec.map[rec.order[i]].value;if(v&&typeof v==="object"&&v[idx.keyPath]===k){out=v;break;}}return reqDone(index,out);};' +
+    'index.getAll=function(){var out=[];for(var i=0;i<rec.order.length;i++){var v=rec.map[rec.order[i]].value;if(v&&typeof v==="object"&&idx.keyPath in v)out.push(v);}return reqDone(index,out);};' +
+    'index.getAllKeys=function(){var out=[];for(var i=0;i<rec.order.length;i++){var v=rec.map[rec.order[i]].value;if(v&&typeof v==="object"&&idx.keyPath in v)out.push(v[idx.keyPath]);}return reqDone(index,out);};' +
+    'index.count=function(){return index.getAll();};' +
+    'return index;}' +
+    'function reqDone(store,result){var rq=new MemRequest();rq._done(result);return rq;}' +
+    'function reqFail(store,err){var rq=new MemRequest();rq._fail(err);return rq;}' +
+    'function makeNameList(names){var arr=names.slice?names.slice():names;arr.item=function(i){return arr[i]||null;};arr.contains=function(n){return arr.indexOf(n)!==-1;};return arr;}' +
+    'function makeDb(db){' +
+    'var theDb={name:db.name,version:db.version,objectStoreNames:makeNameList(db.objectStoreNames.slice(0)),onversionchange:null};' +
+    'theDb.createObjectStore=function(name,options){options=options||{};if(db.stores[name])throw new Error("InvalidStateError: store exists");db.stores[name]={name:name,keyPath:options.keyPath||null,autoIncrement:!!options.autoIncrement,map:Object.create(null),order:[],indexes:{}};if(db.objectStoreNames.indexOf(name)===-1)db.objectStoreNames.push(name);theDb.objectStoreNames=makeNameList(db.objectStoreNames.slice(0));return makeStore(db,name);};' +
+    'theDb.deleteObjectStore=function(name){delete db.stores[name];db.objectStoreNames=db.objectStoreNames.filter(function(n){return n!==name;});theDb.objectStoreNames=makeNameList(db.objectStoreNames.slice(0));};' +
+    'theDb.transaction=function(storeNames,mode){if(typeof storeNames==="string")storeNames=[storeNames];var tx={mode:mode||"readonly",objectStoreNames:makeNameList((storeNames||[]).slice(0)),oncomplete:null,onerror:null,onabort:null};' +
+    'tx.objectStore=function(name){var st=makeStore(db,name);st.transaction=tx;return st;};' +
+    'tx.abort=function(){};' +
+    'setTimeout(function(){if(typeof tx.oncomplete==="function")tx.oncomplete({target:tx});},0);' +
+    'return tx;};' +
+    'theDb.close=function(){};' +
+    'return theDb;}' +
+    'var shim={_supremeAiMemoryFallback:true};' +
+    'shim.open=function(name,version){' +
+    'var req=new MemRequest();' +
+    'setTimeout(function(){' +
+    'try{' +
+    'var db=DBS[name];var prev=db?db.version:0;' +
+    'var v=version===undefined?(db?db.version:1):Math.max(1,Math.floor(Number(version)||1));' +
+    'if(!db){db=DBS[name]={name:name,version:v,_prevVersion:0,stores:Object.create(null),objectStoreNames:[]};}' +
+    'else if(v>db.version){db._prevVersion=db.version;db.version=v;}' +
+    'req.readyState="done";req.result=makeDb(db);req.transaction={objectStore:function(n){return makeStore(db,n);}};' +
+    'if(v>prev&&typeof req.onupgradeneeded==="function"){req.onupgradeneeded({target:req,oldVersion:prev,newVersion:v,transaction:req.transaction});}' +
+    'if(typeof req.onsuccess==="function")req.onsuccess({target:req});' +
+    '}catch(e){req._fail(e);}' +
+    '},0);' +
+    'return req;};' +
+    'shim.deleteDatabase=function(name){' +
+    'var req=new MemRequest();' +
+    'setTimeout(function(){delete DBS[name];if(typeof req.onsuccess==="function")req.onsuccess({target:req});},0);' +
+    'return req;};' +
+    'shim.cmp=function(a,b){return a<b?-1:(a>b?1:0);};' +
+    'try{Object.defineProperty(window,"indexedDB",{value:shim,configurable:true});}catch(_e){try{window.indexedDB=shim;}catch(_e2){}}' +
+    '})'
+  );
+}
+
 export function buildSrcdocRuntimeShims(
   finalUrl: string,
   parentOrigin?: string | null
@@ -224,7 +410,42 @@ export function buildSrcdocRuntimeShims(
     `};` +
     `window.XMLHttpRequest=ProxyXHR;` +
     `}` +
-    `})();<\/script>`;
+    // বাংলা মন্তব্য (#1841): SSE + IndexedDB ফলব্যাক — builder-জেনারেটেড একক-উৎস installer
+    // (এই স্ট্রিংগুলো vitest-এও eval করা হয়, তাই shim আচরণ সরাসরি টেস্টেড)
+    `try{(` + buildEventSourceShimJs() + `)(window, postToHost);}catch(_e){}` +
+    `try{(` + buildIndexedDbShimJs() + `)(window);}catch(_e){}` +
+    // বাংলা মন্তব্য (#1841): sendBeacon → proxy-rpc fire-and-forget — opaque origin-এ
+    // নেটিভ beacon নীরবে ব্যর্থ হয়; proxy-করলে analytics কলও সেশন-cookie নিয়ম মানে
+    `try{var _beacon=function(url,data){try{var resolved=new URL(String(url||''),document.baseURI).toString();var payload=null;var hdrs={};` +
+    `if(typeof data==='string'){payload=data;}` +
+    `else if(typeof URLSearchParams!=='undefined'&&data instanceof URLSearchParams){payload=data.toString();hdrs['Content-Type']='application/x-www-form-urlencoded;charset=UTF-8';}` +
+    `else if(typeof FormData!=='undefined'&&data instanceof FormData){var usp=new URLSearchParams();data.forEach(function(v,k){if(typeof v==='string')usp.append(k,v);});payload=usp.toString();hdrs['Content-Type']='application/x-www-form-urlencoded;charset=UTF-8';}` +
+    `else if(data&&typeof Blob!=='undefined'&&data instanceof Blob){payload='';}` +
+    `else if(data&&typeof ArrayBuffer!=='undefined'&&(data instanceof ArrayBuffer||ArrayBuffer.isView(data))){payload='';hdrs['Content-Type']='application/octet-stream';}` +
+    `else if(data!==undefined&&data!==null){try{payload=JSON.stringify(data);hdrs['Content-Type']='application/json';}catch(_){payload=String(data);}}` +
+    `sendProxyRpc(resolved,'POST',hdrs,payload).catch(function(){});return true;}catch(_){return false;}};` +
+    `try{Object.defineProperty(navigator,'sendBeacon',{value:_beacon,configurable:true});}catch(_){try{navigator.sendBeacon=_beacon;}catch(__){}}` +
+    `}catch(_){}` +
+    // বাংলা মন্তব্য (#1841): Worker/SharedWorker — cross-origin worker নিয়মে ব্লক হয়;
+    // সৎ পথ: SecurityError ধরে host-কে জানানো (UI পরামর্শ দেখায়), আচরণ অপরিবর্তিত
+    `try{if(typeof Worker==='function'){var _OW=Worker;var _PW=function(u,o){var w;try{w=new _OW(u,o);}catch(e){try{postToHost({channel:'supremeai-browser',type:'worker-unsupported',kind:'worker',href:String(u||'')});}catch(_){}throw e;}return w;};_PW.prototype=_OW.prototype;` +
+    `try{Object.defineProperty(window,'Worker',{value:_PW,configurable:true});}catch(_){}}` +
+    `}catch(_){}` +
+    `try{if(typeof SharedWorker==='function'){var _OSW=SharedWorker;var _PSW=function(u,o){try{return new _OSW(u,o);}catch(e){try{postToHost({channel:'supremeai-browser',type:'worker-unsupported',kind:'shared',href:String(u||'')});}catch(_){}throw e;}};_PSW.prototype=_OSW.prototype;` +
+    `try{Object.defineProperty(window,'SharedWorker',{value:_PSW,configurable:true});}catch(_){}}` +
+    `}catch(_){}` +
+    // বাংলা মন্তব্য (#1841): WebSocket fail-closed — সরাসরি WS চললে ব্যবহারকারীর আসল IP
+    // টার্গেট সাইটে ফাঁস (proxy বাইপাস) এবং Studio CSP-তে যেভাবেই নীরব ব্যর্থ; তাই
+    // স্পষ্ট ব্যর্থতা + host নোটিশ। সত্যিকারের WS↔WS ব্রিজ পরবর্তী issue-তে (বড় কাজ)।
+    `try{var _PWS=function(u,protocols){this.url=String(u||'');this.readyState=2;this._listeners={};var self=this;setTimeout(function(){self.readyState=3;var ev={type:'error',target:self,currentTarget:self};if(typeof self.onerror==='function'){try{self.onerror(ev);}catch(_){}}var l=self._listeners['error']||[];for(var i=0;i<l.length;i++){try{l[i](ev);}catch(_){}}},0);try{if(window.console&&window.console.warn)window.console.warn('SupremeAI proxied browser: direct WebSocket blocked (IP-leak guard) — SSE/HTTP proxy path ব্যবহার করুন');}catch(_){}};` +
+    `_PWS.CONNECTING=0;_PWS.OPEN=1;_PWS.CLOSING=2;_PWS.CLOSED=3;_PWS.prototype.CONNECTING=0;_PWS.prototype.OPEN=1;_PWS.prototype.CLOSING=2;_PWS.prototype.CLOSED=3;` +
+    `_PWS.prototype.addEventListener=function(t,cb){(this._listeners[t]=this._listeners[t]||[]).push(cb);};` +
+    `_PWS.prototype.removeEventListener=function(t,cb){this._listeners[t]=(this._listeners[t]||[]).filter(function(f){return f!==cb;});};` +
+    `_PWS.prototype.send=function(){throw new Error('WebSocket unavailable in proxied browser (fail-closed IP-leak guard)');};` +
+    `_PWS.prototype.close=function(){this.readyState=3;};` +
+    `try{Object.defineProperty(window,'WebSocket',{value:_PWS,configurable:true});}catch(_){}}` +
+    `}catch(_){}` +
+    `})();</script>`;
 
   const bodyInject =
     `<script>(function(){` +
@@ -291,7 +512,7 @@ export function buildSrcdocRuntimeShims(
     `ev.ports[0].onmessage=function(pe){applyAutofill(pe&&pe.data);};return;}` +
     `applyAutofill(d);` +
     `});` +
-    `})();<\/script>`;
+    `})();</script>`;
 
   return { headInject, bodyInject };
 }
