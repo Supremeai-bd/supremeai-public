@@ -491,6 +491,14 @@ interface WorkspaceState {
     body: string;
     error?: string;
   }>;
+  executeBrowserProxyStream: (params: {
+    url: string;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+    onChunk: (chunk: string) => void;
+    onDone: () => void;
+    onError: (message: string) => void;
+  }) => Promise<void>;
   browserBack: () => void;
   browserForward: () => void;
   refreshBrowser: () => void;
@@ -1670,6 +1678,83 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       body: typeof data.body === 'string' ? data.body : '',
       ...(data.error ? { error: data.error } : {}),
     };
+  },
+
+  // বাংলা মন্তব্য (#1841): SSE স্ট্রিম ট্রান্সপোর্ট — rpc executor-এর একই auth/vault-cookie
+  // চুক্তি; upstream বডি chunk ধরে iframe-এ ফরওয়ার্ড (EventSource shim-এর ইন্ধন)
+  executeBrowserProxyStream: async ({ url, headers, signal, onChunk, onDone, onError }) => {
+    const formattedUrl = normalizeProxyInputUrl(url);
+    if (!formattedUrl) {
+      onError('Invalid proxy stream URL');
+      return;
+    }
+
+    const targetTabId = get().activeBrowserTabId;
+    const targetVaultId =
+      get().browserTabs.find((t) => t.id === targetTabId)?.activeVaultId ??
+      get().browserActiveVaultId;
+
+    let vaultCookieHeader: string | null;
+    try {
+      vaultCookieHeader = await resolveDomainSessionCookieHeader(formattedUrl, targetVaultId);
+    } catch {
+      vaultCookieHeader = null;
+    }
+    const mergedOutboundCookies = mergeCookieHeaders(
+      vaultCookieHeader,
+      getDomainLiveCookies(formattedUrl)
+    );
+
+    let res: Response;
+    try {
+      res = await fetch(resolveApiUrl('/api/workspace/browser-proxy'), {
+        method: 'POST',
+        headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          url: formattedUrl,
+          method: 'GET',
+          headers: headers || {},
+          cookie: mergedOutboundCookies,
+          mode: 'sse',
+        }),
+        signal,
+      });
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'Proxy stream failed');
+      return;
+    }
+
+    if (!res.ok || !res.body) {
+      let detail = '';
+      try {
+        detail = await res.text();
+      } catch {
+        // বাংলা মন্তব্য: বডি পড়া ব্যর্থ হলে খালি detail-ই থাকবে
+      }
+      let message = `SSE upstream failed (${res.status})`;
+      try {
+        const parsed = JSON.parse(detail) as { error?: string };
+        if (parsed && typeof parsed.error === 'string') message = parsed.error;
+      } catch {
+        // JSON envelope নয় — generic message থাকবে
+      }
+      onError(message);
+      return;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        onChunk(decoder.decode(value, { stream: true }));
+      }
+      onChunk(decoder.decode());
+      onDone();
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'Proxy stream interrupted');
+    }
   },
 
   browserBack: () => {

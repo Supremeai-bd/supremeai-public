@@ -102,7 +102,7 @@ interface ProxyRequestPayload {
   body?: string;
   contentType?: string;
   cookie?: string;
-  mode?: 'navigate' | 'rpc' | 'asset';
+  mode?: 'navigate' | 'rpc' | 'asset' | 'sse';
 }
 
 /** Upstream session যাচাই করে ব্যর্থ হলে 503/401 JSON রেসপন্স ফেরত দেয়। */
@@ -312,6 +312,7 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
     const queryMode = (incomingUrl.searchParams.get('mode') || '').trim();
     const atToken = (incomingUrl.searchParams.get('at') || '').trim();
     const isAssetMode = queryMode === 'asset';
+    const isSseQuery = queryMode === 'sse';
 
     const denied = isAssetMode ? await authenticateAsset(c, atToken) : await authenticate(c);
     if (denied) return denied;
@@ -319,7 +320,7 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
     let payload: ProxyRequestPayload = {
       url: (incomingUrl.searchParams.get('url') || '').trim(),
       method: 'GET',
-      mode: isAssetMode ? 'asset' : 'navigate',
+      mode: isAssetMode ? 'asset' : isSseQuery ? 'sse' : 'navigate',
     };
 
     if (c.req.method === 'POST') {
@@ -344,7 +345,7 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
         contentType:
           typeof parsedBody.contentType === 'string' ? parsedBody.contentType : undefined,
         cookie: typeof parsedBody.cookie === 'string' ? parsedBody.cookie.trim() : '',
-        mode: parsedBody.mode === 'rpc' ? 'rpc' : 'navigate',
+        mode: parsedBody.mode === 'rpc' ? 'rpc' : parsedBody.mode === 'sse' ? 'sse' : 'navigate',
       };
       if (parsedBody.mode === 'asset') {
         return c.json({ error: 'Asset mode is GET-only.' }, 400, NO_STORE);
@@ -396,6 +397,8 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
     const upstreamMethod = payload.method || 'GET';
     const isRpc = payload.mode === 'rpc';
     const isAsset = payload.mode === 'asset';
+    // বাংলা মন্তব্য (#1841): SSE স্ট্রিম মোড — সংযোগ দীর্ঘ-জীবী; হেডার-টাইমআউট বাড়ানো হয়
+    const isSse = payload.mode === 'sse';
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 14000);
@@ -414,19 +417,21 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
           ? 'application/json, text/plain, */*'
           : isAsset
             ? '*/*'
-            : 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+            : isSse
+              ? 'text/event-stream'
+              : 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
         'Cache-Control': 'max-age=0',
         'Sec-Ch-Ua': '"Chromium";v="134", "Not:A-Brand";v="24", "Google Chrome";v="134"',
         'Sec-Ch-Ua-Mobile': '?0',
         'Sec-Ch-Ua-Platform': '"Windows"',
-        'Sec-Fetch-Dest': isRpc ? 'empty' : 'document',
-        'Sec-Fetch-Mode': isRpc ? 'cors' : 'navigate',
-        'Sec-Fetch-Site': upstreamMethod !== 'GET' || isRpc ? 'same-origin' : 'none',
-        ...(isRpc ? {} : { 'Sec-Fetch-User': '?1', 'Upgrade-Insecure-Requests': '1' }),
+        'Sec-Fetch-Dest': isRpc || isSse ? 'empty' : 'document',
+        'Sec-Fetch-Mode': isRpc || isSse ? 'cors' : 'navigate',
+        'Sec-Fetch-Site': upstreamMethod !== 'GET' || isRpc || isSse ? 'same-origin' : 'none',
+        ...(isRpc || isSse ? {} : { 'Sec-Fetch-User': '?1', 'Upgrade-Insecure-Requests': '1' }),
       };
 
-      if (upstreamMethod !== 'GET' || isRpc) {
+      if (upstreamMethod !== 'GET' || isRpc || isSse) {
         upstreamHeaders.Origin = parsed.origin;
         upstreamHeaders.Referer = `${parsed.origin}/`;
       }
@@ -472,7 +477,9 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
           headers: mergedUpstreamHeaders,
           body: canHaveBody && payload.body !== undefined ? payload.body : undefined,
         },
-        { isLocalRelative, timeoutMs: 14000 }
+        // বাংলা মন্তব্য (#1841): SSE-র জন্য দীর্ঘ timeout — স্ট্রিম হেডার দ্রুত আসে,
+        // বডি streaming শেষ পর্যন্ত চলে (No Infinite Stalls: ১২০ সেকেন্ড ক্যাপ)
+        { isLocalRelative, timeoutMs: isSse ? 120000 : 14000 }
       );
 
       // Fallback for strict desktop WAF / Meta edges that return 400/403 from edge PoPs
@@ -559,6 +566,39 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
           return parsed.hostname;
         }
       })();
+      if (isSse) {
+        // বাংলা মন্তব্য (#1841): SSE streaming passthrough — upstream বডি বাফার না করে
+        // সরাসরি স্ট্রিম করা হয় (asset মোডের মতোই Response(body) প্যাটার্ন); ব্যর্থতা
+        // হলে সৎ JSON envelope যাতে shim fail-closed হয়, অন্ধ reconnect নয়।
+        const upstreamType = response.headers.get('content-type') || 'text/event-stream';
+        if (!response.ok || !response.body) {
+          const errText = await response.text().catch(() => '');
+          return c.json(
+            {
+              error: `SSE upstream failed (${response.status})`,
+              status: response.status,
+              url: displayUrl,
+              ...(errText ? { detail: errText.slice(0, 2000) } : {}),
+            },
+            (response.status >= 400 && response.status < 600
+              ? response.status
+              : 502) as ContentfulStatusCode,
+            NO_STORE
+          );
+        }
+        return new Response(response.body, {
+          status: 200,
+          headers: {
+            'Content-Type': upstreamType.includes('event-stream')
+              ? upstreamType
+              : 'text/event-stream',
+            'Cache-Control': 'no-store',
+            'Access-Control-Allow-Origin': '*',
+            'X-Accel-Buffering': 'no',
+          },
+        });
+      }
+
       if (isAsset) {
         // বাংলা মন্তব্য (root-cause fix 2026-12-07): asset subresource রেসপন্সে
         // CORP/CSP/XFO/set-cookie ফেলে দিয়ে CORS খুলে দেওয়া হয়, যাতে opaque-origin
