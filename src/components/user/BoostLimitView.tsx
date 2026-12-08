@@ -44,6 +44,7 @@ import {
 import { toast } from '../../stores/useToastStore';
 import { useI18n } from '../../utils/i18n';
 import { isBanglaAppLanguage } from '../../utils/appLanguage';
+import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap';
 
 interface BoostLimitViewProps {
   isGuest?: boolean;
@@ -147,14 +148,14 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [confirmingId]);
 
-  useEffect(() => {
-    if (!tipsModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setTipsModalOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tipsModalOpen]);
+  // #512 P1-37 phase 2 — window Escape listener বাদে shared focus trap:
+  // tips modal খোলা থাকলে Escape → বন্ধ, header Close-এ initial focus, Tab containment।
+  const tipsCloseRef = React.useRef<HTMLButtonElement>(null);
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>({
+    active: tipsModalOpen,
+    onEscape: () => setTipsModalOpen(false),
+    initialFocusRef: tipsCloseRef,
+  });
 
   const handleBuy = async (pkg: CreditPackage) => {
     if (!onBuyPackage) return;
@@ -292,7 +293,10 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
   const showPaidSection = boostMode === 'paid';
 
   return (
-    <div data-testid="boost-limit-view" className="max-w-4xl mx-auto p-4 sm:p-6 space-y-5 overflow-y-auto h-full">
+    <div
+      data-testid="boost-limit-view"
+      className="max-w-4xl mx-auto p-4 sm:p-6 space-y-5 overflow-y-auto h-full"
+    >
       {/* ১. হিরো: মাসিক ক্রেডিট, দৈনিক ফ্রি বোনাস ও ফ্রি/পেইড সুইচার */}
       <section className="rounded-2xl border theme-admin-card p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
@@ -440,392 +444,389 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
             onSubmit={handleSubmit}
             className="rounded-2xl border theme-admin-card p-4 sm:p-5 space-y-3"
           >
-        <label
-          htmlFor="boost-key-input"
-          className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2"
-        >
-          <KeyRound className="w-4 h-4 text-cyan-500" />
-          {L('আপনার কী পেস্ট করুন', 'Paste your key')}
-        </label>
-        <div className="flex gap-2">
-          <div className="relative flex-1">
-            <input
-              id="boost-key-input"
-              data-testid="boost-key-input"
-              type={showKey ? 'text' : 'password'}
-              value={rawKey}
-              onChange={(e) => {
-                setRawKey(e.target.value);
-                setSubmitError(null);
-              }}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={L('যেমন: AIzaSy… বা gsk_…', 'e.g. AIzaSy… or gsk_…')}
-              className="w-full pl-3 pr-10 py-2.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-cyan-400"
-            />
-            <button
-              type="button"
-              onClick={() => setShowKey((v) => !v)}
-              aria-label={showKey ? L('লুকান', 'Hide') : L('দেখান', 'Show')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+            <label
+              htmlFor="boost-key-input"
+              className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2"
             >
-              {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => void handlePaste()}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:border-cyan-400 cursor-pointer"
-          >
-            <ClipboardPaste className="w-4 h-4" />
-            {L('পেস্ট', 'Paste')}
-          </button>
-          <button
-            type="submit"
-            data-testid="boost-submit"
-            disabled={!canSubmit}
-            className="inline-flex items-center gap-1.5 px-4 rounded-xl text-sm font-semibold bg-amber-500 text-white hover:bg-amber-600 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {submitting ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Zap className="w-4 h-4" />
-            )}
-            {L('যোগ করুন', 'Add')}
-          </button>
-        </div>
-
-        {/* লাইভ ফিডব্যাক */}
-        {trimmed.length > 0 && (
-          <div data-testid="boost-detect-status" className="text-xs">
-            {detected ? (
-              <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                {L(`চেনা গেছে: ${detected.name}`, `Detected: ${detected.name}`)} ·{' '}
-                {maskPoolKey(trimmed)} · +{formatTokens(detected.bonusTokensPerDay)}/
-                {L('দিন', 'day')}
-              </span>
-            ) : manualProvider ? (
-              formatOk ? (
-                <span className="text-emerald-600 dark:text-emerald-400">
-                  {manualProvider.name}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  {L(
-                    `এটা ${manualProvider.name}-এর কী মনে হচ্ছে না`,
-                    `This doesn't look like a ${manualProvider.name} key`
-                  )}
-                </span>
-              )
-            ) : (
-              <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                {L(
-                  'কী চেনা যায়নি — নিচ থেকে প্রোভাইডার বেছে নিন।',
-                  'Key not recognised — pick the provider below.'
-                )}
-              </span>
-            )}
-          </div>
-        )}
-        {submitError && (
-          <div
-            role="alert"
-            className="text-xs rounded-lg px-3 py-2 bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30"
-          >
-            {submitError}
-          </div>
-        )}
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-          {L(
-            'কী সার্ভারে যাচাই করে এনক্রিপ্ট করে রাখা হয়। ব্রাউজারে কোথাও জমা থাকে না, কেউ দেখতে পায় না।',
-            'Keys are verified and encrypted on the server. Never stored in your browser or shown to anyone.'
-          )}
-        </p>
-      </form>
-
-      {/* ৩. ফ্রি কী কোথায় পাবেন */}
-      <section className="space-y-2">
-        <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-violet-500" />
-          {L('ফ্রি কী কোথায় পাবেন', 'Where to get free keys')}
-        </h3>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-          {L(
-            '"কী নিন" চাপুন → নিজের Gmail দিয়ে লগইন → কী কপি করে উপরে পেস্ট করুন।',
-            'Tap "Get key" → sign in with your Gmail → copy the key and paste it above.'
-          )}
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {manifests.map((m) => {
-            const added = contributedProviders.has(m.id);
-            const selected = targetProvider?.id === m.id;
-            return (
-              <div
-                key={m.id}
-                data-testid={`boost-provider-${m.id}`}
-                className={`rounded-xl border p-3 flex flex-col gap-2 transition-colors ${
-                  selected
-                    ? 'border-[var(--theme-accent)] bg-[var(--theme-accent-soft)]'
-                    : 'theme-admin-card'
-                }`}
+              <KeyRound className="w-4 h-4 text-cyan-500" />
+              {L('আপনার কী পেস্ট করুন', 'Paste your key')}
+            </label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <input
+                  id="boost-key-input"
+                  data-testid="boost-key-input"
+                  type={showKey ? 'text' : 'password'}
+                  value={rawKey}
+                  onChange={(e) => {
+                    setRawKey(e.target.value);
+                    setSubmitError(null);
+                  }}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={L('যেমন: AIzaSy… বা gsk_…', 'e.g. AIzaSy… or gsk_…')}
+                  className="w-full pl-3 pr-10 py-2.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-cyan-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey((v) => !v)}
+                  aria-label={showKey ? L('লুকান', 'Hide') : L('দেখান', 'Show')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handlePaste()}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:border-cyan-400 cursor-pointer"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xl leading-none" aria-hidden="true">
-                      {m.logo}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                        {m.name}
-                      </div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                        {m.badge}
-                      </div>
-                    </div>
-                  </div>
-                  {added ? (
-                    <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                      <CheckCircle2 className="w-3 h-3" />
-                      {L('যোগ হয়েছে', 'Added')}
+                <ClipboardPaste className="w-4 h-4" />
+                {L('পেস্ট', 'Paste')}
+              </button>
+              <button
+                type="submit"
+                data-testid="boost-submit"
+                disabled={!canSubmit}
+                className="inline-flex items-center gap-1.5 px-4 rounded-xl text-sm font-semibold bg-amber-500 text-white hover:bg-amber-600 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                {submitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Zap className="w-4 h-4" />
+                )}
+                {L('যোগ করুন', 'Add')}
+              </button>
+            </div>
+
+            {/* লাইভ ফিডব্যাক */}
+            {trimmed.length > 0 && (
+              <div data-testid="boost-detect-status" className="text-xs">
+                {detected ? (
+                  <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {L(`চেনা গেছে: ${detected.name}`, `Detected: ${detected.name}`)} ·{' '}
+                    {maskPoolKey(trimmed)} · +{formatTokens(detected.bonusTokensPerDay)}/
+                    {L('দিন', 'day')}
+                  </span>
+                ) : manualProvider ? (
+                  formatOk ? (
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      {manualProvider.name}
                     </span>
                   ) : (
-                    <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 tabular-nums">
-                      +{formatTokens(m.bonusTokensPerDay)}
+                    <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      {L(
+                        `এটা ${manualProvider.name}-এর কী মনে হচ্ছে না`,
+                        `This doesn't look like a ${manualProvider.name} key`
+                      )}
                     </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 mt-auto">
-                  {providerKeyPageUrl(m.id, m.gmailAuthUrl) && (
-                    <a
-                      href={providerKeyPageUrl(m.id, m.gmailAuthUrl)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => setTipsProviderId(m.id)}
-                      data-testid={`boost-get-key-${m.id}`}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg theme-btn-primary hover:opacity-90"
-                    >
-                      {L('কী নিন', 'Get key')}
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
-                  {PROVIDER_KEY_GUIDES[m.id] && (
-                    <button
-                      type="button"
-                      data-testid={`boost-how-${m.id}`}
-                      onClick={() => {
-                        setTipsProviderId(m.id);
-                        setTipsModalOpen(true);
-                      }}
-                      aria-pressed={tipsModalOpen && tipsProvider?.id === m.id}
-                      className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-1 rounded-lg cursor-pointer ${
-                        tipsModalOpen && tipsProvider?.id === m.id
-                          ? 'text-amber-700 dark:text-amber-300 bg-amber-500/15'
-                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <Lightbulb className="w-3 h-3" />
-                      {L('কীভাবে?', 'How?')}
-                    </button>
-                  )}
-                  {!detected && trimmed.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setManualProviderId(m.id)}
-                      className="text-[11px] text-cyan-600 dark:text-cyan-400 hover:underline cursor-pointer"
-                    >
-                      {L('এটাই', 'This one')}
-                    </button>
-                  )}
-                </div>
+                  )
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    {L(
+                      'কী চেনা যায়নি — নিচ থেকে প্রোভাইডার বেছে নিন।',
+                      'Key not recognised — pick the provider below.'
+                    )}
+                  </span>
+                )}
               </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* ৪. আমার যোগ করা কী */}
-      <section className="rounded-2xl border theme-admin-card p-4 space-y-2">
-        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-          {L('আমার যোগ করা কী', 'My added keys')}
-        </h3>
-        {loading && myKeys === null ? (
-          <div className="text-xs text-slate-500 flex items-center gap-2">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            {L('লোড হচ্ছে…', 'Loading…')}
-          </div>
-        ) : myKeys === null ? (
-          <div
-            data-testid="boost-keys-unavailable"
-            className="text-xs text-slate-500 dark:text-slate-400"
-          >
-            {L(
-              'তালিকা এখন আনা যায়নি — সার্ভার সংযোগ ঠিক হলে নিজেই দেখাবে।',
-              'Could not load the list right now — it will appear once the server is reachable.'
             )}
-          </div>
-        ) : myKeys.length === 0 ? (
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            {L('এখনো কোনো কী যোগ করেননি।', 'No keys added yet.')}
-          </div>
-        ) : (
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-            {myKeys.map((k) => {
-              const m = manifests.find((x) => x.id === k.provider);
-              const ok = k.status === 'valid';
-              return (
-                <li key={k.id} className="py-2 flex items-center gap-3 text-xs">
-                  <span aria-hidden="true">{m?.logo || '🔑'}</span>
-                  <div className="flex-1 min-w-0">
-                    <div className="font-medium text-slate-900 dark:text-white truncate">
-                      {m?.name || k.provider}
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-500">
-                      {k.key_hint || '••••'} · {new Date(k.created_at).toLocaleDateString()}
-                    </div>
-                  </div>
-                  <span
-                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
-                      ok
-                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                        : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+            {submitError && (
+              <div
+                role="alert"
+                className="text-xs rounded-lg px-3 py-2 bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30"
+              >
+                {submitError}
+              </div>
+            )}
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              {L(
+                'কী সার্ভারে যাচাই করে এনক্রিপ্ট করে রাখা হয়। ব্রাউজারে কোথাও জমা থাকে না, কেউ দেখতে পায় না।',
+                'Keys are verified and encrypted on the server. Never stored in your browser or shown to anyone.'
+              )}
+            </p>
+          </form>
+
+          {/* ৩. ফ্রি কী কোথায় পাবেন */}
+          <section className="space-y-2">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-violet-500" />
+              {L('ফ্রি কী কোথায় পাবেন', 'Where to get free keys')}
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {L(
+                '"কী নিন" চাপুন → নিজের Gmail দিয়ে লগইন → কী কপি করে উপরে পেস্ট করুন।',
+                'Tap "Get key" → sign in with your Gmail → copy the key and paste it above.'
+              )}
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {manifests.map((m) => {
+                const added = contributedProviders.has(m.id);
+                const selected = targetProvider?.id === m.id;
+                return (
+                  <div
+                    key={m.id}
+                    data-testid={`boost-provider-${m.id}`}
+                    className={`rounded-xl border p-3 flex flex-col gap-2 transition-colors ${
+                      selected
+                        ? 'border-[var(--theme-accent)] bg-[var(--theme-accent-soft)]'
+                        : 'theme-admin-card'
                     }`}
                   >
-                    {ok ? `+${formatTokens(k.bonus_weight)}` : L('অকার্যকর', 'Invalid')}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleRemove(k)}
-                    disabled={removingId === k.id}
-                    aria-label={L('কী সরান', 'Remove key')}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 disabled:opacity-40 cursor-pointer"
-                  >
-                    {removingId === k.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Trash2 className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xl leading-none" aria-hidden="true">
+                          {m.logo}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {m.name}
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            {m.badge}
+                          </div>
+                        </div>
+                      </div>
+                      {added ? (
+                        <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                          <CheckCircle2 className="w-3 h-3" />
+                          {L('যোগ হয়েছে', 'Added')}
+                        </span>
+                      ) : (
+                        <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 tabular-nums">
+                          +{formatTokens(m.bonusTokensPerDay)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 mt-auto">
+                      {providerKeyPageUrl(m.id, m.gmailAuthUrl) && (
+                        <a
+                          href={providerKeyPageUrl(m.id, m.gmailAuthUrl)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => setTipsProviderId(m.id)}
+                          data-testid={`boost-get-key-${m.id}`}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg theme-btn-primary hover:opacity-90"
+                        >
+                          {L('কী নিন', 'Get key')}
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                      {PROVIDER_KEY_GUIDES[m.id] && (
+                        <button
+                          type="button"
+                          data-testid={`boost-how-${m.id}`}
+                          onClick={() => {
+                            setTipsProviderId(m.id);
+                            setTipsModalOpen(true);
+                          }}
+                          aria-pressed={tipsModalOpen && tipsProvider?.id === m.id}
+                          className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-1 rounded-lg cursor-pointer ${
+                            tipsModalOpen && tipsProvider?.id === m.id
+                              ? 'text-amber-700 dark:text-amber-300 bg-amber-500/15'
+                              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          <Lightbulb className="w-3 h-3" />
+                          {L('কীভাবে?', 'How?')}
+                        </button>
+                      )}
+                      {!detected && trimmed.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setManualProviderId(m.id)}
+                          className="text-[11px] text-cyan-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                        >
+                          {L('এটাই', 'This one')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* ৪. আমার যোগ করা কী */}
+          <section className="rounded-2xl border theme-admin-card p-4 space-y-2">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              {L('আমার যোগ করা কী', 'My added keys')}
+            </h3>
+            {loading && myKeys === null ? (
+              <div className="text-xs text-slate-500 flex items-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                {L('লোড হচ্ছে…', 'Loading…')}
+              </div>
+            ) : myKeys === null ? (
+              <div
+                data-testid="boost-keys-unavailable"
+                className="text-xs text-slate-500 dark:text-slate-400"
+              >
+                {L(
+                  'তালিকা এখন আনা যায়নি — সার্ভার সংযোগ ঠিক হলে নিজেই দেখাবে।',
+                  'Could not load the list right now — it will appear once the server is reachable.'
+                )}
+              </div>
+            ) : myKeys.length === 0 ? (
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                {L('এখনো কোনো কী যোগ করেননি।', 'No keys added yet.')}
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {myKeys.map((k) => {
+                  const m = manifests.find((x) => x.id === k.provider);
+                  const ok = k.status === 'valid';
+                  return (
+                    <li key={k.id} className="py-2 flex items-center gap-3 text-xs">
+                      <span aria-hidden="true">{m?.logo || '🔑'}</span>
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium text-slate-900 dark:text-white truncate">
+                          {m?.name || k.provider}
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-500">
+                          {k.key_hint || '••••'} · {new Date(k.created_at).toLocaleDateString()}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                          ok
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {ok ? `+${formatTokens(k.bonus_weight)}` : L('অকার্যকর', 'Invalid')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemove(k)}
+                        disabled={removingId === k.id}
+                        aria-label={L('কী সরান', 'Remove key')}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 disabled:opacity-40 cursor-pointer"
+                      >
+                        {removingId === k.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </>
       )}
 
       {/* Part 2 (Paid): প্ল্যান ও ক্রেডিট প্যাকেজ — নাম/ক্রেডিট/দাম অ্যাডমিন ড্যাশবোর্ড থেকে (DB) */}
       {showPaidSection && (
-      <section
-        data-testid="boost-part-paid"
-        className="rounded-2xl border theme-admin-card p-4 sm:p-5 space-y-3"
-      >
-        <div>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-300">
-            {L('ধাপ ২ · আরও দরকার?', 'Step 2 · Need more?')}
+        <section
+          data-testid="boost-part-paid"
+          className="rounded-2xl border theme-admin-card p-4 sm:p-5 space-y-3"
+        >
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-300">
+              {L('ধাপ ২ · আরও দরকার?', 'Step 2 · Need more?')}
+            </div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <Crown className="w-4 h-4 text-violet-500" />
+              {L('পেইড প্ল্যান ও ক্রেডিট প্যাকেজ', 'Paid plans & credit packages')}
+            </h3>
           </div>
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-            <Crown className="w-4 h-4 text-violet-500" />
-            {L('পেইড প্ল্যান ও ক্রেডিট প্যাকেজ', 'Paid plans & credit packages')}
-          </h3>
-        </div>
-        {packages === null && !packagesFailed ? (
-          <div className="text-xs text-slate-500 flex items-center gap-2">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            {L('লোড হচ্ছে…', 'Loading…')}
-          </div>
-        ) : packagesFailed && packages === null ? (
-          <div data-testid="boost-packages-unavailable" className="text-xs text-slate-500">
-            {L(
-              'প্যাকেজ এখন আনা যায়নি — একটু পরে আবার দেখুন।',
-              'Could not load packages right now — please check back shortly.'
-            )}
-          </div>
-        ) : plans.length + topups.length === 0 ? (
-          <div data-testid="boost-packages-empty" className="text-xs text-slate-500">
-            {L('এই মুহূর্তে কোনো পেইড প্যাকেজ নেই।', 'No paid packages are available right now.')}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {[...plans, ...topups].map((pkg) => (
-              <div
-                key={pkg.id}
-                data-testid={`boost-package-${pkg.id}`}
-                className={`rounded-xl border p-3.5 flex flex-col gap-2 ${
-                  pkg.badge
-                    ? 'border-[var(--theme-accent)] bg-[var(--theme-accent-soft)]'
-                    : 'theme-admin-subtle'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                      {pkg.name}
-                    </div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                      {pkg.kind === 'plan' ? L('প্ল্যান', 'Plan') : L('ক্রেডিট প্যাক', 'Credit pack')}
-                    </div>
-                  </div>
-                  {pkg.badge && (
-                    <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300">
-                      {badgeLabel(pkg.badge)}
-                    </span>
-                  )}
-                </div>
-                <div className="text-lg font-bold tabular-nums text-slate-900 dark:text-white">
-                  {formatPrice(pkg.priceUsd)}
-                  <span className="text-xs font-medium text-slate-500">{periodLabel(pkg)}</span>
-                </div>
-                <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-                  {formatCredits(pkg.credits)} {L('ক্রেডিট', 'credits')}
-                  {pkg.billingPeriod === 'monthly' ? L(' প্রতি মাসে', ' per month') : ''}
-                </div>
-                {pkg.description && (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {pkg.description}
-                  </p>
-                )}
-                <button
-                  type="button"
-                  disabled={!onBuyPackage || buyingId !== null}
-                  onClick={() => void handleBuy(pkg)}
-                  data-testid={`boost-buy-${pkg.id}`}
-                  className={`mt-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
-                    confirmingId === pkg.id
-                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                      : 'bg-violet-600 text-white hover:bg-violet-700'
+          {packages === null && !packagesFailed ? (
+            <div className="text-xs text-slate-500 flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              {L('লোড হচ্ছে…', 'Loading…')}
+            </div>
+          ) : packagesFailed && packages === null ? (
+            <div data-testid="boost-packages-unavailable" className="text-xs text-slate-500">
+              {L(
+                'প্যাকেজ এখন আনা যায়নি — একটু পরে আবার দেখুন।',
+                'Could not load packages right now — please check back shortly.'
+              )}
+            </div>
+          ) : plans.length + topups.length === 0 ? (
+            <div data-testid="boost-packages-empty" className="text-xs text-slate-500">
+              {L('এই মুহূর্তে কোনো পেইড প্যাকেজ নেই।', 'No paid packages are available right now.')}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {[...plans, ...topups].map((pkg) => (
+                <div
+                  key={pkg.id}
+                  data-testid={`boost-package-${pkg.id}`}
+                  className={`rounded-xl border p-3.5 flex flex-col gap-2 ${
+                    pkg.badge
+                      ? 'border-[var(--theme-accent)] bg-[var(--theme-accent-soft)]'
+                      : 'theme-admin-subtle'
                   }`}
                 >
-                  {buyingId === pkg.id ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <ShoppingCart className="w-3.5 h-3.5" />
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                        {pkg.name}
+                      </div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                        {pkg.kind === 'plan' ? L('প্ল্যান', 'Plan') : L('ক্রেডিট প্যাক', 'Credit pack')}
+                      </div>
+                    </div>
+                    {pkg.badge && (
+                      <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300">
+                        {badgeLabel(pkg.badge)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+                    {formatPrice(pkg.priceUsd)}
+                    <span className="text-xs font-medium text-slate-500">{periodLabel(pkg)}</span>
+                  </div>
+                  <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                    {formatCredits(pkg.credits)} {L('ক্রেডিট', 'credits')}
+                    {pkg.billingPeriod === 'monthly' ? L(' প্রতি মাসে', ' per month') : ''}
+                  </div>
+                  {pkg.description && (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {pkg.description}
+                    </p>
                   )}
-                  {confirmingId === pkg.id
-                    ? L(
-                        `নিশ্চিত করুন · ${formatPrice(pkg.priceUsd)}`,
-                        `Confirm · ${formatPrice(pkg.priceUsd)}`
-                      )
-                    : pkg.kind === 'plan'
-                      ? L('এই প্ল্যান নিন', 'Choose plan')
-                      : L('কিনুন', 'Buy')}
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+                  <button
+                    type="button"
+                    disabled={!onBuyPackage || buyingId !== null}
+                    onClick={() => void handleBuy(pkg)}
+                    data-testid={`boost-buy-${pkg.id}`}
+                    className={`mt-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
+                      confirmingId === pkg.id
+                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        : 'bg-violet-600 text-white hover:bg-violet-700'
+                    }`}
+                  >
+                    {buyingId === pkg.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ShoppingCart className="w-3.5 h-3.5" />
+                    )}
+                    {confirmingId === pkg.id
+                      ? L(
+                          `নিশ্চিত করুন · ${formatPrice(pkg.priceUsd)}`,
+                          `Confirm · ${formatPrice(pkg.priceUsd)}`
+                        )
+                      : pkg.kind === 'plan'
+                        ? L('এই প্ল্যান নিন', 'Choose plan')
+                        : L('কিনুন', 'Buy')}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {advanced && (
-        <section
-          className="rounded-2xl border theme-admin-card"
-          data-testid="boost-advanced"
-        >
+        <section className="rounded-2xl border theme-admin-card" data-testid="boost-advanced">
           <button
             type="button"
             onClick={() => setShowAdvanced((v) => !v)}
@@ -851,6 +852,7 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
       {/* How? Guide Popup Modal — প্রোভাইডার কার্ড থেকে স্ক্রল না করেই পপআপে নির্দেশনা */}
       {tipsModalOpen && tipsProvider && tipsGuide && (
         <div
+          ref={dialogRef}
           data-testid="boost-tips-modal"
           role="dialog"
           aria-modal="true"
@@ -888,6 +890,7 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
                 </div>
               </div>
               <button
+                ref={tipsCloseRef}
                 type="button"
                 data-testid="boost-tips-close"
                 aria-label={L('বন্ধ করুন', 'Close')}

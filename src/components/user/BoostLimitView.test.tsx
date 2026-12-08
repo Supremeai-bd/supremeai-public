@@ -180,6 +180,16 @@ describe('BoostLimitView — লিমিট বাড়ান ট্যাব'
     expect(screen.queryByTestId('boost-tips-modal')).toBeNull();
   });
 
+  it('tips modal closes on Escape with focus on the safe Close button (#512)', async () => {
+    render(<BoostLimitView />);
+    await waitFor(() => expect(screen.getByTestId('boost-daily-bonus').textContent).toBe('+150K'));
+    fireEvent.click(screen.getByTestId('boost-how-kilo'));
+    const modal = screen.getByTestId('boost-tips-modal');
+    expect(document.activeElement).toBe(screen.getByTestId('boost-tips-close'));
+    fireEvent.keyDown(modal, { key: 'Escape' });
+    expect(screen.queryByTestId('boost-tips-modal')).toBeNull();
+  });
+
   it('Part 2 lists DB packages; buying needs a second confirm click', async () => {
     const buy = vi.fn();
     render(<BoostLimitView onBuyPackage={buy} />);
@@ -211,13 +221,7 @@ describe('BoostLimitView — লিমিট বাড়ান ট্যাব'
   });
 
   it('shows Monthly Credits summary and switches cleanly between Totally Free Boost and Paid Plans', async () => {
-    render(
-      <BoostLimitView
-        planTier="Pro"
-        currentTokensUsed={250000}
-        tokensLimit={1000000}
-      />
-    );
+    render(<BoostLimitView planTier="Pro" currentTokensUsed={250000} tokensLimit={1000000} />);
     const summary = screen.getByTestId('boost-monthly-credits-summary');
     expect(summary.textContent).toContain('Pro');
     expect(summary.textContent).toContain('250K');

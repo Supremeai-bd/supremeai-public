@@ -4,6 +4,7 @@ import { Sun, Moon, Palette } from 'lucide-react';
 import { useThemeStore, LIVE_THEMES } from '../../stores/useThemeStore';
 import { useI18n } from '../../utils/i18n';
 import { ThemeAppearanceControls } from './ThemeAppearanceControls';
+import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap';
 
 interface ThemeControlPopoverProps {
   compact?: boolean;
@@ -36,9 +37,7 @@ export const ThemeControlPopover: React.FC<ThemeControlPopoverProps> = ({
   const resolvedScheme = useThemeStore((s) => s.resolvedScheme);
   const liveTheme = useThemeStore((s) => s.liveTheme);
 
-
   const activeThemeMeta = LIVE_THEMES.find((t) => t.id === liveTheme) || LIVE_THEMES[0];
-
 
   // Smart Auto only — the icon shows the mode the current theme resolved to.
   const TriggerIcon = resolvedScheme === 'dark' ? Moon : Sun;
@@ -63,21 +62,20 @@ export const ThemeControlPopover: React.FC<ThemeControlPopoverProps> = ({
     }
   };
 
+  // #512 P1-37 phase 2 — Escape এখন shared focus trap (container-scoped),
+  // trigger-এ focus restore; resize positioning আগেরই থাকছে।
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>({
+    active: isOpen,
+    onEscape: () => setIsOpen(false),
+  });
+
   useEffect(() => {
     if (!isOpen) return;
     updatePosition();
 
     const onResize = () => updatePosition();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
-    };
-
     window.addEventListener('resize', onResize);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('keydown', onKeyDown);
-    };
+    return () => window.removeEventListener('resize', onResize);
   }, [isOpen, align, placement]);
 
   const popoverNode =
@@ -86,6 +84,7 @@ export const ThemeControlPopover: React.FC<ThemeControlPopoverProps> = ({
           <div data-theme-popover-portal="true">
             <div className="fixed inset-0 z-[90]" onClick={() => setIsOpen(false)} />
             <div
+              ref={dialogRef}
               role="dialog"
               aria-label={t.themeControlSwitchAria}
               style={{

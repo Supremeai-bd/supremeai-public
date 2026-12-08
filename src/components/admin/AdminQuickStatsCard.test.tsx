@@ -82,7 +82,7 @@ describe('AdminEntityInspectorDrawer & useAdminOnDemandStore quick-stats', () =>
     );
     expect(screen.getByTestId('admin-entity-inspector-drawer')).toHaveTextContent('orchestrator');
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(screen.getByTestId('admin-entity-inspector-drawer'), { key: 'Escape' });
     expect(useAdminInspectorStore.getState().entity).toBeNull();
   });
 });

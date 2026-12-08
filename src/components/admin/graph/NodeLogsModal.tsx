@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { GraphMetricPair, GraphNodeLogEntry, GraphNodeStatus } from './adminGraphTypes';
 import { normalizeOverlayHealth } from './NodeStatusIconOverlay';
+import { useDialogFocusTrap } from '../../../hooks/useDialogFocusTrap';
 
 export interface NodeLogsModalTarget {
   id: string;
@@ -80,18 +81,14 @@ export const NodeLogsModal: React.FC<NodeLogsModalProps> = ({
     setCopied(false);
   }, [nodeId]);
 
-  // Close on Escape key
-  useEffect(() => {
-    if (!node) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [node, onClose]);
+  // #512 P1-37 phase 2 — window Escape listener বাদে shared focus trap:
+  // Escape → onClose, header Close-এ initial focus, Tab containment।
+  const closeRef = React.useRef<HTMLButtonElement>(null);
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>({
+    active: !!node,
+    onEscape: onClose,
+    initialFocusRef: closeRef,
+  });
 
   const counts = useMemo(() => {
     const list = node?.logs ?? [];
@@ -151,6 +148,7 @@ export const NodeLogsModal: React.FC<NodeLogsModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="node-logs-modal-title"
@@ -163,10 +161,7 @@ export const NodeLogsModal: React.FC<NodeLogsModalProps> = ({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
               <Terminal className="w-4 h-4 text-sky-400 shrink-0" />
-              <h2
-                id="node-logs-modal-title"
-                className="text-sm font-bold text-white truncate"
-              >
+              <h2 id="node-logs-modal-title" className="text-sm font-bold text-white truncate">
                 {node.title} — System &amp; Health Events
               </h2>
               <span
@@ -187,6 +182,7 @@ export const NodeLogsModal: React.FC<NodeLogsModalProps> = ({
             </p>
           </div>
           <button
+            ref={closeRef}
             type="button"
             data-testid="node-logs-modal-close"
             onClick={onClose}
@@ -323,7 +319,11 @@ export const NodeLogsModal: React.FC<NodeLogsModalProps> = ({
               onClick={() => void handleCopyJson()}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-700 text-slate-300 hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
               {copied ? 'Copied' : 'Copy JSON'}
             </button>
             {onRefresh && (

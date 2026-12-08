@@ -29,6 +29,7 @@ import { adminSessionService } from '../../services/adminSessionService';
 import { creditPackageService } from '../../services/creditPackageService';
 import { requestAdminSubView } from '../../config/adminSections';
 import { DataSourceBadge } from '../common/DataSourceBadge';
+import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap';
 import { toast } from '../../stores/useToastStore';
 import type { CustomerRecord } from '../../types';
 import type { IncidentSeverity } from '../../types/incidents';
@@ -48,7 +49,8 @@ const TONE_BANNER: Record<AdminInspectorTone, string> = {
   ok: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
   warning: 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300',
   critical: 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300',
-  unknown: 'border-[var(--theme-admin-border)] theme-admin-subtle text-slate-600 dark:text-slate-300',
+  unknown:
+    'border-[var(--theme-admin-border)] theme-admin-subtle text-slate-600 dark:text-slate-300',
 };
 
 const TONE_DOT: Record<AdminInspectorTone, string> = {
@@ -158,17 +160,14 @@ export const AdminEntityInspectorDrawer: React.FC<AdminEntityInspectorDrawerProp
     setCopied(false);
   }, [entity?.id, entity?.entityType]);
 
-  useEffect(() => {
-    if (!entity) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeInspector();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [entity, closeInspector]);
+  // #512 P1-37 phase 2 — window Escape listener বাদে shared focus trap:
+  // Escape → closeInspector, backdrop Close-এ initial focus, Tab containment।
+  const backdropCloseRef = React.useRef<HTMLButtonElement>(null);
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>({
+    active: !!entity,
+    onEscape: closeInspector,
+    initialFocusRef: backdropCloseRef,
+  });
 
   if (!entity) return null;
 
@@ -278,7 +277,11 @@ export const AdminEntityInspectorDrawer: React.FC<AdminEntityInspectorDrawerProp
                 onClick={() =>
                   void handlePromoteToIncident(
                     serviceId,
-                    entity.status === 'critical' ? 'critical' : entity.status === 'warning' ? 'high' : 'medium',
+                    entity.status === 'critical'
+                      ? 'critical'
+                      : entity.status === 'warning'
+                        ? 'high'
+                        : 'medium',
                     `svc-${serviceId}`
                   )
                 }
@@ -399,7 +402,9 @@ export const AdminEntityInspectorDrawer: React.FC<AdminEntityInspectorDrawerProp
                           status: isSuspended ? 'active' : 'suspended',
                         });
                         toast.success(
-                          isSuspended ? `Reactivated ${customer.name}` : `Suspended ${customer.name}`
+                          isSuspended
+                            ? `Reactivated ${customer.name}`
+                            : `Suspended ${customer.name}`
                         );
                         closeInspector();
                       }
@@ -498,12 +503,16 @@ export const AdminEntityInspectorDrawer: React.FC<AdminEntityInspectorDrawerProp
                 type="button"
                 disabled={busyAction !== null}
                 onClick={() =>
-                  askConfirm('revoke-session', `Revoke active session for ${entity.title}?`, async () => {
-                    await adminSessionService.revoke(userId, sessionId);
-                    await onDemandStore.ensureDomain('sessions', { force: true });
-                    toast.success('Session revoked');
-                    closeInspector();
-                  })
+                  askConfirm(
+                    'revoke-session',
+                    `Revoke active session for ${entity.title}?`,
+                    async () => {
+                      await adminSessionService.revoke(userId, sessionId);
+                      await onDemandStore.ensureDomain('sessions', { force: true });
+                      toast.success('Session revoked');
+                      closeInspector();
+                    }
+                  )
                 }
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-rose-500/40 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
               >
@@ -695,13 +704,18 @@ export const AdminEntityInspectorDrawer: React.FC<AdminEntityInspectorDrawerProp
                 onClick={() =>
                   askConfirm(
                     'ip-action',
-                    alreadyBlocked ? `Unblock IP ${sourceIp}?` : `Block IP ${sourceIp} in firewall?`,
+                    alreadyBlocked
+                      ? `Unblock IP ${sourceIp}?`
+                      : `Block IP ${sourceIp} in firewall?`,
                     () => {
                       if (alreadyBlocked) {
                         adminStore.removeBlockedIp(sourceIp);
                         toast.success(`Unblocked ${sourceIp}`);
                       } else {
-                        adminStore.addBlockedIp(sourceIp, `Blocked from inspector: ${entity.title}`);
+                        adminStore.addBlockedIp(
+                          sourceIp,
+                          `Blocked from inspector: ${entity.title}`
+                        );
                         toast.success(`Blocked ${sourceIp}`);
                       }
                       closeInspector();
@@ -876,6 +890,7 @@ export const AdminEntityInspectorDrawer: React.FC<AdminEntityInspectorDrawerProp
 
   return (
     <div
+      ref={dialogRef}
       data-testid="admin-entity-inspector-drawer"
       className="fixed inset-0 z-50 flex justify-end"
       role="dialog"
@@ -884,6 +899,7 @@ export const AdminEntityInspectorDrawer: React.FC<AdminEntityInspectorDrawerProp
     >
       {/* Subtle backdrop */}
       <button
+        ref={backdropCloseRef}
         type="button"
         aria-label="Close details drawer"
         onClick={closeInspector}
@@ -965,10 +981,7 @@ export const AdminEntityInspectorDrawer: React.FC<AdminEntityInspectorDrawerProp
           {entity.metrics && entity.metrics.length > 0 && (
             <div className="grid grid-cols-2 gap-2">
               {entity.metrics.map((m) => (
-                <div
-                  key={m.label}
-                  className="p-2.5 rounded-lg border theme-admin-subtle min-w-0"
-                >
+                <div key={m.label} className="p-2.5 rounded-lg border theme-admin-subtle min-w-0">
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">
                     {m.label}
                   </span>
