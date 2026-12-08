@@ -37,6 +37,8 @@ describe('AppCommandPalette', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     pressCtrlK();
     expect(screen.getByRole('dialog')).toBeTruthy();
+    // #512 P1-37 — shared focus trap: খোলার সাথে সাথে search input-এ initial focus
+    expect(document.activeElement).toBe(input());
     fireEvent.keyDown(input(), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     pressCtrlK();
