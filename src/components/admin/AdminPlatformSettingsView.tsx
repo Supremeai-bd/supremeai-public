@@ -271,10 +271,11 @@ export const AdminPlatformSettingsView: React.FC<AdminPlatformSettingsViewProps>
                 <span>{t.ovFeatureFlags}</span>
               </div>
               {INITIAL_FEATURE_FLAGS.map((flag) => {
-                const enabled =
-                  typeof config.featureFlags[flag.key] === 'boolean'
-                    ? config.featureFlags[flag.key]
-                    : flag.enabled;
+                // বাংলা মন্তব্য (audit P1, honest live status): লাইভ config ফ্ল্যাগটি রিপোর্ট না
+                // করলে আগে স্ট্যাটিক সিড ডিফল্ট (flag.enabled) দেখাত — ভুয়া "চালু/বন্ধ"।
+                // এখন "not reported" ব্যাজ; টগল চাপলে সার্ভারে স্পষ্ট মান সেট হয়।
+                const reported = typeof config.featureFlags[flag.key] === 'boolean';
+                const enabled = reported ? Boolean(config.featureFlags[flag.key]) : false;
                 return (
                   <div key={flag.key} className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
@@ -283,6 +284,14 @@ export const AdminPlatformSettingsView: React.FC<AdminPlatformSettingsViewProps>
                       </div>
                       <div className="font-mono text-[10px] text-slate-400 truncate">
                         {flag.key}
+                        {!reported && (
+                          <span
+                            className="ml-1.5 text-amber-500"
+                            data-testid={`flag-not-reported-${flag.key}`}
+                          >
+                            · not reported
+                          </span>
+                        )}
                       </div>
                     </div>
                     <button
