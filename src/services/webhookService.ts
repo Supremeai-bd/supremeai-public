@@ -8,15 +8,11 @@ export const webhookService = {
     if (env.isMockEnabled) {
       return INITIAL_WEBHOOKS;
     }
-    try {
-      const res = await apiClient.get<{ webhooks: WebhookItem[] }>('/api/user/webhooks');
-      if (res && Array.isArray(res.webhooks)) {
-        return res.webhooks;
-      }
-      return [];
-    } catch {
-      return [];
+    const res = await apiClient.get<{ webhooks: WebhookItem[] }>('/api/user/webhooks');
+    if (res && Array.isArray(res.webhooks)) {
+      return res.webhooks;
     }
+    throw new Error('Unexpected /api/user/webhooks response from server');
   },
 
   async createWebhook(
@@ -52,12 +48,8 @@ export const webhookService = {
     if (env.isMockEnabled) {
       return true;
     }
-    try {
-      await apiClient.delete(`/api/user/webhooks/${encodeURIComponent(id)}`);
-      return true;
-    } catch {
-      return false;
-    }
+    await apiClient.delete(`/api/user/webhooks/${encodeURIComponent(id)}`);
+    return true;
   },
 
   async testWebhook(
@@ -71,7 +63,14 @@ export const webhookService = {
         `/api/user/webhooks/${encodeURIComponent(id)}/test`,
         {}
       );
-      return res || { success: true, status_code: 200 };
+      // বাংলা: খালি উত্তর মানে সফল নয় — আগে এখানে ভুয়া "HTTP 200 OK" দেখাত।
+      return (
+        res ?? {
+          success: false,
+          status_code: 0,
+          error: 'Empty response from webhook test endpoint',
+        }
+      );
     } catch (err: unknown) {
       return {
         success: false,

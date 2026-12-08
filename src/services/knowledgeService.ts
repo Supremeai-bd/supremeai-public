@@ -16,12 +16,9 @@ export const knowledgeService = {
     if (env.isMockEnabled) {
       return INITIAL_KNOWLEDGE_DOCS;
     }
-    try {
-      const res = await apiClient.get<{ documents: KnowledgeDoc[] }>('/api/user/knowledge');
-      return Array.isArray(res?.documents) ? res.documents : [];
-    } catch {
-      return [];
-    }
+    const res = await apiClient.get<{ documents: KnowledgeDoc[] }>('/api/user/knowledge');
+    if (Array.isArray(res?.documents)) return res.documents;
+    throw new Error('Unexpected /api/user/knowledge response from server');
   },
 
   async createDoc(doc: Omit<KnowledgeDoc, 'id' | 'lastIndexed'>): Promise<KnowledgeDoc> {
@@ -48,57 +45,41 @@ export const knowledgeService = {
       }
       return null;
     }
-    try {
-      const res = await apiClient.request<{ success: boolean; document: KnowledgeDoc }>(
-        `/api/user/knowledge/${encodeURIComponent(id)}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ isGroundingActive }),
-        }
-      );
-      return res.document;
-    } catch {
-      return null;
-    }
+    const res = await apiClient.request<{ success: boolean; document: KnowledgeDoc }>(
+      `/api/user/knowledge/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ isGroundingActive }),
+      }
+    );
+    return res.document;
   },
 
   async deleteDoc(id: string): Promise<boolean> {
     if (env.isMockEnabled) {
       return true;
     }
-    try {
-      await apiClient.delete(`/api/user/knowledge/${encodeURIComponent(id)}`);
-      return true;
-    } catch {
-      return false;
-    }
+    await apiClient.delete(`/api/user/knowledge/${encodeURIComponent(id)}`);
+    return true;
   },
 
   async search(question: string, limit: number = 5): Promise<SemanticSearchResult[]> {
     if (env.isMockEnabled) {
       return [];
     }
-    try {
-      const res = await apiClient.post<{ results: SemanticSearchResult[] }>(
-        `/api/v1/knowledge/search?limit=${limit}`,
-        { question }
-      );
-      return res.results || [];
-    } catch {
-      return [];
-    }
+    const res = await apiClient.post<{ results: SemanticSearchResult[] }>(
+      `/api/v1/knowledge/search?limit=${limit}`,
+      { question }
+    );
+    return res.results || [];
   },
 
   async seedDocument(doc: { title: string; content: string; category?: string }): Promise<boolean> {
     if (env.isMockEnabled) {
       return true;
     }
-    try {
-      await apiClient.post('/api/v1/knowledge/seed', [doc]);
-      return true;
-    } catch {
-      return false;
-    }
+    await apiClient.post('/api/v1/knowledge/seed', [doc]);
+    return true;
   },
 
   async ask(question: string): Promise<{ answer: string; citations: string[] }> {
@@ -108,13 +89,6 @@ export const knowledgeService = {
         citations: ['knowledge_manifest.json'],
       };
     }
-    try {
-      return await apiClient.post('/api/v1/knowledge/ask-scribe', { question });
-    } catch (err: unknown) {
-      return {
-        answer: err instanceof Error ? err.message : 'Knowledge retrieval failed',
-        citations: [],
-      };
-    }
+    return await apiClient.post('/api/v1/knowledge/ask-scribe', { question });
   },
 };

@@ -15,15 +15,11 @@ export const apiKeyService = {
     if (env.isMockEnabled) {
       return INITIAL_API_KEYS;
     }
-    try {
-      const res = await apiClient.get<{ keys: ApiKeyItem[] }>('/api/api-keys');
-      if (res && Array.isArray(res.keys)) {
-        return res.keys;
-      }
-      return [];
-    } catch {
-      return [];
+    const res = await apiClient.get<{ keys: ApiKeyItem[] }>('/api/api-keys');
+    if (res && Array.isArray(res.keys)) {
+      return res.keys;
     }
+    throw new Error('Unexpected /api/api-keys response from server');
   },
 
   async createApiKey(
@@ -93,20 +89,16 @@ export const apiKeyService = {
     if (env.isMockEnabled) {
       return null;
     }
-    try {
-      const payload: Record<string, unknown> = { ...updates };
-      if (updates.rawSecret) {
-        payload.secret = updates.rawSecret;
-        delete payload.rawSecret;
-      }
-      const res = await apiClient.patch<{ success: boolean; key: ApiKeyItem }>(
-        `/api/api-keys/${encodeURIComponent(id)}`,
-        payload
-      );
-      return res?.key || null;
-    } catch {
-      return null;
+    const payload: Record<string, unknown> = { ...updates };
+    if (updates.rawSecret) {
+      payload.secret = updates.rawSecret;
+      delete payload.rawSecret;
     }
+    const res = await apiClient.patch<{ success: boolean; key: ApiKeyItem }>(
+      `/api/api-keys/${encodeURIComponent(id)}`,
+      payload
+    );
+    return res?.key || null;
   },
 
   async probeApiKey(
@@ -131,24 +123,16 @@ export const apiKeyService = {
     if (env.isMockEnabled) {
       return true;
     }
-    try {
-      await apiClient.post(`/api/api-keys/${encodeURIComponent(id)}/revoke`, {});
-      return true;
-    } catch {
-      return false;
-    }
+    await apiClient.post(`/api/api-keys/${encodeURIComponent(id)}/revoke`, {});
+    return true;
   },
 
   async deleteApiKey(id: string): Promise<boolean> {
     if (env.isMockEnabled) {
       return true;
     }
-    try {
-      await apiClient.delete(`/api/api-keys/${encodeURIComponent(id)}`);
-      return true;
-    } catch {
-      return false;
-    }
+    await apiClient.delete(`/api/api-keys/${encodeURIComponent(id)}`);
+    return true;
   },
 
   async fetchGatewayProviderLatencies(): Promise<GatewayLatencyResponse> {
