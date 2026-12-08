@@ -92,10 +92,10 @@ export async function enforceAuthCaptcha(
   fetchImpl: FetchLike = fetch
 ): Promise<Response | null> {
   const token = (request.headers.get(TURNSTILE_TOKEN_HEADER) || '').trim();
-  forwardHeaders.delete(TURNSTILE_TOKEN_HEADER);
-
   const secret = (env.TURNSTILE_SECRET_KEY || '').trim();
   if (!secret || !isCaptchaProtectedAuthRoute(request.method, pathname)) return null;
+
+  forwardHeaders.delete(TURNSTILE_TOKEN_HEADER);
 
   if (!token && isEmbeddedClientOrigin(request.headers.get('Origin'))) return null;
 
