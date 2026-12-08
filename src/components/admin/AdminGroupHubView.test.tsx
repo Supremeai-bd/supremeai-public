@@ -35,6 +35,40 @@ describe('AdminGroupHubView (4-Pillar Primary Group Hubs)', () => {
     expect(onNavigateTab).toHaveBeenCalledWith('health-monitor');
   });
 
+  it('groups user tools by task and filters them without changing navigation', () => {
+    const onNavigateTab = vi.fn();
+    const { rerender } = render(
+      <AdminGroupHubView groupId="users" onNavigateTab={onNavigateTab} />
+    );
+    expect(
+      within(screen.getByTestId('admin-use-case-accounts')).getByTestId('group-subtile-customers')
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId('admin-use-case-plans')).getByTestId('group-subtile-packages')
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId('admin-use-case-access')).getByTestId('group-subtile-sessions')
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Search this admin group'), {
+      target: { value: 'package' },
+    });
+    expect(screen.getByTestId('group-subtile-packages')).toBeTruthy();
+    expect(screen.queryByTestId('group-subtile-customers')).toBeNull();
+    fireEvent.click(
+      within(screen.getByTestId('group-subtile-packages')).getByRole('button', {
+        name: 'Open Plans & Packages',
+      })
+    );
+    expect(onNavigateTab).toHaveBeenCalledWith('packages');
+    fireEvent.change(screen.getByLabelText('Search this admin group'), {
+      target: { value: 'not a real tool' },
+    });
+    expect(screen.getByText('No tools match your search.')).toHaveAttribute('role', 'status');
+    rerender(<AdminGroupHubView groupId="monitor" onNavigateTab={onNavigateTab} />);
+    expect(screen.getByLabelText('Search this admin group')).toHaveValue('');
+    expect(screen.getByTestId('group-subtile-health-monitor')).toBeTruthy();
+  });
+
   it('renders Users, AI, and Govern group hubs cleanly with live store metrics', () => {
     const onNavigateTab = vi.fn();
     useAdminStore.setState({

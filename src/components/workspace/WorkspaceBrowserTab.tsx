@@ -143,17 +143,21 @@ export function removeBrowserBookmark(
   return next;
 }
 
-function isBotChallengeResponse(statusCode: number | null, url: string, html: string): boolean {
-  if (statusCode === 429 || statusCode === 403 || statusCode === 400) return true;
-  if (/\/sorry\/|\/cdn-cgi\/challenge-platform/i.test(url)) return true;
+// বাংলা মন্তব্য: HTTP error মানেই bot challenge নয়; নিশ্চিত কারণ না থাকলে অনুমান দেখাব না।
+export function classifyBrowserResponse(
+  statusCode: number | null,
+  url: string,
+  html: string
+): 'challenge' | 'rate-limited' | 'forbidden' | 'bad-request' | null {
   if (
-    /anomaly-modal|g-recaptcha|Our systems have detected unusual traffic|Sorry,\s*something went wrong/i.test(
-      html
-    )
-  ) {
-    return true;
-  }
-  return false;
+    /\/sorry\/|\/cdn-cgi\/challenge-platform/i.test(url) ||
+    /anomaly-modal|g-recaptcha|Our systems have detected unusual traffic/i.test(html)
+  )
+    return 'challenge';
+  if (statusCode === 429) return 'rate-limited';
+  if (statusCode === 403) return 'forbidden';
+  if (statusCode === 400) return 'bad-request';
+  return null;
 }
 
 export const WorkspaceBrowserTab: React.FC = () => {
@@ -449,10 +453,18 @@ export const WorkspaceBrowserTab: React.FC = () => {
   const isExternalHttpUrl = browserUrl.startsWith('https://') || browserUrl.startsWith('http://');
   const isCurrentBookmarked = Boolean(browserUrl && bookmarks.some((b) => b.url === browserUrl));
   const isGoogleStrictAuth = isGoogleStrictAuthUrl(browserUrl);
-  const isBotBlocked =
-    !isGoogleStrictAuth &&
-    browserStatus === 'loaded' &&
-    isBotChallengeResponse(browserStatusCode, browserUrl, browserHtml);
+  const browserResponseIssue =
+    !isGoogleStrictAuth && browserStatus === 'loaded'
+      ? classifyBrowserResponse(browserStatusCode, browserUrl, browserHtml)
+      : null;
+  const browserResponseNotice =
+    browserResponseIssue === 'challenge'
+      ? t.wsBrowserChallengeNotice
+      : browserResponseIssue === 'rate-limited'
+        ? t.wsBrowserRateLimitedNotice
+        : browserResponseIssue === 'forbidden'
+          ? t.wsBrowserForbiddenNotice
+          : t.wsBrowserBadRequestNotice;
 
   const handleOpenExternalSafe = () => {
     if (!isExternalHttpUrl) return;
@@ -803,7 +815,7 @@ export const WorkspaceBrowserTab: React.FC = () => {
           <form onSubmit={handleSubmit} className="flex-1 flex items-center relative min-w-0">
             <Lock
               className={`w-3 h-3 absolute left-3 pointer-events-none ${
-                isBotBlocked || isErrorHttpStatus ? 'text-amber-500' : 'text-emerald-500'
+                browserResponseIssue || isErrorHttpStatus ? 'text-amber-500' : 'text-emerald-500'
               }`}
             />
             <input
@@ -1527,12 +1539,12 @@ export const WorkspaceBrowserTab: React.FC = () => {
               </div>
             )}
 
-            {isBotBlocked && isExternalHttpUrl && (
+            {browserResponseIssue && isExternalHttpUrl && (
               <div className="px-3 py-2 bg-amber-500/10 border-b border-amber-500/25 flex items-center justify-between gap-2 text-xs text-amber-700 dark:text-amber-200">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-start gap-2 min-w-0" role="status">
                   <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
-                  <span className="truncate">
-                    HTTP {resolvedStatusCode} · {t.wsBrowserBlockedNotice}
+                  <span>
+                    HTTP {resolvedStatusCode} · {browserResponseNotice}
                   </span>
                 </div>
                 <a

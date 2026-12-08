@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CommandPalette } from './CommandPalette';
+import { serviceResourceMetrics } from './admin/adminServiceMetrics';
 import { ADMIN_PRIMARY_GROUPS, ADMIN_SECTIONS } from '../config/adminSections';
 import { SUBVIEW_TITLES, getLocalizedSubviewTitle } from '../config/navigationTabs';
 import { useAdminHealthSummary } from '../hooks/useAdminHealthSummary';
@@ -206,14 +207,7 @@ const AdminPaletteBody: React.FC<{
             metrics: [
               { label: 'Category', value: svc.category },
               { label: 'Errors', value: String(svc.errorCount) },
-              {
-                label: 'CPU',
-                value: typeof svc.cpuPercent === 'number' ? `${svc.cpuPercent}%` : '—',
-              },
-              {
-                label: 'Memory',
-                value: typeof svc.memoryMb === 'number' ? `${svc.memoryMb} MB` : '—',
-              },
+              ...serviceResourceMetrics(svc),
             ],
             payload: { serviceId: svc.id },
           });

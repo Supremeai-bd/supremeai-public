@@ -469,6 +469,18 @@ export function buildAdminVisualMap(
           tone: tokenPct >= 90 ? 'warn' : 'good',
         },
       },
+      {
+        tabId: 'finops-omnichannel',
+        primaryValue: `${gatewayRoutes.length} routes`,
+        secondaryLabel: 'FinOps & channels',
+        status: failingKeys > 0 ? 'warning' : 'ok',
+        vizKind: 'ratio',
+        ratio: {
+          value: healthyKeys,
+          total: Math.max(providerList.length, 1),
+          tone: failingKeys > 0 ? 'warn' : 'info',
+        },
+      },
     ],
   };
 

@@ -526,7 +526,15 @@ export const EN_DICT = {
   wsBrowserStartSubtitle:
     'Enter any website URL or search topic above, or open one of your saved bookmarks.',
   wsBrowserBlockedNotice:
-    'This site blocked automated web proxy requests. Open it in a new tab, or install the SupremeAI Desktop EXE / Android APK to browse using your own device IP without proxy blocks.',
+    'This site may restrict proxy requests. Try opening it in your browser; access depends on the site.',
+  wsBrowserChallengeNotice:
+    'The site returned a verification challenge. Open it in your browser to continue; verification may still be required.',
+  wsBrowserRateLimitedNotice:
+    'The site returned a rate limit. Wait before retrying, or open it in your browser.',
+  wsBrowserForbiddenNotice:
+    'The site refused this request. It may require sign-in or block proxy access; try opening it in your browser.',
+  wsBrowserBadRequestNotice:
+    'The site rejected this request. Check the address or try opening it in your browser.',
   wsGraphSearchPlaceholder: 'Search architecture or service nodes...',
   wsGraphAllCategories: 'All Categories',
   wsGraphZoomIn: 'Zoom In',

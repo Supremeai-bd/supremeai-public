@@ -156,6 +156,12 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
         sectionId: 'ai',
       },
       {
+        tabId: 'finops-omnichannel',
+        label: 'FinOps & Channels',
+        subtitle: 'Cost operations, channels & scheduling',
+        sectionId: 'ai',
+      },
+      {
         tabId: 'task-queue',
         label: 'Task Queue & Cron',
         subtitle: 'Active jobs, DLQ retries & scheduled cron runs',
@@ -267,6 +273,64 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
     ],
   },
 ] as const;
+
+/** বাংলা মন্তব্য: রুট না বদলে কাজের ধরন অনুযায়ী প্রতিটি গ্রুপের একক নেভিগেশন শ্রেণিবিন্যাস। */
+export interface AdminUseCaseGroup {
+  id: string;
+  label: string;
+  tabIds: readonly string[];
+}
+
+export const ADMIN_USE_CASE_GROUPS: Record<AdminPrimaryGroupId, readonly AdminUseCaseGroup[]> = {
+  monitor: [
+    {
+      id: 'health',
+      label: 'Service health & topology',
+      tabIds: ['health-monitor', 'mcp-tower', 'architecture-map'],
+    },
+    { id: 'incidents', label: 'Incidents & alerts', tabIds: ['incidents', 'alerts'] },
+    { id: 'logs', label: 'Logs', tabIds: ['admin-logs'] },
+  ],
+  users: [
+    { id: 'accounts', label: 'Customer accounts', tabIds: ['customers'] },
+    { id: 'plans', label: 'Plans & packages', tabIds: ['packages'] },
+    { id: 'access', label: 'Team access & sessions', tabIds: ['team-access', 'sessions'] },
+  ],
+  ai: [
+    { id: 'providers', label: 'Providers & routing', tabIds: ['provider-keys', 'llm-gateway'] },
+    { id: 'usage', label: 'Usage & cost', tabIds: ['usage-limits', 'finops-omnichannel'] },
+    {
+      id: 'workers',
+      label: 'Agents & tasks',
+      tabIds: ['task-queue', 'agent-swarm', 'external-agents'],
+    },
+    { id: 'resources', label: 'Memory & compute', tabIds: ['memory-graph', 'compute-fleet'] },
+  ],
+  govern: [
+    {
+      id: 'security',
+      label: 'Security & approvals',
+      tabIds: ['security', 'hitl-policies', 'tool-access', 'system-audit'],
+    },
+    { id: 'release', label: 'Delivery & releases', tabIds: ['github-pipeline', 'release-gate'] },
+    { id: 'data', label: 'Database & backups', tabIds: ['schema-parity', 'backups'] },
+    {
+      id: 'configuration',
+      label: 'Platform configuration',
+      tabIds: ['platform-settings', 'integrations', 'ops-config'],
+    },
+  ],
+};
+
+export function getAdminUseCaseGroups(group: AdminPrimaryGroup) {
+  return ADMIN_USE_CASE_GROUPS[group.id].map((category) => ({
+    ...category,
+    children: category.tabIds.flatMap((tabId) => {
+      const child = group.childTabs.find((item) => item.tabId === tabId);
+      return child ? [child] : [];
+    }),
+  }));
+}
 
 export const ADMIN_PILLAR_META: readonly AdminPillarMeta[] = [
   {
@@ -441,6 +505,11 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         label: 'Usage Limits',
         dataListLabel: 'Token quotas, RPM guard & top consumers',
       },
+      {
+        id: 'finops-omnichannel',
+        label: 'FinOps & Channels',
+        dataListLabel: 'Cost operations, channels & scheduling',
+      },
     ],
   },
   {
@@ -585,7 +654,6 @@ export function consumeAdminSubView(tabId: string): string | null {
 const LEGACY_TAB_SECTION: Record<string, AdminSectionId> = {
   'compute-fleet': 'agents',
   'memory-graph': 'agents',
-  'finops-omnichannel': 'settings',
   'admin-group-monitor': 'services',
   'admin-group-users': 'users',
   'admin-group-ai': 'ai',
@@ -603,11 +671,6 @@ for (const group of ADMIN_PRIMARY_GROUPS) {
   for (const child of group.childTabs) {
     TAB_TO_PRIMARY_GROUP.set(child.tabId, group);
   }
-}
-// বাংলা মন্তব্য: পুরোনো finops-omnichannel ডিপ লিংকটি AI & Agents গ্রুপে ম্যাপ করা হলো।
-const aiGroup = ADMIN_PRIMARY_GROUPS.find((g) => g.id === 'ai');
-if (aiGroup) {
-  TAB_TO_PRIMARY_GROUP.set('finops-omnichannel', aiGroup);
 }
 
 export function findAdminPrimaryGroup(tabId: string | null | undefined): AdminPrimaryGroup | null {
