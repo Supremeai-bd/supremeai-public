@@ -1,7 +1,9 @@
+import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Button, IconButton } from './Button';
 import { Card } from './Card';
+import { Dialog } from './Dialog';
 import { GovernanceSectionHeader } from '../admin/governance/GovernanceSectionHeader';
 
 // বাংলা মন্তব্য (#512 P2): shared Button/Card primitive-এর a11y চুক্তি — নাম, state ও submit-নিরাপত্তা।
@@ -106,5 +108,78 @@ describe('shared Button / IconButton / Card primitives', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+// বাংলা মন্তব্য (#512 P2-49): shared Dialog primitive-এর a11y চুক্তি — semantics,
+// Escape, backdrop close, initial focus। reference consumer: NodeLogsModal (আলাদা test file)।
+describe('shared Dialog primitive', () => {
+  afterEach(cleanup);
+
+  function renderDialog(props: Partial<React.ComponentProps<typeof Dialog>> = {}) {
+    const onClose = vi.fn();
+    const utils = render(
+      <Dialog
+        open
+        onClose={onClose}
+        labelledBy="dlg-title"
+        className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900"
+        {...props}
+      >
+        <h2 id="dlg-title">Confirm</h2>
+        <button type="button">First</button>
+        <button type="button">Second</button>
+      </Dialog>
+    );
+    return { onClose, ...utils };
+  }
+
+  it('renders nothing when closed', () => {
+    renderDialog({ open: false });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('exposes dialog semantics from labelledBy (or label fallback)', () => {
+    renderDialog();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.getAttribute('aria-labelledby')).toBe('dlg-title');
+    cleanup();
+    renderDialog({ labelledBy: undefined, label: 'Standalone name' });
+    expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('Standalone name');
+  });
+
+  it('closes on Escape and on backdrop click (opt-out supported)', () => {
+    const { onClose, rerender } = renderDialog();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const overlay = screen.getByRole('presentation');
+    fireEvent.click(overlay);
+    expect(onClose).toHaveBeenCalledTimes(2);
+    rerender(
+      <Dialog open onClose={onClose} label="X" closeOnOverlay={false} className="w-full">
+        <button type="button">Child</button>
+      </Dialog>
+    );
+    fireEvent.click(screen.getByRole('presentation'));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves initial focus to the provided ref target', () => {
+    const closeRef = React.createRef<HTMLButtonElement>();
+    render(
+      <Dialog open onClose={vi.fn()} label="Y" className="w-full" initialFocusRef={closeRef}>
+        <button type="button">Body</button>
+        <button ref={closeRef} type="button">
+          Safe close
+        </button>
+      </Dialog>
+    );
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Safe close' }));
+  });
+
+  it('falls back to the first focusable child when no initialFocusRef is given', () => {
+    renderDialog();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'First' }));
   });
 });
