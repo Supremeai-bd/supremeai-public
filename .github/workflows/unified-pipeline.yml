@@ -927,6 +927,9 @@ jobs:
       - name: Assess Landing Eligibility
         id: assess
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           RISK="${{ needs.smart-pr-guard.outputs.risk_tier }}"
           PASSED="${{ needs.smart-pr-guard.outputs.pr_guard_passed }}"
@@ -939,14 +942,23 @@ jobs:
           echo "Code Quality (ESLint + TypeScript): SUCCESS (warnings listed in its Job Summary)"
           echo "Risk Classification: $RISK"
           echo "=========================================="
-          # বাংলা মন্তব্য: যদি প্রিফ্লাইট গার্ড পাস হয় এবং রিস্ক টিয়ার LOW বা MEDIUM (ভেরিফায়েড কোড) হয়, তবে পিআর অটো-মার্জ হবে
-          # শুধুমাত্র HIGH রিস্ক (auth, secrets, workflows) অ্যাডমিন রিভিউতে যাবে
+          # বাংলা মন্তব্য: LOW/MEDIUM হলে অটো-মার্জ; HIGH রিস্কে repo owner (paykaribazaronline) approve করলে অটো-মার্জ।
           if [[ ("$RISK" == "LOW" || "$RISK" == "MEDIUM") && "$PASSED" == "true" ]]; then
             echo "decision=AUTO_MERGE" >> "$GITHUB_OUTPUT"
             echo "✅ $RISK RISK: PR is verified and safe for autonomous merge."
+          elif [[ "$PASSED" == "true" ]]; then
+            OWNER_STATE=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews" \
+              --jq '[.[] | select((.user.login | ascii_downcase) == "paykaribazaronline" and .state != "COMMENTED")] | last | .state // ""' 2>/dev/null || echo "")
+            if [[ "$OWNER_STATE" == "APPROVED" ]]; then
+              echo "decision=AUTO_MERGE" >> "$GITHUB_OUTPUT"
+              echo "✅ $RISK RISK + Owner Approved: proceeding with autonomous merge."
+            else
+              echo "decision=OWNER_REVIEW" >> "$GITHUB_OUTPUT"
+              echo "⚠️ $RISK RISK: Contains critical paths. Requires Operator / Admin approval before landing."
+            fi
           else
             echo "decision=OWNER_REVIEW" >> "$GITHUB_OUTPUT"
-            echo "⚠️ $RISK RISK: Contains critical paths. Requires Operator / Admin approval before landing."
+            echo "⚠️ Preflight Guard did not pass ($PASSED). Requires Operator / Admin review."
           fi
 
       - name: Autonomous Squash Merge Verified PR
