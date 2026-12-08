@@ -678,7 +678,8 @@ export const EN_DICT = {
   wsAutofillTitle: 'Saved Login Detected',
   wsAutofillBtn: 'Autofill Credentials',
   wsAutofillApplied: 'Credentials filled into login form.',
-  wsProxyRuntimeHint: 'This site uses realtime features (Workers/WebSocket) the proxied preview cannot run — open in a real browser for the full experience.',
+  wsProxyRuntimeHint:
+    'This site uses realtime features (Workers/WebSocket) the proxied preview cannot run — open in a real browser for the full experience.',
   wsAutofillDetectedHint: '1-click domain-locked autofill · zero password leakage',
   wsVaultCloudSync: 'Cloud Sync',
   wsVaultCloudSyncing: 'Syncing...',

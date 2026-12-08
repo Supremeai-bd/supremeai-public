@@ -412,8 +412,12 @@ export function buildSrcdocRuntimeShims(
     `}` +
     // বাংলা মন্তব্য (#1841): SSE + IndexedDB ফলব্যাক — builder-জেনারেটেড একক-উৎস installer
     // (এই স্ট্রিংগুলো vitest-এও eval করা হয়, তাই shim আচরণ সরাসরি টেস্টেড)
-    `try{(` + buildEventSourceShimJs() + `)(window, postToHost);}catch(_e){}` +
-    `try{(` + buildIndexedDbShimJs() + `)(window);}catch(_e){}` +
+    `try{(` +
+    buildEventSourceShimJs() +
+    `)(window, postToHost);}catch(_e){}` +
+    `try{(` +
+    buildIndexedDbShimJs() +
+    `)(window);}catch(_e){}` +
     // বাংলা মন্তব্য (#1841): sendBeacon → proxy-rpc fire-and-forget — opaque origin-এ
     // নেটিভ beacon নীরবে ব্যর্থ হয়; proxy-করলে analytics কলও সেশন-cookie নিয়ম মানে
     `try{var _beacon=function(url,data){try{var resolved=new URL(String(url||''),document.baseURI).toString();var payload=null;var hdrs={};` +

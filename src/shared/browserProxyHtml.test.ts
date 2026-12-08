@@ -134,7 +134,10 @@ describe('subresource proxy rewriting (root-cause fix: CORP-blocked assets)', ()
 // বাংলা মন্তব্য (#1841): srcdoc runtime shim-গুলোর ফাংশনাল টেস্ট — builder স্ট্রিং
 // eval করে আসল shim আচরণ (SSE পার্সিং/reconnect, IDB subset) সরাসরি যাচাই হয়
 describe('#1841 runtime shims (headInject wiring)', () => {
-  const { headInject } = buildSrcdocRuntimeShims('https://site.example/page', 'https://studio.example');
+  const { headInject } = buildSrcdocRuntimeShims(
+    'https://site.example/page',
+    'https://studio.example'
+  );
 
   it('installs every realtime fallback shim in the head inject', () => {
     expect(headInject).toContain('window.EventSource=ProxyEventSource');
@@ -270,24 +273,31 @@ describe('#1841 IndexedDB memory fallback shim', () => {
   }
 
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
-  const asPromise = <T,>(req: { onsuccess: ((ev: unknown) => void) | null; result: T }) =>
+  const asPromise = <T>(req: { onsuccess: ((ev: unknown) => void) | null; result: T }) =>
     new Promise<T>((resolve) => {
       req.onsuccess = () => resolve(req.result);
     });
 
   it('installs only when the native factory probe fails', () => {
-    const broken = installOnBrokenWindow() as { indexedDB?: { _supremeAiMemoryFallback?: boolean } };
+    const broken = installOnBrokenWindow() as {
+      indexedDB?: { _supremeAiMemoryFallback?: boolean };
+    };
     expect(broken.indexedDB?._supremeAiMemoryFallback).toBe(true);
     const healthy = { indexedDB: { open: () => ({ onsuccess: () => {}, onerror: () => {} }) } };
     factory(healthy);
     // বাংলা: নেটিভ কাজ করলে shim বসে না — নেটিভ অবজেক্ট অক্ষত
-    expect((healthy.indexedDB as { _supremeAiMemoryFallback?: boolean })._supremeAiMemoryFallback).toBeUndefined();
+    expect(
+      (healthy.indexedDB as { _supremeAiMemoryFallback?: boolean })._supremeAiMemoryFallback
+    ).toBeUndefined();
   });
 
   it('open/upgrade → put/get/getAll/index/delete/count roundtrip', async () => {
     const win = installOnBrokenWindow() as unknown as {
       indexedDB: {
-        open: (name: string, version?: number) => {
+        open: (
+          name: string,
+          version?: number
+        ) => {
           onupgradeneeded: ((ev: unknown) => void) | null;
           onsuccess: ((ev: unknown) => void) | null;
           result: unknown;
@@ -298,18 +308,34 @@ describe('#1841 IndexedDB memory fallback shim', () => {
     const upgrades: Array<{ oldVersion: number; newVersion: number }> = [];
     const req = win.indexedDB.open('app', 1);
     req.onupgradeneeded = (ev: unknown) => {
-      const e = ev as { oldVersion: number; newVersion: number; target: { result: { createObjectStore: (n: string, o?: object) => void } } };
+      const e = ev as {
+        oldVersion: number;
+        newVersion: number;
+        target: { result: { createObjectStore: (n: string, o?: object) => void } };
+      };
       upgrades.push({ oldVersion: e.oldVersion, newVersion: e.newVersion });
       e.target.result.createObjectStore('kv', { keyPath: 'id' });
     };
-    await asPromise(req as unknown as { onsuccess: ((ev: unknown) => void) | null; result: unknown });
+    await asPromise(
+      req as unknown as { onsuccess: ((ev: unknown) => void) | null; result: unknown }
+    );
     expect(upgrades).toEqual([{ oldVersion: 0, newVersion: 1 }]);
 
     const db = req.result as {
       version: number;
       objectStoreNames: { contains: (n: string) => boolean };
-      transaction: (names: string, mode: string) => {
-        objectStore: (n: string) => Record<string, (...args: unknown[]) => { onsuccess: ((ev: unknown) => void) | null; result: unknown; error: Error | null }>;
+      transaction: (
+        names: string,
+        mode: string
+      ) => {
+        objectStore: (n: string) => Record<
+          string,
+          (...args: unknown[]) => {
+            onsuccess: ((ev: unknown) => void) | null;
+            result: unknown;
+            error: Error | null;
+          }
+        >;
         oncomplete: (() => void) | null;
       };
     };
@@ -322,7 +348,10 @@ describe('#1841 IndexedDB memory fallback shim', () => {
     expect(await asPromise(store.get('a') as never)).toEqual({ id: 'a', v: 1 });
 
     const dupErr = await new Promise<string>((resolve) => {
-      const r = store.add({ id: 'a', v: 2 }) as unknown as { onerror: ((ev: unknown) => void) | null; error: Error | null };
+      const r = store.add({ id: 'a', v: 2 }) as unknown as {
+        onerror: ((ev: unknown) => void) | null;
+        error: Error | null;
+      };
       r.onerror = () => resolve(String(r.error));
     });
     expect(dupErr).toContain('ConstraintError');
@@ -331,7 +360,10 @@ describe('#1841 IndexedDB memory fallback shim', () => {
       getAll: () => { onsuccess: ((ev: unknown) => void) | null; result: unknown[] };
     };
     expect(await asPromise(store.put({ id: 'b', v: 5 }) as never)).toBe('b');
-    expect(await asPromise(idx.getAll() as never)).toEqual([{ id: 'a', v: 1 }, { id: 'b', v: 5 }]);
+    expect(await asPromise(idx.getAll() as never)).toEqual([
+      { id: 'a', v: 1 },
+      { id: 'b', v: 5 },
+    ]);
 
     await asPromise(store.delete('a') as never);
     expect(await asPromise(store.count() as never)).toBe(1);

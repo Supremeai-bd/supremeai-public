@@ -435,10 +435,15 @@ export const WorkspaceBrowserTab: React.FC = () => {
           url: streamUrl,
           headers: streamHeaders,
           signal: controller.signal,
-          onChunk: (chunk) => postToIframe({ type: 'proxy-stream-chunk', requestId: streamRequestId, chunk }),
+          onChunk: (chunk) =>
+            postToIframe({ type: 'proxy-stream-chunk', requestId: streamRequestId, chunk }),
           onDone: () => postToIframe({ type: 'proxy-stream-end', requestId: streamRequestId }),
           onError: (message) =>
-            postToIframe({ type: 'proxy-stream-error', requestId: streamRequestId, error: message }),
+            postToIframe({
+              type: 'proxy-stream-error',
+              requestId: streamRequestId,
+              error: message,
+            }),
         }).finally(() => {
           proxyStreamControllersRef.current.delete(streamRequestId);
         });
@@ -446,7 +451,9 @@ export const WorkspaceBrowserTab: React.FC = () => {
       }
       if (data.type === 'proxy-stream-abort') {
         const abortRequestId = typeof data.requestId === 'string' ? data.requestId : '';
-        const controller = abortRequestId ? proxyStreamControllersRef.current.get(abortRequestId) : undefined;
+        const controller = abortRequestId
+          ? proxyStreamControllersRef.current.get(abortRequestId)
+          : undefined;
         if (controller) {
           controller.abort();
           proxyStreamControllersRef.current.delete(abortRequestId);
@@ -477,7 +484,15 @@ export const WorkspaceBrowserTab: React.FC = () => {
     };
     window.addEventListener('message', handleIframeMessage);
     return () => window.removeEventListener('message', handleIframeMessage);
-  }, [navigateBrowser, submitBrowserForm, executeBrowserProxyRpc, executeBrowserProxyStream, browserUrl, t.wsAutofillApplied, t.wsProxyRuntimeHint]);
+  }, [
+    navigateBrowser,
+    submitBrowserForm,
+    executeBrowserProxyRpc,
+    executeBrowserProxyStream,
+    browserUrl,
+    t.wsAutofillApplied,
+    t.wsProxyRuntimeHint,
+  ]);
 
   // বাংলা মন্তব্য (#1841): iframe নতুন HTML-এ রিলোড হলে/আনমাউন্টে সব খোলা SSE স্ট্রিম বন্ধ
   useEffect(() => {

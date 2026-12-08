@@ -580,14 +580,18 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
               url: displayUrl,
               ...(errText ? { detail: errText.slice(0, 2000) } : {}),
             },
-            (response.status >= 400 && response.status < 600 ? response.status : 502) as ContentfulStatusCode,
+            (response.status >= 400 && response.status < 600
+              ? response.status
+              : 502) as ContentfulStatusCode,
             NO_STORE
           );
         }
         return new Response(response.body, {
           status: 200,
           headers: {
-            'Content-Type': upstreamType.includes('event-stream') ? upstreamType : 'text/event-stream',
+            'Content-Type': upstreamType.includes('event-stream')
+              ? upstreamType
+              : 'text/event-stream',
             'Cache-Control': 'no-store',
             'Access-Control-Allow-Origin': '*',
             'X-Accel-Buffering': 'no',

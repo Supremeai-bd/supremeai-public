@@ -404,7 +404,10 @@ describe('#1841 mode=sse (EventSource shim ইন্ধন — streaming passthr
 
   it('upstream failure → honest JSON envelope (fail-closed, no fake stream)', async () => {
     fetchMock.mockResolvedValue(
-      new Response('forbidden by upstream', { status: 403, headers: { 'Content-Type': 'text/plain' } })
+      new Response('forbidden by upstream', {
+        status: 403,
+        headers: { 'Content-Type': 'text/plain' },
+      })
     );
     const res = await invokeProxy({ url: 'https://up.example/feed', mode: 'sse' });
     expect(res.status).toBe(403);
