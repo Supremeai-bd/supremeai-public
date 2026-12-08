@@ -174,6 +174,11 @@ export const EN_DICT = {
   authCaptchaPending: 'Running a quick security check. Please try again in a moment.',
   authPasswordPolicyHint:
     'Use at least 12 characters with uppercase, lowercase, number, and symbol.',
+  authPasswordRuleLength: 'At least 12 characters',
+  authPasswordRuleUppercase: 'Uppercase letter (A–Z)',
+  authPasswordRuleLowercase: 'Lowercase letter (a–z)',
+  authPasswordRuleDigit: 'Number (0–9)',
+  authPasswordRuleSymbol: 'Symbol (!@#$...)',
   authPasswordPolicyError:
     'Password must be at least 12 characters and include uppercase, lowercase, number, and symbol.',
   chatNewMessagesBelow: 'New messages below',
