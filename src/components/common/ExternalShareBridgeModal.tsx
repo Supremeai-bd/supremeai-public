@@ -3,6 +3,7 @@ import { Brain, MessageSquare, Share2, Sparkles, X } from 'lucide-react';
 import { memorySourceFor } from '../../constants/memorySources';
 import { userMemoryService } from '../../services/userMemoryService';
 import { toast } from '../../stores/useToastStore';
+import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap';
 import {
   buildMemoryItemsFromSharedText,
   detectSharedPayloadSource,
@@ -98,14 +99,21 @@ export const ExternalShareBridgeModal: React.FC<ExternalShareBridgeModalProps> =
     [payload]
   );
 
+  // #512 P1-37 phase 2 — dialog semantics + shared focus trap: Escape দিয়ে বন্ধ,
+  // Close বাটনে initial focus, Tab containment (আগে কোনো role/trap ছিল না)।
+  const closeRef = React.useRef<HTMLButtonElement>(null);
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>({
+    active: payload !== null,
+    onEscape: () => setPayload(null),
+    initialFocusRef: closeRef,
+  });
+
   if (!payload) return null;
 
   const sourceBadge = memorySourceFor(detectedSource);
 
   const handleAskInChat = () => {
-    const formattedPrompt = payload.title
-      ? `${payload.title}\n\n${payload.text}`
-      : payload.text;
+    const formattedPrompt = payload.title ? `${payload.title}\n\n${payload.text}` : payload.text;
     onSelectTab('chat');
     onSendToChat(formattedPrompt);
     setPayload(null);
@@ -127,10 +135,7 @@ export const ExternalShareBridgeModal: React.FC<ExternalShareBridgeModalProps> =
       setPayload(null);
       onSelectTab('ai-memory');
     } catch (err: unknown) {
-      toast.error(
-        'Could not save to AI Memory',
-        err instanceof Error ? err.message : undefined
-      );
+      toast.error('Could not save to AI Memory', err instanceof Error ? err.message : undefined);
     } finally {
       setSaving(false);
     }
@@ -141,11 +146,20 @@ export const ExternalShareBridgeModal: React.FC<ExternalShareBridgeModalProps> =
       data-testid="external-share-bridge-modal"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="external-share-bridge-title"
+        className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+      >
         <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Share2 className="w-4 h-4 text-cyan-500 shrink-0" />
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+            <h2
+              id="external-share-bridge-title"
+              className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate"
+            >
               Shared to SupremeAI Studio
             </h2>
             <span
@@ -156,6 +170,7 @@ export const ExternalShareBridgeModal: React.FC<ExternalShareBridgeModalProps> =
             </span>
           </div>
           <button
+            ref={closeRef}
             type="button"
             onClick={() => setPayload(null)}
             aria-label="Close"

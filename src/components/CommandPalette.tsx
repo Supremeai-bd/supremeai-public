@@ -9,6 +9,7 @@ import {
   type PaletteItem,
 } from '../utils/commandPalette';
 import { useI18n } from '../utils/i18n';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 /**
  * বাংলা মন্তব্য: সাধারণ কমান্ড প্যালেট (Ctrl+K)। কী দেখাবে সেটা বাইরে থেকে `items` দিয়ে আসে;
@@ -28,19 +29,20 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, i
   const [recent, setRecent] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const restoreFocusRef = useRef<HTMLElement | null>(null);
+
+  // #512 P1-37 phase 2 — shared focus trap: input-এ initial focus, Escape → onClose,
+  // Tab containment, বন্ধ হলে trigger-এ focus restore (হ্যান্ড-রোলড restoreFocusRef + rAF বাদ)।
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>({
+    active: open,
+    onEscape: onClose,
+    initialFocusRef: inputRef,
+  });
 
   useEffect(() => {
     if (!open) return;
-    restoreFocusRef.current = document.activeElement as HTMLElement | null;
     setQuery('');
     setActive(0);
     setRecent(loadRecentPaletteIds());
-    const id = requestAnimationFrame(() => inputRef.current?.focus());
-    return () => {
-      cancelAnimationFrame(id);
-      restoreFocusRef.current?.focus?.();
-    };
   }, [open]);
 
   const groups = useMemo(() => rankPaletteItems(items, query, recent), [items, query, recent]);
@@ -75,10 +77,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, i
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      onClose();
-    } else if (e.key === 'ArrowDown') {
+    // Escape এখন shared useDialogFocusTrap পরিচালনা করে (নিচের dialog div-তে)।
+    if (e.key === 'ArrowDown') {
       e.preventDefault();
       setActive((i) => (flat.length ? (i + 1) % flat.length : 0));
     } else if (e.key === 'ArrowUp') {
@@ -99,6 +99,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, i
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={t.cpTitle}

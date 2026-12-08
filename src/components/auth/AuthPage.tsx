@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useId } from 'react';
+import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap';
 import {
   ShieldCheck,
   Mail,
@@ -65,14 +66,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   // স্ক্রিন রিডার ফিল্ডের নাম পড়ে, আর Escape চাপলে মোডাল বন্ধ হয়।
   const fieldId = useId();
   const headingId = `${fieldId}-heading`;
-  useEffect(() => {
-    if (!isModal || !onClose) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isModal, onClose]);
+  // #512 P1-37 phase 2 — window-level Escape listener বাদে shared focus trap:
+  // শুধু modal অবস্থায় active, Escape → onClose, Close বাটনে initial focus, Tab containment।
+  const closeBtnRef = React.useRef<HTMLButtonElement>(null);
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>({
+    active: Boolean(isModal && onClose),
+    onEscape: onClose,
+    initialFocusRef: closeBtnRef,
+  });
 
   useEffect(() => {
     void fetchConfig();
@@ -187,6 +188,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       )}
 
       <div
+        ref={dialogRef}
         className="w-full max-w-md relative z-10 space-y-5 my-auto"
         onClick={(e) => e.stopPropagation()}
         role={isModal ? 'dialog' : undefined}
@@ -196,6 +198,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         <div className="text-center space-y-2 relative">
           {isModal && onClose && (
             <button
+              ref={closeBtnRef}
               type="button"
               onClick={onClose}
               aria-label="Close sign in dialog"
