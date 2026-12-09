@@ -7,9 +7,9 @@
  *   অবশ্যই in-route (W3.5 নিয়ম)। ঘরের বাইরের অ্যাকশন (non-probe) আগের মতোই
  *   federation gateway-তে যায় — `onNonExecute` inject।
  * - **Edge:** `functions/api/admin/control-plane/[[path]].ts` gateway relay + admin
- *   auth রেখে fallback-এ শুধু এই core-টুকু delegate করে; execution নেই বলে
- *   non-probe = পুরোনো event-record আচরণ (`onNonExecute`), probe এখন সত্যি চলে
- *   (relay-এর fetchImpl দিয়ে — পুরোনো fake "recorded" সাপেক্ষে superset)।
+ *   auth রেখে fallback-এ শুধু এই core-টুকু delegate করে; executor নেই বলে
+ *   `onNonExecute` দেয় না → non-probe = সৎ 503 (আগের জাল "recorded" সাফল্য নয়),
+ *   probe relay-এর fetchImpl দিয়ে সত্যি চলে।
  *
  * Superset contract (drift ফিক্স): topology step-up deny = **403** (client
  * `controlCenterService` 403+requiresStepUp-এ step-up modal খোলে — পুরোনো Edge 412
@@ -154,8 +154,8 @@ export interface ControlPlaneRequestDeps {
   /** Probe HTTP (Edge relay-এর fetchImpl; না দিলে global fetch)। */
   probeFetch?: typeof fetch;
   /**
-   * `probe` বাদের অ্যাকশন: Node = federation gateway forward (পুরোনো `next()`),
-   * Edge = event record (পুরোনো fallback আচরণ)।
+   * `probe` বাদের অ্যাকশন: Node = federation gateway forward (পুরোনো `next()`)।
+   * না দিলে (Edge/Pages) সৎ 503 — কিছু না করে সাফল্য দাবি নয়।
    */
   onNonExecute?: (args: {
     request: Request;
@@ -388,20 +388,37 @@ async function handleWipe(
       200
     );
   }
-  // Supabase কনফিগ না থাকলে createSupabaseAdminFetch null দেয় — আগের
-  // `isSupabaseAdminConfigured()` চেকের সমতুল্য (purge skip)।
-  await createSupabaseAdminFetch(() => deps.env)('memories?status=eq.quarantined', {
+  // বাংলা মন্তব্য: আগে Supabase কনফিগ না থাকলে/DELETE ব্যর্থ হলেও `success:true, removed:0`
+  // ফেরত যেত — GDPR wipe কিছু না মুছেই "সফল"। এখন purge সত্যি চললে তবেই সাফল্য।
+  const purge = await createSupabaseAdminFetch(() => deps.env)('memories?status=eq.quarantined', {
     method: 'DELETE',
-    headers: { Prefer: 'return=minimal' },
+    headers: { Prefer: 'return=minimal,count=exact' },
   });
+  if (!purge) {
+    return respond(
+      {
+        error: 'Memory store is not configured or unreachable on this runtime; nothing was purged.',
+      },
+      503
+    );
+  }
+  if (!purge.ok) {
+    return respond(
+      { error: `Memory store rejected the purge (HTTP ${purge.status}); nothing was purged.` },
+      502
+    );
+  }
+  // PostgREST `count=exact` → `Content-Range: */N`; না পেলে সংখ্যা দাবি করি না (জাল 0 নয়)।
+  const removedMatch = /\/(\d+)$/.exec(purge.headers.get('content-range') || '');
+  const removed = removedMatch ? Number(removedMatch[1]) : undefined;
   void deps.recordAudit?.(
     actor,
     'MEMORY_GDPR_WIPE',
     'memory-sidecar',
-    'Purged quarantined items',
+    removed === undefined ? 'Purged quarantined items' : `Purged ${removed} quarantined items`,
     request
   );
-  return respond({ success: true, removed: 0, entries: [] }, 200);
+  return respond({ success: true, removed, entries: [] }, 200);
 }
 
 // ─── Core dispatch ───
