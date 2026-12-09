@@ -1,5 +1,10 @@
 import type { ChatAttachment, ChatMessage, KnowledgeDoc, WorkbenchThinkingLevel } from '../types';
 import { resolveApiUrl } from '../config/env';
+import {
+  analyzeVoiceCommand,
+  cleanVoiceTranscript,
+  resolveSttLanguageHint,
+} from '../shared/voiceIntent';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { parseSmartIntent, type SmartIntentResult } from '../utils/chatAutoIntent';
 import { getWorkspaceAuthHeaders } from '../utils/workspaceAuth';
@@ -605,6 +610,13 @@ export async function orchestrateUserIntent(params: {
   recentMessages?: ChatMessage[];
   isAdmin?: boolean;
   skipClarification?: boolean;
+  /**
+   * বাংলা মন্তব্য: ইনপুটটি ভয়েস/STT থেকে এলে true। সার্ভার তখন একই cleaner চালায়,
+   * intent-হিন্ট পাঠায় এবং খালি/হ্যালুসিনেটেড ট্রান্সক্রিপ্টে `noSpeech` ফেরত দেয়।
+   */
+  voice?: boolean;
+  /** অ্যাপের নির্বাচিত ভাষা (ডায়ালেক্ট কোডসহ) — STT/ইনটেন্ট ভাষা-হিন্ট নরমালাইজে ব্যবহৃত। */
+  language?: string;
 }): Promise<IntentOrchestrationResult> {
   const {
     promptText,
@@ -613,9 +625,13 @@ export async function orchestrateUserIntent(params: {
     recentMessages = [],
     isAdmin = false,
     skipClarification = false,
+    voice = false,
+    language,
   } = params;
 
-  const trimmed = promptText.trim();
+  // বাংলা মন্তব্য: ভয়েস ইনপুট আগে shared cleaner দিয়ে যায় (STT filler/স্টটার/হ্যালুসিনেশন
+  // বাদ); টেক্সট-চ্যাট অপরিবর্তিত থাকে — যাতে ব্যবহারকারীর হুবহু লেখা বদলে না যায়।
+  const trimmed = (voice ? cleanVoiceTranscript(promptText) : promptText).trim();
   const inferredLanguage = detectPromptLanguage(trimmed);
   const base = parseSmartIntent({
     promptText: trimmed,
@@ -625,29 +641,37 @@ export async function orchestrateUserIntent(params: {
   });
 
   // 1. Direct instant check for Chat-Driven Dashboard Actions (0ms latency)
+  //    বাংলা মন্তব্য: ভয়েসে ইংরেজি ম্যাচার মিস করা বাংলা/বাংলিশ প্রত্যয়-রূপ
+  //    ("ডার্ক মোড করেন", "ভয়েস বন্ধ", "আস্তে বলো") shared spoken-matcher ধরে।
   const directMatch = !attachment
     ? detectDirectDashboardActionWithPayload(trimmed, isAdmin)
     : { action: 'none' as DashboardActionType };
-  if (directMatch.action !== 'none') {
-    recordUserMemory({
-      language: inferredLanguage,
-      preferredThemeId:
-        directMatch.action === 'set_live_theme' ? directMatch.payload : undefined,
-      promptText: trimmed,
-    });
-    return {
-      ...base,
-      primaryGoal: 'dashboard_action',
-      autoOpenDockTab: directMatch.action === 'open_workspace_dock' ? 'preview' : 'none',
-      dashboardAction: directMatch.action,
-      actionPayload: directMatch.payload,
-      needsClarification: false,
-      planSummary: isBanglaAppLanguage(inferredLanguage)
-        ? 'ড্যাশবোর্ড অ্যাকশন'
-        : 'Workspace Action',
-      inferredLanguage,
-      source: 'heuristic',
-    };
+  if (directMatch.action !== 'none' || (voice && !attachment)) {
+    const spoken = voice
+      ? analyzeVoiceCommand({ transcript: trimmed, isAdmin, directMatch })
+      : null;
+    const voiceAction = spoken?.kind === 'dashboard_action' ? spoken : null;
+    if (voiceAction) {
+      recordUserMemory({
+        language: inferredLanguage,
+        preferredThemeId:
+          voiceAction.dashboardAction === 'set_live_theme'
+            ? voiceAction.dashboardPayload
+            : undefined,
+        promptText: trimmed,
+      });
+      return {
+        ...base,
+        primaryGoal: 'dashboard_action',
+        autoOpenDockTab: voiceAction.dashboardAction === 'open_workspace_dock' ? 'preview' : 'none',
+        dashboardAction: voiceAction.dashboardAction,
+        actionPayload: voiceAction.dashboardPayload,
+        needsClarification: false,
+        planSummary: isBanglaAppLanguage(inferredLanguage) ? 'ড্যাশবোর্ড অ্যাকশন' : 'Workspace Action',
+        inferredLanguage,
+        source: 'heuristic',
+      };
+    }
   }
 
   // 2. Enhanced Banglish / Bilingual local heuristics
@@ -742,6 +766,10 @@ export async function orchestrateUserIntent(params: {
           prompt: trimmed,
           hasAttachment: Boolean(attachment),
           isAdmin,
+          // বাংলা মন্তব্য: ভয়েস-উৎস ও ভাষা-হিন্ট সার্ভারকে দেওয়া হয় — একই cleaner/intent-হিন্ট
+          // দুই রানটাইমে, তাই ভয়েসে "হাফ-বাক্য" বা বাংলিশ-প্রত্যয়ও ঠিকভাবে বোঝা যায়।
+          ...(voice ? { voice: true } : {}),
+          ...(language ? { language: resolveSttLanguageHint(language) } : {}),
           memorySummary: buildMemoryContextPrompt(memory),
           recentTurns: recentMessages.slice(-4).map((m) => ({
             role: m.role,
@@ -754,6 +782,7 @@ export async function orchestrateUserIntent(params: {
       if (res.ok) {
         const data = (await res.json()) as {
           source?: 'gemini' | 'heuristic';
+          noSpeech?: boolean;
           intent?: Partial<{
             primaryGoal: IntentPrimaryGoal;
             recommendedModelId: string;

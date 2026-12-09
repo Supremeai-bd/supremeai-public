@@ -27,6 +27,7 @@ import {
   isImageAttachment,
 } from '../utils/imageAttachmentUtils';
 import { classifyVisionHttpError, type ClassifiedVisionError } from '../shared/visionRouting';
+import { buildVoiceContextNote } from '../shared/voiceIntent';
 
 export class VisionRequestError extends Error {
   meta: ClassifiedVisionError;
@@ -373,6 +374,10 @@ export const chatService = {
                 data: rawBase64,
               },
             });
+          } else if (isAudioAttachment(att) && att.extractedText?.trim()) {
+            // বাংলা মন্তব্য: ভয়েস-মেসেজের ট্রান্সক্রিপ্ট থাকলে আমরা ইতিমধ্যেই `[Attached Content]`-এ
+            // পাঠিয়ে দিয়েছি — সাথে ছোট ভয়েস-প্রসঙ্গ নোট, যাতে মডেল আক্ষরিক না হয়ে উদ্দেশ্য বোঝে।
+            messageContent = `${messageContent}\n\n${buildVoiceContextNote(att.extractedText)}`;
           } else if (isAudioAttachment(att) && !att.extractedText?.trim()) {
             // বাংলা মন্তব্য: OpenAI/Groq/OpenRouter/DeepSeek-এ `audio/*` কখনোই `image_url` হিসেবে পাঠানো যাবে না (#438);
             // কেবল Gemini নেটিভ `parts`-এর জন্য আলাদা `audioParts`-এ রাখা হয় এবং টেক্সট ফলব্যাক নোট যুক্ত করা হয়।

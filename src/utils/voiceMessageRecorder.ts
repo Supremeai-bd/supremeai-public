@@ -2,6 +2,11 @@ import { resolveApiUrl } from '../config/env';
 import { nativeOrBrowserFetch } from '../bridge/platform';
 import { isBanglaAppLanguage } from './appLanguage';
 import { safeStorage } from './safeStorage';
+import {
+  cleanVoiceTranscript,
+  isUsableVoiceTranscript,
+  resolveSttLanguageHint,
+} from '../shared/voiceIntent';
 import type { AppLanguage, ChatAttachment } from '../types';
 
 /**
@@ -605,6 +610,8 @@ export async function transcribeVoiceClip(
       }
 
       const endpoint = resolveApiUrl('/api/transcribe');
+      // বাংলা মন্তব্য: ডায়ালেক্ট কোড (bn-ctg/bn-syl…) STT প্রোভাইডারে ভাঙে না — shared
+      // resolver দিয়ে প্রমিত base hint (bn) পাঠানো হয়; সার্ভারেরও একই নিয়ম।
       const res = await nativeOrBrowserFetch(
         endpoint,
         {
@@ -613,7 +620,7 @@ export async function transcribeVoiceClip(
           body: JSON.stringify({
             audioData: clip.base64Data,
             mimeType: clip.mimeType,
-            language: isBanglaAppLanguage(language) ? 'bn' : language,
+            language: resolveSttLanguageHint(language),
           }),
         },
         20_000
@@ -623,18 +630,26 @@ export async function transcribeVoiceClip(
         const payload = (await res.json().catch(() => null)) as {
           transcript?: string;
           text?: string;
+          noSpeech?: boolean;
         } | null;
-        const cloudText = String(payload?.transcript || payload?.text || '').trim();
-        if (cloudText) {
+        // বাংলা মন্তব্য: সার্ভার ইতিমধ্যে পরিষ্কার করে; তবু পুরোনো/থার্ড-পার্টি সার্ভারের
+        // কাঁচা ফলেও একই নিয়ম চালানো হয় যাতে ডিক্টেশন কখনো filler/হ্যালুসিনেশন নিয়ে না আসে।
+        const cloudText = cleanVoiceTranscript(String(payload?.transcript || payload?.text || ''));
+        if (isUsableVoiceTranscript(cloudText)) {
           return { transcript: cloudText, source: 'cloud-stt' };
         }
+        // বাংলা মন্তব্য: `noSpeech` মানে অডিওতে কথা শনাক্ত হয়নি — এক্ষেত্রে ব্রাউজার-ট্রান্সক্রিপ্ট
+        // থাকলে সেটাই ভালো ফলব্যাক, নইলে খালি ট্রান্সক্রিপ্ট (ক্লায়েন্ট সৎভাবে "শোনা যায়নি" দেখাবে)।
       } else {
         const errPayload = (await res.json().catch(() => null)) as {
           error?: string;
           detail?: string;
         } | null;
-        if (clip.browserTranscript.trim()) {
-          return { transcript: clip.browserTranscript.trim(), source: 'browser-stt' };
+        // বাংলা মন্তব্য: ব্রাউজার/Android STT-ও একই cleaner দিয়ে যায় — ফাঁকা/low-confidence
+        // interim ("ধন্যবাদ", ".") ব্যবহারকারীর ইনপুট হিসেবে চ্যাটে ঢুকবে না।
+        const browserText = cleanVoiceTranscript(clip.browserTranscript);
+        if (isUsableVoiceTranscript(browserText)) {
+          return { transcript: browserText, source: 'browser-stt' };
         }
         return {
           transcript: '',
@@ -645,8 +660,9 @@ export async function transcribeVoiceClip(
         };
       }
     } catch (err: unknown) {
-      if (clip.browserTranscript.trim()) {
-        return { transcript: clip.browserTranscript.trim(), source: 'browser-stt' };
+      const browserFallback = cleanVoiceTranscript(clip.browserTranscript);
+      if (isUsableVoiceTranscript(browserFallback)) {
+        return { transcript: browserFallback, source: 'browser-stt' };
       }
       return {
         transcript: '',
@@ -656,8 +672,9 @@ export async function transcribeVoiceClip(
     }
   }
 
-  if (clip.browserTranscript.trim()) {
-    return { transcript: clip.browserTranscript.trim(), source: 'browser-stt' };
+  const browserOnly = cleanVoiceTranscript(clip.browserTranscript);
+  if (isUsableVoiceTranscript(browserOnly)) {
+    return { transcript: browserOnly, source: 'browser-stt' };
   }
 
   return { transcript: '', source: 'none' };

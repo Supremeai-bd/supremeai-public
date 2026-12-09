@@ -335,7 +335,11 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
       } ${pitchDirective}`;
       // বাংলা মন্তব্য (root-fix): ডায়ালেক্ট সিলেক্ট থাকলে ভয়েস-ডেলিভারি নির্দেশও যুক্ত —
       // ছন্দ/গতি/উচ্চারণ রেজিস্ট্রি-চালিত (dialectProfiles.ts), কোনো হার্ডকোড নয়।
-      const baseInstruction = `You are SupremeAI Live, a real-time conversational voice engineering partner in SupremeAI Studio. Respond naturally, concisely, and clearly in spoken dialogue without markdown formatting symbols.\n\n${langDirective}${dialectVoiceInstructionFor(languageRaw)}`;
+      // ভয়েস-বুদ্ধিমত্তা: মানুষ কথা বলার সময় খণ্ড বাক্য, ফিলার ও বাংলিশ মেশায় — লাইভ মডেল
+      // এগুলোকে আক্ষরিক না নিয়ে *উদ্দেশ্য* (intent) বুঝে উত্তর দেবে; আর নিজের উত্তরও শ্রবণযোগ্য রাখবে।
+      const voiceIntelligenceDirective =
+        'The user is speaking to you by voice, so input may contain filler words, half-sentences, or mixed Bengali–English (Banglish). Focus on what the user MEANS; never recite their filler words back. If a request is genuinely unclear, ask one short, friendly clarifying question instead of guessing.';
+      const baseInstruction = `You are SupremeAI Live, a real-time conversational voice engineering partner in SupremeAI Studio. Respond naturally, concisely, and clearly in spoken dialogue without markdown formatting symbols. ${voiceIntelligenceDirective}\n\n${langDirective}${dialectVoiceInstructionFor(languageRaw)}`;
       const effectiveSystemInstruction = systemInstructionRaw?.trim()
         ? `${baseInstruction}\n\nActive Persona Context:\n${systemInstructionRaw.trim()}`
         : baseInstruction;
