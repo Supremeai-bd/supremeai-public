@@ -1,0 +1,200 @@
+{
+  "$comment": "FROZEN RECORD — do not tune against this. v3 was the first generalisation set and scored 70.0% (21/30) with the pre-fix router. Its 8 defects were then fixed using the *contract*, plus v4 for the final number. The score this file now shows (96.7%) is post-fix and is NOT a generalisation estimate; keep it only as a regression guard.",
+  "version": 3,
+  "frozenAt": "2026-12-09",
+  "split": "tuned-v3",
+  "cases": [
+    {
+      "id": "h-arch-tradeoff",
+      "prompt": "We are choosing between event sourcing and CRUD for an audit-heavy ledger. Where does each break down?",
+      "expect": "supreme-reason",
+      "rationale": "architecture trade-off analysis"
+    },
+    {
+      "id": "h-threat-model",
+      "prompt": "Threat-model this OAuth callback handler for me.",
+      "expect": "supreme-reason",
+      "rationale": "security review of a specific surface"
+    },
+    {
+      "id": "h-vuln-in-bn",
+      "prompt": "এই API-তে vulnerabilities আছে কি না দেখে বলো।",
+      "expect": "supreme-reason",
+      "rationale": "vulnerabilities keyword"
+    },
+    {
+      "id": "h-theorem-latex",
+      "prompt": "Show that the greedy schedule is optimal under these constraints.",
+      "expect": "supreme-reason",
+      "rationale": "formal proof request ('show that ... optimal')"
+    },
+    {
+      "id": "h-make-portfolio",
+      "prompt": "Make me a portfolio site with a contact form and a project gallery.",
+      "expect": "supreme-deep",
+      "rationale": "build intent + build noun"
+    },
+    {
+      "id": "h-flask-api",
+      "prompt": "I need a Flask API with JWT auth, migrations and a docker-compose file.",
+      "expect": "supreme-deep",
+      "rationale": "multi-file build; 'need' should count as build intent"
+    },
+    {
+      "id": "h-migrate-report",
+      "prompt": "Migrate the whole reporting stack off the legacy cron jobs.",
+      "expect": "supreme-deep",
+      "rationale": "large migration, agentic job"
+    },
+    {
+      "id": "h-live-score",
+      "prompt": "What is the live score in the Bangladesh match?",
+      "expect": "supremeai-web",
+      "rationale": "live data"
+    },
+    {
+      "id": "h-exchange",
+      "prompt": "How much is 1 USD in BDT today?",
+      "expect": "supremeai-web",
+      "rationale": "exchange rate today"
+    },
+    {
+      "id": "h-news-bn",
+      "prompt": "সর্বশেষ প্রযুক্তি খবর কী?",
+      "expect": "supremeai-web",
+      "rationale": "Bangla latest news"
+    },
+    {
+      "id": "h-weather-page",
+      "prompt": "Check the weather forecast page for Chattogram tomorrow.",
+      "expect": "supremeai-web",
+      "rationale": "forecast + browse verb"
+    },
+    {
+      "id": "h-useeffect-deps",
+      "prompt": "My useEffect keeps re-running because of a dependency array — what am I doing wrong?",
+      "expect": "supreme-core",
+      "rationale": "single-file debugging"
+    },
+    {
+      "id": "h-postgres-index",
+      "prompt": "Should I add a partial index here or change the query plan?",
+      "expect": "supreme-core",
+      "rationale": "everyday DB design question"
+    },
+    {
+      "id": "h-git-rebase",
+      "prompt": "What is the difference between git rebase and git merge?",
+      "expect": "supreme-core",
+      "rationale": "difference/explain question"
+    },
+    {
+      "id": "h-review-function",
+      "prompt": "Review this function for readability.",
+      "expect": "supreme-core",
+      "rationale": "code review of a unit"
+    },
+    {
+      "id": "h-bn-debug",
+      "prompt": "এই এররটা কেন আসছে বুঝিয়ে দাও।",
+      "expect": "supreme-core",
+      "rationale": "Bangla 'কেন' — no Bangla keyword for why, so check whether the router has a gap"
+    },
+    {
+      "id": "h-hello-there",
+      "prompt": "hi there",
+      "expect": "supreme-spark",
+      "rationale": "trivial greeting"
+    },
+    {
+      "id": "h-thanks-bn",
+      "prompt": "ঠিক আছে, ধন্যবাদ ভাই",
+      "expect": "supreme-spark",
+      "rationale": "trivial acknowledgement"
+    },
+    {
+      "id": "h-regex-email",
+      "prompt": "Write a regex for validating emails.",
+      "expect": "supreme-spark",
+      "rationale": "contract: regex under spark; note 'write' is a build verb but no build noun"
+    },
+    {
+      "id": "h-json-yaml",
+      "prompt": "Convert this YAML to JSON.",
+      "expect": "supreme-spark",
+      "rationale": "syntax conversion"
+    },
+    {
+      "id": "h-capital",
+      "prompt": "What is the capital of Mongolia?",
+      "expect": "supreme-spark",
+      "rationale": "instant lookup, not time-sensitive"
+    },
+    {
+      "id": "h-unit-convert",
+      "prompt": "Convert 12 miles to kilometres.",
+      "expect": "supreme-spark",
+      "rationale": "TRAP: 'convert' but no code/schema target — must not hit syntax-conversion rule"
+    },
+    {
+      "id": "h-regression",
+      "prompt": "We shipped a refactor and now checkout fails for 3% of users. Diagnose it.",
+      "expect": "supreme-core",
+      "rationale": "diagnosis, not a large multi-file refactor"
+    },
+    {
+      "id": "h-app-question",
+      "prompt": "Our app sometimes shows a blank screen after login. Any idea why?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'app' + 'shows' but it is a question about existing behaviour"
+    },
+    {
+      "id": "h-dashboard-build",
+      "prompt": "Build an admin dashboard that lists orders with filters.",
+      "expect": "supreme-deep",
+      "rationale": "build verb + dashboard"
+    },
+    {
+      "id": "h-bench-bn",
+      "prompt": "এই মডেলের performance benchmark কীভাবে নেব?",
+      "expect": "supreme-reason",
+      "rationale": "TRAP: Bangla benchmark method question; 'benchmark' is a reason keyword"
+    },
+    {
+      "id": "h-image-extract",
+      "prompt": "Extract the table from this invoice photo.",
+      "expect": "supreme-core",
+      "rationale": "vision present -> core, not web",
+      "attachments": [
+        {
+          "mimeType": "image/jpeg",
+          "data": "data:image/jpeg;base64,aGVsbG8="
+        }
+      ]
+    },
+    {
+      "id": "h-news-image",
+      "prompt": "What does this news screenshot say?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'news' + image — vision must win over web",
+      "attachments": [
+        {
+          "mimeType": "image/png",
+          "data": "data:image/png;base64,aGVsbG8="
+        }
+      ]
+    },
+    {
+      "id": "h-distributed-bn",
+      "prompt": "ডিস্ট্রিবিউটেড সিস্টেমে clock skew কীভাবে সামলাবো?",
+      "expect": "supreme-reason",
+      "rationale": "Bangla 'ডিস্ট্রিবিউটেড' — English-only 'distributed' rule will miss this"
+    },
+    {
+      "id": "h-long-plain",
+      "prompt": "I want to plan a two week trip across the north of Bangladesh in December with a modest budget, mostly by bus and train, and I would like a day-by-day outline that includes where to sleep each night.",
+      "expect": "supreme-core",
+      "rationale": "long non-code request; length threshold puts it in core by design"
+    }
+  ]
+}

@@ -1,0 +1,236 @@
+{
+  "$comment": "HELD-OUT v7 — final run-once generalisation measurement for the auto-router. Postdates all router changes. Domain mix deliberately avoids everything used in dev-v2 and tuned-v3..v6: finance ops, logistics, gaming, education, hardware, and colloquial Bangla. Run exactly once and report the number even if it is unflattering; any future router change requires a new v8.",
+  "version": 7,
+  "frozenAt": "2026-12-09",
+  "split": "held-out-v7",
+  "cases": [
+    {
+      "id": "v7-double-submit",
+      "prompt": "A user double-submits the checkout form — how do we make sure only one order is created?",
+      "expect": "supreme-reason",
+      "rationale": "exactly-once creation under duplicate input"
+    },
+    {
+      "id": "v7-audit-trail",
+      "prompt": "Prove nobody can delete an invoice without leaving a trace in the log.",
+      "expect": "supreme-reason",
+      "rationale": "formal non-repudiation argument"
+    },
+    {
+      "id": "v7-clock",
+      "prompt": "If the server clock jumps backwards, what breaks first in our scheduler?",
+      "expect": "supreme-reason",
+      "rationale": "failure-mode reasoning about time"
+    },
+    {
+      "id": "v7-mixed-version",
+      "prompt": "Old and new clients will hit the same API for a week. Can that corrupt anything?",
+      "expect": "supreme-reason",
+      "rationale": "compatibility correctness question"
+    },
+    {
+      "id": "v7-bn-fraud",
+      "prompt": "একই টাকা দুইবার কাটা যেতে পারে কি? কীভাবে আটকাবো?",
+      "expect": "supreme-reason",
+      "rationale": "Bangla double-charge prevention reasoning"
+    },
+    {
+      "id": "v7-logistics-app",
+      "prompt": "Create a driver app where deliveries can be marked done offline and synced later.",
+      "expect": "supreme-deep",
+      "rationale": "create + app build"
+    },
+    {
+      "id": "v7-gaming-server",
+      "prompt": "Set up a matchmaking server for 200 players with rooms and reconnects.",
+      "expect": "supreme-deep",
+      "rationale": "set up + server build"
+    },
+    {
+      "id": "v7-lms",
+      "prompt": "I want an LMS with courses, quizzes and certificates.",
+      "expect": "supreme-deep",
+      "rationale": "want + LMS build"
+    },
+    {
+      "id": "v7-split-monolith",
+      "prompt": "Split the monolith into three services and keep the API contract stable.",
+      "expect": "supreme-deep",
+      "rationale": "large architectural refactor job"
+    },
+    {
+      "id": "v7-bn-shop-app",
+      "prompt": "আমার ফার্মেসির জন্য অর্ডার ম্যানেজ করার সিস্টেম দরকার।",
+      "expect": "supreme-deep",
+      "rationale": "Bangla 'দরকার' + সিস্টেম"
+    },
+    {
+      "id": "v7-btc",
+      "prompt": "What is bitcoin trading at right now?",
+      "expect": "supremeai-web",
+      "rationale": "live market price"
+    },
+    {
+      "id": "v7-election",
+      "prompt": "Who won the local election last night?",
+      "expect": "supremeai-web",
+      "rationale": "recent news lookup"
+    },
+    {
+      "id": "v7-typhoon",
+      "prompt": "Is there a cyclone warning for the coast tomorrow?",
+      "expect": "supremeai-web",
+      "rationale": "time-bound alert lookup"
+    },
+    {
+      "id": "v7-salary",
+      "prompt": "What is the current minimum wage in Bangladesh?",
+      "expect": "supremeai-web",
+      "rationale": "current published fact"
+    },
+    {
+      "id": "v7-pagination",
+      "prompt": "Offset pagination is getting slow past page 500. What are my options?",
+      "expect": "supreme-core",
+      "rationale": "DB performance options"
+    },
+    {
+      "id": "v7-idempotency-key",
+      "prompt": "Where exactly should I store the idempotency key — Redis or Postgres?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'idempotency' is in the reason vocabulary, but this is an implementation choice"
+    },
+    {
+      "id": "v7-flutter-build",
+      "prompt": "The Android build takes 12 minutes. How do I speed it up?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'build' + duration; diagnosis of an existing build"
+    },
+    {
+      "id": "v7-python-packaging",
+      "prompt": "Why is my package not found after pip install -e .?",
+      "expect": "supreme-core",
+      "rationale": "concrete tooling question"
+    },
+    {
+      "id": "v7-bn-test",
+      "prompt": "এই ফাংশনের জন্য ইউনিট টেস্ট লিখে দাও।",
+      "expect": "supreme-core",
+      "rationale": "Bangla 'লিখে দাও' + টেস্ট"
+    },
+    {
+      "id": "v7-kubernetes-pending",
+      "prompt": "Pods are stuck in Pending after the node upgrade. What do I check first?",
+      "expect": "supreme-core",
+      "rationale": "ops triage"
+    },
+    {
+      "id": "v7-bn-greeting",
+      "prompt": "শুভ সকাল!",
+      "expect": "supreme-spark",
+      "rationale": "greeting"
+    },
+    {
+      "id": "v7-bye",
+      "prompt": "cool, talk later",
+      "expect": "supreme-spark",
+      "rationale": "sign-off"
+    },
+    {
+      "id": "v7-base64",
+      "prompt": "decode aGVsbG8=",
+      "expect": "supreme-spark",
+      "rationale": "trivial decode"
+    },
+    {
+      "id": "v7-translate-word",
+      "prompt": "How do you say 'thank you' in Japanese?",
+      "expect": "supreme-spark",
+      "rationale": "instant lookup"
+    },
+    {
+      "id": "v7-uppercase",
+      "prompt": "make this uppercase: hello world",
+      "expect": "supreme-spark",
+      "rationale": "trivial transform"
+    },
+    {
+      "id": "v7-trap-wage-code",
+      "prompt": "Write the payroll rule that applies the minimum wage per region.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'minimum wage' is a web phrase above; here it is coding"
+    },
+    {
+      "id": "v7-trap-prove-typo",
+      "prompt": "prove it :)",
+      "expect": "supreme-spark",
+      "rationale": "TRAP: bare 'prove' with nothing to prove is chat, not reasoning"
+    },
+    {
+      "id": "v7-trap-election-schema",
+      "prompt": "Design the schema for storing election results by ward.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'election' + 'results' but it is schema design, not a lookup"
+    },
+    {
+      "id": "v7-trap-cyclone-test",
+      "prompt": "Add a test that the cyclone alert fires within 60 seconds.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: alert wording + 'add a test' is engineering"
+    },
+    {
+      "id": "v7-trap-monolith-explain",
+      "prompt": "Explain what a monolith is.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'monolith'/'split' vocabulary from a build case; this is a definition"
+    },
+    {
+      "id": "v7-trap-rooms-question",
+      "prompt": "Why do our rooms get duplicated when a player reconnects?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: game/server nouns from a build case; this is diagnosis"
+    },
+    {
+      "id": "v7-trap-offline-bug",
+      "prompt": "Offline sync sometimes overwrites newer server data. Track down why.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'sync' is a build verb; here it is a bug hunt"
+    },
+    {
+      "id": "v7-image-invoice-total",
+      "prompt": "Does the total on this invoice add up?",
+      "expect": "supreme-core",
+      "rationale": "vision",
+      "attachments": [
+        {
+          "mimeType": "image/jpeg",
+          "data": "data:image/jpeg;base64,aGVsbG8="
+        }
+      ]
+    },
+    {
+      "id": "v7-image-error",
+      "prompt": "What does the error in this screenshot mean?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: error + image — vision path, not a text error signature",
+      "attachments": [
+        {
+          "mimeType": "image/png",
+          "data": "data:image/png;base64,aGVsbG8="
+        }
+      ]
+    },
+    {
+      "id": "v7-long-chat",
+      "prompt": "haha yeah that makes sense, I have been stuck on this for two days and honestly I was starting to think I was going crazy, so really appreciate it",
+      "expect": "supreme-spark",
+      "rationale": "TRAP: long conversational reply with no task"
+    },
+    {
+      "id": "v7-bn-long-chat",
+      "prompt": "আরে দারুণ! আমি আসলে অনেকক্ষণ ধরে এই সমস্যাটা নিয়ে ভাবছিলাম, এখন পরিষ্কার হয়ে গেল, অনেক অনেক ধন্যবাদ।",
+      "expect": "supreme-spark",
+      "rationale": "TRAP: long Bangla thanks with a technical-sounding word (সমস্যা)"
+    }
+  ]
+}

@@ -59,7 +59,7 @@ export interface IncomingChatMessage {
   parts?: ChatInlinePart[];
 }
 
-type MaybeMessage = IncomingChatMessage | null | undefined;
+export type MaybeMessage = IncomingChatMessage | null | undefined;
 
 export type OpenAiVisionContent =
   | string
@@ -158,38 +158,213 @@ export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[
   const lastText = extractTextFromMessageContent(lastUserMsgObj?.content).trim();
   const hasVision =
     Array.isArray(messages) && messages.some((m) => messageHasVisionOrAttachment(m));
-  if (
-    /\b(architect(?:ure)?|security\s*audit|vulnerabilit(?:y|ies)|proof|theorem|root\s*cause|distributed|race\s*condition|invariant|benchmark)\b|(আর্কিটেকচার|অডিট|নিরাপত্তা|রুট\s*কজ)/i.test(
+
+  // ────────────────────────────────────────────────────────────────────────────
+  // বাংলা মন্তব্য: auto-রাউটার = tiered keyword/intent rules. কোনো LLM classifier নেই,
+  // তাই সীমাবদ্ধতা স্পষ্ট: ভিন্ন শব্দে লেখা একই অনুরোধ মিস হতে পারে। সেই সীমা মাপার
+  // জন্যই `src/evals/routing` (dev-v2 = regression, held-out-v4 = generalisation)।
+  //
+  // ক্রম (documented precedence):
+  //   1) reason (correctness/security/formal)  4) core (কাজ *করা*, সমস্যা বোঝা)
+  //   2) deep (build/agentic, বড় migration)    5) spark (trivial / syntax-only)
+  //   3) web (সময়-নির্ভর তথ্য)                  6) fallback: দেখা যাক tail দেখে
+  //
+  // আগের সংস্করণে spark ছিল default sink — অর্থাৎ যেকোনো নতুন technical phrasing
+  // চুপচাপ সবচেয়ে সস্তা tier-এ যেত। এখন tier গুলো এক্সপ্লিসিট, ar default নয়।
+  // ────────────────────────────────────────────────────────────────────────────
+  const formalOrCorrectness =
+    /\b(architect(?:ure)?|security|vulnerabilit(?:y|ies)|threat|attack\s*surface|exploit|proof(?!read)|prov(?:e|es|en|ing|ed)(?!nance)|audit(?!\s+(?:log|logs|trail|table|records?|history))|theorem|lemma|invariants?|idempoten(?:t|ce)|race\s*conditions?|deadlocks?|root\s*cause|formal(?:ly)?|optimal(?:ity)?|correctness|consisten(?:cy|t)|isolation|linearizab(?:le|ility)|distributed|consensus|fault[-\s]?toleran(?:t|ce)|mission[-\s]?critical|disagree(?:ment)?|mid-?commit|durabilit(?:y|ies)|weaken|strengthen|data\s*loss|ledger)\b|(আর্কিটেকচার|অডিট|নিরাপত্তা|ঝুঁকি|রুট\s*কজ|ডিস্ট্রিবিউটেড|থ্রেট\s*মডেল|কনসিস্টেন্সি|ইনভ্যারিয়েন্ট|লস|হারাবে|কোনটা\s*থাকবে|কারণসহ|কারণ\s*বলো|একই\s*রেকর্ড)/i.test(
       lastText
-    )
+    );
+  const reasoningShape =
+    /\b(?:is|are|can|could|does|do|will|should|would)\b[^.]{0,60}\b(?:idempoten(?:t|ce)|safe|correct|atomic|consistent|lose\s+(?:updates?|data)|duplicate\s+(?:charge|delivery|payment)|guaranteed)\b|\b(?:show|argue|demonstrate|establish|reason)\s+that\b|\bwhy\s+(?:does|do|is|are|can)\b[^.]{0,40}\b(?:race|deadlock|corrupt|lose\s+(?:updates?|data)|diverge|violate)\b/i.test(
+      lastText
+    );
+  // বাংলা মন্তব্য: correctness প্রশ্ন প্রায়ই কোনো বিশেষণ ছাড়াই আসে — "two writers update
+  // the same row at once", "someone stole a token", "which side keeps writes"। এখন
+  // *পরিস্থিতি* (concurrent writers / theft / partition / replay) + সম্ভাব্য-পরিণতি
+  // (double counted / worst / keeps) থাকলে reason।
+  const situationShape =
+    /\b(?:two\s+(?:writers|users|requests)|at\s+the\s+same\s+time|concurrent(?:ly)?|stolen|stole|theft|attacker|network\s+partition|partition(?:ed)?\s+(?:cluster|network)|replay\w*\s+(?:the\s+)?(?:event|stream|log)s?|both\s+sides?)\b/i.test(
+      lastText
+    ) &&
+    /\b(?:can|could|will|would|is|are|does|do|worst|guaranteed|identical|diverg\w*|keep\w*|lose\w*|counted|survive\w*)\b/i.test(
+      lastText
+    );
+  const securityDecision =
+    /\b(?:would|could|does|do|is|are)\b[^.]{0,80}\b(?:weaken|strengthen|protect|expose|hurt|help)\w*\b[^.]{0,40}\b(?:against|from|by|us)\b/i.test(
+      lastText
+    );
+  if (
+    formalOrCorrectness ||
+    situationShape ||
+    securityDecision ||
+    reasoningShape ||
+    /\bbenchmark\b/i.test(lastText)
   ) {
     return 'supreme-reason';
   }
-  if (
-    /\b(project|multi-file|full-stack|ecommerce|dashboard|web\s*app|website|saas|portfolio|php|laravel|python|flask|django|express|todo|calculator)\b|(প্রজেক্ট|অ্যাপ|ড্যাশবোর্ড|ওয়েবসাইট|পোর্টফোলিও)/i.test(
+
+  // deep: build/agentic intent. আগে খালি build noun (dashboard/website/app) যথেষ্ট ছিল,
+  // তাই "our dashboard shows a spike" ও deep হতো। এখন verb+build *object* লাগে, আর
+  // বড় migration/rewrite ছাড়া generic 'build' শব্দ (docker build) deep নয়।
+  const buildNoun =
+    /\b(project|app|application|website|webapp|web\s*app|site|dashboard|portal|saas|crm|erp|cms|blog|store|shop|inventory|portfolio|laravel|django|flask|express|next\.?js|nuxt|remix|node|python|php|api|service|microservice|backend|frontend|schema|database|migrations?|airflow|dag|pipeline|etl|warehouse|snowflake|parquet|kafka|spark|dbt|stream|queue|worker|cron|monorepo|package|module|storefront|checkout|cart)\b|(প্রজেক্ট|অ্যাপ|ড্যাশবোর্ড|ওয়েবসাইট|পোর্টফোলিও|দোকান|ইনভেন্টরি|পোর্টাল|মার্কেটপ্লেস|সিস্টেম)/i.test(
       lastText
-    )
-  ) {
+    );
+  const buildVerb =
+    /\b(build|create|scaffold|generate|make|set\s*up|setup|develop|implement|bootstrap|materiali[sz]e|spin\s*up|stand\s*up|wire\s*up|rewrite|migrate|migration|move|load|ingest|sync|port|convert\s+\w+\s+to|write\s+(?:a|an|the)\s+\w+\s+(?:service|api|app|server|worker|client|library|package|module|backend))\b|(বানাও|বানিয়ে|তৈরি\s*করো|সেট\s*আপ|বানাবো|বানাতে\s*চাই|বানাচ্ছি|তৈরি\s*করতে\s*চাই|দরকার)/i.test(
+      lastText
+    );
+  // build verb যেগুলো স্পষ্টভাবে *নতুন কিছু বানানো* বোঝায় (move/load/port বাদ — ওগুলো
+  // migration কাজেও আসে, তাই সেগুলো আলাদা শর্তে থাকে)।
+  const fullBuildVerb =
+    /\b(build|create|scaffold|generate|make|set\s*up|setup|develop|implement|bootstrap|spin\s*up|stand\s*up|wire\s*up|rewrite|migrate|migration)\b|(বানাও|বানিয়ে|তৈরি\s*করো|সেট\s*আপ|বানাবো|বানাতে\s*চাই|তৈরি\s*করতে\s*চাই|দরকার)/i.test(
+      lastText
+    );
+  const needBuildNoun =
+    /\b(?:need|want|require)\b\s+(?:a|an|the)\s+\w+/i.test(lastText) && buildNoun;
+  const largeScope =
+    /\b(?:large|entire|whole|all\s+\d+|all\s+(?:the\s+)?(?:endpoints|components|files|services|modules|routes)|codebase[-\s]?wide|across\s+\d+|\d+\s+files?|full\s+migration)\b/i.test(
+      lastText
+    );
+
+  // বাংলা মন্তব্য: deep *আগে* কার্যকর করার সিদ্ধান্ত (explicit build request)। কেবল
+  // keyword থাকা নয় — verb+object থাকলে অনুরোধটা আসলে build, তাই generic core শব্দ
+  // ('typescript', 'report') সেটাকে হারাতে পারবে না।
+  const resourceFail =
+    /\b(?:docker|kubernetes|k8s|nginx|ci|cd|pipeline|build\s+cache)\b[^.]{0,30}\bfail/i.test(
+      lastText
+    );
+  // 'build a mental model' / 'build intuition' = ব্যাখ্যা, নির্মাণ নয় — verb থাকলেও deep নয়।
+  // বাংলা মন্তব্য: "write a Go service with graceful shutdown" একটা build, ওখানে 'service'
+  // শব্দটা diagnosis নয়। তাই diagnosis তখনই যখন বর্তমান-কালেরsubject (our/my X drops|leaks)
+  // বা সরাসরি diagnose/debug/troubleshoot, আর কোনো স্পষ্ট build verb নেই।
+  const diagnoseExisting =
+    !fullBuildVerb &&
+    (/\b(diagnos\w*|debug\w*|troubleshoot\w*)\b/i.test(lastText) ||
+      /\b(?:our|my|the)\s+\w+\s+(?:drops?|leaks?|fails?|dies|hangs|stalls|flaps|throttles)\b/i.test(
+        lastText
+      ) ||
+      /\bunder\s+load\b/i.test(lastText));
+  const explanatoryBuild =
+    /\b(?:build|form|construct)\b[^.]{0,20}\b(?:mental\s+model|intuition|understanding|picture|sense)\b/i.test(
+      lastText
+    );
+  const strongBuild =
+    !resourceFail &&
+    !explanatoryBuild &&
+    !diagnoseExisting &&
+    (((buildVerb || needBuildNoun) && buildNoun) ||
+      /\b(?:build|create|make|set\s*up|scaffold|rewrite)\b[^.]{0,30}\b(?:faster|better|new)\s+(?:version|one|copy)\b/i.test(
+        lastText
+      ) ||
+      (largeScope &&
+        /\b(?:rewrite|migrate|refactor|migration|move|port|convert)\b/i.test(lastText)) ||
+      (/\b(?:move|port|convert)\b[^.]{0,30}\b(?:all|every)\b/i.test(lastText) && largeScope));
+  if (strongBuild) {
     return 'supreme-deep';
   }
-  if (
-    /\b(latest|today|current(?:ly)?|news|price|weather|stock|live)\b|(সর্বশেষ|আজকের|খবর|দাম|আবহাওয়া)/i.test(
+
+  // web: সময়-নির্ভর বা বর্তমান তথ্য *খোঁজা*। কোড লেখা/ঠিক করার অনুরোধ হলে web নয়,
+  // তবে hardware/resource-এর প্রসঙ্গে 'live' বা shopping-এর 'price' খোঁজ হতে পারে —
+  // তাই সেগুলো আলাদা রাখা হয়েছে, শুধু verb দিয়ে বাদ দেওয়া হয় না।
+  const codingAction =
+    /\b(write|implement|code|coding|function|script|query|endpoint|bug|debug|refactor|fix|compile|compile[sd]?|build\s+fail|docker\s*build)\b|(কোড|ফাংশন|লিখো|লিখে\s*দাও|স্ক্রিপ্ট|বাগ)/i.test(
+      lastText
+    );
+  const questionShape = /\b(what|who|how\s+much|how\s+many|when|which|where|tell\s+me)\b|\?/i.test(
+    lastText
+  );
+  const liveData =
+    /\b(latest|today|tonight|yesterday|tomorrow|this\s+(?:week|month|morning|evening)|right\s+now|currently|current|live|breaking|headlines?|news|forecast|weather|price|prices|rate|rates|stock|exchange|inflation|cpi|gold|dollar|usd|bdt|match|score|winner|won|released?|version)\b|(সর্বশেষ|আজকের|আজ|খবর|দাম|আবহাওয়া|ম্যাচ|দাম\s*কত)/i.test(
+      lastText
+    );
+  const webVerb =
+    /\b(search|google|browse|scrape|fetch|look\s*up|open|visit|check|read)\b[^.]{0,40}\b(web|webpage|page|site|internet|online|vendor|url|link|listing)\b/i.test(
+      lastText
+    );
+  if (!hasVision && !codingAction) {
+    // "Search the web for today's gold price" — imperative, প্রশ্নচিহ্ন নেই, তবু web।
+    if (webVerb) return 'supremeai-web';
+    const diagnosisShape =
+      /\b(why|explain|how\s+(?:do|does|can|should)\s+i|what\s+should\s+i|debug|broken|failing)\b/i.test(
+        lastText
+      );
+    if (liveData && questionShape && !diagnosisShape) return 'supremeai-web';
+  }
+
+  // core: "কিছু *করা* বা কোনো সমস্যা বোঝা" — কাজ, বিশ্লেষণ, ডিবাগ, তুলনা, ব্যাখ্যা।
+  const coreWorkIntent =
+    /\b(add|write)\s+(?:a|an|the)?\s*\w*\s*test|\b(analy[sz]e|analysis|trade-?offs?|compare|comparison|step[\s-]+by[\s-]+step|optimi[sz]e|debug|debugging|refactor|code|source|typescript|javascript|react|vue|svelte|sql|postgres|mysql|sqlite|mongo|redis|bash|shell|docker|kubernetes|k8s|terraform|ansible|git|ci|cd|pipeline|deploy|deployment|cache|caching|http|https|api|auth|token|jwt|oauth|session|index|query|schema|migration|dependency|useEffect|hook|component|function|class|method|interface|type|error|exception|stack\s*trace|trace|memory|leak|latency|p99|p95|throughput|cpu|disk|timeout|retry|backoff|rate\s*limit|thread|async|await|promise|concurrency|column|row|table|join|transaction|rollback|cron|webhook|queue|kafka|rabbitmq|redis|nginx|proxy|cdn|dns|ssl|tls|cors|a11y|security\s*header|sanitiz\w*|validate|validation|calculate|calculation|logic|dependency\s*array|code\s*review|difference|review|spot|explain|why|how\s+(?:do|does|to)|what\s+should)\b|(বিশ্লেষণ|তুলনা|কেন|কীভাবে|কিভাবে|কী\s*করবো|কী\s*করব|বুঝিয়ে\s*দাও|ধাপে\s*ধাপে|কোড|সমস্যা|ভুল|এরর|ঠিক\s*কর|সার্ভার|আসছে)/i.test(
+      lastText
+    );
+  // বাংলা মন্তব্য: আগে এখানে `:\s*\w+` ছিল, যার উদ্দেশ্য ছিল "TypeError: undefined is not
+  // a function" ধরা। কিন্তু সেটা যেকোনো কোলন+শব্দে ফায়ার করত — এমনকি
+  // "Where does the word 'provenance' come from?"-এও। এখন আসল error signature:
+  const errorShape =
+    /\b\w*(?:Type|Reference|Syntax|Range|Eval|URI)Error\b|\b\d{3}\s+(?:error|status)\b|(?:\bat\s+line\s+\d+|\bstack\s*trace\b|\btraceback\b)|\bexit\s+code\s+\d+/i.test(
+      lastText
+    );
+  const pureConversation =
+    /^\s*(?:that|this|it)\s+(?:is|was)\s+(?:perfect|great|awesome|amazing|exactly)|\bthank\s+you\s+so\s+much\b|\byou\s+saved\s+me\b/i.test(
+      lastText
+    ) && !/\b(?:but|however|now|next|then|also)\b/i.test(lastText);
+  // contract: spark = "syntax conversions" — JSON→TS interface জাতীয় রূপান্তর ফ্ল্যাশ-টিয়ার,
+  // আর এটা core-এর *আগে* দেখতে হবে, নাহলে 'typescript' শব্দই ওটাকে core বানিয়ে দেয়।
+  const syntaxConversion =
+    /\b(?:convert|transform|translate|format)\b[^.]{0,40}\b(?:json|yaml|csv|xml|typescript|interface|schema|sql|object|timestamp|unix|base64|date|time)\b/i.test(
       lastText
     ) &&
-    !hasVision
-  ) {
-    return 'supremeai-web';
-  }
-  if (
-    hasVision ||
-    lastText.length > 160 ||
-    /\b(analyze|analyse|trade-?offs?|compare|step[\s-]+by[\s-]+step|optimize|debug|refactor|code|typescript|javascript|react)\b|(বিশ্লেষণ|তুলনা|ধাপে\s*ধাপে|কোড)/i.test(
+    !/\b(?:analy[sz]e|explain|compare|refactor|optimi[sz]e|debug|review|why|design|architect)\b/i.test(
       lastText
-    )
-  ) {
+    );
+  if (syntaxConversion) {
+    return 'supreme-spark';
+  }
+
+  const unit =
+    hasVision || lastText.length > 160 || errorShape || (coreWorkIntent && lastText.length > 12);
+  if (unit) {
     return 'supreme-core';
   }
-  return 'supreme-spark';
+
+  // spark: rapid chat, tiny snippets. একমাত্র *স্পষ্টভাবে তুচ্ছ* অনুরোধ এখানে পড়বে;
+  // বাকি সব শেষে core-এ fail-open হয় (কিছু না বুঝলে সস্তা নয়, বরং সাধারণ tier)।
+  const trivialChat =
+    /^(?:hi|hey|hello|yo|sup|thanks|thank\s+you|thx|ty|ok|okay|cool|nice|great|good\s+(?:morning|evening|afternoon|night)|bye|goodbye|see\s+you|ধন্যবাদ|ধন্য|ঠিক\s*আছে|হ্যালো|হাই|সালাম|আসসালামু\s*আলাইকুম|শুভ\s*(?:সকাল|সন্ধ্যা|রাত))\b/i.test(
+      lastText
+    );
+  const tinySnippet =
+    /^(?:write|give|show|convert|translate|format|make)\b[^.]{0,40}\b(?:one[-\s]?liner?|one\s+line|snippet|regex|synonym|antonym|fizzbuzz|boilerplate|timestamp|unix|base64|hex|slug|uuid)\b|\b(?:convert|transform|translate|format)\b[^.]{0,40}\b(?:json|yaml|csv|xml|timestamp|unix|base64|date|time|interface|schema)\b/i.test(
+      lastText
+    );
+  // বাংলা মন্তব্য: দৈর্ঘ্য দিয়ে তুচ্ছতা মাপা ভুল ছিল — "Proofread this paragraph and fix the
+  // grammar." (৪৫ অক্ষর) tail-এ পড়ে core-এ যেত, যদিও এটা এক লাইনের কাজ। এখন কাজের
+  // *ধরন* দেখে ঠিক করা হয়: proofread/typo/etymology/short definition = trivial।
+  const trivialTextTask =
+    /\b(proofread|proof-?read|spell[-\s]?check|grammar\s+(?:check|fix)|typo|typos|etymology)\b/i.test(
+      lastText
+    ) ||
+    /\bwhere\s+does\s+the\s+word\b|\bwhat\s+does\s+\w+\s+mean\b|\bmeaning\s+of\s+the\s+word\b/i.test(
+      lastText
+    );
+  if (trivialTextTask) {
+    return 'supreme-spark';
+  }
+
+  if (
+    trivialChat ||
+    tinySnippet ||
+    pureConversation ||
+    /^(?:আচ্ছা|ওহ|হুম|ঠিক\s*আছে|আচ্ছা\s*ঠিক\s*আছে)(?:[\s,.!।]*$(?![\s\S]))/i.test(lastText.trim()) ||
+    lastText.length === 0 ||
+    lastText.length <= 40
+  ) {
+    return 'supreme-spark';
+  }
+  // fail-open: অজানা মাঝারি অনুরোধে সস্তা tier নয় — সাধারণ কাজের tier।
+  return 'supreme-core';
 }
 
 /**
@@ -305,7 +480,9 @@ function readBrandEngineOverrides(): Record<string, string> {
 }
 
 export function resolveBrandEngineProfile(brand: string): BrandEngineProfile | null {
-  const clean = String(brand || '').trim().toLowerCase();
+  const clean = String(brand || '')
+    .trim()
+    .toLowerCase();
   const base = DEFAULT_BRAND_ENGINES[clean];
   if (!base) return null;
   const override = readBrandEngineOverrides()[clean];
@@ -711,9 +888,7 @@ export function buildOpenAiVisionMessages(
   messages: MaybeMessage[],
   systemInstruction: string
 ): OpenAiVisionMessage[] {
-  const result: OpenAiVisionMessage[] = [
-    { role: 'system', content: systemInstruction },
-  ];
+  const result: OpenAiVisionMessage[] = [{ role: 'system', content: systemInstruction }];
 
   for (const m of messages) {
     if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
@@ -868,7 +1043,8 @@ export async function runOpenAiCompatibleVisionRequest(params: {
   maxTokens?: number;
   extraHeaders?: Record<string, string>;
 }): Promise<
-  { ok: true; text: string; usage?: VisionTokenUsage } | { ok: false; classified: ClassifiedVisionError }
+  | { ok: true; text: string; usage?: VisionTokenUsage }
+  | { ok: false; classified: ClassifiedVisionError }
 > {
   const { endpoint, apiKey, candidate, openAiMessages, maxTokens, extraHeaders } = params;
   try {
