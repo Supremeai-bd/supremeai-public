@@ -26,6 +26,7 @@ import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { normalizeFinishReason } from '../utils/longTaskRuntime';
 import type { IncomingChatMessage, VisionTokenUsage } from './geminiVision';
 import { isUnmappedBrandEngine } from './geminiVision';
+import { chatEngineCooldowns, classifyChatError } from '../shared/chatErrorRouting';
 import { startSseKeepalive } from './sseKeepalive';
 import type { ChatRunConfigPayload, StreamContext } from './routes/stream';
 
@@ -149,6 +150,8 @@ function sseResponse(
 export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
   return {
     async complete(body, request): Promise<Response> {
+      /** বাংলা মন্তব্য: catch-ব্লকে কোন model ব্যর্থ হলো জানার জন্য (block-scoped নয়)। */
+      let resolvedModelForError = 'unknown';
       try {
         const {
           model = ctx.platformConfig.defaultModelId || 'supreme-spark',
@@ -220,6 +223,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
         const validatedModel = ctx.SUPPORTED_MODELS[resolvedModel]
           ? resolvedModel
           : 'supreme-spark';
+        resolvedModelForError = validatedModel;
         const upstreamModel = ctx.resolveUpstreamGeminiModel(validatedModel, runConfig);
         /**
          * বাংলা মন্তব্য (G2): brand-এর কোনো engine ম্যাপিং নেই = সৎ 400।
@@ -527,17 +531,43 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
         return json(unconfigured, 503);
       } catch (err: unknown) {
         console.error('Error in /api/chat:', err);
-        const errorMessage = normalizeErrorMessage(err);
+        /**
+         * বাংলা মন্তব্য: **G4 — error শ্রেণিবিন্যাস।**
+         * আগে 429 (rate limit), expired key, model-not-found, timeout — সব একই
+         * 500 "SupremeAI inference failed" হয়ে যেত। ফলে client জানত না retry করা উচিত
+         * কি না, আর expired key-তে প্রতিবার নতুন করে খরচ হতো। এখন প্রতিটার নিজের
+         * status/category/retryable/cooldown আছে, আর engine-টা খারাপ হলে সেটা
+         * process-level cooldown registry-তে লেখা হয় যাতে পরের request জানে।
+         */
+        const classified = classifyChatError({
+          message: normalizeErrorMessage(err),
+        });
+        const engineKey = resolvedModelForError;
+        chatEngineCooldowns.markFailure(engineKey, classified);
         return json(
           {
-            error: errorMessage,
-            hint: errorMessage.includes('API_KEY')
-              ? 'Please ensure your gateway credentials are configured in the environment.'
-              : errorMessage.includes('demand')
-                ? 'Model is under temporary high demand. Try SupremeAI Spark for faster throughput.'
-                : 'SupremeAI inference failed.',
+            error: classified.safeSummary,
+            errorCode: classified.category,
+            retryable: classified.retryable,
+            httpStatus: classified.httpStatus,
+            ...(classified.retryAfterSeconds !== undefined
+              ? { retryAfterSeconds: classified.retryAfterSeconds }
+              : {}),
+            ...(classified.retryable
+              ? {
+                  engineCooldownSeconds: chatEngineCooldowns.remainingSeconds(engineKey),
+                }
+              : {}),
+            hint:
+              classified.category === 'auth_forbidden'
+                ? 'Please ensure your gateway credentials are configured in the environment.'
+                : classified.category === 'quota_rate_limit'
+                  ? 'Provider quota/rate limit reached. Retry after the indicated delay.'
+                  : classified.category === 'model_not_found'
+                    ? 'The configured engine mapping points at a model this provider does not serve.'
+                    : 'SupremeAI inference failed.',
           },
-          500
+          classified.httpStatus
         );
       }
     },

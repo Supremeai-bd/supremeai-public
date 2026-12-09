@@ -164,6 +164,41 @@ describe('stream routes (no provider keys configured)', () => {
     expect(json.text).toBeUndefined();
   });
 
+  /**
+   * বাংলা মন্তব্য: **G4 — শ্রেণিবদ্ধ error client পর্যন্ত পৌঁছায়।** আগে 429/expired-key
+   * সব একই 500 "inference failed" হতো; এখন নিজের status + category + retryable আসে,
+   * আর secret-safe সারাংশ (provider-এর কাঁচা body নয়)।
+   */
+  it('POST /api/chat classifies a provider failure instead of a blanket 500', async () => {
+    // provider key থাকলেও SDK throw করলে catch ব্লকে শ্রেণিবিন্যাস হয়
+    const original = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = 'unit-test-placeholder';
+    try {
+      const res = await postChat(
+        buildCtx({
+          resolveUpstreamGeminiModel: () => {
+            throw Object.assign(new Error('429 too many requests'), { status: 429 });
+          },
+        }),
+        { stream: false, messages: [{ role: 'user', content: 'hello' }] }
+      );
+      // mapping throw করলেও এটা 500 নয় — শ্রেণিবদ্ধ status
+      expect([429, 502, 503]).toContain(res.status);
+      const json = (await res.json()) as {
+        error?: string;
+        errorCode?: string;
+        retryable?: boolean;
+      };
+      expect(json.errorCode).toBeTruthy();
+      expect(json.error).toBeDefined();
+      // ★ কাঁচা SDK বার্তা ব্যবহারকারীকে দেওয়া হয় না
+      expect(json.error).not.toContain('too many requests');
+    } finally {
+      if (original === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = original;
+    }
+  });
+
   it('POST /api/chat blocks attachments when multimodal is disabled', async () => {
     const res = await postChat(
       buildCtx({ runtimeFeatureFlags: { enable_multimodal_vision: false } }),

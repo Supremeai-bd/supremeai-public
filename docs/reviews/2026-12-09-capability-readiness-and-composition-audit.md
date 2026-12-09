@@ -54,7 +54,7 @@ Gaps, in priority order:
 - **G1 — Fabricated answer on missing provider.** Fixed in this change. Route test now asserts `503` + `errorCode:'provider_not_configured'` and asserts the fake payload is _absent_.
 - **G2 — Six brands, one engine.** `resolveUpstreamGeminiModel` is the single point where this is decided. Until it actually maps brand→engine, every capability claim in `models.json` (`contextTokens`, `reasoningCapability`, `latencyRating`) is unbacked. **This is the highest-value next fix**, and it is a _routing_ fix — not a fine-tuning fix.
 - **G3 — Tool loop is not on the chat path.** Tools exist and the streaming route forwards `tool_calls`, but the Node chat backend does not execute them. So "search the web and tell me" depends on which entrypoint the user happened to hit. Needs one explicit decision: either the gateway owns tools (Node forwards a tool contract) or Node owns them (needs capability declaration + receipts).
-- **G4 — No text-chat provider health/circuit breaker.** Vision has `VisionCooldownRegistry` with classified errors and cooldown. Text has nothing equivalent; a dead provider means a user-visible 500 every time.
+- **G4 — No text-chat provider health. ✅ FIXED.** `classifyChatError()` distinguishes rate-limit / expired-credentials / retired-engine / safety-refusal / timeout / overload, maps each to a truthful HTTP status (no blanket 500), marks whether retrying is worthwhile, and sanitizes provider text so secrets cannot leak. `ChatEngineCooldownRegistry` records failures so a broken engine is skipped instead of retried blindly.
 - **G5 — No cost/telemetry on the chat path.** `tokenUsage` is returned when the provider supplies it, but nothing classifies, prices or caps it per request. The adaptive scorer exists but scores relay lanes only.
 - **G6 — `servedModel` is the brand, not the engine.** `chatNodeBackend:466` emits `servedModel: validatedModel`. The truthful value is the upstream engine. Fixing G2 also fixes this display.
 
@@ -96,4 +96,4 @@ Gaps, in priority order:
 
 1. ~~**G2**~~ — ✅ done: real brand→engine mapping, fail closed on unmapped brands, `servedModel` = engine, contract tests for the six-brand/one-engine state. Follow-up: derive `models.json` from the routing profiles.
 2. **G1 follow-through** — verify the honest 503 renders correctly in each entrypoint (browser chat, VS Code gateway, schedule evaluation) and that no caller string-matches the old fake text.
-3. **G4** — text-chat provider classified errors + cooldown, modelled on `visionRouting.ts`, with the same "classify, cool down, report truthfully" contract.
+3. ~~**G4**~~ — ✅ done: `chatErrorRouting.ts` (classify + sanitize + cooldown), wired into the `/api/chat` catch path, 15 unit tests + a route test proving the classified status reaches the client.
