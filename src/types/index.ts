@@ -286,7 +286,8 @@ export interface GatewayProviderLatency {
   displayName: string;
   avgLatencyMs: number;
   p95LatencyMs: number;
-  successRate: number;
+  /** বাংলা মন্তব্য: মাপা সফলতার হার; কোনো নমুনা নেই = `null` (100% দাবি নয়)। */
+  successRate: number | null;
   sampleCount: number;
   provenance?: string;
   status: 'healthy' | 'degraded' | 'unhealthy';
