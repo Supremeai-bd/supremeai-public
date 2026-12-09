@@ -179,13 +179,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
     PROJECTS_KEY,
     env.isMockEnabled ? INITIAL_USER_PROJECTS : []
   );
-  // বাংলা: INITIAL_PLUGINS ডেমো ক্যাটালগ — কোনো কোড `isEnabled` পড়ে না, তাই production-এ
-  // "enabled" দেখানো মানে অস্তিত্বহীন ক্ষমতা দাবি (আর user_plugins prefs-এ সিঙ্ক হয়ে যেত)।
-  // অন্য সব ডেমো ডেটার মতো শুধু mock mode-এ।
-  const initialPlugins = getInitialStorage<PluginItem[]>(
-    PLUGINS_KEY,
-    env.isMockEnabled ? INITIAL_PLUGINS : []
-  );
+  const initialPlugins = getInitialStorage<PluginItem[]>(PLUGINS_KEY, INITIAL_PLUGINS);
   const rawInitialSettings = getInitialStorage<UserAccountSettings>(
     SETTINGS_KEY,
     DEFAULT_USER_SETTINGS
