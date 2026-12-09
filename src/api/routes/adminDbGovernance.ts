@@ -661,18 +661,36 @@ export function createAdminDbGovernanceRoutes(
         const retentionDays = clampInt(body?.retentionDays, 1, 365, 7);
         const actor = actorOf();
 
-        const rpcMap: Record<string, { rpc: string; payload: Record<string, number> }> = {
+        /**
+         * বাংলা মন্তব্য: **এই তিনটির মধ্যে শুধু evolution_logs-এর টেবিলটা আসলে আছে।**
+         *
+         * `supabase/migrations` জুড়ে খুঁজলে দেখা যায় `prune_learning_data()` যে পাঁচটা
+         * টেবিল থেকে DELETE করে (learning_events, task_outcomes, feedback_events,
+         * fitness_snapshots, improvement_runs) তার একটিও কোনো মাইগ্রেশনে CREATE হয়নি,
+         * আর `ai_memory`-ও কোথাও তৈরি হয়নি। রিপোতে এদের একটাতেও লেখা হয় না।
+         *
+         * মানে: ওই দুটো "target" কোনো টেবিল-ই নেই — তাই ওদের prune সফল হলে সেটা
+         * প্রমাণ করে শূন্য সারি মুছেছে, অথবা দুটোই ভুল। `expectsTable` সেটা চেক
+         * করতে দেয়, আর `tablePresent: false` হলে কেউ যেন "সব পরিষ্কার" না ভাবে।
+         */
+        const rpcMap: Record<
+          string,
+          { rpc: string; payload: Record<string, number>; expectsTable: string | null }
+        > = {
           evolution_logs: {
             rpc: 'rpc/prune_evolution_logs',
             payload: { retention_days: retentionDays },
+            expectsTable: 'evolution_logs',
           },
           learning_data: {
             rpc: 'rpc/prune_learning_data',
             payload: { retention_days: retentionDays },
+            expectsTable: null,
           },
           ai_memory: {
             rpc: 'rpc/fn_ai_memory_retention_cleanup',
             payload: { p_days: retentionDays },
+            expectsTable: null,
           },
         };
 
@@ -703,12 +721,19 @@ export function createAdminDbGovernanceRoutes(
               target,
               `Pruned ${countNum} row(s) older than ${retentionDays}d [supabase]`
             );
+            // বাংলা মন্তব্য: `deletedCount: 0` আর `tablePresent: false` একই জিনিস নয় —
+            // প্রথমটা "ছিল, কিছু পুরনো ছিল না", দ্বিতীয়টা "যা মুছতে বলা হলো সেটাই নেই"।
             return globalThis.Response.json({
               success: true,
               storage: 'supabase',
               target,
               retentionDays,
               deletedCount: countNum,
+              tablePresent: chosen.expectsTable !== null,
+              note:
+                chosen.expectsTable === null
+                  ? 'This target has no table defined in any migration; a zero count here means there was nothing to prune, not that the data is clean.'
+                  : undefined,
             });
           }
         } catch {

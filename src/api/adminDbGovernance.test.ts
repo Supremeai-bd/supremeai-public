@@ -228,3 +228,32 @@ describe('src/api/routes/adminDbGovernance — Live Supabase Governance Suite', 
     expect(((await unconfigured.json()) as { success: boolean }).success).toBe(false);
   });
 });
+
+describe('retention prune honesty about missing tables', () => {
+  it('flags learning_data / ai_memory as having no defined table', async () => {
+    // বাংলা মন্তব্য: এই দুই target-এর টেবিল কোনো মাইগ্রেশনে নেই — তাই API-কে
+    // "সব পরিষ্কার" ভাব দিতে পারবে না। evolution_logs আছে, তাই সেটা tablePresent:true।
+    for (const [target, present] of [
+      ['evolution_logs', true],
+      ['learning_data', false],
+      ['ai_memory', false],
+    ] as const) {
+      mockRestRequest.mockResolvedValue(0);
+      const { app } = buildApp();
+      const res = await app.request('/api/admin/governance/storage/prune', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target, retentionDays: 7 }),
+      });
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as {
+        success: boolean;
+        tablePresent?: boolean;
+        note?: string;
+      };
+      expect(json.success).toBe(true);
+      expect(json.tablePresent).toBe(present);
+      if (!present) expect(json.note).toMatch(/no table defined/i);
+    }
+  });
+});
