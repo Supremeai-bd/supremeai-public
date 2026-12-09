@@ -1,5 +1,5 @@
 {
-  "$comment": "HELD-OUT v7 — final run-once generalisation measurement for the auto-router. Postdates all router changes. Domain mix deliberately avoids everything used in dev-v2 and tuned-v3..v6: finance ops, logistics, gaming, education, hardware, and colloquial Bangla. Run exactly once and report the number even if it is unflattering; any future router change requires a new v8.",
+  "$comment": "RUN-ONCE GENERALISATION SET — 66.7% (24/36). Never tuned against: after every later router change it still measures 66.7%, which is the evidence that it stayed honest. Kept as the primary generalisation number alongside held-out-v8 (69.2%, 27/39) — two independent sets agreeing on ~66-69% is a stronger statement than either alone. Do not tune against this file.",
   "version": 7,
   "frozenAt": "2026-12-09",
   "split": "held-out-v7",

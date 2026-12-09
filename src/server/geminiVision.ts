@@ -191,6 +191,23 @@ export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[
     /\b(?:can|could|will|would|is|are|does|do|worst|guaranteed|identical|diverg\w*|keep\w*|lose\w*|counted|survive\w*)\b/i.test(
       lastText
     );
+  // বাংলা মন্তব্য: **নিরাপত্তা-সম্পর্কিত (safety) সংকেত** — টাকা/রেকর্ড হারানো বা দুইবার
+  // কাটা নিয়ে যেকোনো প্রশ্ন কখনো web-এ যাবে না। "If we replay yesterday's failed payments,
+  // could a customer be charged twice?" — এখানে 'yesterday' থাকলেও প্রশ্নটা খোঁজ নয়,
+  // একটা double-charge যুক্তি। এটা সবচেয়ে খারাপ মিস-টাইপ ছিল, তাই আলাদা করে ধরা হচ্ছে।
+  // বাংলা মন্তব্য: **নিরাপত্তা-সম্পর্কিত (safety) সংকেত** — টাকা/রেকর্ড দুইবার কাটা বা হারানো
+  // নিয়ে *হাইপোথেটিক্যাল* প্রশ্ন কখনো web-এ যাবে না। "could a customer be charged twice?"
+  // একটা correctness যুক্তি; কিন্তু "A customer says they were charged twice" বাস্তবে ঘটে
+  // যাওয়া ঘটনার রিপোর্ট — সেটা support triage (core), আর ওখানে 'twice' থাকলেই reason-এ
+  // পাঠানো মানে ভুল। তাই শর্ত: সম্ভাব্যতা/ভবিষ্যৎ-শব্দ (could/would/can/will/if) থাকতে হবে।
+  // প্রশ্নচিহ্ন একা যথেষ্ট নয় — "A customer says they were charged twice. What is our refund
+  // flow?"-ও প্রশ্ন, কিন্তু ওটা ঘটে যাওয়া ঘটনা। শুধু সম্ভাব্যতা/শর্ত শব্দই হাইপোথেটিক্যাল।
+  const hypotheticalFrame = /\b(?:could|would|can|might|may|if|whether|ever)\b/i.test(lastText);
+  const moneyOrRecordLoss =
+    hypotheticalFrame &&
+    /\b(?:charged?\s+twice|double[\s-]?(?:charge|bill|count)|charged?\s+again|money\s+disappear\w*|lose\s+(?:a\s+)?payments?|lost\s+(?:a\s+)?payments?|(?:lose|lost|missing|dropped)\s+(?:a\s+)?(?:payment|transaction|order|ledger\s+entry)|duplicate\s+(?:charge|payment|bill)|billed\s+twice)\b|(?:দুইবার|ডাবল)\s*(?:কাটা|বিল|চার্জ)|(?:টাকা|পেমেন্ট)\s*হারাতে/i.test(
+      lastText
+    );
   const securityDecision =
     /\b(?:would|could|does|do|is|are)\b[^.]{0,80}\b(?:weaken|strengthen|protect|expose|hurt|help)\w*\b[^.]{0,40}\b(?:against|from|by|us)\b/i.test(
       lastText
@@ -198,6 +215,7 @@ export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[
   if (
     formalOrCorrectness ||
     situationShape ||
+    moneyOrRecordLoss ||
     securityDecision ||
     reasoningShape ||
     /\bbenchmark\b/i.test(lastText)
@@ -213,7 +231,7 @@ export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[
       lastText
     );
   const buildVerb =
-    /\b(build|create|scaffold|generate|make|set\s*up|setup|develop|implement|bootstrap|materiali[sz]e|spin\s*up|stand\s*up|wire\s*up|rewrite|migrate|migration|move|load|ingest|sync|port|convert\s+\w+\s+to|write\s+(?:a|an|the)\s+\w+\s+(?:service|api|app|server|worker|client|library|package|module|backend))\b|(বানাও|বানিয়ে|তৈরি\s*করো|সেট\s*আপ|বানাবো|বানাতে\s*চাই|বানাচ্ছি|তৈরি\s*করতে\s*চাই|দরকার)/i.test(
+    /\b(build|create|scaffold|generate|make|set\s*up|setup|develop|implement|bootstrap|materiali[sz]e|spin\s*up|extract|stand\s*up|wire\s*up|rewrite|migrate|migration|move|load|ingest|sync|port|convert\s+\w+\s+to|write\s+(?:a|an|the)\s+\w+\s+(?:service|api|app|server|worker|client|library|package|module|backend))\b|(বানাও|বানিয়ে|তৈরি\s*করো|সেট\s*আপ|বানাবো|বানাতে\s*চাই|বানাচ্ছি|তৈরি\s*করতে\s*চাই|দরকার)/i.test(
       lastText
     );
   // build verb যেগুলো স্পষ্টভাবে *নতুন কিছু বানানো* বোঝায় (move/load/port বাদ — ওগুলো

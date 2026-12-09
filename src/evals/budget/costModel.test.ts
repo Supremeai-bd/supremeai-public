@@ -195,8 +195,8 @@ describe('BUDGET.md arithmetic stays true', () => {
       chars += data.cases.reduce((s, c) => s + c.prompt.length, 0);
     }
     // BUDGET.md এই দুই সংখ্যা উদ্ধৃত করে; সেট বদলালে ডক আপডেট করতে হবে, নাহলে টেস্ট ভাঙবে।
-    expect(cases).toBe(210);
-    expect(chars).toBe(11149);
+    expect(cases).toBe(249);
+    expect(chars).toBe(13261);
 
     // আর ডকের worked example-টা ঠিক এই দামে এই ফল দেয়
     const core = pricing.models.find((m) => m.modelId === 'supreme-core')!;
@@ -204,6 +204,6 @@ describe('BUDGET.md arithmetic stays true', () => {
     const outputTokens = cases * 200;
     const cost =
       (inputTokens / 1_000_000) * core.inputPer1M + (outputTokens / 1_000_000) * core.outputPer1M;
-    expect(cost).toBeCloseTo(0.0171, 3);
+    expect(cost).toBeCloseTo(0.0203, 3);
   });
 });

@@ -33,15 +33,15 @@ mock data in some places, which reads as free. In `costModel.ts` a model with no
 
 The routing benchmark is a real, deterministic workload whose size is known exactly:
 
-- 210 prompts across 6 splits, 11,149 characters, mean 53.1 characters per prompt.
+- 249 prompts across 7 splits, 13,261 characters, mean 53.3 characters per prompt.
 
 If those were sent to `supreme-core` and answered with ~200 output tokens each, the arithmetic
 (using unverified prices) would be:
 
 ```
-input  tokens ≈ 11,149 / 4 ≈ 2,787 tokens → 0.002787M × $0.10 = $0.000279
-output tokens ≈ 210 × 200   = 42,000     → 0.042M     × $0.40 = $0.016800
-total ≈ $0.0171 (about 1.7 cents) — AT UNVERIFIED PRICES
+input  tokens ≈ 13,261 / 4 ≈ 3,315 tokens → 0.003315M × $0.10 = $0.000332
+output tokens ≈ 249 × 200   = 49,800      → 0.0498M   × $0.40 = $0.019920
+total ≈ $0.0203 (about 2 cents) — AT UNVERIFIED PRICES
 ```
 
 That figure is labelled _at unverified prices_ deliberately: it demonstrates the model works,

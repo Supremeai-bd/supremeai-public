@@ -101,3 +101,46 @@ describe('routing regression suite (dev-v2)', () => {
     expect(report.measured).toBe(tuned6.cases.length);
   });
 });
+
+describe('safety: a correctness question must never reach the web tier', () => {
+  it('does not let a time word hijack a double-charge question', () => {
+    // বাংলা মন্তব্য: v8-এ ধরা পড়া সবচেয়ে খারাপ মিস — "yesterday" শব্দে একটা correctness
+    // প্রশ্ন web engine-এ চলে যাচ্ছিল। web tier-এ grounding যোগ হয়, যুক্তি নয়।
+    const prompts = [
+      "If we replay yesterday's failed payments, could a customer be charged twice?",
+      'Would retrying last night\u2019s jobs double-bill anyone?',
+      'Can the sync that ran this morning have lost a payment?',
+    ];
+    for (const prompt of prompts) {
+      const route = resolveServerAutoModel('auto', [{ role: 'user', content: prompt }]);
+      expect(route, prompt).not.toBe('supremeai-web');
+    }
+  });
+
+  it('still sends genuine live-data lookups to the web tier', () => {
+    const prompts = [
+      'What is the latest news about the policy rate today?',
+      'Search the web for gold prices in Dhaka.',
+    ];
+    for (const prompt of prompts) {
+      expect(resolveServerAutoModel('auto', [{ role: 'user', content: prompt }]), prompt).toBe(
+        'supremeai-web'
+      );
+    }
+  });
+});
+
+describe('baseline numbers stay honest', () => {
+  it('regression suite is still green (rules were written against it)', () => {
+    const report = runRoutingBenchmark(dev as RoutingCaseFile, resolveServerAutoModel);
+    expect(report.failures).toEqual([]);
+  });
+
+  it('held-out measurement denominators are pinned', async () => {
+    const v7 = (await import('./held-out-v7.json')).default as RoutingCaseFile;
+    const v8 = (await import('./held-out-v8.json')).default as RoutingCaseFile;
+    // বাংলা মন্তব্য: BASELINE.md এই দুই হর উল্লেখ করে; সেট বদলালে ডক আপডেট করতে হবে।
+    expect(v7.cases.length).toBe(36);
+    expect(v8.cases.length).toBe(39);
+  });
+});
