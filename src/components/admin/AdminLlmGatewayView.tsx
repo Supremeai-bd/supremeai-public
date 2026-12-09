@@ -521,13 +521,24 @@ export const AdminLlmGatewayView: React.FC<AdminLlmGatewayViewProps> = ({
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {visibleRoutes.map((route) => {
-                  const costIn = Number(route.costPer1MIn) || 0;
-                  const costOut = Number(route.costPer1MOut) || 0;
-                  const retailPrice = Number(route.customerPricePer1M) || 0;
-                  const margin =
-                    retailPrice > 0
-                      ? Math.round(((retailPrice - (costIn + costOut) / 2) / retailPrice) * 100)
-                      : 0;
+                  // বাংলা মন্তব্য: আগে দাম না থাকলেও `|| 0` বসিয়ে margin = 0% দেখানো হতো,
+                  // আর seed দাম দিয়ে একটা আত্মবিশ্বাসী "+xx%" হাসি-মুখে ছাপা হতো। এই দামগুলো
+                  // কোনো বিলের সাথে মেলানো নয় (src/evals/budget/BUDGET.md), তাই দাম অজানা
+                  // হলে margin অজানা — 0% নয়, আর ভুয়া শতাংশও নয়।
+                  const rawIn = Number(route.costPer1MIn);
+                  const rawOut = Number(route.costPer1MOut);
+                  const rawRetail = Number(route.customerPricePer1M);
+                  const pricesPresent =
+                    Number.isFinite(rawIn) &&
+                    Number.isFinite(rawOut) &&
+                    Number.isFinite(rawRetail) &&
+                    rawRetail > 0;
+                  const costIn = pricesPresent ? rawIn : 0;
+                  const costOut = pricesPresent ? rawOut : 0;
+                  const retailPrice = pricesPresent ? rawRetail : 0;
+                  const margin: number | null = pricesPresent
+                    ? Math.round(((rawRetail - (rawIn + rawOut) / 2) / rawRetail) * 100)
+                    : null;
 
                   return (
                     <div
@@ -631,8 +642,19 @@ export const AdminLlmGatewayView: React.FC<AdminLlmGatewayViewProps> = ({
                         </div>
                         <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/40">
                           <div className="text-[10px] text-slate-400">{t.grossMarginLabel}</div>
-                          <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                            {margin >= 0 ? `+${margin}%` : `${margin}%`}
+                          <div
+                            className={`font-mono font-bold mt-0.5 ${
+                              margin === null
+                                ? 'text-slate-400 dark:text-slate-500'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                            title={
+                              margin === null
+                                ? 'price data is seed/illustrative — not verified against a bill'
+                                : undefined
+                            }
+                          >
+                            {margin === null ? '—' : margin >= 0 ? `+${margin}%` : `${margin}%`}
                           </div>
                         </div>
                       </div>

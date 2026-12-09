@@ -1,0 +1,64 @@
+{
+  "$comment": "Pricing contract for the budget sheet. IMPORTANT: every figure here is ILLUSTRATIVE — copied from the admin-console seed values in src/data/adminExpansionData.ts and src/api/routes/adminSystem.ts, for which this repo holds no invoice, contract or provider price list. They exist so cost arithmetic is testable, NOT as a claim about what we actually pay. `source` says where the number came from and `verified` says whether anyone confirmed it against a bill. Changing a number here changes the app; changing `verified` without a bill in hand would be a lie, so it is asserted in tests.",
+  "version": 1,
+  "currency": "USD",
+  "unit": "per 1M tokens",
+  "verifiedAt": null,
+  "verifiedBy": null,
+  "models": [
+    {
+      "modelId": "supreme-spark",
+      "inputPer1M": 0.05,
+      "outputPer1M": 0.15,
+      "customerPer1M": 0.35,
+      "source": "adminExpansionData.ts / adminSystem.ts seed",
+      "verified": false,
+      "note": "cheapest tier; the auto-router sends trivial chat and tiny snippets here"
+    },
+    {
+      "modelId": "supreme-core",
+      "inputPer1M": 0.1,
+      "outputPer1M": 0.4,
+      "customerPer1M": 0.75,
+      "source": "adminExpansionData.ts / adminSystem.ts seed",
+      "verified": false,
+      "note": "default tier; fail-open target of the auto-router"
+    },
+    {
+      "modelId": "supreme-reason",
+      "inputPer1M": 1.25,
+      "outputPer1M": 5.0,
+      "customerPer1M": 8.5,
+      "source": "adminExpansionData.ts / adminSystem.ts seed",
+      "verified": false,
+      "note": "correctness/security/formal work"
+    },
+    {
+      "modelId": "supreme-deep",
+      "inputPer1M": 2.0,
+      "outputPer1M": 8.0,
+      "customerPer1M": 12.0,
+      "source": "adminExpansionData.ts / adminSystem.ts seed",
+      "verified": false,
+      "note": "build/agentic jobs"
+    },
+    {
+      "modelId": "supremeai-web",
+      "inputPer1M": 0,
+      "outputPer1M": 0,
+      "customerPer1M": 0,
+      "source": "none — no gateway route or price exists for this model",
+      "verified": false,
+      "note": "zero cost is NOT established: no route/price is defined at all. Treated as unknown, not free."
+    },
+    {
+      "modelId": "supremeai-api",
+      "inputPer1M": 0,
+      "outputPer1M": 0,
+      "customerPer1M": 0,
+      "source": "none — no gateway route or price exists for this model",
+      "verified": false,
+      "note": "same as supremeai-web: unknown, not free"
+    }
+  ]
+}
