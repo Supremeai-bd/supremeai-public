@@ -1541,6 +1541,9 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   statusStoppedBadge: 'মাঝপথে থামানো হয়েছে',
   statusInterruptedBadge: 'বিচ্ছিন্ন · খসড়া সংরক্ষিত',
   contextCompactedLabel: 'আগের {count}টি ধাপ সংক্ষিপ্ত করা হয়েছে',
+  compactAckSuccess:
+    '✅ কনটেক্সট সংকুচিত হয়েছে — {count}টি আগের ধাপ কনটেক্সট ডাইজেস্টে সংক্ষিপ্ত ({before}k → {after}k অক্ষর)।',
+  compactAckNothing: 'ℹ️ সংকুচিত করার কিছু নেই — {used}k / {budget}k অক্ষর ব্যবহৃত হয়েছে।',
   // Admin Control Tower — Universal Account Registry
   irTitle: 'ইন্টিগ্রেশন ও অ্যাকাউন্ট',
   irSubtitle: 'সংযুক্ত প্রতিটি প্ল্যাটফর্ম অ্যাকাউন্ট, সেটি দিয়ে কী করা যাবে, আর সবগুলোতে একসাথে খোঁজ।',
