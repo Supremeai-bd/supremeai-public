@@ -9,6 +9,7 @@ import {
   resolveBrandEngineProfile,
   buildOpenAiVisionMessages,
   collectGroundingSourcesAndUsage,
+  extractGeminiUsageForLedger,
   countImagesInMessages,
   extractSdkErrorMetadata,
   messageHasActualImage,
@@ -154,6 +155,15 @@ describe('geminiVision helpers', () => {
     expect([...sources.values()]).toEqual([{ title: 'example.com', uri: 'https://example.com/a' }]);
     expect(usage).toEqual({ promptTokens: 3, candidateTokens: 4, totalTokens: 7 });
     expect(collectGroundingSourcesAndUsage(null, sources, usage)).toBe(usage);
+  });
+
+  it('keeps unknown raw Gemini usage counters distinct from explicit zero for the ledger', () => {
+    expect(extractGeminiUsageForLedger({ promptTokenCount: 0, candidatesTokenCount: 9 })).toEqual({
+      promptTokens: 0,
+      candidateTokens: 9,
+    });
+    expect(extractGeminiUsageForLedger({ promptTokenCount: 4 })).toEqual({ promptTokens: 4 });
+    expect(extractGeminiUsageForLedger(null)).toBeNull();
   });
 
   it('reads status and retry-after from SDK, fetch-style and plain errors', () => {

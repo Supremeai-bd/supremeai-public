@@ -14,6 +14,7 @@
  *     ছিল; সব ক্লায়েন্ট আগে থেকেই `stream:false` পাঠায় বা JSON আশা করে — Edge-ও সবসময় JSON)।
  */
 import type { Request as ExpressRequest } from 'express';
+import { buildUsageRecord, recordUsage, type UsageTokenCounts } from './usageLedger';
 import { GoogleGenAI } from '@google/genai';
 import type { ChatBackend } from '../api/routes/chat';
 import type { PlanTier } from '../types';
@@ -25,7 +26,7 @@ import {
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { normalizeFinishReason } from '../utils/longTaskRuntime';
 import type { IncomingChatMessage, VisionTokenUsage } from './geminiVision';
-import { isUnmappedBrandEngine } from './geminiVision';
+import { extractGeminiUsageForLedger, isUnmappedBrandEngine } from './geminiVision';
 import { chatEngineCooldowns, classifyChatError } from '../shared/chatErrorRouting';
 import { startSseKeepalive } from './sseKeepalive';
 import type { ChatRunConfigPayload, StreamContext } from './routes/stream';
@@ -48,6 +49,7 @@ export type ChatNodeContext = Pick<
   | 'extractTextFromMessageContent'
   | 'messageHasVisionOrAttachment'
   | 'detectBengaliOrBanglish'
+  | 'usageSink'
 >;
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
@@ -150,8 +152,15 @@ function sseResponse(
 export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
   return {
     async complete(body, request): Promise<Response> {
-      /** বাংলা মন্তব্য: catch-ব্লকে কোন model ব্যর্থ হলো জানার জন্য (block-scoped নয়)। */
+      const requestStartedAt = Date.now();
+      /** বাংলা মন্তব্য: catch-ব্লকে provider ব্যর্থতা ledger-এ লিখতে এই মানগুলো scope-এ থাকে। */
       let resolvedModelForError = 'unknown';
+      let servedEngineForUsage = 'unknown';
+      let userIdForUsage: string | null = null;
+      let conversationIdForUsage: string | null = null;
+      let tierForUsage: string | null = null;
+      let inferenceAttempted = false;
+      let usageForError: UsageTokenCounts | null = null;
       try {
         const {
           model = ctx.platformConfig.defaultModelId || 'supreme-spark',
@@ -167,6 +176,8 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
           run_config: runConfigRaw,
         } = body;
         const runConfig = runConfigRaw as ChatRunConfigPayload | undefined;
+        const rawConversationId = body.conversation_id ?? body.session_id;
+        conversationIdForUsage = typeof rawConversationId === 'string' ? rawConversationId : null;
         // বাংলা মন্তব্য: shared validation-পরবর্তী payload — helper-গুলো আগের মতোই
         // loose JSON shape ধরে চলে, তাই একটাই boundary cast (পুরোনো Express-ও এভাবেই পাঠাত)।
         const messages = rawMessages as unknown as IncomingChatMessage[];
@@ -174,6 +185,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
         const authHeader = String(request.headers.get('authorization') || '').trim();
         const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
         const verifiedIdentity = await ctx.verifyBearerIdentity(bearerToken);
+        userIdForUsage = verifiedIdentity?.userId || null;
         const adminAuth = verifiedIdentity?.isAdmin
           ? null
           : await ctx.verifyAdminAuthorization(headersOnlyRequest(request));
@@ -186,6 +198,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
           : undefined;
         const callerTier: PlanTier =
           (matchedCustomer?.tier as PlanTier) || (verifiedIdentity?.tier as PlanTier) || 'Free';
+        tierForUsage = callerTier;
 
         if (ctx.platformConfig.maintenanceMode && callerRole !== 'admin') {
           return json(
@@ -225,6 +238,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
           : 'supreme-spark';
         resolvedModelForError = validatedModel;
         const upstreamModel = ctx.resolveUpstreamGeminiModel(validatedModel, runConfig);
+        servedEngineForUsage = upstreamModel;
         /**
          * বাংলা মন্তব্য (G2): brand-এর কোনো engine ম্যাপিং নেই = সৎ 400।
          * আগে চুপচাপ `gemini-2.5-pro` চলত, আর UI-তে ভুল `servedModel` দেখাত।
@@ -363,7 +377,10 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                   },
                 };
                 const keepalive = startSseKeepalive(sink);
+                let streamUsageForLedger: UsageTokenCounts | null = null;
+                let streamFirstTokenMs: number | null = null;
                 try {
+                  inferenceAttempted = true;
                   const responseStream = await raceTimeout(
                     clientAi.models.generateContentStream({
                       model: upstreamModel,
@@ -384,6 +401,15 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                       sourcesMap,
                       latestUsage
                     );
+                    const chunkUsageForLedger = extractGeminiUsageForLedger(
+                      (chunk as { usageMetadata?: unknown })?.usageMetadata
+                    );
+                    if (chunkUsageForLedger) {
+                      streamUsageForLedger = {
+                        ...(streamUsageForLedger || {}),
+                        ...chunkUsageForLedger,
+                      };
+                    }
                     const candidateFinish = normalizeFinishReason(
                       (chunk as { candidates?: Array<{ finishReason?: unknown }> })?.candidates?.[0]
                         ?.finishReason
@@ -391,6 +417,9 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                     if (candidateFinish) latestFinishReason = candidateFinish;
                     const textChunk = chunk.text || '';
                     if (textChunk) {
+                      if (streamFirstTokenMs === null) {
+                        streamFirstTokenMs = Math.max(0, Date.now() - requestStartedAt);
+                      }
                       keepalive.touch();
                       write(`data: ${JSON.stringify({ text: textChunk })}\n\n`);
                     }
@@ -406,11 +435,48 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                     );
                   }
 
-                  if (!isClosed()) {
+                  const clientDisconnected = isClosed();
+                  if (!clientDisconnected) {
                     write('data: [DONE]\n\n');
                   }
+                  // বাংলা মন্তব্য: উত্তর/error event enqueue হওয়ার পর non-blocking bookkeeping;
+                  // Supabase latency যেন stream close বা user response আটকে না রাখে।
+                  void recordUsage(
+                    ctx.usageSink,
+                    buildUsageRecord({
+                      userId: userIdForUsage,
+                      conversationId: conversationIdForUsage,
+                      tier: tierForUsage,
+                      requestedBrand: validatedModel,
+                      servedEngine: upstreamModel,
+                      usage: streamUsageForLedger,
+                      firstTokenMs: streamFirstTokenMs,
+                      totalMs: Math.max(0, Date.now() - requestStartedAt),
+                      outcome: clientDisconnected ? 'error:client_disconnected' : 'ok',
+                    }),
+                    { onSinkError: (err) => console.warn('[usage-ledger] write failed', err) }
+                  );
                 } catch (err) {
                   const errorMessage = normalizeErrorMessage(err);
+                  const classified = classifyChatError({ message: errorMessage });
+                  void recordUsage(
+                    ctx.usageSink,
+                    buildUsageRecord({
+                      userId: userIdForUsage,
+                      conversationId: conversationIdForUsage,
+                      tier: tierForUsage,
+                      requestedBrand: validatedModel,
+                      servedEngine: upstreamModel,
+                      usage: streamUsageForLedger,
+                      firstTokenMs: streamFirstTokenMs,
+                      totalMs: Math.max(0, Date.now() - requestStartedAt),
+                      outcome: `error:${classified.category}`,
+                    }),
+                    {
+                      onSinkError: (sinkErr) =>
+                        console.warn('[usage-ledger] write failed', sinkErr),
+                    }
+                  );
                   console.error('Error in /api/chat:', err);
                   write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
                 } finally {
@@ -425,6 +491,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
           }
 
           const chatStartAt = Date.now();
+          inferenceAttempted = true;
           const response = await raceTimeout(
             clientAi.models.generateContent({
               model: upstreamModel,
@@ -433,6 +500,9 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
             }),
             chatTimeoutMs,
             'Inference request'
+          );
+          usageForError = extractGeminiUsageForLedger(
+            (response as { usageMetadata?: unknown })?.usageMetadata
           );
 
           const sourcesMap = new Map<string, { title: string; uri: string }>();
@@ -477,6 +547,23 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
             }
           }
 
+          // বাংলা মন্তব্য: non-streaming path-ও গোনা হয়; provider metadata থেকে raw counts
+          // নেওয়ায় অজানা counter ভুল করে 0 হয় না। এটি response-কে block করে না।
+          void recordUsage(
+            ctx.usageSink,
+            buildUsageRecord({
+              userId: userIdForUsage,
+              conversationId: conversationIdForUsage,
+              tier: tierForUsage,
+              requestedBrand: validatedModel,
+              servedEngine: upstreamModel,
+              usage: usageForError,
+              firstTokenMs: null,
+              totalMs: Math.max(0, Date.now() - requestStartedAt),
+              outcome: 'ok',
+            }),
+            { onSinkError: (err) => console.warn('[usage-ledger] write failed', err) }
+          );
           return json({
             text: finalText,
             model: validatedModel,
@@ -544,6 +631,22 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
         });
         const engineKey = resolvedModelForError;
         chatEngineCooldowns.markFailure(engineKey, classified);
+        if (inferenceAttempted) {
+          void recordUsage(
+            ctx.usageSink,
+            buildUsageRecord({
+              userId: userIdForUsage,
+              conversationId: conversationIdForUsage,
+              tier: tierForUsage,
+              requestedBrand: resolvedModelForError,
+              servedEngine: servedEngineForUsage,
+              usage: usageForError,
+              totalMs: Math.max(0, Date.now() - requestStartedAt),
+              outcome: `error:${classified.category}`,
+            }),
+            { onSinkError: (sinkErr) => console.warn('[usage-ledger] write failed', sinkErr) }
+          );
+        }
         return json(
           {
             error: classified.safeSummary,

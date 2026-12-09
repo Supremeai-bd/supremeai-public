@@ -16,6 +16,12 @@ import {
 } from '../shared/visionRouting';
 import { normalizeModelSelection } from '../shared/platformCatalog';
 import { buildVisionAnalysisPrompt } from '../shared/imageAnalysis';
+import {
+  buildUsageRecord,
+  recordUsage,
+  type UsageSink,
+  type UsageTokenCounts,
+} from './usageLedger';
 interface ChatRunConfigPayload {
   thinking_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
   google_search?: boolean;
@@ -813,6 +819,27 @@ export function buildGeminiGenerateConfig(
   return config;
 }
 
+/**
+ * Preserve provider counters exactly for the durable ledger: absent is `undefined` → SQL NULL,
+ * while an explicit provider-reported zero remains a measured zero.
+ */
+export function extractGeminiUsageForLedger(metadata: unknown): UsageTokenCounts | null {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
+  const counts = metadata as Record<string, unknown>;
+  return {
+    ...(typeof counts.promptTokenCount === 'number'
+      ? { promptTokens: counts.promptTokenCount }
+      : {}),
+    ...(typeof counts.candidatesTokenCount === 'number'
+      ? { candidateTokens: counts.candidatesTokenCount }
+      : {}),
+    ...(typeof counts.totalTokenCount === 'number' ? { totalTokens: counts.totalTokenCount } : {}),
+    ...(typeof counts.thoughtsTokenCount === 'number'
+      ? { thoughtTokens: counts.thoughtsTokenCount }
+      : {}),
+  };
+}
+
 export function collectGroundingSourcesAndUsage(
   chunk: GeminiStreamChunkLike | null | undefined,
   sourcesMap: Map<string, { title: string; uri: string }>,
@@ -1061,7 +1088,7 @@ export async function runOpenAiCompatibleVisionRequest(params: {
   maxTokens?: number;
   extraHeaders?: Record<string, string>;
 }): Promise<
-  | { ok: true; text: string; usage?: VisionTokenUsage }
+  | { ok: true; text: string; usage?: VisionTokenUsage; usageForLedger?: UsageTokenCounts }
   | { ok: false; classified: ClassifiedVisionError }
 > {
   const { endpoint, apiKey, candidate, openAiMessages, maxTokens, extraHeaders } = params;
@@ -1133,7 +1160,21 @@ export async function runOpenAiCompatibleVisionRequest(params: {
             totalTokens: Number(rawUsage.total_tokens || 0),
           }
         : undefined;
-    return { ok: true, text, usage };
+    const usageForLedger =
+      rawUsage && typeof rawUsage === 'object'
+        ? {
+            ...(typeof rawUsage.prompt_tokens === 'number'
+              ? { promptTokens: rawUsage.prompt_tokens }
+              : {}),
+            ...(typeof rawUsage.completion_tokens === 'number'
+              ? { candidateTokens: rawUsage.completion_tokens }
+              : {}),
+            ...(typeof rawUsage.total_tokens === 'number'
+              ? { totalTokens: rawUsage.total_tokens }
+              : {}),
+          }
+        : undefined;
+    return { ok: true, text, usage, usageForLedger };
   } catch (err) {
     const meta = extractSdkErrorMetadata(err);
     return {
@@ -1164,6 +1205,10 @@ export async function executeFreeVisionCascade(params: {
   effectiveThinkingLevel: string;
   res: Response;
   priorRemoteError?: ClassifiedVisionError | null;
+  usageSink?: UsageSink | null;
+  userId?: string | null;
+  conversationId?: string | null;
+  tier?: string | null;
 }): Promise<void> {
   const {
     messages,
@@ -1175,6 +1220,10 @@ export async function executeFreeVisionCascade(params: {
     effectiveThinkingLevel,
     res,
     priorRemoteError,
+    usageSink,
+    userId,
+    conversationId,
+    tier,
   } = params;
 
   const candidates = buildFreeVisionCandidates(
@@ -1218,6 +1267,7 @@ export async function executeFreeVisionCascade(params: {
     if (candidate.provider === 'gemini') {
       const apiKey = (process.env.GEMINI_API_KEY || '').trim();
       let emittedChunk = false;
+      let latestUsageForLedger: UsageTokenCounts | null = null;
       try {
         const clientAi = new GoogleGenAI({
           apiKey,
@@ -1246,6 +1296,8 @@ export async function executeFreeVisionCascade(params: {
 
         for await (const chunk of streamRes) {
           latestUsage = collectGroundingSourcesAndUsage(chunk, sourcesMap, latestUsage);
+          const chunkUsage = extractGeminiUsageForLedger(chunk.usageMetadata);
+          if (chunkUsage) latestUsageForLedger = { ...(latestUsageForLedger || {}), ...chunkUsage };
           const textChunk = chunk.text || '';
           if (textChunk) {
             if (!emittedChunk) {
@@ -1265,24 +1317,42 @@ export async function executeFreeVisionCascade(params: {
           }
         }
 
-        if (emittedChunk && !res.writableEnded) {
-          const groundingSources = Array.from(sourcesMap.values());
-          res.write(
-            `data: ${JSON.stringify({
-              ...(groundingSources.length > 0 ? { groundingSources } : {}),
-              ...(latestUsage ? { tokenUsage: latestUsage } : {}),
-              routeMeta: {
-                provider: 'local-gemini-pool',
-                poolType: 'api-pool',
-                engine: candidate.model,
-                servedModel: resolvedModel,
-                ...(firstTokenMs !== undefined ? { firstTokenMs } : {}),
-                thinkingLevel: effectiveThinkingLevel,
-              },
-            })}\n\n`
+        if (emittedChunk) {
+          const clientDisconnected = res.writableEnded || res.destroyed;
+          if (!clientDisconnected) {
+            const groundingSources = Array.from(sourcesMap.values());
+            res.write(
+              `data: ${JSON.stringify({
+                ...(groundingSources.length > 0 ? { groundingSources } : {}),
+                ...(latestUsage ? { tokenUsage: latestUsage } : {}),
+                routeMeta: {
+                  provider: 'local-gemini-pool',
+                  poolType: 'api-pool',
+                  engine: candidate.model,
+                  servedModel: resolvedModel,
+                  ...(firstTokenMs !== undefined ? { firstTokenMs } : {}),
+                  thinkingLevel: effectiveThinkingLevel,
+                },
+              })}\n\n`
+            );
+            res.write('data: [DONE]\n\n');
+            res.end();
+          }
+          void recordUsage(
+            usageSink,
+            buildUsageRecord({
+              userId,
+              conversationId,
+              tier,
+              requestedBrand: resolvedModel,
+              servedEngine: candidate.model,
+              usage: latestUsageForLedger,
+              firstTokenMs: firstTokenMs ?? null,
+              totalMs: Math.max(0, Date.now() - startedAt),
+              outcome: clientDisconnected ? 'error:client_disconnected' : 'ok',
+            }),
+            { onSinkError: (err) => console.warn('[usage-ledger] vision write failed', err) }
           );
-          res.write('data: [DONE]\n\n');
-          res.end();
           return;
         }
         if (!emittedChunk) {
@@ -1308,6 +1378,20 @@ export async function executeFreeVisionCascade(params: {
           imageCount,
         });
         lastError = classified;
+        void recordUsage(
+          usageSink,
+          buildUsageRecord({
+            userId,
+            conversationId,
+            tier,
+            requestedBrand: resolvedModel,
+            servedEngine: candidate.model,
+            usage: latestUsageForLedger,
+            totalMs: Math.max(0, Date.now() - startedAt),
+            outcome: `error:${classified.category}`,
+          }),
+          { onSinkError: (sinkErr) => console.warn('[usage-ledger] vision write failed', sinkErr) }
+        );
         if (emittedChunk && !res.writableEnded) {
           res.write(
             `data: ${JSON.stringify({
@@ -1331,7 +1415,7 @@ export async function executeFreeVisionCascade(params: {
     }
 
     let openAiResult:
-      | { ok: true; text: string; usage?: VisionTokenUsage }
+      | { ok: true; text: string; usage?: VisionTokenUsage; usageForLedger?: UsageTokenCounts }
       | { ok: false; classified: ClassifiedVisionError }
       | null = null;
 
@@ -1393,6 +1477,21 @@ export async function executeFreeVisionCascade(params: {
         res.write('data: [DONE]\n\n');
         res.end();
       }
+      void recordUsage(
+        usageSink,
+        buildUsageRecord({
+          userId,
+          conversationId,
+          tier,
+          requestedBrand: resolvedModel,
+          servedEngine: candidate.model,
+          usage: openAiResult.usageForLedger ?? null,
+          firstTokenMs: null,
+          totalMs: Math.max(0, Date.now() - startedAt),
+          outcome: 'ok',
+        }),
+        { onSinkError: (err) => console.warn('[usage-ledger] vision write failed', err) }
+      );
       return;
     }
 
@@ -1407,6 +1506,19 @@ export async function executeFreeVisionCascade(params: {
         imageCount,
       });
       lastError = openAiResult.classified;
+      void recordUsage(
+        usageSink,
+        buildUsageRecord({
+          userId,
+          conversationId,
+          tier,
+          requestedBrand: resolvedModel,
+          servedEngine: candidate.model,
+          totalMs: Math.max(0, Date.now() - startedAt),
+          outcome: `error:${openAiResult.classified.category}`,
+        }),
+        { onSinkError: (err) => console.warn('[usage-ledger] vision write failed', err) }
+      );
     }
   }
 

@@ -10,6 +10,9 @@ import type { IncomingChatMessage } from '../geminiVision';
 import { clampPositiveTimeoutMs } from '../../utils/longTaskRuntime';
 import { startSseKeepalive } from '../sseKeepalive';
 import { installChatNodeBackend } from '../chatNodeBackend';
+import { buildUsageRecord, recordUsage, type UsageTokenCounts } from '../usageLedger';
+import { classifyChatError } from '../../shared/chatErrorRouting';
+import { extractGeminiUsageForLedger } from '../geminiVision';
 
 export interface ChatRunConfigPayload {
   thinking_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
@@ -105,7 +108,7 @@ export interface StreamContext {
   TIER_RANK: Record<string, number>;
   verifyBearerIdentity: (
     token: string
-  ) => Promise<{ email: string; isAdmin: boolean; tier: PlanTier } | null>;
+  ) => Promise<{ email: string; isAdmin: boolean; tier: PlanTier; userId?: string } | null>;
   verifyAdminAuthorization: (req: Request) => Promise<{ ok: boolean; email?: string }>;
   resolveServerAutoModel: typeof GeminiVision.resolveServerAutoModel;
   resolveUpstreamGeminiModel: (validatedModel: string, runConfig?: ChatRunConfigPayload) => string;
@@ -121,6 +124,11 @@ export interface StreamContext {
   countImagesInMessages: typeof GeminiVision.countImagesInMessages;
   resolveReasoningEffort: typeof GeminiVision.resolveReasoningEffort;
   detectBengaliOrBanglish: (text: string) => boolean;
+  /**
+   * বাংলা মন্তব্য: Phase 0 → 1 plan-এর Step 1 — optional usage ledger sink।
+   * না দিলে কোনো row লেখা হয় না, আর চ্যাটও অপরিবর্তিত চলে (backward compatible)।
+   */
+  usageSink?: import('../usageLedger').UsageSink | null;
   classifyVisionHttpError: (params: {
     status?: number;
     message?: string;
@@ -239,6 +247,9 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
       !effectiveToken.startsWith('tok_') &&
       !effectiveToken.startsWith('mock_tok_');
     const body = (req.body || {}) as ChatRequestBody;
+    const requestStartedAt = Date.now();
+    const rawConversationId = body.conversation_id ?? body.session_id;
+    const conversationIdForUsage = typeof rawConversationId === 'string' ? rawConversationId : null;
     const incomingMessagesPrecheck = Array.isArray(body.messages) ? body.messages : [];
     const hasImageInRequest =
       body.task_type === 'vision' ||
@@ -448,6 +459,14 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
       Array.isArray(body.messages) && body.messages.length > 0
         ? body.messages
         : [{ role: 'user', content: String(body.prompt || body.message || '') }];
+    // Identity is read only from server-side verification; `userId` in request JSON is never trusted.
+    // Only `tok_` local session tokens are checked here; arbitrary gateway/API keys must not
+    // trigger an extra remote auth round-trip on the hot streaming path.
+    const verifiedUsageIdentity = effectiveToken.startsWith('tok_')
+      ? await ctx.verifyBearerIdentity(effectiveToken).catch(() => null)
+      : null;
+    const userIdForUsage = verifiedUsageIdentity?.userId || null;
+    const tierForUsage = verifiedUsageIdentity?.tier || null;
     const activeApiKey = process.env.GEMINI_API_KEY?.trim() || '';
     const isValidKey = Boolean(activeApiKey && activeApiKey !== 'MY_GEMINI_API_KEY');
     const reqModel = String(body.model || 'supreme-spark');
@@ -508,6 +527,21 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
             );
             res.write('data: [DONE]\n\n');
             res.end();
+            void recordUsage(
+              ctx.usageSink,
+              buildUsageRecord({
+                userId: userIdForUsage,
+                conversationId: conversationIdForUsage,
+                tier: tierForUsage,
+                requestedBrand: resolvedModel,
+                servedEngine: 'webhook-relay',
+                usage: null,
+                firstTokenMs: null,
+                totalMs: Math.max(0, Date.now() - requestStartedAt),
+                outcome: 'ok',
+              }),
+              { onSinkError: (err) => console.warn('[usage-ledger] webhook write failed', err) }
+            );
             return;
           }
         }
@@ -603,6 +637,10 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         effectiveThinkingLevel,
         res,
         priorRemoteError: remoteVisionFailure,
+        usageSink: ctx.usageSink,
+        userId: userIdForUsage,
+        conversationId: conversationIdForUsage,
+        tier: tierForUsage,
       });
       return;
     }
@@ -624,6 +662,8 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
 
     if (isValidKey) {
       const streamStartAt = Date.now();
+      let latestUsageForLedger: UsageTokenCounts | null = null;
+      let firstTokenMs: number | undefined;
       try {
         const clientAi = new GoogleGenAI({
           apiKey: activeApiKey,
@@ -659,9 +699,12 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
           totalTokens: number;
           thoughtTokens?: number;
         } | null = null;
-        let firstTokenMs: number | undefined;
         for await (const chunk of streamRes) {
           latestUsage = ctx.collectGroundingSourcesAndUsage(chunk, sourcesMap, latestUsage);
+          const chunkUsageForLedger = extractGeminiUsageForLedger(chunk.usageMetadata);
+          if (chunkUsageForLedger) {
+            latestUsageForLedger = { ...(latestUsageForLedger || {}), ...chunkUsageForLedger };
+          }
           const textChunk = chunk.text || '';
           if (textChunk) {
             if (firstTokenMs === undefined) {
@@ -675,7 +718,8 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
           }
         }
         const groundingSources = Array.from(sourcesMap.values());
-        if (!res.writableEnded) {
+        const clientDisconnected = res.writableEnded || res.destroyed;
+        if (!clientDisconnected) {
           res.write(
             `data: ${JSON.stringify({
               ...(groundingSources.length > 0 ? { groundingSources } : {}),
@@ -695,9 +739,42 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
           res.write('data: [DONE]\n\n');
           res.end();
         }
+        // বাংলা মন্তব্য: main chatService path `/api/v1/stream/chat`; শেষ frame-এর পরে
+        // non-blocking write — client disconnect হলেও upstream usage বাদ পড়বে না।
+        void recordUsage(
+          ctx.usageSink,
+          buildUsageRecord({
+            userId: userIdForUsage,
+            conversationId: conversationIdForUsage,
+            tier: tierForUsage,
+            requestedBrand: resolvedModel,
+            servedEngine: upstreamModel,
+            usage: latestUsageForLedger,
+            firstTokenMs: firstTokenMs ?? null,
+            totalMs: Math.max(0, Date.now() - requestStartedAt),
+            outcome: clientDisconnected ? 'error:client_disconnected' : 'ok',
+          }),
+          { onSinkError: (err) => console.warn('[usage-ledger] write failed', err) }
+        );
         return;
       } catch (err: unknown) {
         const errMsg = err instanceof Error ? err.message : 'Streaming inference failed';
+        const classified = classifyChatError({ message: errMsg });
+        void recordUsage(
+          ctx.usageSink,
+          buildUsageRecord({
+            userId: userIdForUsage,
+            conversationId: conversationIdForUsage,
+            tier: tierForUsage,
+            requestedBrand: resolvedModel,
+            servedEngine: upstreamModel,
+            usage: latestUsageForLedger,
+            firstTokenMs: firstTokenMs ?? null,
+            totalMs: Math.max(0, Date.now() - requestStartedAt),
+            outcome: `error:${classified.category}`,
+          }),
+          { onSinkError: (sinkErr) => console.warn('[usage-ledger] stream write failed', sinkErr) }
+        );
         if (!res.writableEnded) {
           res.write(`data: ${JSON.stringify({ error: { message: errMsg } })}\n\n`);
           res.end();

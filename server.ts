@@ -86,6 +86,7 @@ import {
   type ServerAuditRecord,
 } from './src/server/platformState';
 import { supabaseRestRequest } from './src/server/supabaseRest';
+import { createSupabaseUsageSink } from './src/server/supabaseUsageSink';
 import {
   createCustomerDirectorySeed,
   createServerIdentityManager,
@@ -485,6 +486,8 @@ async function startServer() {
     resolveReasoningEffort,
     detectBengaliOrBanglish,
     classifyVisionHttpError,
+    // বাংলা মন্তব্য: credentials না থাকলে sink = null; থাকলে PostgREST insert fire-and-forget।
+    usageSink: createSupabaseUsageSink(),
   });
 
   app.use('/api/workspace', routeRateLimit(600, { scope: 'area' }), requireAuthMiddleware);
