@@ -22,7 +22,7 @@ const policy = {
   id: 'policy-1',
   scope_type: 'client',
   scope_value: 'agent-client',
-  tool_name: 'github_list_prs',
+  tool_name: 'github.list_prs',
   effect: 'deny',
   priority: 0,
   updated_at: '2026-12-07T00:00:00Z',
@@ -30,7 +30,7 @@ const policy = {
 const capability = {
   id: 'cap-1',
   pattern_type: 'exact',
-  pattern: 'github_list_prs',
+  pattern: 'github.list_prs',
   access: 'restricted',
   risk_level: 'R4',
   data_class: 'secret',
@@ -42,7 +42,7 @@ const capability = {
 
 async function mount() {
   render(<AdminToolAccessView />);
-  await screen.findByRole('button', { name: 'Edit policy github_list_prs' });
+  await screen.findByRole('button', { name: 'Edit policy github.list_prs' });
 }
 
 describe('Tool Access editor', () => {
@@ -62,14 +62,14 @@ describe('Tool Access editor', () => {
 
   it('বিদ্যমান policy edit করে priority zero অক্ষত রাখে', async () => {
     await mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit policy github_list_prs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit policy github.list_prs' }));
     fireEvent.change(screen.getByLabelText('Effect'), { target: { value: 'allow' } });
     fireEvent.click(screen.getByRole('button', { name: 'Grant Rule' }));
     await waitFor(() =>
       expect(adminToolAccessService.setPolicy).toHaveBeenCalledWith({
         scopeType: 'client',
         scopeValue: 'agent-client',
-        toolName: 'github_list_prs',
+        toolName: 'github.list_prs',
         effect: 'allow',
         priority: 0,
       })
@@ -78,12 +78,12 @@ describe('Tool Access editor', () => {
 
   it('capability edit-এ scope/approval/priority/description reset করে না', async () => {
     await mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit capability github_list_prs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit capability github.list_prs' }));
     fireEvent.click(screen.getByRole('button', { name: 'Set' }));
     await waitFor(() =>
       expect(adminToolAccessService.setCapability).toHaveBeenCalledWith({
         patternType: 'exact',
-        pattern: 'github_list_prs',
+        pattern: 'github.list_prs',
         access: 'restricted',
         riskLevel: 'R4',
         dataClass: 'secret',
@@ -97,7 +97,7 @@ describe('Tool Access editor', () => {
 
   it('অবৈধ priority নীরবে 100 বানায় না', async () => {
     await mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit policy github_list_prs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit policy github.list_prs' }));
     fireEvent.change(screen.getByLabelText('Priority'), { target: { value: '1junk' } });
     fireEvent.click(screen.getByRole('button', { name: 'Grant Rule' }));
     expect(adminToolAccessService.setPolicy).not.toHaveBeenCalled();
