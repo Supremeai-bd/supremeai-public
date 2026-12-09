@@ -473,32 +473,39 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
           });
         }
 
-        const lastUserMessage =
-          [...messages].reverse().find((m) => m.role === 'user')?.content || 'Inquiry';
-        const fallbackResponse = `### SupremeAI Studio Intelligence Engine\n\n**Model**: \`${validatedModel}\` · **Role**: Active Persona\n\nReceived prompt:\n> ${lastUserMessage}\n\n#### Architectural Insight\nSupremeAI Studio has processed your request through the ${validatedModel} pipeline. Here is the recommended technical approach for your \`supremeai-studio\` frontend and \`supremeai\` architecture:\n\n\`\`\`typescript\n// SupremeAI Core Pipeline Invariant\nexport interface StudioOrchestrator {\n  model: '${validatedModel}';\n  systemInstruction: string;\n  status: 'active';\n  latencyMode: 'low-latency';\n}\n\`\`\`\n\n*Note: To stream live inference directly, ensure your gateway connection is active.*`;
+        /**
+         * বাংলা মন্তব্য: **কোনো inference হয়নি — তাই উত্তর বানানো হয় না।**
+         *
+         * আগে `GEMINI_API_KEY` কনফিগার না থাকলে (বা placeholder থাকলে) এই শাখা একটা নকল
+         * "Architectural Insight" markdown তৈরি করত (£"SupremeAI Studio has processed your
+         * request through the ${validatedModel} pipeline" লেখা থাকত) আর SSE-তে শব্দে-শব্দে
+         * স্ট্রিম করে আসল উত্তরের মতো দেখাত — `servedModel`-ও model-এর নাম দেখাত। ব্যবহারকারী
+         * বুঝতেই পারত না কোনো model চলে নি। এটা ঠিক সেই "fake success" শ্রেণি, যা আমরা
+         * control-plane-এ ঠিক করেছি (#839)। এখন সৎ **503** + `errorCode:'provider_not_configured'`,
+         * যাতে UI "AI engine সংযুক্ত নয়" দেখাতে পারে — নকল text নয়।
+         */
+        const unconfigured = {
+          error:
+            'No AI engine is configured on this runtime, so no answer was generated. ' +
+            'Connect a provider API key in the server environment to enable chat.',
+          errorCode: 'provider_not_configured',
+          model: validatedModel,
+          available: false as const,
+        };
 
         if (stream === true) {
-          return sseResponse(request, async (write, isClosed) => {
-            try {
-              const words = fallbackResponse.split(' ');
-              for (let i = 0; i < words.length; i += 3) {
-                if (isClosed()) break;
-                const chunk = words.slice(i, i + 3).join(' ') + ' ';
-                write(`data: ${JSON.stringify({ text: chunk })}\n\n`);
-                await new Promise((r) => setTimeout(r, 40));
-              }
-              if (!isClosed()) write('data: [DONE]\n\n');
-            } catch (err) {
-              console.error('Error in /api/chat:', err);
-              write(`data: ${JSON.stringify({ error: normalizeErrorMessage(err) })}\n\n`);
-            }
-          });
+          // বাংলা মন্তব্য: একটি স্পষ্ট error event — headerSent হওয়ার পর status বদলানো যায় না,
+          // তাই SSE-তেই সৎ failure পাঠানো হয় (নকল text chunk নয়)।
+          return sseResponse(
+            request,
+            async (write) => {
+              write(`data: ${JSON.stringify(unconfigured)}\n\n`);
+            },
+            { ...NO_STORE, 'X-SupremeAI-Availability': 'provider_not_configured' }
+          );
         }
 
-        return json({
-          text: fallbackResponse,
-          model: validatedModel,
-        });
+        return json(unconfigured, 503);
       } catch (err: unknown) {
         console.error('Error in /api/chat:', err);
         const errorMessage = normalizeErrorMessage(err);

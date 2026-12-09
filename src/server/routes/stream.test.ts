@@ -97,15 +97,29 @@ describe('stream routes (no provider keys configured)', () => {
     });
   });
 
-  it('POST /api/chat returns the offline fallback as JSON when stream=false', async () => {
+  /**
+   * বাংলা মন্তব্য: আগে এই টেস্ট আসল আচরণটাই lock করে রেখেছিল — provider কনফিগার না থাকলে
+   * সার্ভার ব্যবহারকারীর প্রশ্ন echo করে একটা নকল markdown উত্তর বানাত ("SupremeAI Studio
+   * has processed your request through the … pipeline") আর 200 দিত। কোনো model চলেনি,
+   * তবু ব্যবহারকারী আসল উত্তরের মতোই দেখত। এখন সৎ 503 + provider_not_configured।
+   */
+  it('POST /api/chat answers an honest 503 (not a fabricated answer) when no provider is configured', async () => {
     const res = await postChat(buildCtx(), {
       stream: false,
       messages: [{ role: 'user', content: 'hello there' }],
     });
-    expect(res.status).toBe(200);
-    const json = (await res.json()) as { text: string; model: string };
-    expect(json.model).toBe('supreme-spark');
-    expect(json.text).toContain('> hello there');
+    expect(res.status).toBe(503);
+    const json = (await res.json()) as {
+      text?: string;
+      error?: string;
+      errorCode?: string;
+      available?: boolean;
+    };
+    // ★ কোনো বানানো উত্তর নেই
+    expect(json.text).toBeUndefined();
+    expect(json.errorCode).toBe('provider_not_configured');
+    expect(json.available).toBe(false);
+    expect(String(json.error)).toContain('No AI engine is configured');
   });
 
   it('POST /api/chat blocks attachments when multimodal is disabled', async () => {
@@ -129,30 +143,35 @@ describe('stream routes (no provider keys configured)', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toContain('text/event-stream');
     const text = await res.text();
-    expect(text).toContain('data: [DONE]');
-    // chunk boundary ছাড়া ম্যাচ না করে payload-এর textগুলো একসাথে করি
-    const joined = text
+    expect(res.headers.get('X-SupremeAI-Availability')).toBe('provider_not_configured');
+    // বাংলা মন্তব্য: আগে এখানে শব্দে-শব্দে নকল "Architectural Insight" stream হতো।
+    // এখন একটাই স্পষ্ট error frame — ব্যর্থতা লুকানো হয় না, নকল text-ও যায় না।
+    const frames = text
       .split('\n')
       .filter((line) => line.startsWith('data: {'))
       .map((line) => {
         try {
-          return (JSON.parse(line.slice(6)) as { text?: string }).text ?? '';
+          return JSON.parse(line.slice(6)) as { text?: string; error?: string };
         } catch {
-          return '';
+          return {};
         }
-      })
-      .join('');
-    expect(joined).toContain('SupremeAI Studio Intelligence Engine');
+      });
+    expect(frames).toHaveLength(1);
+    expect(frames[0].text).toBeUndefined();
+    expect(String(frames[0].error)).toContain('No AI engine is configured');
+    expect(text).not.toContain('SupremeAI Studio Intelligence Engine');
+    expect(text).not.toContain('Architectural Insight');
   });
 
-  it('POST /api/chat returns JSON when stream is omitted (VS Code gateway expects JSON)', async () => {
+  it('POST /api/chat returns JSON (never SSE) when stream is omitted — and fails honestly without a provider', async () => {
     const res = await postChat(buildCtx(), {
       messages: [{ role: 'user', content: 'hello' }],
     });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(503);
     expect(res.headers.get('Content-Type')).toContain('application/json');
-    const json = (await res.json()) as { text: string };
-    expect(json.text).toContain('SupremeAI Studio Intelligence Engine');
+    const json = (await res.json()) as { text?: string; errorCode?: string };
+    expect(json.errorCode).toBe('provider_not_configured');
+    expect(json.text).toBeUndefined();
   });
 
   it('POST /api/v1/stream/chat streams a clear SSE error when nothing is configured', async () => {

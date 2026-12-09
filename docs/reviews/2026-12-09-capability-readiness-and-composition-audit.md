@@ -1,0 +1,99 @@
+# Capability Readiness & Composition Audit — 2026-12-09
+
+**Status:** Phase-0 static inventory (documented, code-verified). **Not** a production-readiness attestation, **not** a benchmark result, **not** a fine-tuning plan approval.
+**Scope:** `Supremeai-bd/supremeai-public` @ `arena/54ee2884` (branch of `main` @ `90e0b2e`).
+**Method:** read-only static inspection of the code paths named below, plus the tests that exercise them. Every claim here names the file and line-level construct it came from. Anything unverified is marked **unverified**.
+
+This document exists to stop the gap between _what the product says it does_ and _what the code actually does_ from being invisible. It was produced after two fake-success bugs (#839) were found in the control plane, on the hypothesis that the same class of defect would appear in the model/orchestration layer. It does.
+
+---
+
+## 1. Claim vs. verified fact
+
+| #   | What the UI / contract implies                                                                                                                                                                         | What the code does                                                                                                                                                                                                                                                                                                                                                                                              | Verdict                                                                |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| C1  | Six models (`supreme-spark`, `-core`, `-reason`, `-deep`, `supremeai-web`, `supremeai-api`) with different capability profiles: latency Ultra-Fast→Deep-Compute, reasoning High→Extreme, context 1M→2M | `src/server/geminiVision.ts:195-200` — `resolveUpstreamGeminiModel()` **ignores both arguments and returns the literal `'gemini-2.5-pro'`**. Every chat request, whichever brand is selected, is served by the same upstream engine.                                                                                                                                                                            | **Contradicted** — branding is not routing                             |
+| C2  | `reasoningCapability: Extreme` / `contextTokens: 2,000,000` per model                                                                                                                                  | Those strings live in `packages/contracts/models.json` and are rendered as-is (`src/shared/platformCatalog.ts:81-93`). No runtime check reads them; no capability gate consults them before advertising a model.                                                                                                                                                                                                | **Unverified** — decorative metadata, not a capability registry        |
+| C3  | "Auto" routing picks the cheapest adequate model for the task                                                                                                                                          | `resolveServerAutoModel()` (`src/server/geminiVision.ts:150-193`) is a **keyword regex over the last user message** (architecture→reason, project→deep, latest→web, else core, fallback spark). It never consults price, quota, health, latency or circuit state.                                                                                                                                               | **Partially true** — it does vary the _label_, not the engine (see C1) |
+| C4  | A reply comes from an AI model                                                                                                                                                                         | **Fixed** in this change. Previously, with `GEMINI_API_KEY` absent or left as `MY_GEMINI_API_KEY`, `src/server/chatNodeBackend.ts` synthesised a markdown "Architectural Insight" that said _"SupremeAI Studio has processed your request through the `${model}` pipeline"_, echoed the user's prompt back, streamed it word-by-word over SSE, and returned HTTP 200 with `servedModel: <brand>`. No model ran. | **Was fabricated** — now honest 503 `provider_not_configured`          |
+| C5  | Cost-aware routing with budget caps                                                                                                                                                                    | `src/services/adaptiveRouteScorer.ts` implements latency/failure/quota scoring over relay lanes — real logic, well covered by tests. But it scores _relay lanes_, not models, and is not consulted by `chatNodeBackend`'s model choice. `src/services/modelRouterService.ts` is an admin override UI (read/write `/api/admin/model-router`), also not in the chat path.                                         | **Exists, not wired** to the chat path                                 |
+| C6  | Tool loop (`web_search`, `open_url`, 12 agent tools) available to chat                                                                                                                                 | `AGENT_TOOL_NAMES` (12 tools) + `wrapUntrustedWebContent()` prompt-injection wrapper exist in `src/generated/studioContracts.ts` / `src/shared/agentToolContracts.ts`, and `src/server/routes/stream.ts:207` forwards `tool_calls` deltas from the gateway. But `chatNodeBackend`'s own path never executes a tool; tool execution lives in a **separate** agent surface.                                       | **Partially true** — see §2 gap G3                                     |
+| C7  | Provider health / fallback chain                                                                                                                                                                       | `/api/admin/model-router` on the edge returns rows from Supabase `mcp_model_registry` (`src/server/routes/edgeParityRoutes.ts:277-281`) — a registry listing, not a health probe. There is a real vision cascade with cooldown/classified errors (`src/shared/visionRouting.ts`), but no equivalent for text chat.                                                                                              | **Split** — vision has one, chat does not                              |
+
+### Why C4 mattered most
+
+The fabricated answer is worse than an error, because it is _indistinguishable from success_:
+
+- it arrives over a normal `200` with a plausible `routeMeta.servedModel`;
+- it is model-shaped prose with headings and a code block;
+- it quotes the user's own words back, so it looks responsive;
+- nothing in the UI says the engine was missing.
+
+A user cannot audit this, and neither can a benchmark — which is exactly why a "70% of tasks work" intuition must be measured, not assumed. `src/server/routes/stream.test.ts` previously asserted this behaviour (`toContain('SupremeAI Studio Intelligence Engine')`), so the test suite protected the illusion. That is the same failure mode as #839: **tests that encode the bug**.
+
+---
+
+## 2. Request-to-execution map (text chat)
+
+```
+Browser chatService.streamChat
+  └─ /api/v1/stream/chat ──────────────► src/server/routes/stream.ts
+       │                                   • forwards gateway SSE, passes tool_calls through
+       │                                   • NO model choice, NO tool execution
+       └─ fallback: /api/chat ───────────► src/server/chatNodeBackend.ts
+                                            • quota ✓  tier/model policy ✓  multimodal flag ✓
+                                            • resolveServerAutoModel (regex) → brand label
+                                            • resolveUpstreamGeminiModel → ALWAYS gemini-2.5-pro
+                                            • GoogleGenAI(apiKey) → generateContent / stream
+                                            • optional MoA critic (also gemini-2.5-pro)
+                                            • no provider: was fabricated text → now 503
+```
+
+Gaps, in priority order:
+
+- **G1 — Fabricated answer on missing provider.** Fixed in this change. Route test now asserts `503` + `errorCode:'provider_not_configured'` and asserts the fake payload is _absent_.
+- **G2 — Six brands, one engine.** `resolveUpstreamGeminiModel` is the single point where this is decided. Until it actually maps brand→engine, every capability claim in `models.json` (`contextTokens`, `reasoningCapability`, `latencyRating`) is unbacked. **This is the highest-value next fix**, and it is a _routing_ fix — not a fine-tuning fix.
+- **G3 — Tool loop is not on the chat path.** Tools exist and the streaming route forwards `tool_calls`, but the Node chat backend does not execute them. So "search the web and tell me" depends on which entrypoint the user happened to hit. Needs one explicit decision: either the gateway owns tools (Node forwards a tool contract) or Node owns them (needs capability declaration + receipts).
+- **G4 — No text-chat provider health/circuit breaker.** Vision has `VisionCooldownRegistry` with classified errors and cooldown. Text has nothing equivalent; a dead provider means a user-visible 500 every time.
+- **G5 — No cost/telemetry on the chat path.** `tokenUsage` is returned when the provider supplies it, but nothing classifies, prices or caps it per request. The adaptive scorer exists but scores relay lanes only.
+- **G6 — `servedModel` is the brand, not the engine.** `chatNodeBackend:466` emits `servedModel: validatedModel`. The truthful value is the upstream engine. Fixing G2 also fixes this display.
+
+---
+
+## 3. Phase-0 deliverables — status
+
+| Deliverable                      | Status                                                                                                                                                                                 |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Model & capability inventory** | §1 table above. Provider auth/quota/pricing columns: **unverified** (requires live config + billing access, not available in this sandbox).                                            |
+| **Request-to-execution map**     | §2. Text path fully traced; MCP agent surface only partly.                                                                                                                             |
+| **Quality baseline**             | **Not started.** No held-out task set exists in this repo. The "~70% of tasks" figure is recorded here as a **hypothesis with no denominator** — it must not be repeated as readiness. |
+| **Budget sheet**                 | **Not started.** No price source, no spend visibility in-repo.                                                                                                                         |
+| **Data readiness**               | **Not started.** No consent/provenance record for training data exists in this repo. No fine-tuning corpus is checked in — good.                                                       |
+| **Gap-to-solution decision**     | §4, for the three gaps that are decidable today.                                                                                                                                       |
+
+---
+
+## 4. Gap → cheapest effective solution (not fine-tuning)
+
+| Gap                      | Cheapest correct fix                                                                                                                                                                                 | Why not fine-tuning                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| G2 brand≠engine          | Make `resolveUpstreamGeminiModel` a real mapping table (brand → engine + declared capabilities), and make it _fail closed_ for brands with no mapping. Then `servedModel` reports what actually ran. | Fine-tuning cannot make six different engines out of one. This is a wiring bug. |
+| G4 no chat health        | Reuse the vision pattern: classify HTTP errors, cooldown map, fail-closed to a truthful "unavailable" instead of 500.                                                                                | Availability is infrastructure, not learned behaviour.                          |
+| G6 misleading provenance | Emit engine + brand in `routeMeta` (`servedModel` = engine, `requestedBrand` = brand). One-line change once G2 lands.                                                                                | Provenance is data, not capability.                                             |
+
+**Do not** start a fine-tune while G2 is open: any measured improvement would be confounded by the fact that the "model" label never influenced which engine answered.
+
+---
+
+## 5. What this document does not claim
+
+- It does not claim any capability score, pass rate, or parity with ChatGPT/Gemini. No held-out evaluation has been run.
+- It does not claim the six brands are worthless — the _labels_ drive prompt/thinking-budget config (`buildGeminiGenerateConfig`), so they are not pure decoration. But they do **not** select different engines, and `models.json` presents them as if they did.
+- It does not claim the adaptive scorer is dead code — it is real, tested logic in the relay path; it simply is not on the chat model path.
+- It does not approve a production rollout, a fine-tune run, or a spend increase.
+
+## 6. Next three actions (in order)
+
+1. **G2** — real brand→engine mapping, fail closed on unmapped brands, `servedModel` = engine. Add the contract test that would have caught a six-brand/one-engine state.
+2. **G1 follow-through** — verify the honest 503 renders correctly in each entrypoint (browser chat, VS Code gateway, schedule evaluation) and that no caller string-matches the old fake text.
+3. **G4** — text-chat provider classified errors + cooldown, modelled on `visionRouting.ts`, with the same "classify, cool down, report truthfully" contract.

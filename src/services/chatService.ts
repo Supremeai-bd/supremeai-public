@@ -964,6 +964,25 @@ export const chatService = {
                 onDone(text);
                 return;
               }
+            } else if (fallbackRes.status === 503) {
+              /**
+               * বাংলা মন্তব্য: সার্ভারে কোনো provider কনফিগার নেই — এটা "network/transport
+               * error" নয়। আগে এই 503-ও নিচের জেনেরিক "Streaming transport error" বানিয়ে
+               * দেখাত, যা ভুল diagnóstico। এখন আসল কারণটাই বলা হয়।
+               */
+              const blocked = (await fallbackRes.json().catch(() => null)) as {
+                error?: string;
+                errorCode?: string;
+              } | null;
+              onError(
+                new Error(
+                  blocked?.errorCode === 'provider_not_configured'
+                    ? 'No AI engine is connected yet, so no answer was generated. Connect a provider API key in the server environment.'
+                    : blocked?.error ||
+                        'The AI engine is temporarily unavailable (HTTP 503). No answer was generated.'
+                )
+              );
+              return;
             }
           } catch {
             // Fall through to accurate diagnostic message below
