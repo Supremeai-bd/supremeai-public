@@ -1563,6 +1563,9 @@ export const EN_DICT = {
   statusStoppedBadge: 'Stopped early',
   statusInterruptedBadge: 'Interrupted · draft saved',
   contextCompactedLabel: 'Compacted {count} earlier turns',
+  compactAckSuccess:
+    '✅ Context compacted — {count} earlier turns summarized into the context digest ({before}k → {after}k chars).',
+  compactAckNothing: 'ℹ️ Nothing to compact — {used}k of {budget}k chars in use.',
   // Admin Control Tower — Universal Account Registry
   irTitle: 'Integrations & Accounts',
   irSubtitle:

@@ -232,6 +232,18 @@ function summarizeCompactedTurn(msg: ChatMessage, index: number): string {
 }
 
 /**
+ * User-triggered compaction command (#579 / PLAN_005 modern vehicle).
+ *
+ * Exact match only: history is client-owned, so `/compact` runs
+ * {@link compactMessagesForContextWindow} locally instead of calling the LLM.
+ * `/compact <instructions>` is NOT a command in v1 — it chats normally rather
+ * than silently ignoring the instructions.
+ */
+export function isContextCompactCommand(text: string): boolean {
+  return text.trim() === '/compact';
+}
+
+/**
  * Deterministically compacts middle turns of long conversations once total text
  * exceeds `maxTotalChars`, preserving the original task anchor (first user turn)
  * and the most recent turns verbatim so multi-step tasks never blow context caps.

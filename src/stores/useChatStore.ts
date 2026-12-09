@@ -65,6 +65,9 @@ import {
 import {
   buildContinuationPrompt,
   clearStreamCheckpoint,
+  compactMessagesForContextWindow,
+  DEFAULT_CONTEXT_CHAR_BUDGET,
+  isContextCompactCommand,
   loadStreamCheckpoint,
   MAX_AUTO_REPAIR_PASSES,
   mergeContinuationContent,
@@ -895,6 +898,46 @@ export const useChatStore = create<ChatState>((set, get) => {
       const allAttachments = getMessageAttachments(attachmentFields);
       const primaryAttachment = allAttachments[0];
       if ((!text.trim() && allAttachments.length === 0) || isStreaming) return;
+
+      // ── #579 user-triggered /compact (PLAN_005 — modern vehicle) ──────────
+      // History is client-owned, so the command compacts the local session
+      // immediately: honest ack, no LLM call, nothing appended as a user turn.
+      if (allAttachments.length === 0 && isContextCompactCommand(text)) {
+        const target = sessions.find((s) => s.id === activeSessionId) || sessions[0];
+        if (!target) return;
+        const compacted = compactMessagesForContextWindow(target.messages);
+        const cmdTr = getTranslation(
+          normalizeSupportedLanguage(useCustomerStore.getState().userSettings.language || 'en')
+        );
+        const ackContent =
+          compacted.compactedCount > 0
+            ? cmdTr.compactAckSuccess
+                .replace('{count}', String(compacted.compactedCount))
+                .replace('{before}', String(Math.round(compacted.estimatedCharsBefore / 1000)))
+                .replace('{after}', String(Math.round(compacted.estimatedCharsAfter / 1000)))
+            : cmdTr.compactAckNothing
+                .replace('{used}', String(Math.round(compacted.estimatedCharsBefore / 1000)))
+                .replace('{budget}', String(Math.round(DEFAULT_CONTEXT_CHAR_BUDGET / 1000)));
+        const ackMsg: ChatMessage = {
+          id: `msg_${Date.now()}`,
+          role: 'assistant',
+          content: ackContent,
+          timestamp: Date.now(),
+          completionStatus: 'complete',
+        };
+        const compactedSessions = sessions.map((s) =>
+          s.id === target.id
+            ? { ...s, messages: [...compacted.messages, ackMsg], updatedAt: Date.now() }
+            : s
+        );
+        persistSessionsSafely(compactedSessions);
+        set({
+          sessions: compactedSessions,
+          inferenceError: null,
+          inferenceErrorMeta: null,
+        });
+        return;
+      }
 
       // বাংলা মন্তব্য: রোল বাছাইয়ের মেনু নেই — মেসেজ দেখে সিস্টেম নিজেই রোল ঠিক করে
       // (গল্প → Writer, অ্যাপ → Full-Stack, বাগ → Fast Code …)। ছবি-শুধু মেসেজে আগের রোল থাকে।
