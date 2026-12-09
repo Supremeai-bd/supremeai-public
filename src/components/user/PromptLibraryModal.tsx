@@ -15,7 +15,6 @@ import { PromptTemplateItem } from '../../types';
 import { INITIAL_PROMPT_TEMPLATES } from '../../data/customerWorkspaceData';
 import { useI18n } from '../../utils/i18n';
 import { safeStorage } from '../../utils/safeStorage';
-import { logger } from '../../utils/logger';
 
 interface PromptLibraryModalProps {
   isOpen: boolean;
@@ -23,29 +22,22 @@ interface PromptLibraryModalProps {
   onSelectTemplate: (templateText: string) => void;
 }
 
-export const CUSTOM_PROMPTS_KEY = 'supremeai_custom_prompts';
-
-// বাংলা: আগে `catch { // fallback }` নষ্ট JSON নীরবে গিলে ফেলত, আর non-array মান (যেমন `{}`)
-// `.filter`-এ modal ক্র্যাশ করাত। এখন দুটোই কিউরেটেড স্টার্টার টেমপ্লেটে ফেরে এবং log হয়।
-export function loadSavedTemplates(): PromptTemplateItem[] {
-  const saved = safeStorage.getItem(CUSTOM_PROMPTS_KEY);
-  if (!saved) return INITIAL_PROMPT_TEMPLATES as PromptTemplateItem[];
-  try {
-    const parsed: unknown = JSON.parse(saved);
-    if (Array.isArray(parsed)) return parsed as PromptTemplateItem[];
-    logger.warn('PromptLibraryModal: saved prompts are not a list; using starter templates');
-  } catch (error) {
-    logger.warn('PromptLibraryModal: saved prompts are corrupt; using starter templates', error);
-  }
-  return INITIAL_PROMPT_TEMPLATES as PromptTemplateItem[];
-}
-
 export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
   isOpen,
   onClose,
   onSelectTemplate,
 }) => {
-  const [templates, setTemplates] = useState<PromptTemplateItem[]>(loadSavedTemplates);
+  const [templates, setTemplates] = useState<PromptTemplateItem[]>(() => {
+    const saved = safeStorage.getItem('supremeai_custom_prompts');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch {
+        // fallback
+      }
+    }
+    return INITIAL_PROMPT_TEMPLATES;
+  });
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -111,7 +103,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
 
     const updated = [created, ...templates];
     setTemplates(updated);
-    safeStorage.setItem(CUSTOM_PROMPTS_KEY, JSON.stringify(updated));
+    safeStorage.setItem('supremeai_custom_prompts', JSON.stringify(updated));
 
     // Reset form
     setNewTitle('');
@@ -124,7 +116,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
   const handleDeleteCustom = (id: string) => {
     const updated = templates.filter((t) => t.id !== id);
     setTemplates(updated);
-    safeStorage.setItem(CUSTOM_PROMPTS_KEY, JSON.stringify(updated));
+    safeStorage.setItem('supremeai_custom_prompts', JSON.stringify(updated));
   };
 
   return (
