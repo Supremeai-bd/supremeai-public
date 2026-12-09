@@ -194,4 +194,37 @@ describe('src/api/routes/adminDbGovernance — Live Supabase Governance Suite', 
     );
     expect(unsafeRes.status).toBe(400);
   });
+
+  /**
+   * বাংলা মন্তব্য: **prune "সফল" বলে দেখানো বন্ধ।** আগে Supabase RPC fail করলে exception
+   * গিলে `success: true, deletedCount: 0` আর "Simulated prune" audit ফেরত যেত, অর্থাৎ
+   * ব্যবহারকারী ভাবত retention purge সত্যিই হয়েছে। এখন কিছু না মুছলে সৎ 502/503, আর
+   * audit-ও লেখা হয় না।
+   */
+  it('never reports a successful retention prune when the store rejected it', async () => {
+    // (ক) store আছে কিন্তু RPC fail
+    mockRestRequest.mockRejectedValue(new Error('rpc boom'));
+    const { app, audits } = buildApp();
+    const failed = await app.request('/api/admin/governance/storage/prune', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: 'evolution_logs', retentionDays: 7 }),
+    });
+    expect(failed.status).toBe(502);
+    const failedJson = (await failed.json()) as { success: boolean; deletedCount?: number };
+    expect(failedJson.success).toBe(false);
+    expect(failedJson.deletedCount).toBeUndefined();
+    expect(audits.filter((a) => a.action === 'DB_RETENTION_PRUNE')).toHaveLength(0);
+
+    // (খ) কোনো store-ই কনফিগার নেই (null) → 503, সাফল্য নয়
+    mockRestRequest.mockReset();
+    mockRestRequest.mockResolvedValue(null);
+    const unconfigured = await app.request('/api/admin/governance/storage/prune', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: 'evolution_logs', retentionDays: 7 }),
+    });
+    expect(unconfigured.status).toBe(503);
+    expect(((await unconfigured.json()) as { success: boolean }).success).toBe(false);
+  });
 });

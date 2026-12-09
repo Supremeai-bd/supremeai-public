@@ -712,22 +712,38 @@ export function createAdminDbGovernanceRoutes(
             });
           }
         } catch {
-          // Fall back cleanly in local dev
+          /**
+           * বাংলা মন্তব্য: **Supabase ব্যর্থ হলে "successful prune" দাবি করা যাবে না।**
+           * আগে exception গিলে ফেলা হতো, তারপর `success: true, deletedCount: 0` আর
+           * "Simulated prune in local memory mode" audit লেখা হতো — ব্যবহারকারী ভাবত
+           * retention purge সত্যিই চলেছে। এটা হুবহু সেই বাগ যা #839-এ memory/wipe-তে
+           * ঠিক করা হয়েছে, তাই একই নিয়ম: কিছু না মুছলে 502, আর audit-ও লেখা হয় না।
+           */
+          return globalThis.Response.json(
+            {
+              success: false,
+              storage: 'none',
+              error:
+                'The database rejected the retention prune; nothing was deleted. ' +
+                'This runtime cannot prune without a reachable Supabase configuration.',
+            },
+            { status: 502 }
+          );
         }
 
-        audit(
-          actor,
-          'DB_RETENTION_PRUNE',
-          target,
-          `Simulated prune (> ${retentionDays}d) in local memory mode`
+        /**
+         * বাংলা মন্তব্য: Supabase কনফিগার না থাকলে `supabaseRestRequest` null দেয়।
+         * আগে এখানেও "success" ফেরত যেত — এখন পরিষ্কার 503 (prune করা হয়নি)।
+         */
+        return globalThis.Response.json(
+          {
+            success: false,
+            storage: 'none',
+            error:
+              'No database is configured for retention prune on this runtime; nothing was deleted.',
+          },
+          { status: 503 }
         );
-        return globalThis.Response.json({
-          success: true,
-          storage: 'memory',
-          target,
-          retentionDays,
-          deletedCount: 0,
-        });
       }
 
       if (method === 'PATCH' && /^\/api\/admin\/governance\/cron\/[^/]+$/.test(path)) {
