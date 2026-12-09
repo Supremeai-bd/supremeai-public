@@ -28,6 +28,7 @@ import {
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import { toast } from '../../stores/useToastStore';
 import { useI18n } from '../../utils/i18n';
+import { suggestScheduleTitle } from '../../shared/githubRepoMetadata';
 
 export const WorkspaceScheduleTab: React.FC = () => {
   const { browserUrl, setActiveDockTab, navigateBrowser } = useWorkspaceStore();
@@ -103,7 +104,9 @@ export const WorkspaceScheduleTab: React.FC = () => {
     setBusy(true);
     try {
       const { tasks: next, created } = await saveScheduledTask({
-        title: titleInput,
+        // বাংলা মন্তব্য: নাম না দিলেও চলে — URL/হোস্ট থেকে পাঠযোগ্য শিরোনাম তৈরি হয়
+        // (আগে খালি title-এ সার্ভার/ভ্যালিডেশন আটকে যেত, ব্যবহারকারী বিভ্রান্ত হতো)।
+        title: titleInput.trim() || suggestScheduleTitle(targetUrl),
         targetUrl,
         entry: chosenEntry,
         cadence,

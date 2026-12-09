@@ -325,6 +325,11 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   repoUrlLabel: 'GitHub রিপোজিটরি URL *',
   defaultBranchLabel: 'ডিফল্ট ব্রাঞ্চ',
   primaryLanguageLabel: 'প্রধান ভাষা',
+  repoUrlHint:
+    'যেকোনো GitHub রিপো লিংক দিন — নাম, ডিফল্ট শাখা, ভাষা ও বর্ণনা স্বয়ংক্রিয়ভাবে আসবে।',
+  repoMetadataRefresh: 'GitHub থেকে তথ্য আবার আনুন',
+  repoAdvancedOptions: 'অ্যাডভান্সড অপশন (ঐচ্ছিক)',
+  repoAddOneFieldHint: 'শুধু রিপোজিটরির লিংক দিলেই হবে।',
   descriptionLabel: 'বিবরণ',
   saveProjectBtn: 'প্রজেক্ট সংরক্ষণ করুন',
   forkRepositoryBtn: 'রিপোজিটরি ফর্ক করুন',

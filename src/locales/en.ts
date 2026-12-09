@@ -328,6 +328,11 @@ export const EN_DICT = {
   repoUrlLabel: 'GitHub Repository URL *',
   defaultBranchLabel: 'Default Branch',
   primaryLanguageLabel: 'Primary Language',
+  repoUrlHint:
+    'Paste any GitHub repo link — name, default branch, language and description are fetched automatically.',
+  repoMetadataRefresh: 'Re-fetch repository details from GitHub',
+  repoAdvancedOptions: 'Advanced options (optional)',
+  repoAddOneFieldHint: 'Only the repository link is needed.',
   descriptionLabel: 'Description',
   saveProjectBtn: 'Save Project',
   forkRepositoryBtn: 'Fork Repository',

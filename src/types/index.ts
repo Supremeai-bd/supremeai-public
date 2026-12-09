@@ -164,6 +164,8 @@ export interface UserProject {
   branch: string;
   description: string;
   language: string;
+  /** বাংলা মন্তব্য: GitHub থেকে পাওয়া ভাষার শতাংশ (TypeScript 92%, CSS 8%) — শুধু নাম নয়। */
+  languageShares?: Array<{ language: string; percent: number }>;
   stars: number;
   lastSynced: number;
   aiReviewStatus: 'idle' | 'reviewed' | 'pending';

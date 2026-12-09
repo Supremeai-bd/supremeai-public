@@ -32,7 +32,7 @@
     "contract:verify": "node scripts/verify-cross-repo-contracts.mjs",
     "test": "npm run test:security && vitest run",
     "typecheck:edge": "tsc -p tsconfig.edge.json",
-    "lint:structure": "node scripts/check-i18n.mjs && node scripts/check-server-budget.mjs",
+    "lint:structure": "node scripts/check-i18n.mjs && node scripts/audit-optional-form-fields.mjs && node scripts/check-server-budget.mjs",
     "split:deps": "node scripts/server-scope-deps.mjs",
     "test:coverage": "npm run test:security && vitest run --coverage",
     "test:e2e": "playwright test"
