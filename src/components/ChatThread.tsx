@@ -501,8 +501,15 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
                         className="text-[10px] font-medium chat-theme-text-muted tabular-nums"
                       >
                         · {streamingPoolLabel}
+                        {/* বাংলা মন্তব্য: servedModel এখন আসল engine (আগে brand-এর নাম ছিল)।
+                            brand আলাদা হলে সেটাও দেখাই যাতে "কোন model উত্তর দিল" সৎ থাকে। */}
                         {streamingRouteMeta?.servedModel
-                          ? ` (${streamingRouteMeta.servedModel})`
+                          ? ` (${streamingRouteMeta.servedModel}${
+                              streamingRouteMeta.requestedBrand &&
+                              streamingRouteMeta.requestedBrand !== streamingRouteMeta.servedModel
+                                ? ` ← ${streamingRouteMeta.requestedBrand}`
+                                : ''
+                            })`
                           : ''}
                         {typeof streamingRouteMeta?.firstTokenMs === 'number'
                           ? ` · ${streamingRouteMeta.firstTokenMs}ms`

@@ -75,6 +75,9 @@ export interface ChatRouteMeta {
   engine?: string;
   badge?: string;
   servedModel?: string;
+  /** বাংলা মন্তব্য: ব্যবহারকারী যে brand বেছে নিয়েছিল — `servedModel` এখন আসল engine,
+   *  তাই "Spark বেছেছিলাম, flash চলল" কথাটা UI সৎভাবে দেখাতে পারে। */
+  requestedBrand?: string;
   firstTokenMs?: number;
   thinkingLevel?: WorkbenchThinkingLevel;
   reasoningEffort?: 'low' | 'medium' | 'high';

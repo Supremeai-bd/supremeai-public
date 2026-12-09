@@ -4,6 +4,9 @@ import {
   buildGeminiPartsFromMessage,
   buildGeminiGenerateConfig,
   resolveUpstreamGeminiModel,
+  isUnmappedBrandEngine,
+  buildRouteProvenance,
+  resolveBrandEngineProfile,
   buildOpenAiVisionMessages,
   collectGroundingSourcesAndUsage,
   countImagesInMessages,
@@ -180,6 +183,49 @@ describe('geminiVision helpers', () => {
       ])
     ).toBe('supreme-core');
     expect(resolveServerAutoModel('auto', [{ role: 'user', content: 'hi' }])).toBe('supreme-spark');
+  });
+});
+
+/**
+ * বাংলা মন্তব্য: **G2 রিগ্রেশন টেস্ট।** আগে `resolveUpstreamGeminiModel` দুটো argument-ই
+ * ignore করে সবসময় 'gemini-2.5-pro' দিত — অর্থাৎ ৬টি আলাদা brand (Ultra-Fast → Deep)
+ * আসলে একই engine-এ যেত, আর UI-তে ভুল `servedModel` দেখাত। এই টেস্টগুলো ঠিক সেটাই
+ * ধরে রাখে: brand আলাদা হলে engine-ও আলাদা, আর ম্যাপিং না থাকলে fail closed।
+ */
+describe('G2 — brand → engine mapping is real, not a constant (#capability-audit)', () => {
+  it('different brands resolve to different engines (the old constant bug)', () => {
+    const spark = resolveUpstreamGeminiModel('supreme-spark');
+    const core = resolveUpstreamGeminiModel('supreme-core');
+    expect(spark).toBe('gemini-2.5-flash');
+    expect(core).toBe('gemini-2.5-pro');
+    // ★ মূল বাগ: আগে এই দুটো কখনো আলাদা হতো না
+    expect(spark).not.toBe(core);
+  });
+
+  it('fails closed for an unknown brand instead of silently using pro', () => {
+    const engine = resolveUpstreamGeminiModel('totally-made-up-model');
+    expect(isUnmappedBrandEngine(engine)).toBe(true);
+    expect(engine).not.toBe('gemini-2.5-pro');
+  });
+
+  it('reports truthful provenance: servedModel is the engine, requestedBrand is the brand', () => {
+    const prov = buildRouteProvenance('supreme-spark');
+    expect(prov.servedModel).toBe('gemini-2.5-flash');
+    expect(prov.requestedBrand).toBe('supreme-spark');
+    expect(prov.engine).toBe('gemini-2.5-flash');
+    // ★ আগে servedModel-এ brand-এর নাম যেত, engine ভিন্ন হলেও
+    expect(prov.servedModel).not.toBe('supreme-spark');
+  });
+
+  it('declares capability profiles that routing can consult', () => {
+    const spark = resolveBrandEngineProfile('supreme-spark');
+    const deep = resolveBrandEngineProfile('supreme-deep');
+    expect(spark?.capabilities.defaultThinkingBudget).toBe(0);
+    expect(deep?.capabilities.defaultThinkingBudget).toBeGreaterThan(0);
+    expect(deep?.capabilities.contextTokens).toBeGreaterThanOrEqual(
+      spark?.capabilities.contextTokens ?? 0
+    );
+    expect(resolveBrandEngineProfile('nope')).toBeNull();
   });
 });
 

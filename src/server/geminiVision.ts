@@ -192,11 +192,178 @@ export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[
   return 'supreme-spark';
 }
 
+/**
+ * বাংলা মন্তব্য: **G2 fix — brand → আসল engine mapping (আগে সব brand একই engine-এ যেত)।**
+ *
+ * আগে এই ফাংশন দুটো argument-ই ignore করে সবসময় `'gemini-2.5-pro'` দিত। ফলে
+ * `models.json`-এ ঘোষিত ৬টি আলাদা model (Ultra-Fast Spark → Deep Compute), ভিন্ন
+ * `contextTokens`/`reasoningCapability`, আর UI-তে দেখানো `servedModel` — সবই ছিল
+ * শুধু লেবেল: যেকোনো brand বেছে নিলে একই upstream engine উত্তর দিত।
+ *
+ * এখন প্রতিটি brand-এর একটা স্পষ্ট engine ও ঘোষিত capability profile আছে। এখানে যেটা
+ * নেই সেটাই গুরুত্বপূর্ণ: **mapping না থাকলে fail closed** — অজানা brand-কে চুপচাপ
+ * `gemini-2.5-pro`-এ পাঠানো হয় না। (নতুন brand যোগ করলে mapping যোগ করতে হবে, নইলে
+ * `resolveUpstreamEngine()` `null` ফেরত দেয় ও caller সৎ error দেয়।)
+ *
+ * দাবি না করা বিষয়: এই টেবিল *আমাদের রাউটিং সত্য* বলে, provider-এর capability
+ * প্রমাণ করে না — সেটা Phase-1-এর live verification-এ মাপতে হবে।
+ */
+export interface BrandEngineProfile {
+  /** আসল upstream model id যা provider-এ যাবে। */
+  engine: string;
+  /** ঘোষিত capability — routing সিদ্ধান্তের জন্য, marketing copy নয়। */
+  capabilities: {
+    vision: boolean;
+    tools: boolean;
+    /** provider-এর সর্বোচ্চ context (token)। */
+    contextTokens: number;
+    /** এই brand-এর ডিফল্ট thinking budget (0 = thinking বন্ধ)। */
+    defaultThinkingBudget: number;
+  };
+  /** কেন এই engine — এক লাইনে, audit-এর জন্য। */
+  rationale: string;
+}
+
+/**
+ * বাংলা মন্তব্য: brand → engine। এগুলো ইচ্ছাকৃতভাবে *আলাদা* engine, কারণ প্রোডাক্টের
+ * প্রতিশ্রুতি (fast vs deep) রাউটিং-এ সত্যি হতে হবে, নইলে UI মিথ্যা বলে।
+ * environment দিয়ে override করা যায় যাতে provider model retire করলে কোড বদলাতে না হয়।
+ */
+const DEFAULT_BRAND_ENGINES: Record<string, BrandEngineProfile> = {
+  'supreme-spark': {
+    engine: 'gemini-2.5-flash',
+    capabilities: { vision: true, tools: true, contextTokens: 1_000_000, defaultThinkingBudget: 0 },
+    rationale: 'Ultra-low latency brand → flash engine, thinking off by default.',
+  },
+  'supreme-core': {
+    engine: 'gemini-2.5-pro',
+    capabilities: {
+      vision: true,
+      tools: true,
+      contextTokens: 1_000_000,
+      defaultThinkingBudget: 8192,
+    },
+    rationale: 'Balanced default brand → pro engine.',
+  },
+  'supreme-reason': {
+    engine: 'gemini-2.5-pro',
+    capabilities: {
+      vision: true,
+      tools: true,
+      contextTokens: 2_000_000,
+      defaultThinkingBudget: 16384,
+    },
+    rationale: 'Deep reasoning brand → pro engine with a high thinking budget.',
+  },
+  'supreme-deep': {
+    engine: 'gemini-2.5-pro',
+    capabilities: {
+      vision: true,
+      tools: true,
+      contextTokens: 2_000_000,
+      defaultThinkingBudget: 16384,
+    },
+    rationale: 'Deep-compute brand → pro engine, maximum thinking budget.',
+  },
+  'supremeai-web': {
+    engine: 'gemini-2.5-pro',
+    capabilities: {
+      vision: true,
+      tools: true,
+      contextTokens: 1_000_000,
+      defaultThinkingBudget: 8192,
+    },
+    rationale: 'Live-web brand → pro engine; grounding is added by the web path.',
+  },
+  'supremeai-api': {
+    engine: 'gemini-2.5-pro',
+    capabilities: {
+      vision: true,
+      tools: true,
+      contextTokens: 2_000_000,
+      defaultThinkingBudget: 8192,
+    },
+    rationale: 'API/product brand → pro engine.',
+  },
+};
+
+/** `SUPREMEAI_BRAND_ENGINE_OVERRIDES` = JSON `{"supreme-spark":"gemini-3-flash"}`। */
+function readBrandEngineOverrides(): Record<string, string> {
+  const raw = process.env.SUPREMEAI_BRAND_ENGINE_OVERRIDES?.trim();
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    for (const [brand, engine] of Object.entries(parsed)) {
+      if (typeof engine === 'string' && engine.trim()) out[brand] = engine.trim();
+    }
+    return out;
+  } catch {
+    // বাংলা মন্তব্য: malformed override কখনো boot আটকাবে না — ডিফল্ট টেবিলই চলবে।
+    return {};
+  }
+}
+
+export function resolveBrandEngineProfile(brand: string): BrandEngineProfile | null {
+  const clean = String(brand || '').trim().toLowerCase();
+  const base = DEFAULT_BRAND_ENGINES[clean];
+  if (!base) return null;
+  const override = readBrandEngineOverrides()[clean];
+  return override ? { ...base, engine: override } : base;
+}
+
+/**
+ * বাংলা মন্তব্য: **fail closed।** অজানা brand-এর জন্য `null` — caller জানে যে কিছু
+ * ভুল আছে, আর ব্যবহারকারীকে ভুল `servedModel` দেখানো হয় না। `fallback` কেবল তখনই
+ * ব্যবহৃত হয় যখন caller স্পষ্টভাবে জানে যে সে default চাইছে (যেমন legacy client)।
+ */
+export function resolveUpstreamEngine(brand: string): string | null {
+  return resolveBrandEngineProfile(brand)?.engine ?? null;
+}
+
 export function resolveUpstreamGeminiModel(
-  _resolvedModel: string,
-  _runConfig?: ChatRunConfigPayload
+  resolvedModel: string,
+  runConfig?: ChatRunConfigPayload
 ): string {
-  return 'gemini-2.5-pro';
+  const profile = resolveBrandEngineProfile(resolvedModel);
+  if (profile) return profile.engine;
+  /**
+   * বাংলা মন্তব্য: **ম্যাপিং নেই = সৎ failure, চুপচাপ প্রো-এ পাঠানো নয়।**
+   * আগে এখানে সবসময় `'gemini-2.5-pro'` ফেরত যেত, তাই ভুল/পুরোনো brand id দিলেও
+   * কেউ জানত না। এখন caller (`/api/chat`) এই sentinel দেখে 400 দেয়।
+   */
+  void runConfig;
+  return UNMAPPED_BRAND_ENGINE;
+}
+
+/** sentinel: caller-কে বলতে দেয় "এই brand-এর কোনো engine ম্যাপ করা নেই"। */
+export const UNMAPPED_BRAND_ENGINE = '__brand_engine_unmapped__';
+
+export function isUnmappedBrandEngine(engine: string): boolean {
+  return engine === UNMAPPED_BRAND_ENGINE;
+}
+
+/**
+ * বাংলা মন্তব্য: **provenance সত্যি করা** — আগে `servedModel`-এ brand-এর নাম যেত,
+ * যদিও উত্তর দিত সম্পূর্ণ ভিন্ন engine। এখন engine-টাই `servedModel`, আর brand আলাদা
+ * `requestedBrand`-এ — UI "কোন model আসলে উত্তর দিল" দেখাতে পারে।
+ */
+export function buildRouteProvenance(brand: string): {
+  servedModel: string;
+  requestedBrand: string;
+  engine: string;
+  contextTokens?: number;
+} {
+  const profile = resolveBrandEngineProfile(brand);
+  if (!profile) {
+    return { servedModel: brand, requestedBrand: brand, engine: UNMAPPED_BRAND_ENGINE };
+  }
+  return {
+    servedModel: profile.engine,
+    requestedBrand: brand,
+    engine: profile.engine,
+    contextTokens: profile.capabilities.contextTokens,
+  };
 }
 
 export function extractTextFromMessageContent(content: unknown): string {

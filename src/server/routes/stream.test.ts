@@ -30,6 +30,7 @@ function buildCtx(overrides: Partial<StreamContext> = {}): StreamContext {
     verifyAdminAuthorization: async () => ({ ok: false }),
     resolveServerAutoModel: gv.resolveServerAutoModel,
     resolveUpstreamGeminiModel: gv.resolveUpstreamGeminiModel,
+    isUnmappedBrandEngine: gv.isUnmappedBrandEngine,
     buildGeminiPartsFromMessage: gv.buildGeminiPartsFromMessage,
     buildGeminiGenerateConfig: gv.buildGeminiGenerateConfig,
     collectGroundingSourcesAndUsage: gv.collectGroundingSourcesAndUsage,
@@ -120,6 +121,47 @@ describe('stream routes (no provider keys configured)', () => {
     expect(json.errorCode).toBe('provider_not_configured');
     expect(json.available).toBe(false);
     expect(String(json.error)).toContain('No AI engine is configured');
+  });
+
+  /**
+   * বাংলা মন্তব্য: **G2 fail-closed at the route level.** আগে অজানা brand-ও চুপচাপ
+   * `gemini-2.5-pro`-এ যেত; এখন স্পষ্ট 400 + `brand_engine_unmapped` — অনুমান নয়।
+   */
+  it('POST /api/chat rejects a brand with no engine mapping instead of silently using pro', async () => {
+    /**
+     * বাংলা মন্তব্য: এই guard *কখন* সক্রিয় হয় — যখন models.json-এ একটা নতুন canonical
+     * brand যোগ হয় কিন্তু engine mapping যোগ করা হয়নি। `resolveServerAutoModel` অজানা id
+     * normalize করে ফেলে, তাই এখানে সেটাই simulate করা হচ্ছে: canonical brand, কিন্তু
+     * mapping নেই (sentinel ফেরত আসছে)।
+     */
+    const res = await postChat(
+      buildCtx({
+        SUPPORTED_MODELS: { 'supreme-new-brand': { name: 'New Brand' } },
+        // normalizeModelSelection অজানা id→canonical করে ফেলে, তাই resolved brand এই
+        // টেস্টে নিজে হাতে ঠিক করে দেওয়া হচ্ছে (এটাই guard-এর আসল trigger condition)।
+        resolveServerAutoModel: () => 'supreme-new-brand',
+        resolveUpstreamGeminiModel: (brand) =>
+          brand === 'supreme-new-brand'
+            ? gv.UNMAPPED_BRAND_ENGINE
+            : gv.resolveUpstreamGeminiModel(brand),
+      }),
+      {
+        model: 'supreme-new-brand',
+        stream: false,
+        messages: [{ role: 'user', content: 'hi' }],
+      }
+    );
+    expect(res.status).toBe(400);
+    const json = (await res.json()) as {
+      errorCode?: string;
+      requestedBrand?: string;
+      text?: string;
+      available?: boolean;
+    };
+    expect(json.errorCode).toBe('brand_engine_unmapped');
+    expect(json.requestedBrand).toBe('supreme-new-brand');
+    expect(json.available).toBe(false);
+    expect(json.text).toBeUndefined();
   });
 
   it('POST /api/chat blocks attachments when multimodal is disabled', async () => {

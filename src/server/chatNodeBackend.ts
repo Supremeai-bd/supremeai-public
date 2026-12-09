@@ -25,6 +25,7 @@ import {
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { normalizeFinishReason } from '../utils/longTaskRuntime';
 import type { IncomingChatMessage, VisionTokenUsage } from './geminiVision';
+import { isUnmappedBrandEngine } from './geminiVision';
 import { startSseKeepalive } from './sseKeepalive';
 import type { ChatRunConfigPayload, StreamContext } from './routes/stream';
 
@@ -220,6 +221,22 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
           ? resolvedModel
           : 'supreme-spark';
         const upstreamModel = ctx.resolveUpstreamGeminiModel(validatedModel, runConfig);
+        /**
+         * বাংলা মন্তব্য (G2): brand-এর কোনো engine ম্যাপিং নেই = সৎ 400।
+         * আগে চুপচাপ `gemini-2.5-pro` চলত, আর UI-তে ভুল `servedModel` দেখাত।
+         * ম্যাপিং না থাকলে অনুমান নয় — স্পষ্টভাবে বলা হয় যে config ভুল।
+         */
+        if (isUnmappedBrandEngine(upstreamModel)) {
+          return json(
+            {
+              error: `Model "${validatedModel}" has no configured engine mapping on this runtime.`,
+              errorCode: 'brand_engine_unmapped',
+              requestedBrand: validatedModel,
+              available: false as const,
+            },
+            400
+          );
+        }
 
         const modelPolicy = ctx.platformConfig.modelPolicies[validatedModel];
         if (modelPolicy) {
@@ -462,8 +479,10 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
             routeMeta: {
               provider: 'local-gemini-pool',
               poolType: 'api-pool',
+              // বাংলা মন্তব্য: engine = যা সত্যিই উত্তর দিল; requestedBrand = ব্যবহারকারী যা বেছে নিল
               engine: upstreamModel,
-              servedModel: validatedModel,
+              servedModel: upstreamModel,
+              requestedBrand: validatedModel,
               firstTokenMs: Math.max(1, Date.now() - chatStartAt),
               ...(moaVerified ? { badge: 'MoA Verified' } : {}),
               ...(runConfig?.thinking_level ? { thinkingLevel: runConfig.thinking_level } : {}),

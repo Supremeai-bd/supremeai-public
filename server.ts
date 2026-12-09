@@ -43,6 +43,7 @@ import {
   resolveReasoningEffort,
   resolveServerAutoModel,
   resolveUpstreamGeminiModel,
+  isUnmappedBrandEngine,
   extractTextFromMessageContent,
   messageHasVisionOrAttachment,
   messageHasActualImage,
@@ -470,6 +471,9 @@ async function startServer() {
     verifyAdminAuthorization,
     resolveServerAutoModel,
     resolveUpstreamGeminiModel,
+    // বাংলা মন্তব্য (G2): brand→engine mapping না থাকলে fail closed — নিচের দুটো
+    // একই module থেকে আসে, তাই production ctx-ও সৎ 503 SSE দেয় (নীরব fallback নয়)।
+    isUnmappedBrandEngine,
     buildGeminiPartsFromMessage,
     buildGeminiGenerateConfig,
     collectGroundingSourcesAndUsage,

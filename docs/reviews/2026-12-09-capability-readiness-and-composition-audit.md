@@ -94,6 +94,6 @@ Gaps, in priority order:
 
 ## 6. Next three actions (in order)
 
-1. **G2** — real brand→engine mapping, fail closed on unmapped brands, `servedModel` = engine. Add the contract test that would have caught a six-brand/one-engine state.
+1. ~~**G2**~~ — ✅ done: real brand→engine mapping, fail closed on unmapped brands, `servedModel` = engine, contract tests for the six-brand/one-engine state. Follow-up: derive `models.json` from the routing profiles.
 2. **G1 follow-through** — verify the honest 503 renders correctly in each entrypoint (browser chat, VS Code gateway, schedule evaluation) and that no caller string-matches the old fake text.
 3. **G4** — text-chat provider classified errors + cooldown, modelled on `visionRouting.ts`, with the same "classify, cool down, report truthfully" contract.

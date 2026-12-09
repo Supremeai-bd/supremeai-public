@@ -109,6 +109,8 @@ export interface StreamContext {
   verifyAdminAuthorization: (req: Request) => Promise<{ ok: boolean; email?: string }>;
   resolveServerAutoModel: typeof GeminiVision.resolveServerAutoModel;
   resolveUpstreamGeminiModel: (validatedModel: string, runConfig?: ChatRunConfigPayload) => string;
+  /** বাংলা মন্তব্য: fail-closed brand mapping check (optional → পুরোনো ctx injection ভাঙে না)। */
+  isUnmappedBrandEngine?: (engine: string) => boolean;
   buildGeminiPartsFromMessage: typeof GeminiVision.buildGeminiPartsFromMessage;
   buildGeminiGenerateConfig: typeof GeminiVision.buildGeminiGenerateConfig;
   collectGroundingSourcesAndUsage: typeof GeminiVision.collectGroundingSourcesAndUsage;
@@ -515,6 +517,23 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
     }
 
     const upstreamModel = ctx.resolveUpstreamGeminiModel(resolvedModel, runConfig);
+    /**
+     * বাংলা মন্তব্য (G2): brand→engine mapping না থাকলে অনুমান নয় — সৎ SSE error।
+     * আগে সব brand চুপচাপ একই engine-এ যেত, তাই ভুল id-ও ধরা পড়ত না।
+     */
+    if (ctx.isUnmappedBrandEngine?.(upstreamModel)) {
+      res.write(
+        `data: ${JSON.stringify({
+          error: {
+            message: `Model "${resolvedModel}" has no configured engine mapping on this runtime.`,
+            code: 'brand_engine_unmapped',
+          },
+          available: false,
+        })}\n\n`
+      );
+      res.end();
+      return;
+    }
     const effectiveThinkingLevel = String(
       runConfig?.thinking_level ||
         (resolvedModel === 'supreme-reason' || resolvedModel === 'supreme-deep'
@@ -665,7 +684,9 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
                 provider: 'local-gemini-pool',
                 poolType: 'api-pool',
                 engine: upstreamModel,
-                servedModel: resolvedModel,
+                // বাংলা মন্তব্য: provenance সত্যি — engine যা উত্তর দিল, brand আলাদা
+                servedModel: upstreamModel,
+                requestedBrand: resolvedModel,
                 ...(firstTokenMs !== undefined ? { firstTokenMs } : {}),
                 thinkingLevel: effectiveThinkingLevel,
               },
