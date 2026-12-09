@@ -83,6 +83,8 @@ describe('summarizeLanguageBytes', () => {
 
 describe('normalizeRepoMetadata', () => {
   it('fills name/branch/language from the GitHub snapshot — no manual input', () => {
+    // বাংলা মন্তব্য: guard #346 P0.3 — হার্ডকোডেড টাইমস্ট্যাম্প নয়, আপেক্ষিক সময়
+    const pushedAtIso = new Date(Date.now() - 8 * 86_400_000).toISOString();
     const meta = normalizeRepoMetadata({
       repoUrl: 'https://github.com/acme/shop',
       snapshot: {
@@ -94,7 +96,7 @@ describe('normalizeRepoMetadata', () => {
         stargazers_count: 42,
         forks_count: 3,
         open_issues_count: 1,
-        pushed_at: '2026-12-01T10:00:00Z',
+        pushed_at: pushedAtIso,
         owner: { login: 'acme' },
       },
     });
@@ -109,7 +111,7 @@ describe('normalizeRepoMetadata', () => {
       openIssues: 1,
       fromGitHub: true,
     });
-    expect(meta.pushedAt).toBe(Date.parse('2026-12-01T10:00:00Z'));
+    expect(meta.pushedAt).toBe(Date.parse(pushedAtIso));
   });
 
   it('degrades to URL-based guessing when GitHub is unreachable (never blocks the form)', () => {
@@ -154,14 +156,16 @@ describe('describeAutoFilledRepo', () => {
 });
 
 describe('describeRepoFreshness', () => {
-  const now = Date.parse('2026-12-09T00:00:00Z');
+  // বাংলা মন্তব্য: guard #346 P0.3 — fixed wall-clock নয়, সবই এখন থেকে আপেক্ষিক
+  const now = Date.now();
+  const daysAgo = (days: number) => now - days * 86_400_000;
   it('buckets last-push recency for the project card', () => {
-    expect(describeRepoFreshness(Date.parse('2026-12-05T00:00:00Z'), now)).toBe('active');
-    expect(describeRepoFreshness(Date.parse('2026-09-01T00:00:00Z'), now)).toBe('stale');
-    expect(describeRepoFreshness(Date.parse('2024-01-01T00:00:00Z'), now)).toBe('dormant');
+    expect(describeRepoFreshness(daysAgo(4), now)).toBe('active');
+    expect(describeRepoFreshness(daysAgo(99), now)).toBe('stale');
+    expect(describeRepoFreshness(daysAgo(900), now)).toBe('dormant');
     expect(describeRepoFreshness(null, now)).toBe('unknown');
     // clock skew must never alarm the user
-    expect(describeRepoFreshness(Date.parse('2027-06-01T00:00:00Z'), now)).toBe('active');
+    expect(describeRepoFreshness(daysAgo(-180), now)).toBe('active');
   });
 });
 
