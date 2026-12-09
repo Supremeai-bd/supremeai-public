@@ -7,19 +7,29 @@
 --
 -- নকশার সিদ্ধান্ত:
 --  * টোকেন অজানা হলে NULL, কখনো 0 নয় — এখানে ডিফল্ট বসানো হয়নি, কারণ 0 একটা পরিমাপ।
+--  * একটি row = একটি Node-side provider attempt; vision cascade-এর retry আলাদা row।
+--    request_id + attempt_index এক user request-এর retries/critic call একত্রে চেনায়।
 --  * requested_brand আর served_engine আলাদা কলাম: "কোন brand চাওয়া হলো" বনাম "কী সত্যিই
 --    উত্তর দিল" — G2/G6 fix-এর পুরো বিন্দুটা এখানে ডেটায় ধরা থাকে।
---  * ব্যর্থ completion-ও রাখা হয় (`outcome = 'error:<class>'`), নাহলে success rate বানানো যায়।
+--  * ব্যর্থ provider attempt-ও রাখা হয় (`outcome = 'error:<class>'`), নাহলে attempt rate
+--    বানানো যায় না।
 --  * RLS on, anon/authenticated-এর সব অধিকার কেড়ে নেওয়া — এটা operator/analytics ডেটা,
 --    কোনো ক্লায়েন্টের পড়ার/লেখার জিনিস নয়। ইনসার্ট হয় service_role দিয়ে (backend)।
 --  * 90 দিন রিটেনশন: খরচ-বিশ্লেষণ মাসিক হলে 90 দিন যথেষ্ট, আর টেবিল ফুলে না ওঠে।
 --
--- অপ্রয়োগ করা (unapplied): এটি migration artifact; কোনো database-এ এখনও চালানো হয়নি।
--- deploy pipeline/SQL Editor-এ প্রয়োগ করে PostgREST insert ও retention job যাচাই করতে হবে।
+-- Supabase migration history: 20261209200441_completion_usage_ledger (applied 2026-12-09
+-- to project supremeai-sg-prod / xtvkltzmberxekoamala). Table, function, grants, and cron
+-- schedule were confirmed after apply. A transaction-scoped SQL INSERT as service_role was
+-- smoke-tested and rolled back. As service_role, the retention function was tested against one
+-- synthetic 91-day-old row inside a transaction, asserted to prune it, and rolled back with zero residue.
+-- The scheduled cron execution and live PostgREST HTTP adapter were not exercised.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 CREATE TABLE IF NOT EXISTS public.completion_usage (
   id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  request_id       uuid NOT NULL DEFAULT gen_random_uuid(),
+  attempt_index    integer NOT NULL DEFAULT 1,
+  attempt_kind     text NOT NULL DEFAULT 'completion',
   created_at       timestamptz NOT NULL DEFAULT now(),
   user_id          text,
   conversation_id  text,
@@ -32,6 +42,10 @@ CREATE TABLE IF NOT EXISTS public.completion_usage (
   first_token_ms   integer,
   total_ms         integer,
   outcome          text NOT NULL DEFAULT 'ok',
+  CONSTRAINT completion_usage_attempt_index_positive
+    CHECK (attempt_index > 0),
+  CONSTRAINT completion_usage_attempt_kind_length
+    CHECK (length(attempt_kind) BETWEEN 1 AND 64),
   CONSTRAINT completion_usage_prompt_tokens_non_negative
     CHECK (prompt_tokens IS NULL OR prompt_tokens >= 0),
   CONSTRAINT completion_usage_candidate_tokens_non_negative
@@ -45,6 +59,9 @@ CREATE TABLE IF NOT EXISTS public.completion_usage (
 );
 
 -- সবচেয়ে বেশি ব্যবহৃত প্রশ্ন: "গত ৩০ দিনে প্রতি brand/engine-এ কত টোকেন?"
+CREATE UNIQUE INDEX IF NOT EXISTS completion_usage_request_attempt_idx
+  ON public.completion_usage (request_id, attempt_index);
+
 CREATE INDEX IF NOT EXISTS completion_usage_created_at_idx
   ON public.completion_usage (created_at DESC);
 

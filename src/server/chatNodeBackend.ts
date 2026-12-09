@@ -14,7 +14,12 @@
  *     ছিল; সব ক্লায়েন্ট আগে থেকেই `stream:false` পাঠায় বা JSON আশা করে — Edge-ও সবসময় JSON)।
  */
 import type { Request as ExpressRequest } from 'express';
-import { buildUsageRecord, recordUsage, type UsageTokenCounts } from './usageLedger';
+import {
+  buildUsageRecord,
+  createUsageRequestId,
+  recordUsage,
+  type UsageTokenCounts,
+} from './usageLedger';
 import { GoogleGenAI } from '@google/genai';
 import type { ChatBackend } from '../api/routes/chat';
 import type { PlanTier } from '../types';
@@ -152,7 +157,7 @@ function sseResponse(
 export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
   return {
     async complete(body, request): Promise<Response> {
-      const requestStartedAt = Date.now();
+      const requestId = createUsageRequestId();
       /** বাংলা মন্তব্য: catch-ব্লকে provider ব্যর্থতা ledger-এ লিখতে এই মানগুলো scope-এ থাকে। */
       let resolvedModelForError = 'unknown';
       let servedEngineForUsage = 'unknown';
@@ -160,6 +165,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
       let conversationIdForUsage: string | null = null;
       let tierForUsage: string | null = null;
       let inferenceAttempted = false;
+      let inferenceStartedAt: number | null = null;
       let usageForError: UsageTokenCounts | null = null;
       try {
         const {
@@ -379,7 +385,9 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                 const keepalive = startSseKeepalive(sink);
                 let streamUsageForLedger: UsageTokenCounts | null = null;
                 let streamFirstTokenMs: number | null = null;
+                let streamStartedAt = Date.now();
                 try {
+                  streamStartedAt = Date.now();
                   inferenceAttempted = true;
                   const responseStream = await raceTimeout(
                     clientAi.models.generateContentStream({
@@ -418,7 +426,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                     const textChunk = chunk.text || '';
                     if (textChunk) {
                       if (streamFirstTokenMs === null) {
-                        streamFirstTokenMs = Math.max(0, Date.now() - requestStartedAt);
+                        streamFirstTokenMs = Math.max(0, Date.now() - streamStartedAt);
                       }
                       keepalive.touch();
                       write(`data: ${JSON.stringify({ text: textChunk })}\n\n`);
@@ -444,6 +452,9 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                   void recordUsage(
                     ctx.usageSink,
                     buildUsageRecord({
+                      requestId,
+                      attemptIndex: 1,
+                      attemptKind: 'completion',
                       userId: userIdForUsage,
                       conversationId: conversationIdForUsage,
                       tier: tierForUsage,
@@ -451,7 +462,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                       servedEngine: upstreamModel,
                       usage: streamUsageForLedger,
                       firstTokenMs: streamFirstTokenMs,
-                      totalMs: Math.max(0, Date.now() - requestStartedAt),
+                      totalMs: Math.max(0, Date.now() - streamStartedAt),
                       outcome: clientDisconnected ? 'error:client_disconnected' : 'ok',
                     }),
                     { onSinkError: (err) => console.warn('[usage-ledger] write failed', err) }
@@ -462,6 +473,9 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                   void recordUsage(
                     ctx.usageSink,
                     buildUsageRecord({
+                      requestId,
+                      attemptIndex: 1,
+                      attemptKind: 'completion',
                       userId: userIdForUsage,
                       conversationId: conversationIdForUsage,
                       tier: tierForUsage,
@@ -469,7 +483,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                       servedEngine: upstreamModel,
                       usage: streamUsageForLedger,
                       firstTokenMs: streamFirstTokenMs,
-                      totalMs: Math.max(0, Date.now() - requestStartedAt),
+                      totalMs: Math.max(0, Date.now() - streamStartedAt),
                       outcome: `error:${classified.category}`,
                     }),
                     {
@@ -491,6 +505,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
           }
 
           const chatStartAt = Date.now();
+          inferenceStartedAt = chatStartAt;
           inferenceAttempted = true;
           const response = await raceTimeout(
             clientAi.models.generateContent({
@@ -501,6 +516,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
             chatTimeoutMs,
             'Inference request'
           );
+          const primaryAttemptMs = Math.max(0, Date.now() - chatStartAt);
           usageForError = extractGeminiUsageForLedger(
             (response as { usageMetadata?: unknown })?.usageMetadata
           );
@@ -519,6 +535,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
               runConfig as Record<string, unknown> | undefined
             )
           ) {
+            const criticStartedAt = Date.now();
             try {
               const lastPrompt = ctx.extractTextFromMessageContent(
                 [...messages].reverse().find((m) => m.role === 'user')?.content
@@ -537,13 +554,54 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                   },
                 ],
               });
+              void recordUsage(
+                ctx.usageSink,
+                buildUsageRecord({
+                  requestId,
+                  attemptIndex: 2,
+                  attemptKind: 'moa_critic',
+                  userId: userIdForUsage,
+                  conversationId: conversationIdForUsage,
+                  tier: tierForUsage,
+                  requestedBrand: validatedModel,
+                  servedEngine: 'gemini-2.5-pro',
+                  usage: extractGeminiUsageForLedger(
+                    (criticRes as { usageMetadata?: unknown })?.usageMetadata
+                  ),
+                  firstTokenMs: null,
+                  totalMs: Math.max(0, Date.now() - criticStartedAt),
+                  outcome: criticRes.text?.trim() ? 'ok' : 'error:empty_response',
+                }),
+                { onSinkError: (err) => console.warn('[usage-ledger] critic write failed', err) }
+              );
               if (criticRes.text) {
                 const resolved = resolveMoaFinalOutput(finalText, criticRes.text);
                 finalText = resolved.finalText;
                 moaVerified = true;
               }
-            } catch {
-              // Keep primary draft if critic times out or fails
+            } catch (criticErr) {
+              const classified = classifyChatError({
+                message: normalizeErrorMessage(criticErr),
+              });
+              void recordUsage(
+                ctx.usageSink,
+                buildUsageRecord({
+                  requestId,
+                  attemptIndex: 2,
+                  attemptKind: 'moa_critic',
+                  userId: userIdForUsage,
+                  conversationId: conversationIdForUsage,
+                  tier: tierForUsage,
+                  requestedBrand: validatedModel,
+                  servedEngine: 'gemini-2.5-pro',
+                  usage: null,
+                  firstTokenMs: null,
+                  totalMs: Math.max(0, Date.now() - criticStartedAt),
+                  outcome: `error:${classified.category}`,
+                }),
+                { onSinkError: (err) => console.warn('[usage-ledger] critic write failed', err) }
+              );
+              // Keep primary draft if critic times out or fails.
             }
           }
 
@@ -552,6 +610,9 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
           void recordUsage(
             ctx.usageSink,
             buildUsageRecord({
+              requestId,
+              attemptIndex: 1,
+              attemptKind: 'completion',
               userId: userIdForUsage,
               conversationId: conversationIdForUsage,
               tier: tierForUsage,
@@ -559,7 +620,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
               servedEngine: upstreamModel,
               usage: usageForError,
               firstTokenMs: null,
-              totalMs: Math.max(0, Date.now() - requestStartedAt),
+              totalMs: primaryAttemptMs,
               outcome: 'ok',
             }),
             { onSinkError: (err) => console.warn('[usage-ledger] write failed', err) }
@@ -635,13 +696,17 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
           void recordUsage(
             ctx.usageSink,
             buildUsageRecord({
+              requestId,
+              attemptIndex: 1,
+              attemptKind: 'completion',
               userId: userIdForUsage,
               conversationId: conversationIdForUsage,
               tier: tierForUsage,
               requestedBrand: resolvedModelForError,
               servedEngine: servedEngineForUsage,
               usage: usageForError,
-              totalMs: Math.max(0, Date.now() - requestStartedAt),
+              totalMs:
+                inferenceStartedAt === null ? null : Math.max(0, Date.now() - inferenceStartedAt),
               outcome: `error:${classified.category}`,
             }),
             { onSinkError: (sinkErr) => console.warn('[usage-ledger] write failed', sinkErr) }

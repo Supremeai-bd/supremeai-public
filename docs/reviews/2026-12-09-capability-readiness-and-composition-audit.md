@@ -136,3 +136,39 @@ one titled _"eliminates fabricated sample counts"_ that still demanded
 - §1 row C6 originally said the 12 agent tools "exist on a separate surface".
   Deeper tracing found **no executor anywhere in this repo**; the row and gap
   G3 were corrected rather than left as the tidier claim.
+
+---
+
+## 8. Implementation follow-up (2026-12-09)
+
+The audit above is a snapshot at the base commit in its header. Follow-up work in the active
+branch adds implementation without retroactively changing that original observation:
+
+- **G5 telemetry — code implemented, production persistence still unproven.** Node inference
+  paths now write one correlated row per attempted provider call, with `request_id`, 1-based
+  `attempt_index`, and `attempt_kind` (completion, vision candidate, MoA critic, or webhook
+  relay). The vision cascade's failed candidates and webhook-to-local fallback are represented
+  separately; a remote gateway proxy remains excluded to prevent duplicate billing. The
+  migration and PostgREST sink have tests. The migration was applied to the connected
+  `supremeai-sg-prod` project as `20261209200441_completion_usage_ledger` and
+  `20261209200613_completion_usage_ledger_privileges`; post-apply checks confirmed the table,
+  retention function, `pg_cron` schedule (`23 3 * * *`), and both migration-history entries. An
+  ACL audit caught Supabase default grants that had given `service_role` DELETE/TRUNCATE and
+  optional app/CI roles table access. The follow-up migration reduced `service_role` to INSERT
+  and removed those optional-role table grants; post-fix privilege checks passed. A
+  transaction-scoped `SET LOCAL ROLE service_role` insert smoke test passed and was rolled back,
+  with zero residual rows confirmed. A second rollback-only test ran under `SET LOCAL ROLE
+service_role`, inserted one synthetic 91-day-old row, called `prune_completion_usage(90)`, asserted
+  exactly one row was removed, reset the role to verify the marker was gone, and rolled back with zero
+  residual rows. The retention function's SQL behavior is exercised, but scheduled
+  `pg_cron` execution and the live PostgREST HTTP adapter remain unverified; do not quote durable
+  usage totals yet.
+- **Answer-quality denominator — harness implemented, model result still not measured.**
+  `src/evals/answerQuality/held-out-v1.json` contains 64 sealed deterministic tasks and the
+  runner rejects incomplete runs rather than reporting a smaller denominator. The no-input
+  CLI reports `status: unmeasured` and `taskSuccessRate: null`. The suite covers arithmetic,
+  structured extraction, normalization, and explicit-rule application only; open-ended answer
+  quality, hallucinations, human agreement, latency, and cost remain unmeasured. No model has
+  been run on this held-out set, so the ~70%/~80% roadmap numbers remain hypotheses.
+- **Prices — still blocked on evidence.** `pricing.json` remains unverified; a provider invoice
+  or published rate card is required before marking any cost as real.

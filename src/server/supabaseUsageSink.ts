@@ -3,6 +3,9 @@ import { isSupabaseAdminConfigured, supabaseRestRequest } from './supabaseRest';
 
 /** Exact PostgREST row contract for `public.completion_usage`. */
 export interface CompletionUsageRow {
+  request_id: string;
+  attempt_index: number;
+  attempt_kind: string;
   user_id: string | null;
   conversation_id: string | null;
   tier: string | null;
@@ -18,6 +21,9 @@ export interface CompletionUsageRow {
 
 export function toCompletionUsageRow(record: UsageRecord): CompletionUsageRow {
   return {
+    request_id: record.requestId,
+    attempt_index: record.attemptIndex,
+    attempt_kind: record.attemptKind,
     user_id: record.userId,
     conversation_id: record.conversationId,
     tier: record.tier,

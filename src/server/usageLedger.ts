@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 /**
  * বাংলা মন্তব্য: **Usage ledger — Phase 0 → 1 plan-এর Step 1।**
  *
@@ -13,6 +15,12 @@
  */
 
 export interface UsageRecord {
+  /** Server-generated correlation id shared by every provider attempt in one user request. */
+  requestId: string;
+  /** 1-based provider-attempt sequence within requestId. */
+  attemptIndex: number;
+  /** Stable operational lane: completion, vision_candidate, moa_critic, webhook_relay. */
+  attemptKind: string;
   /** Verified user id; anonymous/অজানা হলে null. */
   userId: string | null;
   /** Client conversation/session reference; untrusted হলে size-limited, unknown হলে null. */
@@ -44,6 +52,9 @@ export interface UsageTokenCounts {
 }
 
 export interface BuildUsageRecordInput {
+  requestId?: string;
+  attemptIndex?: number;
+  attemptKind?: string;
   userId?: string | null;
   conversationId?: string | null;
   tier?: string | null;
@@ -69,9 +80,23 @@ function shortTextOrNull(value: unknown, maxLength: number): string | null {
   return text;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function createUsageRequestId(value?: unknown): string {
+  const candidate = shortTextOrNull(value, 36);
+  return candidate && UUID_PATTERN.test(candidate) ? candidate : randomUUID();
+}
+
+function positiveIntegerOrDefault(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
+
 export function buildUsageRecord(input: BuildUsageRecordInput): UsageRecord {
   const usage = input.usage ?? null;
   return {
+    requestId: createUsageRequestId(input.requestId),
+    attemptIndex: positiveIntegerOrDefault(input.attemptIndex, 1),
+    attemptKind: shortTextOrNull(input.attemptKind, 64) || 'completion',
     userId: shortTextOrNull(input.userId, 256),
     conversationId: shortTextOrNull(input.conversationId, 256),
     tier: shortTextOrNull(input.tier, 32),

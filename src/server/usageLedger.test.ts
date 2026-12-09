@@ -52,6 +52,33 @@ describe('buildUsageRecord — unknown is null, never zero', () => {
     expect(record.servedEngine).toBe('gemini-2.5-pro');
   });
 
+  it('correlates multiple provider attempts and enforces 1-based attempt indices', () => {
+    const requestId = '11111111-1111-4111-8111-111111111111';
+    const first = buildUsageRecord({ ...base, requestId });
+    const second = buildUsageRecord({
+      ...base,
+      requestId,
+      attemptIndex: 2,
+      attemptKind: 'vision_candidate',
+    });
+
+    expect(first.requestId).toBe(requestId);
+    expect(first.attemptIndex).toBe(1);
+    expect(first.attemptKind).toBe('completion');
+    expect(second).toMatchObject({
+      requestId,
+      attemptIndex: 2,
+      attemptKind: 'vision_candidate',
+    });
+  });
+
+  it('generates a server UUID when no trusted correlation id is supplied', () => {
+    const record = buildUsageRecord({ ...base, requestId: 'not-a-uuid', attemptIndex: 0 });
+    expect(record.requestId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(record.requestId).not.toBe('not-a-uuid');
+    expect(record.attemptIndex).toBe(1);
+  });
+
   it('keeps failed completions, tagged by class', () => {
     const record = buildUsageRecord({ ...base, outcome: 'error:rate_limited' });
     expect(record.outcome).toBe('error:rate_limited');

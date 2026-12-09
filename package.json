@@ -12,6 +12,7 @@
     "contract:generate": "node scripts/generate-contracts.mjs",
     "contract:verify": "node scripts/verify-cross-repo-contracts.mjs",
     "dev": "tsx server.ts",
+    "eval:answer-quality": "tsx src/evals/answerQuality/cli.ts",
     "eval:routing": "tsx src/evals/routing/cli.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

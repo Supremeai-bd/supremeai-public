@@ -36,23 +36,34 @@ figure, no per-tier cost comparison, and no way to price a future fine-tune.
 
 ```
 completion_usage(
-  id uuid pk, created_at timestamptz, user_id text, conversation_id text, tier text,
+  id uuid pk, request_id uuid, attempt_index int, attempt_kind text,
+  created_at timestamptz, user_id text, conversation_id text, tier text,
   requested_brand text, served_engine text,
   prompt_tokens int, candidate_tokens int, thought_tokens int,
   first_token_ms int, total_ms int, outcome text  -- 'ok' | 'error:<class>'
 )
 ```
 
-IDs are text because this app's verified local identities and chat session IDs are not
-constrained to UUID format. Node writers cover the local execution paths: `src/server/routes/stream.ts`
-(the primary `/api/v1/stream/chat` Gemini and webhook routes), `src/server/geminiVision.ts`
-(multimodal provider cascade), and `src/server/chatNodeBackend.ts` (`/api/chat` JSON/stream
-fallback). Provider errors are recorded when an inference attempt was made. One-shot paths leave
-`first_token_ms` NULL when the true first-token time is not observable. `src/server/supabaseUsageSink.ts`
-maps records to PostgREST; `server.ts` injects it only when service-role credentials are
-configured. Writes are fire-and-forget after completion/error framing, so DB latency cannot hold
-the answer open. A remote gateway proxy is intentionally not recorded again here; its execution
-host must own its ledger to avoid duplicate rows.
+User and conversation IDs are text because this app's verified local identities and chat session IDs are not
+constrained to UUID format. **One row represents one Node-side provider attempt, not necessarily one user turn.**
+`request_id` is generated server-side and shared by attempts in the same request; `attempt_index` is 1-based
+and unique within that request; `attempt_kind` distinguishes the normal completion, vision candidate,
+MoA critic, and webhook relay. The multimodal cascade intentionally writes one row per candidate actually
+called, including failed attempts, because retries may incur cost. Cooldown-skipped candidates and
+pre-inference validation/auth/quota/disabled-model returns do not create rows: no provider call happened.
+A webhook attempt that fails before falling back is a row; the local fallback shares its request ID and
+gets the next attempt index. `total_ms` measures that provider attempt; `first_token_ms` is relative to the
+attempt start and stays NULL for one-shot responses whose first-token time is not observable.
+
+Node writers cover the local execution paths: `src/server/routes/stream.ts` (the primary
+`/api/v1/stream/chat` Gemini and webhook routes), `src/server/geminiVision.ts` (multimodal provider
+cascade), and `src/server/chatNodeBackend.ts` (`/api/chat` JSON/stream fallback, including a separate
+MoA-critic row when that second call runs). Provider errors are recorded when an inference attempt was
+made. `src/server/supabaseUsageSink.ts` maps records to PostgREST; `server.ts` injects it only when
+service-role credentials are configured. Writes are fire-and-forget after completion/error framing, so DB
+latency cannot hold the answer open; this is best-effort telemetry, not a durable delivery queue. A remote
+gateway proxy is intentionally not recorded again here; its execution host must own its ledger to avoid
+duplicate rows.
 
 `src/evals/budget/costModel.ts` contains pure cost arithmetic for supplied records, **not a
 Supabase reader**. A database analytics/read path is still future work; no spend report is
@@ -69,9 +80,22 @@ those to avoid duplicate rows), and it does not prove that the Supabase migratio
 sink failures; callers do not await the insert. Errors are logged, and missing token counts stay
 `NULL` rather than becoming fabricated zeros.
 
-**Implementation status:** source-level writers, PostgREST adapter, migration, and mocked route
-integration tests are present. The SQL migration has **not** been applied to a database; until it
-is deployed and service-role credentials are present, no durable rows are proven to exist.
+**Implementation status:** source-level writers, PostgREST adapter, attempt correlation, migration, and
+mocked route integration tests are present. The migration was applied through Supabase to
+`supremeai-sg-prod` (project ref `xtvkltzmberxekoamala`) as migrations
+`20261209200441_completion_usage_ledger` and `20261209200613_completion_usage_ledger_privileges`.
+Post-apply checks confirmed the table, retention function, `pg_cron` schedule (`23 3 * * *`), and
+both migration-history entries. An ACL audit then found Supabase's default table grants had given
+`service_role` more than INSERT (including DELETE/TRUNCATE); the follow-up migration now leaves it
+INSERT-only, removes optional `supremeai_app` / `ci_schema_check_ro` access, and a post-fix check
+confirmed those grants. A transaction-scoped `SET LOCAL ROLE service_role` insert smoke test
+passed and was rolled back (a follow-up query confirmed zero residual rows). A separate rollback-only
+retention test used `SET LOCAL ROLE service_role`, inserted one synthetic 91-day-old row, called
+`prune_completion_usage(90)`, asserted exactly one deletion, reset the role to verify the marker was
+gone, and rolled back; zero test rows remained. This verifies the runtime role's function execution
+without permanently deleting production data. The live PostgREST HTTP adapter and scheduled
+`pg_cron` execution are still **not** exercised, so production telemetry writes are not yet proven
+end-to-end.
 
 ## Step 2 — Make the price table real
 
@@ -108,6 +132,14 @@ denominator the ~70%/~80% claims lack.
 
 **Does not prove:** general capability. A 100-task set bounds what you can claim; it does not
 support "80% of tasks" in general. Any headline number must carry the set size and date.
+
+**Implementation status (2026-12-09):** `src/evals/answerQuality/` now contains a deterministic
+64-task `held-out-v1` suite (arithmetic, structured extraction, normalization, and explicit-rule
+application), a strict runner, and a SHA-256 seal. It scores only complete response bundles, labels
+models from `packages/contracts/models.json`, and records actual served engines. The scorer has
+unit tests using separate synthetic fixtures; **the held-out set has not been run against a model**.
+Therefore answer quality and the roadmap's ~70%/~80% claims remain unmeasured. The suite is narrow
+and does not claim open-ended quality; see its README for protocol and holdout rules.
 
 **Explicitly not first:** fine-tuning. Training on top of an unmeasured pipeline optimises a
 number nobody can see.

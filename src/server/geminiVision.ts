@@ -18,6 +18,7 @@ import { normalizeModelSelection } from '../shared/platformCatalog';
 import { buildVisionAnalysisPrompt } from '../shared/imageAnalysis';
 import {
   buildUsageRecord,
+  createUsageRequestId,
   recordUsage,
   type UsageSink,
   type UsageTokenCounts,
@@ -1205,6 +1206,8 @@ export async function executeFreeVisionCascade(params: {
   effectiveThinkingLevel: string;
   res: Response;
   priorRemoteError?: ClassifiedVisionError | null;
+  requestId?: string;
+  startingAttemptIndex?: number;
   usageSink?: UsageSink | null;
   userId?: string | null;
   conversationId?: string | null;
@@ -1225,6 +1228,8 @@ export async function executeFreeVisionCascade(params: {
     conversationId,
     tier,
   } = params;
+  const requestId = createUsageRequestId(params.requestId);
+  let nextAttemptIndex = params.startingAttemptIndex || 1;
 
   const candidates = buildFreeVisionCandidates(
     {
@@ -1262,6 +1267,7 @@ export async function executeFreeVisionCascade(params: {
       continue;
     }
 
+    const attemptIndex = nextAttemptIndex++;
     const startedAt = Date.now();
 
     if (candidate.provider === 'gemini') {
@@ -1341,6 +1347,9 @@ export async function executeFreeVisionCascade(params: {
           void recordUsage(
             usageSink,
             buildUsageRecord({
+              requestId,
+              attemptIndex,
+              attemptKind: 'vision_candidate',
               userId,
               conversationId,
               tier,
@@ -1381,6 +1390,9 @@ export async function executeFreeVisionCascade(params: {
         void recordUsage(
           usageSink,
           buildUsageRecord({
+            requestId,
+            attemptIndex,
+            attemptKind: 'vision_candidate',
             userId,
             conversationId,
             tier,
@@ -1480,6 +1492,9 @@ export async function executeFreeVisionCascade(params: {
       void recordUsage(
         usageSink,
         buildUsageRecord({
+          requestId,
+          attemptIndex,
+          attemptKind: 'vision_candidate',
           userId,
           conversationId,
           tier,
@@ -1509,6 +1524,9 @@ export async function executeFreeVisionCascade(params: {
       void recordUsage(
         usageSink,
         buildUsageRecord({
+          requestId,
+          attemptIndex,
+          attemptKind: 'vision_candidate',
           userId,
           conversationId,
           tier,

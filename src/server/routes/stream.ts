@@ -10,7 +10,12 @@ import type { IncomingChatMessage } from '../geminiVision';
 import { clampPositiveTimeoutMs } from '../../utils/longTaskRuntime';
 import { startSseKeepalive } from '../sseKeepalive';
 import { installChatNodeBackend } from '../chatNodeBackend';
-import { buildUsageRecord, recordUsage, type UsageTokenCounts } from '../usageLedger';
+import {
+  buildUsageRecord,
+  createUsageRequestId,
+  recordUsage,
+  type UsageTokenCounts,
+} from '../usageLedger';
 import { classifyChatError } from '../../shared/chatErrorRouting';
 import { extractGeminiUsageForLedger } from '../geminiVision';
 
@@ -247,7 +252,8 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
       !effectiveToken.startsWith('tok_') &&
       !effectiveToken.startsWith('mock_tok_');
     const body = (req.body || {}) as ChatRequestBody;
-    const requestStartedAt = Date.now();
+    const requestId = createUsageRequestId();
+    let nextAttemptIndex = 1;
     const rawConversationId = body.conversation_id ?? body.session_id;
     const conversationIdForUsage = typeof rawConversationId === 'string' ? rawConversationId : null;
     const incomingMessagesPrecheck = Array.isArray(body.messages) ? body.messages : [];
@@ -480,8 +486,10 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
       !hasImageInRequest &&
       (resolvedModel === 'supremeai-web' || !isValidKey)
     ) {
+      const webhookAttemptIndex = nextAttemptIndex++;
+      const webhookStart = Date.now();
+      let webhookOutcome = 'error:empty_response';
       try {
-        const webhookStart = Date.now();
         const webhookSecret = process.env.STEALTH_WEBHOOK_SECRET?.trim() || '';
         const wRes = await fetch(stealthWebhookUrl, {
           method: 'POST',
@@ -502,34 +510,40 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
           const replyText =
             wJson?.choices?.[0]?.message?.content ?? wJson?.reply ?? wJson?.text ?? '';
           if (typeof replyText === 'string' && replyText.trim()) {
-            const firstTokenMs = Math.max(1, Date.now() - webhookStart);
-            res.setHeader('Content-Type', 'text/event-stream');
-            res.setHeader('Cache-Control', 'no-cache, no-transform');
-            res.setHeader('X-Accel-Buffering', 'no');
-            res.setHeader('X-SupremeAI-Provider', 'stealth-webhook');
-            res.setHeader('X-SupremeAI-Slot', 'webhook-relay');
-            res.setHeader('X-SupremeAI-Tier', 'webhook');
-            res.flushHeaders?.();
-            res.write(
-              `data: ${JSON.stringify({
-                model: resolvedModel,
-                choices: [{ delta: { content: replyText } }],
-                text: replyText,
-                routeMeta: {
-                  provider: 'stealth-webhook',
-                  poolType: 'webhook',
-                  engine: 'webhook-relay',
-                  servedModel: resolvedModel,
-                  firstTokenMs,
-                  ...(runConfig?.thinking_level ? { thinkingLevel: runConfig.thinking_level } : {}),
-                },
-              })}\n\n`
-            );
-            res.write('data: [DONE]\n\n');
-            res.end();
+            const clientDisconnected = res.writableEnded || res.destroyed;
+            if (!clientDisconnected) {
+              res.setHeader('Content-Type', 'text/event-stream');
+              res.setHeader('Cache-Control', 'no-cache, no-transform');
+              res.setHeader('X-Accel-Buffering', 'no');
+              res.setHeader('X-SupremeAI-Provider', 'stealth-webhook');
+              res.setHeader('X-SupremeAI-Slot', 'webhook-relay');
+              res.setHeader('X-SupremeAI-Tier', 'webhook');
+              res.flushHeaders?.();
+              res.write(
+                `data: ${JSON.stringify({
+                  model: resolvedModel,
+                  choices: [{ delta: { content: replyText } }],
+                  text: replyText,
+                  routeMeta: {
+                    provider: 'stealth-webhook',
+                    poolType: 'webhook',
+                    engine: 'webhook-relay',
+                    servedModel: resolvedModel,
+                    ...(runConfig?.thinking_level
+                      ? { thinkingLevel: runConfig.thinking_level }
+                      : {}),
+                  },
+                })}\n\n`
+              );
+              res.write('data: [DONE]\n\n');
+              res.end();
+            }
             void recordUsage(
               ctx.usageSink,
               buildUsageRecord({
+                requestId,
+                attemptIndex: webhookAttemptIndex,
+                attemptKind: 'webhook_relay',
                 userId: userIdForUsage,
                 conversationId: conversationIdForUsage,
                 tier: tierForUsage,
@@ -537,17 +551,43 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
                 servedEngine: 'webhook-relay',
                 usage: null,
                 firstTokenMs: null,
-                totalMs: Math.max(0, Date.now() - requestStartedAt),
-                outcome: 'ok',
+                totalMs: Math.max(0, Date.now() - webhookStart),
+                outcome: clientDisconnected ? 'error:client_disconnected' : 'ok',
               }),
               { onSinkError: (err) => console.warn('[usage-ledger] webhook write failed', err) }
             );
             return;
           }
+        } else {
+          const classified = classifyChatError({
+            status: wRes.status,
+            message: wRes.statusText,
+          });
+          webhookOutcome = `error:${classified.category}`;
         }
       } catch (webhookErr) {
+        const classified = classifyChatError({ message: webhookErr });
+        webhookOutcome = `error:${classified.category}`;
         console.warn('Local STEALTH_WEBHOOK_URL fallback failed, trying Gemini pool:', webhookErr);
       }
+      void recordUsage(
+        ctx.usageSink,
+        buildUsageRecord({
+          requestId,
+          attemptIndex: webhookAttemptIndex,
+          attemptKind: 'webhook_relay',
+          userId: userIdForUsage,
+          conversationId: conversationIdForUsage,
+          tier: tierForUsage,
+          requestedBrand: resolvedModel,
+          servedEngine: 'webhook-relay',
+          usage: null,
+          firstTokenMs: null,
+          totalMs: Math.max(0, Date.now() - webhookStart),
+          outcome: webhookOutcome,
+        }),
+        { onSinkError: (err) => console.warn('[usage-ledger] webhook write failed', err) }
+      );
     }
 
     const upstreamModel = ctx.resolveUpstreamGeminiModel(resolvedModel, runConfig);
@@ -637,6 +677,8 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         effectiveThinkingLevel,
         res,
         priorRemoteError: remoteVisionFailure,
+        requestId,
+        startingAttemptIndex: nextAttemptIndex,
         usageSink: ctx.usageSink,
         userId: userIdForUsage,
         conversationId: conversationIdForUsage,
@@ -661,6 +703,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
     res.flushHeaders?.();
 
     if (isValidKey) {
+      const localAttemptIndex = nextAttemptIndex;
       const streamStartAt = Date.now();
       let latestUsageForLedger: UsageTokenCounts | null = null;
       let firstTokenMs: number | undefined;
@@ -744,6 +787,9 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         void recordUsage(
           ctx.usageSink,
           buildUsageRecord({
+            requestId,
+            attemptIndex: localAttemptIndex,
+            attemptKind: 'completion',
             userId: userIdForUsage,
             conversationId: conversationIdForUsage,
             tier: tierForUsage,
@@ -751,7 +797,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
             servedEngine: upstreamModel,
             usage: latestUsageForLedger,
             firstTokenMs: firstTokenMs ?? null,
-            totalMs: Math.max(0, Date.now() - requestStartedAt),
+            totalMs: Math.max(0, Date.now() - streamStartAt),
             outcome: clientDisconnected ? 'error:client_disconnected' : 'ok',
           }),
           { onSinkError: (err) => console.warn('[usage-ledger] write failed', err) }
@@ -763,6 +809,9 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         void recordUsage(
           ctx.usageSink,
           buildUsageRecord({
+            requestId,
+            attemptIndex: localAttemptIndex,
+            attemptKind: 'completion',
             userId: userIdForUsage,
             conversationId: conversationIdForUsage,
             tier: tierForUsage,
@@ -770,7 +819,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
             servedEngine: upstreamModel,
             usage: latestUsageForLedger,
             firstTokenMs: firstTokenMs ?? null,
-            totalMs: Math.max(0, Date.now() - requestStartedAt),
+            totalMs: Math.max(0, Date.now() - streamStartAt),
             outcome: `error:${classified.category}`,
           }),
           { onSinkError: (sinkErr) => console.warn('[usage-ledger] stream write failed', sinkErr) }

@@ -71,7 +71,8 @@ function ctx(overrides: Partial<StreamContext> = {}): StreamContext {
         ? { email: 'pro@example.test', isAdmin: false, tier: 'Pro', userId: 'user_42' }
         : null,
     verifyAdminAuthorization: async () => ({ ok: false }),
-    resolveServerAutoModel: () => 'supreme-core',
+    resolveServerAutoModel: (requestedModel) =>
+      requestedModel === 'supremeai-web' ? 'supremeai-web' : 'supreme-core',
     resolveUpstreamGeminiModel: () => 'gemini-2.5-pro',
     isUnmappedBrandEngine: gv.isUnmappedBrandEngine,
     buildGeminiPartsFromMessage: gv.buildGeminiPartsFromMessage,
@@ -213,6 +214,32 @@ describe('usage ledger covers the real Node completion paths', () => {
     expect(records[0]?.outcome).toMatch(/^error:/);
   });
 
+  it('records MoA primary and critic calls as correlated provider attempts', async () => {
+    records.length = 0;
+    const { status } = await postChat({
+      run_config: { moa_verify: true },
+      messages: [{ role: 'user', content: 'Check this short answer.' }],
+    });
+    await settle();
+    expect(status).toBe(200);
+    expect(records).toHaveLength(2);
+    const primary = records.find((record) => record.attemptKind === 'completion');
+    const critic = records.find((record) => record.attemptKind === 'moa_critic');
+    expect(primary).toMatchObject({
+      attemptIndex: 1,
+      servedEngine: 'gemini-2.5-pro',
+      promptTokens: 20,
+      outcome: 'ok',
+    });
+    expect(critic).toMatchObject({
+      requestId: primary?.requestId,
+      attemptIndex: 2,
+      servedEngine: 'gemini-2.5-pro',
+      promptTokens: 20,
+      outcome: 'ok',
+    });
+  });
+
   it('records the primary /api/v1/stream/chat local Gemini path', async () => {
     records.length = 0;
     const { status, text } = await postPrimaryStream({
@@ -233,6 +260,52 @@ describe('usage ledger covers the real Node completion paths', () => {
       conversationId: 'session_primary_789',
       outcome: 'ok',
     });
+  });
+
+  it('records a failed webhook relay and correlated local fallback as separate attempts', async () => {
+    records.length = 0;
+    const webhookUrl = 'https://usage-ledger-webhook.invalid/run';
+    process.env.STEALTH_WEBHOOK_URL = webhookUrl;
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const calledUrl =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (calledUrl === webhookUrl) return new Response('', { status: 503 });
+        return realFetch(input, init);
+      })
+    );
+
+    try {
+      const { status, text } = await postPrimaryStream({
+        model: 'supremeai-web',
+        stream: true,
+        messages: [{ role: 'user', content: 'hello there' }],
+      });
+      await settle();
+      expect(status).toBe(200);
+      expect(text).toContain('hello');
+      expect(records).toHaveLength(2);
+      expect(records[0]).toMatchObject({
+        attemptIndex: 1,
+        attemptKind: 'webhook_relay',
+        servedEngine: 'webhook-relay',
+        outcome: 'error:provider_unavailable',
+        promptTokens: null,
+      });
+      expect(records[1]).toMatchObject({
+        requestId: records[0]?.requestId,
+        attemptIndex: 2,
+        attemptKind: 'completion',
+        servedEngine: 'gemini-2.5-pro',
+        outcome: 'ok',
+        promptTokens: 11,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      delete process.env.STEALTH_WEBHOOK_URL;
+    }
   });
 
   it('still completes the answer when the ledger sink fails', async () => {
