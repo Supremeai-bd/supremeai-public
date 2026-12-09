@@ -242,6 +242,53 @@ describe('admin control-plane shared route (W5)', () => {
     }
   });
 
+  /**
+   * বাংলা মন্তব্য: PostgREST `count=exact` সব সময় Content-Range দেয় না। সেই শাখাটাই আগে
+   * জাল `removed:0` তৈরি করত। এখন সংখ্যা অজানা থাকলে `removed` কী-টাই বাদ যায় — কেউ
+   * ভুল করে "0 মোছা হয়েছে" দাবি করতে না পারে।
+   */
+  it('memory/wipe: reports no `removed` count when the store omits Content-Range', async () => {
+    const session = await mintStepUpToken({
+      actor: 'ops@supremeai.bd',
+      method: 'passkey',
+      secret: resolveStepUpSecret(baseEnv),
+    });
+    const audits: string[] = [];
+    const storeEnv = {
+      ...baseEnv,
+      SUPABASE_URL: 'https://db.test',
+      SUPABASE_SERVICE_ROLE_KEY: 'k',
+    };
+    try {
+      vi.stubGlobal(
+        'fetch',
+        async () => new Response(null, { status: 204 }) // count শিরোনাম ছাড়া
+      );
+      const res = await createAdminControlPlaneRoutes({
+        recordAudit: (...args) => void audits.push(String(args[1])),
+      }).fetch(
+        post(
+          PATHS.wipe,
+          { dryRun: false, idempotencyKey: 'idem_valid_67890' },
+          {
+            [ADMIN_STEP_UP_HEADER]: session.token,
+            'x-admin-email': 'ops@supremeai.bd',
+          }
+        ),
+        storeEnv
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { success: boolean; removed?: number };
+      expect(body.success).toBe(true);
+      expect(body.removed).toBeUndefined();
+      expect(body).not.toHaveProperty('removed');
+      // audit লেখা হয়েছে, কিন্তু কোনো বানানো সংখ্যা নয়
+      expect(audits).toContain('MEMORY_GDPR_WIPE');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('non-probe topology without an executor answers an honest 503, never success:true', async () => {
     const nonProbe = (
       Object.entries(TOPOLOGY_ACTION_CATALOG).find(
