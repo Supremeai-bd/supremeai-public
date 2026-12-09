@@ -5,6 +5,7 @@ import { useI18n } from '../../utils/i18n';
 import { projectService } from '../../services/projectService';
 import { loadGitTokens } from '../../services/gitExportService';
 import { parseGitHubRepoSlug } from '../../utils/projectRepoUtils';
+import { looksLikeGitHubRepoUrl } from '../../shared/githubRepoMetadata';
 import { ProjectCard } from './ProjectCard';
 
 /** বাংলা মন্তব্য: URL থেকে শুধু repo নাম — ফর্মে নাম লেখার দরকার ছাড়াই। */
@@ -65,6 +66,8 @@ export const UserProjectsView: React.FC<UserProjectsViewProps> = ({
   const [descriptionOverride, setDescriptionOverride] = useState('');
   // বাংলা মন্তব্য: debounce timer — unmount হলে clear, নইলে async metadata কল ঠিকানা ছাড়া চলত।
   const metaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // বাংলা মন্তব্য: কোন URL-এর জন্য metadata এসেছে — ভুল রিপোর ভাষা যেন না লাগে
+  const lastMetaUrlRef = useRef<string>('');
   useEffect(
     () => () => {
       if (metaTimerRef.current) clearTimeout(metaTimerRef.current);
@@ -91,16 +94,24 @@ export const UserProjectsView: React.FC<UserProjectsViewProps> = ({
     e.preventDefault();
     const trimmedUrl = repoUrl.trim();
     if (!trimmedUrl) return;
-    // বাংলা মন্তব্য: URL থেকেই name/slug — ব্যবহারকারীকে আগে নাম লিখতে বাধ্য করা হয় না।
+    // বাংলা মন্তব্য: URL থেকেই সব — ব্যবহারকারীকে আগে নাম লিখতে বাধ্য করা হয় না।
     const slugName = parseRepoSlugFromUrl(trimmedUrl);
+    // metadata কল এখনো ফেরেনি? URL থেকে সম্ভাব্য নাম/শাখা (async loading-এ ব্লক করি না)
+    const urlKey = trimmedUrl.toLowerCase();
+    const metaReady = Boolean(detectedName) && lastMetaUrlRef.current === urlKey;
     onAddProject({
-      name: (nameOverride.trim() || detectedName || slugName || 'repository').trim(),
+      name: (
+        nameOverride.trim() ||
+        (metaReady ? detectedName : '') ||
+        slugName ||
+        'repository'
+      ).trim(),
       repoUrl: trimmedUrl,
-      branch: (branchOverride.trim() || detectedBranch || 'main').trim(),
-      description: (descriptionOverride.trim() || detectedDescription).trim(),
+      branch: (branchOverride.trim() || (metaReady ? detectedBranch : '') || 'main').trim(),
+      description: (descriptionOverride.trim() || (metaReady ? detectedDescription : '')).trim(),
       // বাংলা মন্তব্য: শুধু সত্যিই শনাক্ত হলে ভাষা পাঠানো হয় — বানানো ডিফল্ট নয়।
-      language: detectedLanguage.trim(),
-      ...(languageShares.length > 0 ? { languageShares } : {}),
+      language: metaReady ? detectedLanguage.trim() : '',
+      ...(metaReady && languageShares.length > 0 ? { languageShares } : {}),
     });
     resetForm();
     setIsModalOpen(false);
@@ -114,7 +125,8 @@ export const UserProjectsView: React.FC<UserProjectsViewProps> = ({
     setRepoUrl(value);
     setMetaError(null);
     const trimmed = value.trim();
-    if (!/^https?:\/\/(?:www\.)?github\.com\/[^/\s]+\/[^/\s]+/i.test(trimmed)) {
+    // বাংলা মন্তব্য: https/ssh/`.git`/bare — যেকোনো GitHub রিমোট ফর্ম গ্রহণ করি
+    if (!looksLikeGitHubRepoUrl(trimmed)) {
       setMetaNotice(null);
       return;
     }
@@ -133,6 +145,7 @@ export const UserProjectsView: React.FC<UserProjectsViewProps> = ({
         setDetectedLanguage(metadata.language);
         setLanguageShares(shares);
         setMetaNotice(notice);
+        lastMetaUrlRef.current = trimmed.toLowerCase();
       } catch (err: unknown) {
         setMetaError(err instanceof Error ? err.message : 'Repository lookup failed.');
       } finally {

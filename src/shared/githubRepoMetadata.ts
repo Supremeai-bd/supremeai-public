@@ -82,6 +82,16 @@ export function canonicalRepoUrl(input: string | null | undefined): string | nul
   return slug ? `https://github.com/${slug.owner}/${slug.repo}` : null;
 }
 
+/**
+ * বাংলা মন্তব্য: ব্যবহারকারী GitHub থেকে যা-ই কপি করুন — `https://...`, ssh (`git@github.com:o/r`),
+ * `.git` সাফিক্স, বা প্লেইন `github.com/o/r` — সবই বৈধ ধরতে হবে। ডেভেলপাররা সাধারণত
+ * `git remote get-url origin`-এর ssh ফর্মটাই পেস্ট করেন, তাই শুধু https:// ম্যাচ করলে
+ * ফর্ম চুপচাপ কিছুই করত না (নিজেদের করা বাগ, টেস্টে ধরা পড়েছে)।
+ */
+export function looksLikeGitHubRepoUrl(input: string | null | undefined): boolean {
+  return splitRepoSlug(input) !== null;
+}
+
 /** ফাইল এক্সটেনশন → ভাষা। GitHub API পাওয়া না গেলে এটাই fallback। */
 const EXTENSION_LANGUAGE: Record<string, string> = {
   ts: 'TypeScript',
