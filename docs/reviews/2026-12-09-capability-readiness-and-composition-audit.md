@@ -105,3 +105,34 @@ Gaps, in priority order:
 1. ~~**G2**~~ — ✅ done: real brand→engine mapping, fail closed on unmapped brands, `servedModel` = engine, contract tests for the six-brand/one-engine state. Follow-up: derive `models.json` from the routing profiles.
 2. **G1 follow-through** — verify the honest 503 renders correctly in each entrypoint (browser chat, VS Code gateway, schedule evaluation) and that no caller string-matches the old fake text.
 3. ~~**G4**~~ — ✅ done: `chatErrorRouting.ts` (classify + sanitize + cooldown), wired into the `/api/chat` catch path, 15 unit tests + a route test proving the classified status reaches the client.
+
+---
+
+## 7. Fabricated-metric sweep (same class, other surfaces)
+
+After G1/G2/G4 the "plausible number that no measurement produced" pattern was
+hunted across admin telemetry. Four more instances, all fixed:
+
+| Surface                       | Fabrication                                                                                 | Now                                                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `adminProviders` (3 sites)    | `p95LatencyMs = avg × 1.45 / 1.5 / 1.55`                                                    | the measured observation, no scaling; `AdminProviderKeysView` shows `—` instead of a `?? latency × 1.45` fallback |
+| `llmLatency` gateway row      | `successRate: … : 100` with **zero** samples                                                | `null` + `provenance: 'unmeasured'`                                                                               |
+| `llmLatency` probe row        | `offline ? 0 : 100` off a single health probe                                               | `0` when offline (measured), otherwise `null`                                                                     |
+| `llmLatency` `edge-proxy` row | hardcoded `httpStatus: 200`, `successRate: 100` for a row where no upstream request happens | `successRate: null`, `sampleCount: 0`, `provenance: 'unmeasured'`                                                 |
+
+The type is now `successRate: number | null`, so consumers cannot ignore the
+distinction. Two had to be fixed as a consequence: `ProviderRadar` rendered
+`Number(null)` as `0.0%`, and `AdminLlmGatewayView` averaged nulls as `0`,
+silently dragging the fleet average down; it now averages only measured
+providers and renders `—` when none are measured.
+
+Regression tests assert the absent value explicitly (`toBeNull()`), and two
+pre-existing tests that had encoded the fabrication were corrected — including
+one titled _"eliminates fabricated sample counts"_ that still demanded
+`successRate === 100`.
+
+### Correction log
+
+- §1 row C6 originally said the 12 agent tools "exist on a separate surface".
+  Deeper tracing found **no executor anywhere in this repo**; the row and gap
+  G3 were corrected rather than left as the tidier claim.
