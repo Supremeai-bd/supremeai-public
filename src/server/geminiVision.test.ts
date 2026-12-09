@@ -58,6 +58,43 @@ describe('geminiVision helpers', () => {
     expect(buildGeminiPartsFromMessage(undefined)).toEqual([{ text: '' }]);
   });
 
+  /**
+   * বাংলা মন্তব্য (root-fix): ক্লায়েন্টে মাপা পিক্সেল-তথ্য (visualFacts) সার্ভারে text part
+   * হিসেবে পৌঁছায় — আগে ছবির রঙ/উজ্জ্বলতা/ধরন কিছুই মডেল দেখত না, শুধু "লেখা পড়ো" প্রম্পট।
+   */
+  it('passes measured pixel facts to both Gemini and OpenAI-style vision payloads', () => {
+    const facts =
+      '[MEASURED IMAGE FACTS — computed from actual pixels of "sky.png"; use as ground truth, do not re-guess]\n- likely kind: photo\n- dominant palette: #102040 (91%)';
+    const msg: IncomingChatMessage = {
+      role: 'user',
+      content: 'Describe this',
+      attachments: [{ data: PNG, mimeType: 'image/png', name: 'sky.png', visualFacts: facts }],
+    };
+
+    const geminiParts = buildGeminiPartsFromMessage(msg);
+    expect(geminiParts.some((p) => p.text?.includes('MEASURED IMAGE FACTS'))).toBe(true);
+    expect(geminiParts.some((p) => p.text?.includes('#102040'))).toBe(true);
+    expect(geminiParts.some((p) => p.inlineData?.mimeType === 'image/png')).toBe(true);
+
+    const openAiMsgs = buildOpenAiVisionMessages([msg], 'system');
+    const userMsg = openAiMsgs.find((m) => m.role === 'user');
+    const textPart = Array.isArray(userMsg?.content)
+      ? userMsg.content.find((p) => p.type === 'text')?.text
+      : userMsg?.content;
+    expect(String(textPart)).toContain('MEASURED IMAGE FACTS');
+    expect(String(textPart)).toContain('#102040');
+  });
+
+  it('never invents pixel facts for images that have none', () => {
+    const msg: IncomingChatMessage = {
+      role: 'user',
+      content: 'what is here',
+      attachments: [{ data: PNG, mimeType: 'image/png', name: 'plain.png' }],
+    };
+    const parts = buildGeminiPartsFromMessage(msg);
+    expect(parts.some((p) => p.text?.includes('MEASURED IMAGE FACTS'))).toBe(false);
+  });
+
   it('counts each distinct image once per message', () => {
     expect(
       countImagesInMessages([

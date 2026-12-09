@@ -28,6 +28,12 @@ export interface ChatAttachment {
   data: string; // base64 or URL
   /** বাংলা মন্তব্য: PDF, DOCX, XLSX, CSV বা ZIP ফাইল থেকে ক্লায়েন্টে এক্সট্রাক্ট করা স্ট্রাকচার্ড টেক্সট/টেবিল */
   extractedText?: string;
+  /**
+   * বাংলা মন্তব্য: আপলোডের সময়ই ছবির পিক্সেল থেকে মাপা তথ্য (রঙ/উজ্জ্বলতা/কনট্রাস্ট/
+   * প্রান্ত-ঘনত্ব/সম্ভাব্য ধরন)। এখানে রাখার কারণ — ওই মুহূর্তে ছবি ইতিমধ্যেই ডিকোড করা
+   * (canvas warm), তাই মেসেজ পাঠানোর পথে কোনো অতিরিক্ত ডিকোড/দেরি লাগে না।
+   */
+  visualFacts?: string;
 }
 
 export interface BrowserNavigationMetadata {

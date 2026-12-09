@@ -15,6 +15,7 @@ import {
   type VisionCandidate,
 } from '../shared/visionRouting';
 import { normalizeModelSelection } from '../shared/platformCatalog';
+import { buildVisionAnalysisPrompt } from '../shared/imageAnalysis';
 interface ChatRunConfigPayload {
   thinking_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
   google_search?: boolean;
@@ -30,6 +31,8 @@ export interface ChatAttachment {
   mimeType?: string;
   name?: string;
   extractedText?: string;
+  /** বাংলা মন্তব্য: ক্লায়েন্টে আপলোডের সময় ছবির পিক্সেল থেকে মাপা তথ্য (রঙ/উজ্জ্বলতা/ধরন)। */
+  visualFacts?: string;
 }
 
 /** OpenAI-style content part (`{type:'text'}` / `{type:'image_url'}`) as sent by any client. */
@@ -321,6 +324,16 @@ export function buildGeminiPartsFromMessage(msg: MaybeMessage): Part[] {
       }
       if (!mime.toLowerCase().startsWith('image/')) continue;
     }
+    // বাংলা মন্তব্য (root-fix): ছবির মাপা পিক্সেল-তথ্য text part হিসেবে যোগ হয় — মডেল
+    // তখন রঙ/উজ্জ্বলতা/লেআউট নিয়ে অনুমান করে না, মাপা সত্য ব্যবহার করে। ডিকোড/await নেই।
+    if (
+      mime.toLowerCase().startsWith('image/') &&
+      typeof att.visualFacts === 'string' &&
+      att.visualFacts.trim() &&
+      !existingText.includes('[MEASURED IMAGE FACTS')
+    ) {
+      parts.push({ text: att.visualFacts.trim().slice(0, 1200) });
+    }
     if (typeof att.data !== 'string' || att.data.length === 0) continue;
     if (isTextReadableMimeOrFilename(mime, name)) {
       if (
@@ -570,6 +583,15 @@ export function buildOpenAiVisionMessages(
       if (!att?.data) continue;
       const mime = String(att.mimeType || '');
       const name = String(att.name || 'attachment');
+      // বাংলা মন্তব্য: মাপা পিক্সেল-তথ্য থাকলে texChunks-এ — যাতে vision-model রঙ/ধরন
+      // অনুমান না করে; শুধু ছবি থাকলেও বিশ্লেষণ ভিত্তিহীন হয় না।
+      if (
+        mime.toLowerCase().startsWith('image/') &&
+        typeof att.visualFacts === 'string' &&
+        att.visualFacts.trim()
+      ) {
+        textChunks.push(att.visualFacts.trim().slice(0, 1200));
+      }
       if (mime.toLowerCase().startsWith('image/') || String(att.data).startsWith('data:image/')) {
         const dataUrl = String(att.data).startsWith('data:')
           ? String(att.data)
@@ -599,9 +621,9 @@ export function buildOpenAiVisionMessages(
       const contentArr: OpenAiVisionContent = [
         {
           type: 'text',
-          text:
-            mergedText ||
-            'Please analyze the attached image(s) carefully, transcribing visible text accurately before explaining.',
+          // বাংলা মন্তব্য (root-fix): "transcribe ... before explaining" = OCR-প্রথম, তাই
+          // লেখা-কম ছবিতে দৃশ্য-বিশ্লেষণ বাদ পড়ত। এখন shared প্রম্পট (scene-first)।
+          text: mergedText || buildVisionAnalysisPrompt({}),
         },
         ...imageUrls.map((url) => ({
           type: 'image_url' as const,

@@ -174,6 +174,50 @@ describe('chatService', () => {
     expect(userMsg.content).toContain('print("hello world")');
   });
 
+  /**
+   * বাংলা মন্তব্য (root-fix regression): আপলোডের সময় মাপা পিক্সেল-তথ্য (`visualFacts`)
+   * এখন প্রম্পটে যায় — আগে ছবির রঙ/উজ্জ্বলতা/লেআউট কিছুই মডেল দেখত না, শুধু "লেখা পড়ো"।
+   */
+  it('injects measured pixel facts into the vision prompt without decoding the image again', async () => {
+    let capturedBody: any = null;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      capturedBody = JSON.parse(String(init?.body || '{}'));
+      return new Response(
+        createSseStream([
+          'data: {"choices":[{"delta":{"content":"The photo is dark blue."}}]}\n\n',
+          'data: [DONE]\n\n',
+        ]),
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+      );
+    });
+
+    const img = {
+      name: 'night-sky.png',
+      mimeType: 'image/png',
+      data: 'data:image/png;base64,AAA=',
+      visualFacts:
+        '[MEASURED IMAGE FACTS — computed from actual pixels of "night-sky.png"; use as ground truth, do not re-guess]\n- likely kind: photo\n- dominant palette: #101030 (82%)',
+    };
+
+    await chatService.streamChat({
+      model: 'supreme-core',
+      messages: [{ id: 'm4', role: 'user', content: 'এই ছবিটা দেখো', timestamp: 4000, attachment: img }],
+      onChunk: () => {},
+      onDone: () => {},
+      onError: (err) => {
+        throw err;
+      },
+    });
+
+    const userMsg = capturedBody.messages.find((m: any) => m.role === 'user');
+    const textPart = Array.isArray(userMsg.content)
+      ? userMsg.content.find((p: any) => p.type === 'text')?.text
+      : userMsg.content;
+    expect(textPart).toContain('[MEASURED IMAGE FACTS');
+    expect(textPart).toContain('#101030');
+    expect(textPart).toContain('এই ছবিটা দেখো');
+  });
+
   it('forwards multiple image attachments as inlineData parts with default analysis prompt when text is empty', async () => {
     let capturedBody: any = null;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
@@ -213,10 +257,13 @@ describe('chatService', () => {
     const userMsg = capturedBody.messages.find((m: any) => m.role === 'user');
     expect(Array.isArray(userMsg.content)).toBe(true);
     expect(userMsg.content).toHaveLength(3);
+    // বাংলা মন্তব্য (root-fix): ডিফল্ট ভিশন-প্রম্পট এখন scene-first — আগে "transcribe
+    // visible text" দিয়ে শুরু হতো, তাই লেখা-কম ছবিতে OCR-মতো উত্তর আসত।
     expect(userMsg.content[0]).toEqual({
       type: 'text',
-      text: expect.stringContaining('analyze'),
+      text: expect.stringContaining('First describe what the image actually shows'),
     });
+    expect(userMsg.content[0].text).not.toContain('transcribing any visible text accurately');
     expect(userMsg.content[1]).toEqual({
       type: 'image_url',
       image_url: { url: 'data:image/png;base64,AAA=' },
@@ -228,7 +275,7 @@ describe('chatService', () => {
     expect(userMsg.attachment).toEqual(img1);
     expect(userMsg.attachments).toEqual([img1, img2]);
     expect(userMsg.parts).toHaveLength(3);
-    expect(userMsg.parts[0].text).toContain('analyze');
+    expect(userMsg.parts[0].text).toContain('First describe what the image actually shows');
     expect(userMsg.parts[1].inlineData).toEqual({ mimeType: 'image/png', data: 'AAA=' });
     expect(userMsg.parts[2].inlineData).toEqual({ mimeType: 'image/jpeg', data: 'BBB=' });
   });

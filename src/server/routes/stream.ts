@@ -551,7 +551,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         : smartResearchIntent
           ? '\n\n[AUTO DEEP RESEARCH]: Deliver a structured, comprehensive analytical report with executive takeaways, comparison tables, and clear citations.'
           : hasVisionAttachment && !systemMsg.includes('[MULTIMODAL VISION ANALYSIS PROTOCOL]')
-            ? '\n\n[MULTIMODAL VISION ANALYSIS PROTOCOL]\nInspect all visual details, transcribe visible text/numbers verbatim before interpreting, state clearly if anything is blurry or cropped rather than guessing, and answer the user directly.'
+            ? '\n\n[MULTIMODAL VISION ANALYSIS PROTOCOL]\nDescribe what the image actually shows (scene, objects, people, design), then structure and layout, then colors and lighting — and only then transcribe any visible text/numbers, treating OCR as supporting evidence rather than the whole answer. Never end an analysis because there is little text. State clearly if anything is blurry or cropped rather than guessing, and answer the user directly.'
             : '';
     const serverGroundingBlock =
       typeof body.groundingContext === 'string' &&
