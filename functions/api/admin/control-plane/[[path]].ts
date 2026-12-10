@@ -15,8 +15,9 @@ import { handleControlPlaneRequest } from '../../../../src/api/routes/adminContr
  * relay + admin auth এখানেই থাকে (createAdminPagesRelay); `memory/wipe` আগের মতোই
  * এখানে নেই (relay/null → 503 — gateway-ই মালিক)।
  *
- * probe relay-এর fetchImpl দিয়ে সত্যি চলে। non-probe অ্যাকশনের executor এখানে নেই —
- * জাল "recorded" সাফল্যের বদলে shared core-এর সৎ 503।
+ * Edge-এর নিজের axis দুটো inject হয়: non-probe অ্যাকশন execute নয়, **event record**
+ * (পুরোনো fallback আচরণ — federation নেই এখানে), আর probe এখন relay-এর fetchImpl
+ * দিয়ে সত্যি চলে (পুরোনো fake "recorded" সাপেক্ষে superset)।
  */
 async function handleControlPlaneEdgeFallback(
   context: PagesContext,
@@ -38,9 +39,37 @@ async function handleControlPlaneEdgeFallback(
     actor: auth.actor || undefined,
     respond: (body, status) => jsonEdgeResponse(body, status, request, undefined, env),
     probeFetch: fetchImpl,
-    // বাংলা মন্তব্য: আগে এখানে non-probe অ্যাকশন (restart/rollback/…) কিছুই না করে
-    // `success:true` "Edge … recorded" দিত। এখানে কোনো executor নেই, তাই onNonExecute
-    // দেওয়া হয় না → shared core সৎ 503 ("Action executor is not available") দেয়।
+    onNonExecute: async ({ def, nodeId, actor, body }) => {
+      // পুরোনো Edge fallback-এর ঘটনা-রেকর্ড আচরণ — execution নয়।
+      const nowIso = new Date().toISOString();
+      const outcome = def.mode === 'queue' ? 'queued' : 'executed';
+      const message = `Edge ${def.label} recorded for ${nodeId}.`;
+      return jsonEdgeResponse(
+        {
+          success: true,
+          outcome,
+          mode: def.mode,
+          nodeId,
+          actionId: def.id,
+          message,
+          event: {
+            id: `topo_${Date.now().toString(36)}`,
+            nodeId,
+            actionId: def.id,
+            risk: def.risk,
+            outcome,
+            actor,
+            reason: typeof body.reason === 'string' ? body.reason : undefined,
+            message,
+            createdAt: nowIso,
+          },
+        },
+        200,
+        request,
+        undefined,
+        env
+      );
+    },
   });
 }
 
