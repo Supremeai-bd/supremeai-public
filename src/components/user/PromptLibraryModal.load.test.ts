@@ -36,4 +36,38 @@ describe('loadSavedTemplates', () => {
     expect(loadSavedTemplates()).toEqual(INITIAL_PROMPT_TEMPLATES);
     expect(warn).toHaveBeenCalledTimes(1);
   });
+
+  it('malformed items only fall back to starters and report the dropped count', () => {
+    const warn = vi.spyOn(logger, 'warn');
+    localStorage.setItem(CUSTOM_PROMPTS_KEY, JSON.stringify([{}, null]));
+
+    expect(loadSavedTemplates()).toEqual(INITIAL_PROMPT_TEMPLATES);
+    expect(warn).toHaveBeenNthCalledWith(
+      1,
+      'PromptLibraryModal: dropped malformed saved prompts; keeping valid entries',
+      { dropped: 2, kept: 0 }
+    );
+    expect(warn).toHaveBeenNthCalledWith(
+      2,
+      'PromptLibraryModal: no valid saved prompts; using starter templates'
+    );
+  });
+
+  it('keeps valid items in mixed lists and rejects invalid fields and tag entries', () => {
+    const warn = vi.spyOn(logger, 'warn');
+    const valid = { ...INITIAL_PROMPT_TEMPLATES[0], id: 'custom_2', title: 'Mine' };
+    const badTags = { ...valid, id: 'bad_tags', tags: [null] };
+    const badCategory = { ...valid, id: 'bad_category', category: 'other' };
+    localStorage.setItem(
+      CUSTOM_PROMPTS_KEY,
+      JSON.stringify([null, valid, {}, badTags, badCategory])
+    );
+
+    expect(loadSavedTemplates()).toEqual([valid]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      'PromptLibraryModal: dropped malformed saved prompts; keeping valid entries',
+      { dropped: 4, kept: 1 }
+    );
+  });
 });
