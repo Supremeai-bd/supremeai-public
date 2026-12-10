@@ -17,6 +17,8 @@
  * issued token can only ever name a session the caller already controls.
  */
 
+import { extractNonGuestBearer } from '../../_lib/edgeHelpers';
+
 const TOKEN_TTL_DEFAULT = 300;
 const TOKEN_TTL_MIN = 60;
 const TOKEN_TTL_MAX = 3600;
@@ -39,16 +41,6 @@ function jsonResponse(body: unknown, status: number, request: Request, env?: Env
     headers['Vary'] = 'Origin';
   }
   return new Response(JSON.stringify(body), { status, headers });
-}
-
-/** Non-guest bearer extraction (edgeHelpers.extractNonGuestBearer parity). */
-function nonGuestBearer(request: Request): string | null {
-  const raw = (request.headers.get('Authorization') || '').trim();
-  const bearer = raw.startsWith('Bearer ') ? raw.slice(7).trim() : '';
-  if (!bearer || bearer.startsWith('tok_guest_') || bearer.startsWith('sk-supreme-guest')) {
-    return null;
-  }
-  return bearer;
 }
 
 async function hmacSha256Hex(payload: string, secret: string): Promise<string> {
@@ -95,7 +87,7 @@ export async function onRequest(
     return jsonResponse({ error: 'Method not allowed' }, 405, request, env);
   }
 
-  const bearer = nonGuestBearer(request);
+  const bearer = extractNonGuestBearer(request);
   if (!bearer) {
     return jsonResponse(
       { error: 'Authenticated user session is required before a live token is issued.' },
