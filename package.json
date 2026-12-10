@@ -112,7 +112,10 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
-    "@grpc/grpc-js": "^1.13.6"
+    "@grpc/grpc-js": "^1.13.6",
+    "@tensorflow-models/face-landmarks-detection": {
+      "rimraf": "^6.1.4"
+    }
   },
   "engines": {
     "node": ">=22.0.0 <25.0.0"
