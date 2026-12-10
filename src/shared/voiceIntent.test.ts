@@ -36,6 +36,12 @@ describe('cleanVoiceTranscript — STT noise & hallucination removal', () => {
       'what is up, with the server'
     );
     expect(cleanVoiceTranscript('আজকের খবর বলো [music]')).toBe('আজকের খবর বলো');
+    expect(cleanVoiceTranscript('আজকের খবর বলো (হাসি) [no speech] (laughs)')).toBe('আজকের খবর বলো');
+    const repeatedNoise = Array.from({ length: 64 }, (_, index) =>
+      index % 2 === 0 ? '(হাসি)' : '[music]'
+    ).join(' ');
+    expect(cleanVoiceTranscript(`আজকের খবর বলো ${repeatedNoise}`)).toBe('আজকের খবর বলো');
+    expect(cleanVoiceTranscript('আজকের (music) খবর বলো')).toBe('আজকের (music) খবর বলো');
     expect(cleanVoiceTranscript('hey, ok, build me a dashboard')).toBe('build me a dashboard');
   });
 

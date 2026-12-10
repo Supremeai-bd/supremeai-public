@@ -88,8 +88,10 @@ const STT_HALLUCINATION_PATTERNS: RegExp[] = [
 const LEADING_PADDING =
   /^(?:(?:(?:hey|hi|hello)[,:]+\s*)|(?:(?:ok(?:ay)?|alright|so|now|well|hmm)[,:\s-]+))+/iu;
 
+// Whitespace is only before each marker; placing it on both sides of a repeated marker
+// makes adjacent STT annotations ambiguous and can trigger exponential regex backtracking.
 const STT_TRAILING_NOISE =
-  /(?:\s*[([](?:music|applause|laughter|laughs|silence|no\s*speech|inaudible|সংগীত|হাসি|নীরবতা)[\])]\s*)+$/giu;
+  /\s*[([](?:music|applause|laughter|laughs|silence|no\s*speech|inaudible|সংগীত|হাসি|নীরবতা)[\])](?:\s*[([](?:music|applause|laughter|laughs|silence|no\s*speech|inaudible|সংগীত|হাসি|নীরবতা)[\])])*\s*$/giu;
 
 /** ইংরেজি fillers — আলাদা শব্দ হিসেবে, শব্দ-শুরু/শেষে separator সহ। */
 const EN_FILLER_REGEX =
