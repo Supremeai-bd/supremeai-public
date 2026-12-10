@@ -97,10 +97,18 @@ export async function onRequest(
     );
   }
 
-  const body = (await request.clone().json().catch(() => ({}))) as { session_id?: unknown };
+  const body = (await request
+    .clone()
+    .json()
+    .catch(() => ({}))) as { session_id?: unknown };
   const sessionId = typeof body.session_id === 'string' ? body.session_id.trim() : '';
   if (!SESSION_ID_RE.test(sessionId)) {
-    return jsonResponse({ error: 'session_id is required (1-128 [A-Za-z0-9._:-]).' }, 400, request, env);
+    return jsonResponse(
+      { error: 'session_id is required (1-128 [A-Za-z0-9._:-]).' },
+      400,
+      request,
+      env
+    );
   }
 
   const secret = (env.SUPREMEAI_MASTER_KEY || env.API_KEY_SIGNING_SECRET || '').trim();
@@ -144,11 +152,21 @@ export async function onRequest(
       headers: { Authorization: `Bearer ${bearer}` },
     });
     if (!upstream.ok) {
-      return jsonResponse({ error: 'Session authentication rejected by backend.' }, 401, request, env);
+      return jsonResponse(
+        { error: 'Session authentication rejected by backend.' },
+        401,
+        request,
+        env
+      );
     }
     owned = await upstream.json();
   } catch {
-    return jsonResponse({ error: 'Backend session lookup failed (fail-closed).' }, 502, request, env);
+    return jsonResponse(
+      { error: 'Backend session lookup failed (fail-closed).' },
+      502,
+      request,
+      env
+    );
   }
   const sessions = (owned as { sessions?: Array<{ id?: string; session_id?: string }> })?.sessions;
   const isOwn = Array.isArray(sessions)
