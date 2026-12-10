@@ -201,7 +201,9 @@ describe('chatService', () => {
 
     await chatService.streamChat({
       model: 'supreme-core',
-      messages: [{ id: 'm4', role: 'user', content: 'এই ছবিটা দেখো', timestamp: 4000, attachment: img }],
+      messages: [
+        { id: 'm4', role: 'user', content: 'এই ছবিটা দেখো', timestamp: 4000, attachment: img },
+      ],
       onChunk: () => {},
       onDone: () => {},
       onError: (err) => {
@@ -398,13 +400,11 @@ describe('chatService', () => {
   it.each(['es', 'ar', 'it', 'zh-hant-tw', 'bn-ctg'])(
     'keeps selected %s in the request and response policy',
     async (language) => {
-      const fetcher = vi
-        .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(
-          new Response(createSseStream(['data: [DONE]\n\n']), {
-            headers: { 'Content-Type': 'text/event-stream' },
-          })
-        );
+      const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(createSseStream(['data: [DONE]\n\n']), {
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      );
       await chatService.streamChat({
         model: 'supreme-spark',
         language,

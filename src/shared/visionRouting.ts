@@ -1,3 +1,5 @@
+import { TimedCooldownRegistry, type CooldownEntry } from './cooldownRegistry';
+
 export type VisionErrorCategory =
   | 'quota_rate_limit'
   | 'auth_forbidden'
@@ -27,10 +29,7 @@ export interface ClassifiedVisionError {
   ocrSuggested: boolean;
 }
 
-export interface VisionCooldownEntry {
-  untilMs: number;
-  reason: VisionErrorCategory;
-}
+export type VisionCooldownEntry = CooldownEntry<VisionErrorCategory>;
 
 /**
  * Strip base64 data URLs and secret API key patterns before logging or showing errors in UI.
@@ -252,19 +251,7 @@ export function buildFreeVisionCandidates(
   return candidates.filter((c) => c.freeTierOnly && count <= c.maxImages);
 }
 
-export class VisionCooldownRegistry {
-  private readonly entries = new Map<string, VisionCooldownEntry>();
-
-  isCoolingDown(candidateId: string, nowMs: number = Date.now()): boolean {
-    const entry = this.entries.get(candidateId);
-    if (!entry) return false;
-    if (nowMs >= entry.untilMs) {
-      this.entries.delete(candidateId);
-      return false;
-    }
-    return true;
-  }
-
+export class VisionCooldownRegistry extends TimedCooldownRegistry<VisionErrorCategory> {
   markFailure(
     candidateId: string,
     classified: ClassifiedVisionError,
@@ -281,22 +268,10 @@ export class VisionCooldownRegistry {
       cooldownSec = 0;
     }
 
-    if (cooldownSec > 0) {
-      this.entries.set(candidateId, {
-        untilMs: nowMs + cooldownSec * 1000,
-        reason: classified.category,
-      });
-    }
-    return cooldownSec;
+    return this.setCooldown(candidateId, classified.category, cooldownSec, nowMs);
   }
 
   getRemainingSeconds(candidateId: string, nowMs: number = Date.now()): number {
-    const entry = this.entries.get(candidateId);
-    if (!entry) return 0;
-    return Math.max(0, Math.ceil((entry.untilMs - nowMs) / 1000));
-  }
-
-  clear(): void {
-    this.entries.clear();
+    return this.remainingSeconds(candidateId, nowMs);
   }
 }

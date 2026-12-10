@@ -2,6 +2,41 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildUsageRecord, recordUsage } from './usageLedger';
 import { createSupabaseUsageSink } from './supabaseUsageSink';
 
+const requestId = '11111111-1111-4111-8111-111111111111';
+
+function sampleUsageRecord() {
+  return buildUsageRecord({
+    requestId,
+    attemptIndex: 2,
+    attemptKind: 'vision_candidate',
+    userId: 'user_123',
+    conversationId: 'session_456',
+    tier: 'Pro',
+    requestedBrand: 'supreme-deep',
+    servedEngine: 'gemini-2.5-pro',
+    usage: { promptTokens: 12, candidateTokens: 7, thoughtTokens: 3 },
+    firstTokenMs: 240,
+    totalMs: 900,
+  });
+}
+
+const expectedRow = {
+  request_id: requestId,
+  attempt_index: 2,
+  attempt_kind: 'vision_candidate',
+  user_id: 'user_123',
+  conversation_id: 'session_456',
+  tier: 'Pro',
+  requested_brand: 'supreme-deep',
+  served_engine: 'gemini-2.5-pro',
+  prompt_tokens: 12,
+  candidate_tokens: 7,
+  thought_tokens: 3,
+  first_token_ms: 240,
+  total_ms: 900,
+  outcome: 'ok',
+};
+
 describe('Supabase usage sink', () => {
   it('is absent when service-role credentials are not configured', () => {
     expect(createSupabaseUsageSink({ isConfigured: () => false })).toBeNull();
@@ -12,37 +47,9 @@ describe('Supabase usage sink', () => {
     const sink = createSupabaseUsageSink({ isConfigured: () => true, insertRow });
     expect(sink).not.toBeNull();
 
-    const record = buildUsageRecord({
-      requestId: '11111111-1111-4111-8111-111111111111',
-      attemptIndex: 2,
-      attemptKind: 'vision_candidate',
-      userId: 'user_123',
-      conversationId: 'session_456',
-      tier: 'Pro',
-      requestedBrand: 'supreme-deep',
-      servedEngine: 'gemini-2.5-pro',
-      usage: { promptTokens: 12, candidateTokens: 7, thoughtTokens: 3 },
-      firstTokenMs: 240,
-      totalMs: 900,
-    });
-    await sink!.insert(record);
+    await sink!.insert(sampleUsageRecord());
 
-    expect(insertRow).toHaveBeenCalledWith({
-      request_id: '11111111-1111-4111-8111-111111111111',
-      attempt_index: 2,
-      attempt_kind: 'vision_candidate',
-      user_id: 'user_123',
-      conversation_id: 'session_456',
-      tier: 'Pro',
-      requested_brand: 'supreme-deep',
-      served_engine: 'gemini-2.5-pro',
-      prompt_tokens: 12,
-      candidate_tokens: 7,
-      thought_tokens: 3,
-      first_token_ms: 240,
-      total_ms: 900,
-      outcome: 'ok',
-    });
+    expect(insertRow).toHaveBeenCalledWith(expectedRow);
   });
 
   it('posts the mapped row using the default PostgREST request contract', async () => {
@@ -56,22 +63,8 @@ describe('Supabase usage sink', () => {
     try {
       const sink = createSupabaseUsageSink();
       expect(sink).not.toBeNull();
-      const requestId = '11111111-1111-4111-8111-111111111111';
-      const record = buildUsageRecord({
-        requestId,
-        attemptIndex: 2,
-        attemptKind: 'vision_candidate',
-        userId: 'user_123',
-        conversationId: 'session_456',
-        tier: 'Pro',
-        requestedBrand: 'supreme-deep',
-        servedEngine: 'gemini-2.5-pro',
-        usage: { promptTokens: 12, candidateTokens: 7, thoughtTokens: 3 },
-        firstTokenMs: 240,
-        totalMs: 900,
-      });
 
-      await sink!.insert(record);
+      await sink!.insert(sampleUsageRecord());
 
       expect(fetchMock).toHaveBeenCalledOnce();
       const [url, init] = fetchMock.mock.calls[0] ?? [];
@@ -82,24 +75,7 @@ describe('Supabase usage sink', () => {
       expect(headers.get('authorization')).toBe('Bearer test-service-role-key');
       expect(headers.get('content-type')).toBe('application/json');
       expect(headers.get('prefer')).toBe('return=minimal');
-      expect(JSON.parse(String(init?.body))).toEqual([
-        {
-          request_id: requestId,
-          attempt_index: 2,
-          attempt_kind: 'vision_candidate',
-          user_id: 'user_123',
-          conversation_id: 'session_456',
-          tier: 'Pro',
-          requested_brand: 'supreme-deep',
-          served_engine: 'gemini-2.5-pro',
-          prompt_tokens: 12,
-          candidate_tokens: 7,
-          thought_tokens: 3,
-          first_token_ms: 240,
-          total_ms: 900,
-          outcome: 'ok',
-        },
-      ]);
+      expect(JSON.parse(String(init?.body))).toEqual([expectedRow]);
     } finally {
       vi.unstubAllEnvs();
       vi.unstubAllGlobals();

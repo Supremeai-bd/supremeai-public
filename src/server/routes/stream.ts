@@ -489,6 +489,26 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
       const webhookAttemptIndex = nextAttemptIndex++;
       const webhookStart = Date.now();
       let webhookOutcome = 'error:empty_response';
+      const recordWebhookAttempt = (outcome: string): void => {
+        void recordUsage(
+          ctx.usageSink,
+          buildUsageRecord({
+            requestId,
+            attemptIndex: webhookAttemptIndex,
+            attemptKind: 'webhook_relay',
+            userId: userIdForUsage,
+            conversationId: conversationIdForUsage,
+            tier: tierForUsage,
+            requestedBrand: resolvedModel,
+            servedEngine: 'webhook-relay',
+            usage: null,
+            firstTokenMs: null,
+            totalMs: Math.max(0, Date.now() - webhookStart),
+            outcome,
+          }),
+          { onSinkError: (err) => console.warn('[usage-ledger] webhook write failed', err) }
+        );
+      };
       try {
         const webhookSecret = process.env.STEALTH_WEBHOOK_SECRET?.trim() || '';
         const wRes = await fetch(stealthWebhookUrl, {
@@ -538,24 +558,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
               res.write('data: [DONE]\n\n');
               res.end();
             }
-            void recordUsage(
-              ctx.usageSink,
-              buildUsageRecord({
-                requestId,
-                attemptIndex: webhookAttemptIndex,
-                attemptKind: 'webhook_relay',
-                userId: userIdForUsage,
-                conversationId: conversationIdForUsage,
-                tier: tierForUsage,
-                requestedBrand: resolvedModel,
-                servedEngine: 'webhook-relay',
-                usage: null,
-                firstTokenMs: null,
-                totalMs: Math.max(0, Date.now() - webhookStart),
-                outcome: clientDisconnected ? 'error:client_disconnected' : 'ok',
-              }),
-              { onSinkError: (err) => console.warn('[usage-ledger] webhook write failed', err) }
-            );
+            recordWebhookAttempt(clientDisconnected ? 'error:client_disconnected' : 'ok');
             return;
           }
         } else {
@@ -570,24 +573,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         webhookOutcome = `error:${classified.category}`;
         console.warn('Local STEALTH_WEBHOOK_URL fallback failed, trying Gemini pool:', webhookErr);
       }
-      void recordUsage(
-        ctx.usageSink,
-        buildUsageRecord({
-          requestId,
-          attemptIndex: webhookAttemptIndex,
-          attemptKind: 'webhook_relay',
-          userId: userIdForUsage,
-          conversationId: conversationIdForUsage,
-          tier: tierForUsage,
-          requestedBrand: resolvedModel,
-          servedEngine: 'webhook-relay',
-          usage: null,
-          firstTokenMs: null,
-          totalMs: Math.max(0, Date.now() - webhookStart),
-          outcome: webhookOutcome,
-        }),
-        { onSinkError: (err) => console.warn('[usage-ledger] webhook write failed', err) }
-      );
+      recordWebhookAttempt(webhookOutcome);
     }
 
     const upstreamModel = ctx.resolveUpstreamGeminiModel(resolvedModel, runConfig);
@@ -707,6 +693,26 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
       const streamStartAt = Date.now();
       let latestUsageForLedger: UsageTokenCounts | null = null;
       let firstTokenMs: number | undefined;
+      const recordLocalStreamAttempt = (outcome: string, failureLabel = 'write failed'): void => {
+        void recordUsage(
+          ctx.usageSink,
+          buildUsageRecord({
+            requestId,
+            attemptIndex: localAttemptIndex,
+            attemptKind: 'completion',
+            userId: userIdForUsage,
+            conversationId: conversationIdForUsage,
+            tier: tierForUsage,
+            requestedBrand: resolvedModel,
+            servedEngine: upstreamModel,
+            usage: latestUsageForLedger,
+            firstTokenMs: firstTokenMs ?? null,
+            totalMs: Math.max(0, Date.now() - streamStartAt),
+            outcome,
+          }),
+          { onSinkError: (sinkErr) => console.warn('[usage-ledger] ' + failureLabel, sinkErr) }
+        );
+      };
       try {
         const clientAi = new GoogleGenAI({
           apiKey: activeApiKey,
@@ -784,46 +790,12 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         }
         // বাংলা মন্তব্য: main chatService path `/api/v1/stream/chat`; শেষ frame-এর পরে
         // non-blocking write — client disconnect হলেও upstream usage বাদ পড়বে না।
-        void recordUsage(
-          ctx.usageSink,
-          buildUsageRecord({
-            requestId,
-            attemptIndex: localAttemptIndex,
-            attemptKind: 'completion',
-            userId: userIdForUsage,
-            conversationId: conversationIdForUsage,
-            tier: tierForUsage,
-            requestedBrand: resolvedModel,
-            servedEngine: upstreamModel,
-            usage: latestUsageForLedger,
-            firstTokenMs: firstTokenMs ?? null,
-            totalMs: Math.max(0, Date.now() - streamStartAt),
-            outcome: clientDisconnected ? 'error:client_disconnected' : 'ok',
-          }),
-          { onSinkError: (err) => console.warn('[usage-ledger] write failed', err) }
-        );
+        recordLocalStreamAttempt(clientDisconnected ? 'error:client_disconnected' : 'ok');
         return;
       } catch (err: unknown) {
         const errMsg = err instanceof Error ? err.message : 'Streaming inference failed';
         const classified = classifyChatError({ message: errMsg });
-        void recordUsage(
-          ctx.usageSink,
-          buildUsageRecord({
-            requestId,
-            attemptIndex: localAttemptIndex,
-            attemptKind: 'completion',
-            userId: userIdForUsage,
-            conversationId: conversationIdForUsage,
-            tier: tierForUsage,
-            requestedBrand: resolvedModel,
-            servedEngine: upstreamModel,
-            usage: latestUsageForLedger,
-            firstTokenMs: firstTokenMs ?? null,
-            totalMs: Math.max(0, Date.now() - streamStartAt),
-            outcome: `error:${classified.category}`,
-          }),
-          { onSinkError: (sinkErr) => console.warn('[usage-ledger] stream write failed', sinkErr) }
-        );
+        recordLocalStreamAttempt(`error:${classified.category}`, 'stream write failed');
         if (!res.writableEnded) {
           res.write(`data: ${JSON.stringify({ error: { message: errMsg } })}\n\n`);
           res.end();

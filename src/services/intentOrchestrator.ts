@@ -117,7 +117,7 @@ export function loadUserMemory(): UserMemoryProfile {
     developerAffinityScore: 0,
     updatedAt: Date.now(),
   };
-  
+
   try {
     const raw = safeStorage.getItem(USER_MEMORY_STORAGE_KEY);
     if (raw) {
@@ -138,7 +138,8 @@ export function loadUserMemory(): UserMemoryProfile {
         preferredThemeId:
           typeof parsed.preferredThemeId === 'string' ? parsed.preferredThemeId : undefined,
         preferredResponseStyle:
-          parsed.preferredResponseStyle === 'concise' || parsed.preferredResponseStyle === 'detailed'
+          parsed.preferredResponseStyle === 'concise' ||
+          parsed.preferredResponseStyle === 'detailed'
             ? parsed.preferredResponseStyle
             : undefined,
         updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
@@ -188,13 +189,12 @@ export function recordUserMemory(update: {
     updatedAt: Date.now(),
   };
 
-  
-    try {
-      safeStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore quota issues
-    }
-  
+  try {
+    safeStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota issues
+  }
+
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(USER_MEMORY_UPDATED_EVENT, { detail: next }));
   }
@@ -210,13 +210,13 @@ export function forgetUserMemoryTopic(topic: string): UserMemoryProfile {
     recentTopics: current.recentTopics.filter((t) => t.toLowerCase() !== needle),
     updatedAt: Date.now(),
   };
-  
-    try {
-      safeStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore quota issues
-    }
-  
+
+  try {
+    safeStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota issues
+  }
+
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(USER_MEMORY_UPDATED_EVENT, { detail: next }));
   }
@@ -224,13 +224,12 @@ export function forgetUserMemoryTopic(topic: string): UserMemoryProfile {
 }
 
 export function clearUserMemory(): void {
-  
-    try {
-      safeStorage.removeItem(USER_MEMORY_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-  
+  try {
+    safeStorage.removeItem(USER_MEMORY_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(USER_MEMORY_UPDATED_EVENT));
   }
@@ -238,12 +237,11 @@ export function clearUserMemory(): void {
 
 export function buildMemoryContextPrompt(memory: UserMemoryProfile): string {
   if (memory.interactionCount === 0 && memory.recentTopics.length === 0) return '';
-  const langNote =
-    isBanglaAppLanguage(memory.preferredLanguage)
-      ? 'User frequently communicates in Bengali (বাংলা); mirror their language naturally.'
-      : memory.preferredLanguage === 'banglish'
-        ? 'User often writes in Banglish (Bengali in Latin script); respond clearly in natural Bengali or Banglish matching their tone.'
-        : 'User prefers clear, concise English responses.';
+  const langNote = isBanglaAppLanguage(memory.preferredLanguage)
+    ? 'User frequently communicates in Bengali (বাংলা); mirror their language naturally.'
+    : memory.preferredLanguage === 'banglish'
+      ? 'User often writes in Banglish (Bengali in Latin script); respond clearly in natural Bengali or Banglish matching their tone.'
+      : 'User prefers clear, concise English responses.';
   const styleNote =
     memory.preferredResponseStyle === 'concise'
       ? 'User favors brief, direct answers without unnecessary technical clutter.'
@@ -345,7 +343,10 @@ export function detectDirectDashboardActionWithPayload(
     // Allow concise speech like "Switch to Aurora"
     for (const candidate of LIVE_THEME_VOICE_ALIASES) {
       if (
-        new RegExp(`^(?:switch|change|use|set|apply)\\s+(?:to\\s+)?${candidate.pattern.source}`, 'i').test(t)
+        new RegExp(
+          `^(?:switch|change|use|set|apply)\\s+(?:to\\s+)?${candidate.pattern.source}`,
+          'i'
+        ).test(t)
       ) {
         return { action: 'set_live_theme', payload: candidate.id };
       }
@@ -366,9 +367,7 @@ export function detectDirectDashboardActionWithPayload(
   }
   if (
     /\b(open|start|enable|turn\s*on|toggle)\s+(jarvis|(?:live\s+)?voice(?:\s+mode)?)\b/i.test(t) ||
-    /(জার্ভিস\s*(চালু|অন)|ভয়েস\s*(মোড\s*)?(চালু|অন)|voice\s*(mode\s*)?(on|chalu))/i.test(
-      promptText
-    )
+    /(জার্ভিস\s*(চালু|অন)|ভয়েস\s*(মোড\s*)?(চালু|অন)|voice\s*(mode\s*)?(on|chalu))/i.test(promptText)
   ) {
     return { action: 'toggle_voice' };
   }

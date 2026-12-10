@@ -158,7 +158,11 @@ export async function runAndroidOsVoiceRecognition(
   timeoutMs: number = 25_000
 ): Promise<{ ok: boolean; transcript: string; cancelled?: boolean; error?: string }> {
   const bridge = getAndroidNativeVoiceBridge();
-  if (!bridge || typeof bridge.startOsVoiceRecognition !== 'function' || typeof window === 'undefined') {
+  if (
+    !bridge ||
+    typeof bridge.startOsVoiceRecognition !== 'function' ||
+    typeof window === 'undefined'
+  ) {
     return { ok: false, transcript: '', error: 'ANDROID_BRIDGE_UNAVAILABLE' };
   }
 
@@ -232,7 +236,8 @@ export async function blobToDataUrlAndBase64(
   blob: Blob,
   fallbackMime: string
 ): Promise<{ dataUrl: string; base64Data: string; mimeType: string }> {
-  const cleanMime = (blob.type || fallbackMime || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+  const cleanMime =
+    (blob.type || fallbackMime || 'audio/webm').split(';')[0].trim() || 'audio/webm';
   const buf = await blob.arrayBuffer();
   const bytes = new Uint8Array(buf);
   let base64Data: string;
@@ -655,8 +660,7 @@ export async function transcribeVoiceClip(
           transcript: '',
           source: 'none',
           error:
-            String(errPayload?.error || errPayload?.detail || '').trim() ||
-            `HTTP ${res.status}`,
+            String(errPayload?.error || errPayload?.detail || '').trim() || `HTTP ${res.status}`,
         };
       }
     } catch (err: unknown) {

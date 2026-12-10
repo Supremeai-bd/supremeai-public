@@ -961,7 +961,10 @@ export const AdminProviderKeysView: React.FC = () => {
                         </div>
                         <div className="text-[10px] text-slate-400 mt-0.5">
                           {/* বাংলা মন্তব্য: p95 জানা না থাকলে সংখ্যা বানানো হয় না — সৎভাবে "—" */}
-                          p95 {typeof p.p95LatencyMs === 'number' && p.p95LatencyMs > 0 ? `${p.p95LatencyMs} ms` : '—'}
+                          p95{' '}
+                          {typeof p.p95LatencyMs === 'number' && p.p95LatencyMs > 0
+                            ? `${p.p95LatencyMs} ms`
+                            : '—'}
                         </div>
                       </td>
 

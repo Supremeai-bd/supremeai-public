@@ -12,6 +12,7 @@
  * এখানে শ্রেণিবিন্যাস + cooldown — দুটোই pure, deterministic ও আলাদা করে টেস্টযোগ্য।
  * দাবি না করা: এটি provider সুস্থ কি না প্রমাণ করে না; এটা শুধু *আমরা কী দেখলাম* তার রেকর্ড।
  */
+import { TimedCooldownRegistry } from './cooldownRegistry';
 
 export type ChatErrorCategory =
   | 'quota_rate_limit'
@@ -187,9 +188,7 @@ export function classifyChatError(input: {
  * key = brand বা engine id। **fail closed নয়, fail informative**: cooldown মানে "এখনই আবার
  * চেষ্টা করবেন না, X সেকেন্ড পর করুন" — ব্যবহারকারীকে অন্ধ ভাবে আটকে রাখা নয়।
  */
-export class ChatEngineCooldownRegistry {
-  private readonly entries = new Map<string, { untilMs: number; category: ChatErrorCategory }>();
-
+export class ChatEngineCooldownRegistry extends TimedCooldownRegistry<ChatErrorCategory> {
   /** @returns cooldown সেকেন্ড (0 = cooldown নেই) */
   markFailure(
     engineKey: string,
@@ -197,39 +196,10 @@ export class ChatEngineCooldownRegistry {
     nowMs: number = Date.now()
   ): number {
     if (classified.cooldownSeconds <= 0) {
-      this.entries.delete(engineKey);
+      this.clearCooldown(engineKey);
       return 0;
     }
-    this.entries.set(engineKey, {
-      untilMs: nowMs + classified.cooldownSeconds * 1000,
-      category: classified.category,
-    });
-    return classified.cooldownSeconds;
-  }
-
-  isCoolingDown(engineKey: string, nowMs: number = Date.now()): boolean {
-    const entry = this.entries.get(engineKey);
-    if (!entry) return false;
-    if (nowMs >= entry.untilMs) {
-      this.entries.delete(engineKey);
-      return false;
-    }
-    return true;
-  }
-
-  remainingSeconds(engineKey: string, nowMs: number = Date.now()): number {
-    const entry = this.entries.get(engineKey);
-    if (!entry) return 0;
-    return Math.max(0, Math.ceil((entry.untilMs - nowMs) / 1000));
-  }
-
-  /** সফল response-এ cooldown মুছে ফেলা হয় — একবার কাজ করলে আর আটকে রাখার কারণ নেই। */
-  markSuccess(engineKey: string): void {
-    this.entries.delete(engineKey);
-  }
-
-  clear(): void {
-    this.entries.clear();
+    return this.setCooldown(engineKey, classified.category, classified.cooldownSeconds, nowMs);
   }
 }
 

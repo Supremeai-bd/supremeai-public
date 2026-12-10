@@ -62,6 +62,24 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     ownerEmail?: string;
   }> = [];
 
+  const readRepoRequest = async (req: Request, res: Response) => {
+    const callerOwner = await ctx.resolveAuthenticatedEmail(req).catch(() => null);
+    if (!callerOwner) {
+      res.status(401).json({ error: 'Authentication is required.' });
+      return null;
+    }
+    const repoUrl = String(req.query.repoUrl || '').trim();
+    const candidate = parseGitHubRepoSlug(repoUrl);
+    const isSafe = Boolean(
+      candidate &&
+      SAFE_GH_PART.test(candidate.owner) &&
+      SAFE_GH_PART.test(candidate.repo) &&
+      !candidate.owner.includes('..') &&
+      !candidate.repo.includes('..')
+    );
+    return { callerOwner, repoUrl, parsed: isSafe ? candidate : null };
+  };
+
   app.get('/api/v1/projects', projectsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
     if (!owner) {
@@ -75,23 +93,13 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     '/api/v1/projects/github-status',
     projectsRateLimit,
     async (req: Request, res: Response) => {
-      const callerOwner = await ctx.resolveAuthenticatedEmail(req).catch(() => null);
-      if (!callerOwner) {
-        res.status(401).json({ error: 'Authentication is required.' });
-        return;
-      }
-      const repoUrl = String(req.query.repoUrl || '').trim();
+      const repoRequest = await readRepoRequest(req, res);
+      if (!repoRequest) return;
+      const { callerOwner, parsed } = repoRequest;
       const branch = String(req.query.branch || 'main').trim() || 'main';
       const projectId = String(req.query.projectId || '').trim();
-      const parsed = parseGitHubRepoSlug(repoUrl);
       const checkedAt = Date.now();
-      if (
-        !parsed ||
-        !SAFE_GH_PART.test(parsed.owner) ||
-        !SAFE_GH_PART.test(parsed.repo) ||
-        parsed.owner.includes('..') ||
-        parsed.repo.includes('..')
-      ) {
+      if (!parsed) {
         res.json({ buildStatus: 'unknown', checkedAt });
         return;
       }
@@ -168,73 +176,72 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
    * Token: ক্লায়েন্টের `x-github-token` (GitHub OAuth/PAT) → সার্ভারের GITHUB_TOKEN fallback।
    * সব ব্যর্থতায় 200 + `fromGitHub:false` (কখনো ফর্ম ব্লক করে না)।
    */
-  app.get('/api/v1/projects/repo-metadata', projectsRateLimit, async (req: Request, res: Response) => {
-    const callerOwner = await ctx.resolveAuthenticatedEmail(req).catch(() => null);
-    if (!callerOwner) {
-      res.status(401).json({ error: 'Authentication is required.' });
-      return;
-    }
-    const repoUrl = String(req.query.repoUrl || '').trim();
-    const parsed = parseGitHubRepoSlug(repoUrl);
-    if (
-      !parsed ||
-      !SAFE_GH_PART.test(parsed.owner) ||
-      !SAFE_GH_PART.test(parsed.repo) ||
-      parsed.owner.includes('..') ||
-      parsed.repo.includes('..')
-    ) {
-      res.status(400).json({ error: 'A valid GitHub repository URL is required.' });
-      return;
-    }
-
-    const clientToken =
-      typeof req.headers['x-github-token'] === 'string' ? req.headers['x-github-token'].trim() : '';
-    const token =
-      clientToken || process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim() || '';
-    const headers: Record<string, string> = {
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'SupremeAI-Studio-Projects',
-    };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    let snapshot: GitHubRepoSnapshotInput | null = null;
-    let languages: Record<string, number> | null = null;
-    try {
-      const repoApiUrl = new URL(
-        `/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}`,
-        'https://api.github.com'
-      );
-      const repoRes = await fetch(repoApiUrl.toString(), {
-        headers,
-        signal: AbortSignal.timeout(5000),
-      });
-      if (repoRes.ok) {
-        snapshot = (await repoRes.json()) as GitHubRepoSnapshotInput;
+  app.get(
+    '/api/v1/projects/repo-metadata',
+    projectsRateLimit,
+    async (req: Request, res: Response) => {
+      const repoRequest = await readRepoRequest(req, res);
+      if (!repoRequest) return;
+      const { callerOwner, repoUrl, parsed } = repoRequest;
+      if (!parsed) {
+        res.status(400).json({ error: 'A valid GitHub repository URL is required.' });
+        return;
       }
-      // ভাষার শতাংশ (কেবল রিপো পাওয়া গেলে — অন্যথায় বাড়তি কল নয়)
-      if (snapshot) {
-        const langRes = await fetch(
-          new URL(
-            `/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/languages`,
-            'https://api.github.com'
-          ).toString(),
-          { headers, signal: AbortSignal.timeout(4000) }
+
+      const clientToken =
+        typeof req.headers['x-github-token'] === 'string'
+          ? req.headers['x-github-token'].trim()
+          : '';
+      const token =
+        clientToken ||
+        process.env.GITHUB_TOKEN?.trim() ||
+        process.env.GITHUB_READONLY_TOKEN?.trim() ||
+        '';
+      const headers: Record<string, string> = {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'SupremeAI-Studio-Projects',
+      };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      let snapshot: GitHubRepoSnapshotInput | null = null;
+      let languages: Record<string, number> | null = null;
+      try {
+        const repoApiUrl = new URL(
+          `/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}`,
+          'https://api.github.com'
         );
-        if (langRes.ok) {
-          languages = (await langRes.json()) as Record<string, number>;
+        const repoRes = await fetch(repoApiUrl.toString(), {
+          headers,
+          signal: AbortSignal.timeout(5000),
+        });
+        if (repoRes.ok) {
+          snapshot = (await repoRes.json()) as GitHubRepoSnapshotInput;
         }
+        // ভাষার শতাংশ (কেবল রিপো পাওয়া গেলে — অন্যথায় বাড়তি কল নয়)
+        if (snapshot) {
+          const langRes = await fetch(
+            new URL(
+              `/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/languages`,
+              'https://api.github.com'
+            ).toString(),
+            { headers, signal: AbortSignal.timeout(4000) }
+          );
+          if (langRes.ok) {
+            languages = (await langRes.json()) as Record<string, number>;
+          }
+        }
+      } catch {
+        // বাংলা মন্তব্য: নেটওয়ার্ক/টাইমআউট — metadata ছাড়াই URL-ভিত্তিক অনুমান ফেরত যাবে
       }
-    } catch {
-      // বাংলা মন্তব্য: নেটওয়ার্ক/টাইমআউট — metadata ছাড়াই URL-ভিত্তিক অনুমান ফেরত যাবে
-    }
 
-    const metadata = normalizeRepoMetadata({ repoUrl, snapshot });
-    res.json({
-      metadata,
-      languageShares: summarizeLanguageBytes(languages),
-      notice: describeAutoFilledRepo(metadata),
-    });
-  });
+      const metadata = normalizeRepoMetadata({ repoUrl, snapshot });
+      res.json({
+        metadata,
+        languageShares: summarizeLanguageBytes(languages),
+        notice: describeAutoFilledRepo(metadata),
+      });
+    }
+  );
 
   app.post('/api/v1/projects', projectsRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
@@ -248,10 +255,11 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     // "TypeScript"/"main" ডিফল্ট আর অন্ধভাবে বিশ্বাস করা হয় না, শুধু স্পষ্ট মান নেওয়া হয়।
     const rawRepoUrl = String(body.repoUrl || '').trim();
     const urlSlug = parseGitHubRepoSlug(rawRepoUrl);
-    const resolvedName =
-      String(body.name || '').trim() || urlSlug?.repo || '';
+    const resolvedName = String(body.name || '').trim() || urlSlug?.repo || '';
     if (!resolvedName) {
-      res.status(400).json({ error: 'A project name or a valid GitHub repository URL is required.' });
+      res
+        .status(400)
+        .json({ error: 'A project name or a valid GitHub repository URL is required.' });
       return;
     }
     const rawBuildStatus = String(body.buildStatus || '');
@@ -275,7 +283,9 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
       language: clientLanguage,
       ...(Array.isArray(body.languageShares)
         ? {
-            languageShares: (body.languageShares as Array<{ language?: unknown; percent?: unknown }>)
+            languageShares: (
+              body.languageShares as Array<{ language?: unknown; percent?: unknown }>
+            )
               .filter(
                 (l) =>
                   l &&

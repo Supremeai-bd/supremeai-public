@@ -90,15 +90,15 @@ describe('jarvisVoiceRouter', () => {
     expect(cleanup.cleanedTranscript).not.toContain('ami ami');
 
     // বাংলা ক্রিয়া-প্রত্যয়, যা আগের ইংরেজি ম্যাচার মিস করত
-    expect(
-      classifySpokenJarvisCommand({ transcript: 'ডার্ক মোড করেন' }).dashboardMatch.action
-    ).toBe('toggle_dark_mode');
+    expect(classifySpokenJarvisCommand({ transcript: 'ডার্ক মোড করেন' }).dashboardMatch.action).toBe(
+      'toggle_dark_mode'
+    );
     expect(
       classifySpokenJarvisCommand({ transcript: 'জার্ভিস, বাংলায় কথা বলেন' }).dashboardMatch.action
     ).toBe('switch_lang_bn');
-    expect(
-      classifySpokenJarvisCommand({ transcript: 'ভয়েস মোড বন্ধ' }).dashboardMatch.action
-    ).toBe('disable_jarvis');
+    expect(classifySpokenJarvisCommand({ transcript: 'ভয়েস মোড বন্ধ' }).dashboardMatch.action).toBe(
+      'disable_jarvis'
+    );
   });
 
   it('কথা-বলার পেস-নিয়ন্ত্রণ live_chat-এ রাখে, টাস্ক হিসেবে চালায় না', () => {

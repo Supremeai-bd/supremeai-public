@@ -1,8 +1,5 @@
 import type { ChatAttachment, ChatMessage, ChatSession } from '../types';
-import {
-  extractDocumentTextFromFile,
-  trimExtractedTextForStorage,
-} from './documentTextExtractor';
+import { extractDocumentTextFromFile, trimExtractedTextForStorage } from './documentTextExtractor';
 
 export const MAX_CHAT_ATTACHMENTS = 4;
 export const MAX_RAW_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB pre-compression limit
@@ -119,7 +116,8 @@ function estimateDataUrlBytes(dataUrl: string): number {
 async function attachVisualFacts(attachment: ChatAttachment): Promise<ChatAttachment> {
   if (!isImageAttachment(attachment) || !attachment.data) return attachment;
   try {
-    const { analyzeImageAttachment, formatMeasuredImageFacts } = await import('./imageVisualAnalysis');
+    const { analyzeImageAttachment, formatMeasuredImageFacts } =
+      await import('./imageVisualAnalysis');
     const result = await analyzeImageAttachment(attachment);
     if (!result || result.pixelCount === 0) return attachment;
     return { ...attachment, visualFacts: formatMeasuredImageFacts(result, attachment.name) };

@@ -385,9 +385,28 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                 const keepalive = startSseKeepalive(sink);
                 let streamUsageForLedger: UsageTokenCounts | null = null;
                 let streamFirstTokenMs: number | null = null;
-                let streamStartedAt = Date.now();
+                const streamStartedAt = Date.now();
+                const recordStreamAttempt = (outcome: string): void => {
+                  void recordUsage(
+                    ctx.usageSink,
+                    buildUsageRecord({
+                      requestId,
+                      attemptIndex: 1,
+                      attemptKind: 'completion',
+                      userId: userIdForUsage,
+                      conversationId: conversationIdForUsage,
+                      tier: tierForUsage,
+                      requestedBrand: validatedModel,
+                      servedEngine: upstreamModel,
+                      usage: streamUsageForLedger,
+                      firstTokenMs: streamFirstTokenMs,
+                      totalMs: Math.max(0, Date.now() - streamStartedAt),
+                      outcome,
+                    }),
+                    { onSinkError: (err) => console.warn('[usage-ledger] write failed', err) }
+                  );
+                };
                 try {
-                  streamStartedAt = Date.now();
                   inferenceAttempted = true;
                   const responseStream = await raceTimeout(
                     clientAi.models.generateContentStream({
@@ -449,48 +468,11 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
                   }
                   // বাংলা মন্তব্য: উত্তর/error event enqueue হওয়ার পর non-blocking bookkeeping;
                   // Supabase latency যেন stream close বা user response আটকে না রাখে।
-                  void recordUsage(
-                    ctx.usageSink,
-                    buildUsageRecord({
-                      requestId,
-                      attemptIndex: 1,
-                      attemptKind: 'completion',
-                      userId: userIdForUsage,
-                      conversationId: conversationIdForUsage,
-                      tier: tierForUsage,
-                      requestedBrand: validatedModel,
-                      servedEngine: upstreamModel,
-                      usage: streamUsageForLedger,
-                      firstTokenMs: streamFirstTokenMs,
-                      totalMs: Math.max(0, Date.now() - streamStartedAt),
-                      outcome: clientDisconnected ? 'error:client_disconnected' : 'ok',
-                    }),
-                    { onSinkError: (err) => console.warn('[usage-ledger] write failed', err) }
-                  );
+                  recordStreamAttempt(clientDisconnected ? 'error:client_disconnected' : 'ok');
                 } catch (err) {
                   const errorMessage = normalizeErrorMessage(err);
                   const classified = classifyChatError({ message: errorMessage });
-                  void recordUsage(
-                    ctx.usageSink,
-                    buildUsageRecord({
-                      requestId,
-                      attemptIndex: 1,
-                      attemptKind: 'completion',
-                      userId: userIdForUsage,
-                      conversationId: conversationIdForUsage,
-                      tier: tierForUsage,
-                      requestedBrand: validatedModel,
-                      servedEngine: upstreamModel,
-                      usage: streamUsageForLedger,
-                      firstTokenMs: streamFirstTokenMs,
-                      totalMs: Math.max(0, Date.now() - streamStartedAt),
-                      outcome: `error:${classified.category}`,
-                    }),
-                    {
-                      onSinkError: (sinkErr) =>
-                        console.warn('[usage-ledger] write failed', sinkErr),
-                    }
-                  );
+                  recordStreamAttempt(`error:${classified.category}`);
                   console.error('Error in /api/chat:', err);
                   write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
                 } finally {

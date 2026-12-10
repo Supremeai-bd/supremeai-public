@@ -278,7 +278,7 @@ export function analyzeImagePixels(params: {
   const total = usable.length;
 
   if (total === 0) {
-    return {
+    const emptyMeasurement: Omit<ImageAnalysisResult, 'summary'> = {
       pixelCount: 0,
       averageColor: { r: 0, g: 0, b: 0 },
       dominantColors: [],
@@ -290,22 +290,10 @@ export function analyzeImagePixels(params: {
       horizontalEdgeRatio: 0.5,
       verticalEdgeRatio: 0.5,
       sceneType: 'unknown',
-      summary: buildVisualSummary(
-        {
-          pixelCount: 0,
-          averageColor: { r: 0, g: 0, b: 0 },
-          dominantColors: [],
-          brightness: 0,
-          contrast: 0,
-          saturation: 0,
-          colorVariety: 0,
-          edgeDensity: 0,
-          horizontalEdgeRatio: 0.5,
-          verticalEdgeRatio: 0.5,
-          sceneType: 'unknown',
-        },
-        language
-      ),
+    };
+    return {
+      ...emptyMeasurement,
+      summary: buildVisualSummary(emptyMeasurement, language),
     };
   }
 
