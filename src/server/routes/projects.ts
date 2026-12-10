@@ -182,7 +182,7 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     async (req: Request, res: Response) => {
       const repoRequest = await readRepoRequest(req, res);
       if (!repoRequest) return;
-      const { callerOwner, repoUrl, parsed } = repoRequest;
+      const { repoUrl, parsed } = repoRequest;
       if (!parsed) {
         res.status(400).json({ error: 'A valid GitHub repository URL is required.' });
         return;
