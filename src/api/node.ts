@@ -19,6 +19,7 @@ import { createApiApp, listApiPaths, type ApiBindings, type ApiDeps, type ApiEnv
 import { nodeSyncBackend } from '../server/syncHub';
 import { nodeChatBackend } from '../server/chatNodeBackend';
 import {
+  nodeBrowserLiveDeps,
   nodeBrowserProxyDeps,
   nodeBrowserSchedulesDeps,
   nodeWorkspaceDeps,
@@ -55,6 +56,7 @@ export interface MountApiOptions {
   workspace?: ApiDeps['workspace'];
   browserProxy?: ApiDeps['browserProxy'];
   browserSchedules?: ApiDeps['browserSchedules'];
+  browserLive?: ApiDeps['browserLive'];
   terminal?: ApiDeps['terminal'];
   /**
    * `/api/admin/incidents` (W5): default holder `nodeAdminIncidentsDeps` — installed
@@ -111,6 +113,7 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       workspace: options.workspace ?? nodeWorkspaceDeps,
       browserProxy: options.browserProxy ?? nodeBrowserProxyDeps,
       browserSchedules: options.browserSchedules ?? nodeBrowserSchedulesDeps,
+      browserLive: options.browserLive ?? nodeBrowserLiveDeps,
       terminal: options.terminal ?? nodeWorkspaceTerminalDeps,
       // W5: holder — server.ts startServer install করে (late binding; খালি থাকলেও
       // route mount থাকে, auth ফিল্ড প্রতি request-এ পড়া হয়)।

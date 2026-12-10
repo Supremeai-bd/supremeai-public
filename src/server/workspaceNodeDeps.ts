@@ -16,6 +16,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { BrowserProxyDeps } from '../api/routes/browserProxy';
+import type { BrowserLiveDeps } from '../api/routes/browserLive';
 import {
   nodeValidateTargetUrl,
   type BrowserSchedulesDeps,
@@ -595,6 +596,9 @@ export function installWorkspaceNodeDeps(install: WorkspaceNodeInstall): void {
   });
   const { startCron, ...schedulesPublic } = schedulesDeps;
   Object.assign(nodeBrowserSchedulesDeps, schedulesPublic);
+  Object.assign(nodeBrowserLiveDeps, {
+    checkTarget: (target: URL) => resolveAndCheckProxyTarget(target, false),
+  });
   startCron();
 }
 
@@ -609,3 +613,6 @@ export const nodeBrowserProxyDeps: BrowserProxyDeps = {};
 
 /** `mountApiOnExpress`-এর default browser-schedules deps (late binding — একই pattern)। */
 export const nodeBrowserSchedulesDeps: BrowserSchedulesDeps = {};
+
+/** `mountApiOnExpress`-এর default live-browser deps (late-bound configuration). */
+export const nodeBrowserLiveDeps: BrowserLiveDeps = {};
