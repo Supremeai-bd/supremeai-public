@@ -36,4 +36,34 @@ describe('loadSavedTemplates', () => {
     expect(loadSavedTemplates()).toEqual(INITIAL_PROMPT_TEMPLATES);
     expect(warn).toHaveBeenCalledTimes(1);
   });
+
+  // বাংলা মন্তব্য: malformed item-এ title/description/tags সরাসরি পড়লে modal crash হতো।
+  it.each([
+    { label: 'missing fields', saved: [{}] },
+    { label: 'null item', saved: [null] },
+  ])('drops a list containing only $label and falls back', ({ saved }) => {
+    const warn = vi.spyOn(logger, 'warn');
+    localStorage.setItem(CUSTOM_PROMPTS_KEY, JSON.stringify(saved));
+
+    expect(loadSavedTemplates()).toEqual(INITIAL_PROMPT_TEMPLATES);
+    expect(warn).toHaveBeenCalledWith(
+      'PromptLibraryModal: dropped malformed saved prompts; keeping valid entries',
+      { dropped: 1, kept: 0 }
+    );
+  });
+
+  it('keeps valid entries from a mixed list and warns about malformed ones', () => {
+    const warn = vi.spyOn(logger, 'warn');
+    const valid = { ...INITIAL_PROMPT_TEMPLATES[0], id: 'custom_2', title: 'Mine' };
+    localStorage.setItem(
+      CUSTOM_PROMPTS_KEY,
+      JSON.stringify([null, valid, {}, { ...valid, tags: [null] }])
+    );
+
+    expect(loadSavedTemplates()).toEqual([valid]);
+    expect(warn).toHaveBeenCalledWith(
+      'PromptLibraryModal: dropped malformed saved prompts; keeping valid entries',
+      { dropped: 3, kept: 1 }
+    );
+  });
 });
