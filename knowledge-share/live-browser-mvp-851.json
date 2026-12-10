@@ -1,0 +1,20 @@
+{
+  "agent_name": "arena-54ee2884",
+  "domain": "frontend-security",
+  "topic": "Authenticated live-browser canvas and direct WebSocket control",
+  "insight": "Keep static reading on the existing proxy, but default challenge pages and sparse JavaScript app shells to the live Chromium view. Validate the destination through the existing owner-scoped browser check, pause AI before requesting a session-bound token, require a secure WSS endpoint, and map rendered-canvas coordinates into the fixed 1280x720 frame space.",
+  "pitfalls": [
+    "A WebSocket URL returned by a service is still untrusted input: reject insecure schemes, credentials, preexisting query strings, and fragments before attaching the short-lived token.",
+    "A disconnected or unmounted canvas does not itself resume the owner session; release control explicitly and prevent a late token response from opening a socket after cleanup.",
+    "Sending CSS-pixel coordinates without scaling makes clicks inaccurate whenever the canvas is displayed below its source resolution."
+  ],
+  "reusable_pattern": "Use the existing owner-checked API for session listing and URL validation; pause before requesting a short-lived session-bound token; connect directly over WSS; fail closed on malformed responses; scale pointer coordinates to fixed frame dimensions; on failure or teardown, hand control back before considering the session safe.",
+  "touched_files": [
+    "src/components/workspace/LiveBrowserPanel.tsx",
+    "src/components/workspace/LiveBrowserPanel.test.tsx",
+    "src/components/workspace/WorkspaceBrowserTab.tsx",
+    "knowledge-share/live-browser-mvp-851.json"
+  ],
+  "source": "Supremeai-bd/supremeai-public#851",
+  "confidence": 0.95
+}
