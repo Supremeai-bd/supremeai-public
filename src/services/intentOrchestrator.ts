@@ -1,5 +1,10 @@
 import type { ChatAttachment, ChatMessage, KnowledgeDoc, WorkbenchThinkingLevel } from '../types';
 import { resolveApiUrl } from '../config/env';
+import {
+  analyzeVoiceCommand,
+  cleanVoiceTranscript,
+  resolveSttLanguageHint,
+} from '../shared/voiceIntent';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { parseSmartIntent, type SmartIntentResult } from '../utils/chatAutoIntent';
 import { getWorkspaceAuthHeaders } from '../utils/workspaceAuth';
@@ -112,7 +117,7 @@ export function loadUserMemory(): UserMemoryProfile {
     developerAffinityScore: 0,
     updatedAt: Date.now(),
   };
-  
+
   try {
     const raw = safeStorage.getItem(USER_MEMORY_STORAGE_KEY);
     if (raw) {
@@ -133,7 +138,8 @@ export function loadUserMemory(): UserMemoryProfile {
         preferredThemeId:
           typeof parsed.preferredThemeId === 'string' ? parsed.preferredThemeId : undefined,
         preferredResponseStyle:
-          parsed.preferredResponseStyle === 'concise' || parsed.preferredResponseStyle === 'detailed'
+          parsed.preferredResponseStyle === 'concise' ||
+          parsed.preferredResponseStyle === 'detailed'
             ? parsed.preferredResponseStyle
             : undefined,
         updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
@@ -183,13 +189,12 @@ export function recordUserMemory(update: {
     updatedAt: Date.now(),
   };
 
-  
-    try {
-      safeStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore quota issues
-    }
-  
+  try {
+    safeStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota issues
+  }
+
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(USER_MEMORY_UPDATED_EVENT, { detail: next }));
   }
@@ -205,13 +210,13 @@ export function forgetUserMemoryTopic(topic: string): UserMemoryProfile {
     recentTopics: current.recentTopics.filter((t) => t.toLowerCase() !== needle),
     updatedAt: Date.now(),
   };
-  
-    try {
-      safeStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore quota issues
-    }
-  
+
+  try {
+    safeStorage.setItem(USER_MEMORY_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota issues
+  }
+
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(USER_MEMORY_UPDATED_EVENT, { detail: next }));
   }
@@ -219,13 +224,12 @@ export function forgetUserMemoryTopic(topic: string): UserMemoryProfile {
 }
 
 export function clearUserMemory(): void {
-  
-    try {
-      safeStorage.removeItem(USER_MEMORY_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-  
+  try {
+    safeStorage.removeItem(USER_MEMORY_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(USER_MEMORY_UPDATED_EVENT));
   }
@@ -233,12 +237,11 @@ export function clearUserMemory(): void {
 
 export function buildMemoryContextPrompt(memory: UserMemoryProfile): string {
   if (memory.interactionCount === 0 && memory.recentTopics.length === 0) return '';
-  const langNote =
-    isBanglaAppLanguage(memory.preferredLanguage)
-      ? 'User frequently communicates in Bengali (বাংলা); mirror their language naturally.'
-      : memory.preferredLanguage === 'banglish'
-        ? 'User often writes in Banglish (Bengali in Latin script); respond clearly in natural Bengali or Banglish matching their tone.'
-        : 'User prefers clear, concise English responses.';
+  const langNote = isBanglaAppLanguage(memory.preferredLanguage)
+    ? 'User frequently communicates in Bengali (বাংলা); mirror their language naturally.'
+    : memory.preferredLanguage === 'banglish'
+      ? 'User often writes in Banglish (Bengali in Latin script); respond clearly in natural Bengali or Banglish matching their tone.'
+      : 'User prefers clear, concise English responses.';
   const styleNote =
     memory.preferredResponseStyle === 'concise'
       ? 'User favors brief, direct answers without unnecessary technical clutter.'
@@ -340,7 +343,10 @@ export function detectDirectDashboardActionWithPayload(
     // Allow concise speech like "Switch to Aurora"
     for (const candidate of LIVE_THEME_VOICE_ALIASES) {
       if (
-        new RegExp(`^(?:switch|change|use|set|apply)\\s+(?:to\\s+)?${candidate.pattern.source}`, 'i').test(t)
+        new RegExp(
+          `^(?:switch|change|use|set|apply)\\s+(?:to\\s+)?${candidate.pattern.source}`,
+          'i'
+        ).test(t)
       ) {
         return { action: 'set_live_theme', payload: candidate.id };
       }
@@ -361,9 +367,7 @@ export function detectDirectDashboardActionWithPayload(
   }
   if (
     /\b(open|start|enable|turn\s*on|toggle)\s+(jarvis|(?:live\s+)?voice(?:\s+mode)?)\b/i.test(t) ||
-    /(জার্ভিস\s*(চালু|অন)|ভয়েস\s*(মোড\s*)?(চালু|অন)|voice\s*(mode\s*)?(on|chalu))/i.test(
-      promptText
-    )
+    /(জার্ভিস\s*(চালু|অন)|ভয়েস\s*(মোড\s*)?(চালু|অন)|voice\s*(mode\s*)?(on|chalu))/i.test(promptText)
   ) {
     return { action: 'toggle_voice' };
   }
@@ -605,6 +609,13 @@ export async function orchestrateUserIntent(params: {
   recentMessages?: ChatMessage[];
   isAdmin?: boolean;
   skipClarification?: boolean;
+  /**
+   * বাংলা মন্তব্য: ইনপুটটি ভয়েস/STT থেকে এলে true। সার্ভার তখন একই cleaner চালায়,
+   * intent-হিন্ট পাঠায় এবং খালি/হ্যালুসিনেটেড ট্রান্সক্রিপ্টে `noSpeech` ফেরত দেয়।
+   */
+  voice?: boolean;
+  /** অ্যাপের নির্বাচিত ভাষা (ডায়ালেক্ট কোডসহ) — STT/ইনটেন্ট ভাষা-হিন্ট নরমালাইজে ব্যবহৃত। */
+  language?: string;
 }): Promise<IntentOrchestrationResult> {
   const {
     promptText,
@@ -613,9 +624,13 @@ export async function orchestrateUserIntent(params: {
     recentMessages = [],
     isAdmin = false,
     skipClarification = false,
+    voice = false,
+    language,
   } = params;
 
-  const trimmed = promptText.trim();
+  // বাংলা মন্তব্য: ভয়েস ইনপুট আগে shared cleaner দিয়ে যায় (STT filler/স্টটার/হ্যালুসিনেশন
+  // বাদ); টেক্সট-চ্যাট অপরিবর্তিত থাকে — যাতে ব্যবহারকারীর হুবহু লেখা বদলে না যায়।
+  const trimmed = (voice ? cleanVoiceTranscript(promptText) : promptText).trim();
   const inferredLanguage = detectPromptLanguage(trimmed);
   const base = parseSmartIntent({
     promptText: trimmed,
@@ -625,29 +640,37 @@ export async function orchestrateUserIntent(params: {
   });
 
   // 1. Direct instant check for Chat-Driven Dashboard Actions (0ms latency)
+  //    বাংলা মন্তব্য: ভয়েসে ইংরেজি ম্যাচার মিস করা বাংলা/বাংলিশ প্রত্যয়-রূপ
+  //    ("ডার্ক মোড করেন", "ভয়েস বন্ধ", "আস্তে বলো") shared spoken-matcher ধরে।
   const directMatch = !attachment
     ? detectDirectDashboardActionWithPayload(trimmed, isAdmin)
     : { action: 'none' as DashboardActionType };
-  if (directMatch.action !== 'none') {
-    recordUserMemory({
-      language: inferredLanguage,
-      preferredThemeId:
-        directMatch.action === 'set_live_theme' ? directMatch.payload : undefined,
-      promptText: trimmed,
-    });
-    return {
-      ...base,
-      primaryGoal: 'dashboard_action',
-      autoOpenDockTab: directMatch.action === 'open_workspace_dock' ? 'preview' : 'none',
-      dashboardAction: directMatch.action,
-      actionPayload: directMatch.payload,
-      needsClarification: false,
-      planSummary: isBanglaAppLanguage(inferredLanguage)
-        ? 'ড্যাশবোর্ড অ্যাকশন'
-        : 'Workspace Action',
-      inferredLanguage,
-      source: 'heuristic',
-    };
+  if (directMatch.action !== 'none' || (voice && !attachment)) {
+    const spoken = voice
+      ? analyzeVoiceCommand({ transcript: trimmed, isAdmin, directMatch })
+      : null;
+    const voiceAction = spoken?.kind === 'dashboard_action' ? spoken : null;
+    if (voiceAction) {
+      recordUserMemory({
+        language: inferredLanguage,
+        preferredThemeId:
+          voiceAction.dashboardAction === 'set_live_theme'
+            ? voiceAction.dashboardPayload
+            : undefined,
+        promptText: trimmed,
+      });
+      return {
+        ...base,
+        primaryGoal: 'dashboard_action',
+        autoOpenDockTab: voiceAction.dashboardAction === 'open_workspace_dock' ? 'preview' : 'none',
+        dashboardAction: voiceAction.dashboardAction,
+        actionPayload: voiceAction.dashboardPayload,
+        needsClarification: false,
+        planSummary: isBanglaAppLanguage(inferredLanguage) ? 'ড্যাশবোর্ড অ্যাকশন' : 'Workspace Action',
+        inferredLanguage,
+        source: 'heuristic',
+      };
+    }
   }
 
   // 2. Enhanced Banglish / Bilingual local heuristics
@@ -742,6 +765,10 @@ export async function orchestrateUserIntent(params: {
           prompt: trimmed,
           hasAttachment: Boolean(attachment),
           isAdmin,
+          // বাংলা মন্তব্য: ভয়েস-উৎস ও ভাষা-হিন্ট সার্ভারকে দেওয়া হয় — একই cleaner/intent-হিন্ট
+          // দুই রানটাইমে, তাই ভয়েসে "হাফ-বাক্য" বা বাংলিশ-প্রত্যয়ও ঠিকভাবে বোঝা যায়।
+          ...(voice ? { voice: true } : {}),
+          ...(language ? { language: resolveSttLanguageHint(language) } : {}),
           memorySummary: buildMemoryContextPrompt(memory),
           recentTurns: recentMessages.slice(-4).map((m) => ({
             role: m.role,
@@ -754,6 +781,7 @@ export async function orchestrateUserIntent(params: {
       if (res.ok) {
         const data = (await res.json()) as {
           source?: 'gemini' | 'heuristic';
+          noSpeech?: boolean;
           intent?: Partial<{
             primaryGoal: IntentPrimaryGoal;
             recommendedModelId: string;

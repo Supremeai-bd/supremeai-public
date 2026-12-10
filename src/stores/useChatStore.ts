@@ -118,14 +118,19 @@ function persistSessionsSafely(sessions: ChatSession[]): void {
   }
 }
 
+// বাংলা মন্তব্য (root-fix): আগের গাইডে ২ নম্বর ধাপ ছিল "Transcribe visible text ... before
+// interpreting" — অর্থাৎ OCR-প্রথম। ফলে লেখা-কম ছবি/চার্টে মডেল দৃশ্য বর্ণনা বাদ দিত।
+// এখন: দৃশ্য → গঠন/লেআউট → রঙ/আলো → *তারপর* লেখা; লেখা না থাকলেও বিশ্লেষণ চলবে।
 const VISION_ANALYSIS_GUIDANCE = `
 
 [MULTIMODAL VISION ANALYSIS PROTOCOL]
 The user has attached one or more images for analysis:
-1. Inspect every relevant visual detail systematically (foreground, background, layout, labels, tables, small text, code, numbers, and spatial relationships).
-2. Transcribe visible text, numbers, equations, or error messages verbatim before interpreting them.
-3. Never fabricate or guess details that are blurry, occluded, or cropped out — state clearly what cannot be verified from the image.
-4. Answer the user's question directly with clean, structured formatting in their preferred language (without generating unrelated boilerplate code projects unless explicitly requested).`;
+1. Start with what the image actually shows: the scene, objects, people, and design — foreground, background, and spatial relationships. A text-free photo, chart, or diagram still deserves a full description.
+2. Then describe structure and layout (what is where, at what size, how parts relate), followed by colors, lighting, and mood.
+3. Only then read out visible text, numbers, equations, or error messages — and treat that reading as supporting evidence, not the whole answer. Never stop because there is little text.
+4. If the user already supplied pixel measurements or OCR text, treat them as measured facts: use them, and correct them only against what is visibly certain.
+5. Never fabricate or guess details that are blurry, occluded, or cropped out — state clearly what cannot be verified from the image.
+6. Answer the user's question directly with clean, structured formatting in their preferred language (without generating unrelated boilerplate code projects unless explicitly requested).`;
 
 function loadSavedRunSettings(): WorkbenchRunSettings {
   try {

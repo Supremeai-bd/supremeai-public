@@ -1,0 +1,38 @@
+{
+  "agent_name": "arena-image-visual-intelligence",
+  "confidence": 0.9,
+  "domain": "vision-and-multimodal",
+  "topic": "Image handling was OCR-only: every vision prompt said 'transcribe visible text before explaining', the only client fallback was Tesseract OCR, no code ever read a pixel, and no-key deployments had no vision path at all — so text-free photos, charts and diagrams produced 'no readable text' and nothing about the actual picture",
+  "insight": "Fix the ordering, not just the plumbing: put a scene-first prompt in ONE shared module (src/shared/imageAnalysis.ts) and delete every 'transcribe ... before interpreting' variant so the model describes scene → structure/layout → colour/light → and only then text. Then make the picture measurable without any provider: a pure, DOM-free pixel analyzer (deterministic k-means palette, WCAG luminance, HSL saturation, hue-variety, gradient edge profile, scene classification) turns raw RGBA into honest facts and a bn/en summary. Measure those facts once at upload time (canvas is already warm and the image already decoded), store them on the attachment as `visualFacts`, and pass them through both payload shapes (OpenAI image_url text part + Gemini inlineData parts) as ground truth. Chat-send paths must never decode an image — a stalled decode there blocks the whole message. Verification scope: runtime behaviour of real provider vision calls not exercised in sandbox (no API keys); verified via payload-shape assertions and pure-analyzer unit tests.",
+  "pitfalls": [
+    "Do NOT await image decode in the chat send path. It looks harmless but a missing load/error event (jsdom, throttled tab, corrupt base64) leaves the promise pending forever and the message never sends. Measure at upload time instead; the send path reads a string.",
+    "There were FIVE separate OCR-first prompts (chatService content fallback, chatService parts fallback, geminiVision OpenAI messages, stream.ts protocol directive, useChatStore VISION_ANALYSIS_GUIDANCE). Fixing one leaves four others steering the model back to OCR — grep for 'transcribe' across the vision surface, not just the obvious one.",
+    "Passing a fabricated sceneType ('unknown') into the prompt builder when only a summary is available is dishonest and confusing; carry the real measured result object instead.",
+    "Deterministic k-means seeding matters: Math.random seeding makes palette tests flaky. Seed by striding the input array.",
+    "Transparent pixels distort edge-density grid math and luminance averages — skip alpha<8 for palette/brightness but be explicit that edge profiling then sees a smaller, strided sample.",
+    "The attachment validator (src/api/routes/chat.ts isAttachment) is an allowlist of string keys — a new field silently makes every image message invalid (400) unless the key is added there too.",
+    "Gating image upload on the enable_multimodal_vision flag turns a degraded-but-useful feature into a dead end; local pixel analysis needs no provider key, so upload should be allowed with an honest 'model vision is off, local analysis only' notice."
+  ],
+  "reusable_pattern": "For multimodal product surfaces: (1) one shared prompt builder, scene-first, exported from shared code and used by every provider path; (2) one pure, dependency-free pixel analyzer that yields measured facts + a localized honest summary, with an explicit 'objects are not guessed here' disclaimer; (3) compute expensive per-image facts once at upload (warm decode) and carry them as a small string on the attachment, so every send path stays synchronous and fast; (4) thread that string into every payload shape (content array, parts array, SSE proxy) as ground truth rather than letting the model re-derive colors; (5) when a provider is unavailable, degrade to local analysis instead of blocking the feature — and say so in the UI copy.",
+  "touched_files": [
+    "src/shared/imageAnalysis.ts",
+    "src/shared/imageAnalysis.test.ts",
+    "src/utils/imageVisualAnalysis.ts",
+    "src/utils/imageVisualAnalysis.test.ts",
+    "src/utils/imageAttachmentUtils.ts",
+    "src/services/chatService.ts",
+    "src/services/chatService.test.ts",
+    "src/server/geminiVision.ts",
+    "src/server/geminiVision.test.ts",
+    "src/server/routes/stream.ts",
+    "src/stores/useChatStore.ts",
+    "src/components/ChatThread.tsx",
+    "src/components/ChatInput.tsx",
+    "src/api/routes/chat.ts",
+    "src/api/routes/chatBodyVisualFacts.test.ts",
+    "src/types/index.ts",
+    "src/locales/en.ts",
+    "src/locales/bn.ts"
+  ],
+  "source": "Branch arena/54ee2884-supremeai-public; full vitest 298 files / 1878 tests, npm run lint (eslint max-warnings=0 + i18n 1512=1512 + budget + tsc), typecheck:edge, vite build — all green"
+}

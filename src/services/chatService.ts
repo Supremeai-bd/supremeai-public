@@ -27,6 +27,9 @@ import {
   isImageAttachment,
 } from '../utils/imageAttachmentUtils';
 import { classifyVisionHttpError, type ClassifiedVisionError } from '../shared/visionRouting';
+import { buildAudioAnalysisPrompt, buildVisionAnalysisPrompt } from '../shared/imageAnalysis';
+import { getMeasuredImageFacts } from '../utils/imageVisualAnalysis';
+import { buildVoiceContextNote } from '../shared/voiceIntent';
 
 export class VisionRequestError extends Error {
   meta: ClassifiedVisionError;
@@ -373,6 +376,18 @@ export const chatService = {
                 data: rawBase64,
               },
             });
+            // বাংলা মন্তব্য (root-fix): ছবির *পিক্সেল-তথ্য* এখন প্রম্পটে যায়। আগে মডেলকে
+            // শুধু base64 ছবি দেওয়া হতো আর প্রম্পট বলত "লেখা পড়ো" — রঙ/উজ্জ্বলতা/লেআউট
+            // কোনো মাপা তথ্যই যেত না। ফ্যাক্ট আপলোডের সময়ই গণনা হয় (canvas warm), তাই
+            // এখানে কোনো ডিকোড/await নেই — টার্ন লেটেন্সি অপরিবর্তিত।
+            const visualNote = getMeasuredImageFacts(att);
+            if (visualNote && !messageContent.includes('[MEASURED IMAGE FACTS')) {
+              messageContent = `${messageContent ? `${messageContent}\n\n` : ''}${visualNote}`;
+            }
+          } else if (isAudioAttachment(att) && att.extractedText?.trim()) {
+            // বাংলা মন্তব্য: ভয়েস-মেসেজের ট্রান্সক্রিপ্ট থাকলে আমরা ইতিমধ্যেই `[Attached Content]`-এ
+            // পাঠিয়ে দিয়েছি — সাথে ছোট ভয়েস-প্রসঙ্গ নোট, যাতে মডেল আক্ষরিক না হয়ে উদ্দেশ্য বোঝে।
+            messageContent = `${messageContent}\n\n${buildVoiceContextNote(att.extractedText)}`;
           } else if (isAudioAttachment(att) && !att.extractedText?.trim()) {
             // বাংলা মন্তব্য: OpenAI/Groq/OpenRouter/DeepSeek-এ `audio/*` কখনোই `image_url` হিসেবে পাঠানো যাবে না (#438);
             // কেবল Gemini নেটিভ `parts`-এর জন্য আলাদা `audioParts`-এ রাখা হয় এবং টেক্সট ফলব্যাক নোট যুক্ত করা হয়।
@@ -397,9 +412,10 @@ export const chatService = {
         let parts: FormattedGatewayMessage['parts'];
         let formattedContent: FormattedGatewayMessage['content'] = messageContent;
         if (imageParts.length > 0) {
-          const promptText =
-            messageContent.trim() ||
-            'Please analyze the attached image(s) carefully, transcribing any visible text accurately and explaining key details.';
+          // বাংলা মন্তব্য (root-fix): আগের ডিফল্ট প্রম্পট "transcribe visible text ... explaining"
+          // দিয়ে শুরু হতো — ফলে লেখা-কম ছবিতে মডেল OCR-মতো উত্তর দিত, দৃশ্য/বস্তু/লেআউট বাদ
+          // পড়ত। এখন ক্রম: দৃশ্য → গঠন/লেআউট → রঙ/আলো → *তারপর* লেখা (থাকলে)।
+          const promptText = messageContent.trim() || buildVisionAnalysisPrompt({});
           formattedContent = [
             { type: 'text', text: promptText },
             ...imageParts.map((ip) => ({
@@ -411,11 +427,14 @@ export const chatService = {
           ];
         }
         if (imageParts.length > 0 || audioParts.length > 0) {
+          // বাংলা মন্তব্য: Gemini-নেটিভ `parts` পথেও একই scene-first প্রম্পট (ছবি থাকলে) —
+          // আগে এখানে generic "analyze the attached media" ছিল, যা দৃশ্য-বর্ণনার দিকেই
+          // ঠেলে দিত না এবং ছবি/অডিও একসাথে থাকলে আলাদা করতও না।
+          const mediaFallbackText =
+            imageParts.length > 0 ? buildVisionAnalysisPrompt({}) : buildAudioAnalysisPrompt({});
           parts = [
             {
-              text:
-                messageContent.trim() ||
-                'Please analyze the attached media carefully and respond accurately.',
+              text: messageContent.trim() || mediaFallbackText,
             },
             ...imageParts,
             ...audioParts,
@@ -945,6 +964,25 @@ export const chatService = {
                 onDone(text);
                 return;
               }
+            } else if (fallbackRes.status === 503) {
+              /**
+               * বাংলা মন্তব্য: সার্ভারে কোনো provider কনফিগার নেই — এটা "network/transport
+               * error" নয়। আগে এই 503-ও নিচের জেনেরিক "Streaming transport error" বানিয়ে
+               * দেখাত, যা ভুল diagnóstico। এখন আসল কারণটাই বলা হয়।
+               */
+              const blocked = (await fallbackRes.json().catch(() => null)) as {
+                error?: string;
+                errorCode?: string;
+              } | null;
+              onError(
+                new Error(
+                  blocked?.errorCode === 'provider_not_configured'
+                    ? 'No AI engine is connected yet, so no answer was generated. Connect a provider API key in the server environment.'
+                    : blocked?.error ||
+                        'The AI engine is temporarily unavailable (HTTP 503). No answer was generated.'
+                )
+              );
+              return;
             }
           } catch {
             // Fall through to accurate diagnostic message below

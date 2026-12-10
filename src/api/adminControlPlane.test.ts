@@ -150,7 +150,7 @@ describe('admin control-plane shared route (W5)', () => {
     expect(probed[0]).not.toContain('attacker.example');
   });
 
-  it('non-probe topology delegates to onNonExecute (Node federation / Edge record)', async () => {
+  it('non-probe topology delegates to onNonExecute (Node federation)', async () => {
     const onNonExecute = vi.fn(
       async () => new Response(JSON.stringify({ success: true, deferred: true }), { status: 200 })
     );
@@ -194,14 +194,114 @@ describe('admin control-plane shared route (W5)', () => {
       secret: resolveStepUpSecret(baseEnv),
     });
     const audits: string[] = [];
-    const live = await call(
-      PATHS.wipe,
-      { dryRun: false, idempotencyKey: 'idem_valid_67890' },
-      { recordAudit: (...args) => audits.push(String(args[1])) },
-      { [ADMIN_STEP_UP_HEADER]: session.token, 'x-admin-email': 'ops@supremeai.bd' }
-    );
-    expect(live.status).toBe(200);
-    expect(audits).toContain('MEMORY_GDPR_WIPE');
+    const stepUpHeaders = {
+      [ADMIN_STEP_UP_HEADER]: session.token,
+      'x-admin-email': 'ops@supremeai.bd',
+    };
+    const liveBody = { dryRun: false, idempotencyKey: 'idem_valid_67890' };
+    const recordAudit = (...args: unknown[]) => void audits.push(String(args[1]));
+
+    // বাংলা মন্তব্য: memory store কনফিগ নেই → কিছুই মোছা হয়নি → সৎ 503 (আগে জাল 200 removed:0)।
+    const unconfigured = await call(PATHS.wipe, liveBody, { recordAudit }, stepUpHeaders);
+    expect(unconfigured.status).toBe(503);
+    expect(((await unconfigured.json()) as { success?: boolean }).success).toBeUndefined();
+    expect(audits).not.toContain('MEMORY_GDPR_WIPE');
+
+    const storeEnv = {
+      ...baseEnv,
+      SUPABASE_URL: 'https://db.test',
+      SUPABASE_SERVICE_ROLE_KEY: 'k',
+    };
+    const callWithStore = () =>
+      createAdminControlPlaneRoutes({ recordAudit }).fetch(
+        post(PATHS.wipe, liveBody, stepUpHeaders),
+        storeEnv
+      );
+    const supabaseCalls: string[] = [];
+    try {
+      // store DELETE প্রত্যাখ্যান করলে → 502, সাফল্য নয়।
+      vi.stubGlobal('fetch', async () => new Response('boom', { status: 500 }));
+      const rejected = await callWithStore();
+      expect(rejected.status).toBe(502);
+      expect(audits).not.toContain('MEMORY_GDPR_WIPE');
+
+      // আসল purge → 200, store-এর গোনা সংখ্যা (Content-Range) ফেরত।
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        supabaseCalls.push(`${init?.method} ${String(input)}`);
+        return new Response(null, { status: 204, headers: { 'Content-Range': '*/3' } });
+      });
+      const live = await callWithStore();
+      expect(live.status).toBe(200);
+      expect(await live.json()).toMatchObject({ success: true, removed: 3 });
+      expect(supabaseCalls).toEqual([
+        'DELETE https://db.test/rest/v1/memories?status=eq.quarantined',
+      ]);
+      expect(audits).toContain('MEMORY_GDPR_WIPE');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  /**
+   * বাংলা মন্তব্য: PostgREST `count=exact` সব সময় Content-Range দেয় না। সেই শাখাটাই আগে
+   * জাল `removed:0` তৈরি করত। এখন সংখ্যা অজানা থাকলে `removed` কী-টাই বাদ যায় — কেউ
+   * ভুল করে "0 মোছা হয়েছে" দাবি করতে না পারে।
+   */
+  it('memory/wipe: reports no `removed` count when the store omits Content-Range', async () => {
+    const session = await mintStepUpToken({
+      actor: 'ops@supremeai.bd',
+      method: 'passkey',
+      secret: resolveStepUpSecret(baseEnv),
+    });
+    const audits: string[] = [];
+    const storeEnv = {
+      ...baseEnv,
+      SUPABASE_URL: 'https://db.test',
+      SUPABASE_SERVICE_ROLE_KEY: 'k',
+    };
+    try {
+      vi.stubGlobal(
+        'fetch',
+        async () => new Response(null, { status: 204 }) // count শিরোনাম ছাড়া
+      );
+      const res = await createAdminControlPlaneRoutes({
+        recordAudit: (...args) => void audits.push(String(args[1])),
+      }).fetch(
+        post(
+          PATHS.wipe,
+          { dryRun: false, idempotencyKey: 'idem_valid_67890' },
+          {
+            [ADMIN_STEP_UP_HEADER]: session.token,
+            'x-admin-email': 'ops@supremeai.bd',
+          }
+        ),
+        storeEnv
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { success: boolean; removed?: number };
+      expect(body.success).toBe(true);
+      expect(body.removed).toBeUndefined();
+      expect(body).not.toHaveProperty('removed');
+      // audit লেখা হয়েছে, কিন্তু কোনো বানানো সংখ্যা নয়
+      expect(audits).toContain('MEMORY_GDPR_WIPE');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('non-probe topology without an executor answers an honest 503, never success:true', async () => {
+    const nonProbe = (
+      Object.entries(TOPOLOGY_ACTION_CATALOG).find(
+        ([id, s]) => id !== 'probe' && !s.requiresStepUp
+      ) as [TopologyActionId, unknown]
+    )[0];
+    const res = await call(PATHS.topology, {
+      nodeId: 'node-1',
+      actionId: nonProbe,
+      reason: 'rolling restart now',
+    });
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { success?: boolean }).success).toBeUndefined();
   });
 
   it('rejects non-POST with 405 on registered paths', async () => {

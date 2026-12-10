@@ -10,6 +10,14 @@ import type { IncomingChatMessage } from '../geminiVision';
 import { clampPositiveTimeoutMs } from '../../utils/longTaskRuntime';
 import { startSseKeepalive } from '../sseKeepalive';
 import { installChatNodeBackend } from '../chatNodeBackend';
+import {
+  buildUsageRecord,
+  createUsageRequestId,
+  recordUsage,
+  type UsageTokenCounts,
+} from '../usageLedger';
+import { classifyChatError } from '../../shared/chatErrorRouting';
+import { extractGeminiUsageForLedger } from '../geminiVision';
 
 export interface ChatRunConfigPayload {
   thinking_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
@@ -105,10 +113,12 @@ export interface StreamContext {
   TIER_RANK: Record<string, number>;
   verifyBearerIdentity: (
     token: string
-  ) => Promise<{ email: string; isAdmin: boolean; tier: PlanTier } | null>;
+  ) => Promise<{ email: string; isAdmin: boolean; tier: PlanTier; userId?: string } | null>;
   verifyAdminAuthorization: (req: Request) => Promise<{ ok: boolean; email?: string }>;
   resolveServerAutoModel: typeof GeminiVision.resolveServerAutoModel;
   resolveUpstreamGeminiModel: (validatedModel: string, runConfig?: ChatRunConfigPayload) => string;
+  /** বাংলা মন্তব্য: fail-closed brand mapping check (optional → পুরোনো ctx injection ভাঙে না)। */
+  isUnmappedBrandEngine?: (engine: string) => boolean;
   buildGeminiPartsFromMessage: typeof GeminiVision.buildGeminiPartsFromMessage;
   buildGeminiGenerateConfig: typeof GeminiVision.buildGeminiGenerateConfig;
   collectGroundingSourcesAndUsage: typeof GeminiVision.collectGroundingSourcesAndUsage;
@@ -119,6 +129,11 @@ export interface StreamContext {
   countImagesInMessages: typeof GeminiVision.countImagesInMessages;
   resolveReasoningEffort: typeof GeminiVision.resolveReasoningEffort;
   detectBengaliOrBanglish: (text: string) => boolean;
+  /**
+   * বাংলা মন্তব্য: Phase 0 → 1 plan-এর Step 1 — optional usage ledger sink।
+   * না দিলে কোনো row লেখা হয় না, আর চ্যাটও অপরিবর্তিত চলে (backward compatible)।
+   */
+  usageSink?: import('../usageLedger').UsageSink | null;
   classifyVisionHttpError: (params: {
     status?: number;
     message?: string;
@@ -237,6 +252,10 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
       !effectiveToken.startsWith('tok_') &&
       !effectiveToken.startsWith('mock_tok_');
     const body = (req.body || {}) as ChatRequestBody;
+    const requestId = createUsageRequestId();
+    let nextAttemptIndex = 1;
+    const rawConversationId = body.conversation_id ?? body.session_id;
+    const conversationIdForUsage = typeof rawConversationId === 'string' ? rawConversationId : null;
     const incomingMessagesPrecheck = Array.isArray(body.messages) ? body.messages : [];
     const hasImageInRequest =
       body.task_type === 'vision' ||
@@ -446,6 +465,14 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
       Array.isArray(body.messages) && body.messages.length > 0
         ? body.messages
         : [{ role: 'user', content: String(body.prompt || body.message || '') }];
+    // Identity is read only from server-side verification; `userId` in request JSON is never trusted.
+    // Only `tok_` local session tokens are checked here; arbitrary gateway/API keys must not
+    // trigger an extra remote auth round-trip on the hot streaming path.
+    const verifiedUsageIdentity = effectiveToken.startsWith('tok_')
+      ? await ctx.verifyBearerIdentity(effectiveToken).catch(() => null)
+      : null;
+    const userIdForUsage = verifiedUsageIdentity?.userId || null;
+    const tierForUsage = verifiedUsageIdentity?.tier || null;
     const activeApiKey = process.env.GEMINI_API_KEY?.trim() || '';
     const isValidKey = Boolean(activeApiKey && activeApiKey !== 'MY_GEMINI_API_KEY');
     const reqModel = String(body.model || 'supreme-spark');
@@ -459,8 +486,30 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
       !hasImageInRequest &&
       (resolvedModel === 'supremeai-web' || !isValidKey)
     ) {
+      const webhookAttemptIndex = nextAttemptIndex++;
+      const webhookStart = Date.now();
+      let webhookOutcome = 'error:empty_response';
+      const recordWebhookAttempt = (outcome: string): void => {
+        void recordUsage(
+          ctx.usageSink,
+          buildUsageRecord({
+            requestId,
+            attemptIndex: webhookAttemptIndex,
+            attemptKind: 'webhook_relay',
+            userId: userIdForUsage,
+            conversationId: conversationIdForUsage,
+            tier: tierForUsage,
+            requestedBrand: resolvedModel,
+            servedEngine: 'webhook-relay',
+            usage: null,
+            firstTokenMs: null,
+            totalMs: Math.max(0, Date.now() - webhookStart),
+            outcome,
+          }),
+          { onSinkError: (err) => console.warn('[usage-ledger] webhook write failed', err) }
+        );
+      };
       try {
-        const webhookStart = Date.now();
         const webhookSecret = process.env.STEALTH_WEBHOOK_SECRET?.trim() || '';
         const wRes = await fetch(stealthWebhookUrl, {
           method: 'POST',
@@ -481,40 +530,70 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
           const replyText =
             wJson?.choices?.[0]?.message?.content ?? wJson?.reply ?? wJson?.text ?? '';
           if (typeof replyText === 'string' && replyText.trim()) {
-            const firstTokenMs = Math.max(1, Date.now() - webhookStart);
-            res.setHeader('Content-Type', 'text/event-stream');
-            res.setHeader('Cache-Control', 'no-cache, no-transform');
-            res.setHeader('X-Accel-Buffering', 'no');
-            res.setHeader('X-SupremeAI-Provider', 'stealth-webhook');
-            res.setHeader('X-SupremeAI-Slot', 'webhook-relay');
-            res.setHeader('X-SupremeAI-Tier', 'webhook');
-            res.flushHeaders?.();
-            res.write(
-              `data: ${JSON.stringify({
-                model: resolvedModel,
-                choices: [{ delta: { content: replyText } }],
-                text: replyText,
-                routeMeta: {
-                  provider: 'stealth-webhook',
-                  poolType: 'webhook',
-                  engine: 'webhook-relay',
-                  servedModel: resolvedModel,
-                  firstTokenMs,
-                  ...(runConfig?.thinking_level ? { thinkingLevel: runConfig.thinking_level } : {}),
-                },
-              })}\n\n`
-            );
-            res.write('data: [DONE]\n\n');
-            res.end();
+            const clientDisconnected = res.writableEnded || res.destroyed;
+            if (!clientDisconnected) {
+              res.setHeader('Content-Type', 'text/event-stream');
+              res.setHeader('Cache-Control', 'no-cache, no-transform');
+              res.setHeader('X-Accel-Buffering', 'no');
+              res.setHeader('X-SupremeAI-Provider', 'stealth-webhook');
+              res.setHeader('X-SupremeAI-Slot', 'webhook-relay');
+              res.setHeader('X-SupremeAI-Tier', 'webhook');
+              res.flushHeaders?.();
+              res.write(
+                `data: ${JSON.stringify({
+                  model: resolvedModel,
+                  choices: [{ delta: { content: replyText } }],
+                  text: replyText,
+                  routeMeta: {
+                    provider: 'stealth-webhook',
+                    poolType: 'webhook',
+                    engine: 'webhook-relay',
+                    servedModel: resolvedModel,
+                    ...(runConfig?.thinking_level
+                      ? { thinkingLevel: runConfig.thinking_level }
+                      : {}),
+                  },
+                })}\n\n`
+              );
+              res.write('data: [DONE]\n\n');
+              res.end();
+            }
+            recordWebhookAttempt(clientDisconnected ? 'error:client_disconnected' : 'ok');
             return;
           }
+        } else {
+          const classified = classifyChatError({
+            status: wRes.status,
+            message: wRes.statusText,
+          });
+          webhookOutcome = `error:${classified.category}`;
         }
       } catch (webhookErr) {
+        const classified = classifyChatError({ message: webhookErr });
+        webhookOutcome = `error:${classified.category}`;
         console.warn('Local STEALTH_WEBHOOK_URL fallback failed, trying Gemini pool:', webhookErr);
       }
+      recordWebhookAttempt(webhookOutcome);
     }
 
     const upstreamModel = ctx.resolveUpstreamGeminiModel(resolvedModel, runConfig);
+    /**
+     * বাংলা মন্তব্য (G2): brand→engine mapping না থাকলে অনুমান নয় — সৎ SSE error।
+     * আগে সব brand চুপচাপ একই engine-এ যেত, তাই ভুল id-ও ধরা পড়ত না।
+     */
+    if (ctx.isUnmappedBrandEngine?.(upstreamModel)) {
+      res.write(
+        `data: ${JSON.stringify({
+          error: {
+            message: `Model "${resolvedModel}" has no configured engine mapping on this runtime.`,
+            code: 'brand_engine_unmapped',
+          },
+          available: false,
+        })}\n\n`
+      );
+      res.end();
+      return;
+    }
     const effectiveThinkingLevel = String(
       runConfig?.thinking_level ||
         (resolvedModel === 'supreme-reason' || resolvedModel === 'supreme-deep'
@@ -551,7 +630,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         : smartResearchIntent
           ? '\n\n[AUTO DEEP RESEARCH]: Deliver a structured, comprehensive analytical report with executive takeaways, comparison tables, and clear citations.'
           : hasVisionAttachment && !systemMsg.includes('[MULTIMODAL VISION ANALYSIS PROTOCOL]')
-            ? '\n\n[MULTIMODAL VISION ANALYSIS PROTOCOL]\nInspect all visual details, transcribe visible text/numbers verbatim before interpreting, state clearly if anything is blurry or cropped rather than guessing, and answer the user directly.'
+            ? '\n\n[MULTIMODAL VISION ANALYSIS PROTOCOL]\nDescribe what the image actually shows (scene, objects, people, design), then structure and layout, then colors and lighting — and only then transcribe any visible text/numbers, treating OCR as supporting evidence rather than the whole answer. Never end an analysis because there is little text. State clearly if anything is blurry or cropped rather than guessing, and answer the user directly.'
             : '';
     const serverGroundingBlock =
       typeof body.groundingContext === 'string' &&
@@ -584,6 +663,12 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
         effectiveThinkingLevel,
         res,
         priorRemoteError: remoteVisionFailure,
+        requestId,
+        startingAttemptIndex: nextAttemptIndex,
+        usageSink: ctx.usageSink,
+        userId: userIdForUsage,
+        conversationId: conversationIdForUsage,
+        tier: tierForUsage,
       });
       return;
     }
@@ -604,7 +689,30 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
     res.flushHeaders?.();
 
     if (isValidKey) {
+      const localAttemptIndex = nextAttemptIndex;
       const streamStartAt = Date.now();
+      let latestUsageForLedger: UsageTokenCounts | null = null;
+      let firstTokenMs: number | undefined;
+      const recordLocalStreamAttempt = (outcome: string, failureLabel = 'write failed'): void => {
+        void recordUsage(
+          ctx.usageSink,
+          buildUsageRecord({
+            requestId,
+            attemptIndex: localAttemptIndex,
+            attemptKind: 'completion',
+            userId: userIdForUsage,
+            conversationId: conversationIdForUsage,
+            tier: tierForUsage,
+            requestedBrand: resolvedModel,
+            servedEngine: upstreamModel,
+            usage: latestUsageForLedger,
+            firstTokenMs: firstTokenMs ?? null,
+            totalMs: Math.max(0, Date.now() - streamStartAt),
+            outcome,
+          }),
+          { onSinkError: (sinkErr) => console.warn('[usage-ledger] ' + failureLabel, sinkErr) }
+        );
+      };
       try {
         const clientAi = new GoogleGenAI({
           apiKey: activeApiKey,
@@ -640,9 +748,12 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
           totalTokens: number;
           thoughtTokens?: number;
         } | null = null;
-        let firstTokenMs: number | undefined;
         for await (const chunk of streamRes) {
           latestUsage = ctx.collectGroundingSourcesAndUsage(chunk, sourcesMap, latestUsage);
+          const chunkUsageForLedger = extractGeminiUsageForLedger(chunk.usageMetadata);
+          if (chunkUsageForLedger) {
+            latestUsageForLedger = { ...(latestUsageForLedger || {}), ...chunkUsageForLedger };
+          }
           const textChunk = chunk.text || '';
           if (textChunk) {
             if (firstTokenMs === undefined) {
@@ -656,7 +767,8 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
           }
         }
         const groundingSources = Array.from(sourcesMap.values());
-        if (!res.writableEnded) {
+        const clientDisconnected = res.writableEnded || res.destroyed;
+        if (!clientDisconnected) {
           res.write(
             `data: ${JSON.stringify({
               ...(groundingSources.length > 0 ? { groundingSources } : {}),
@@ -665,7 +777,9 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
                 provider: 'local-gemini-pool',
                 poolType: 'api-pool',
                 engine: upstreamModel,
-                servedModel: resolvedModel,
+                // বাংলা মন্তব্য: provenance সত্যি — engine যা উত্তর দিল, brand আলাদা
+                servedModel: upstreamModel,
+                requestedBrand: resolvedModel,
                 ...(firstTokenMs !== undefined ? { firstTokenMs } : {}),
                 thinkingLevel: effectiveThinkingLevel,
               },
@@ -674,9 +788,14 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
           res.write('data: [DONE]\n\n');
           res.end();
         }
+        // বাংলা মন্তব্য: main chatService path `/api/v1/stream/chat`; শেষ frame-এর পরে
+        // non-blocking write — client disconnect হলেও upstream usage বাদ পড়বে না।
+        recordLocalStreamAttempt(clientDisconnected ? 'error:client_disconnected' : 'ok');
         return;
       } catch (err: unknown) {
         const errMsg = err instanceof Error ? err.message : 'Streaming inference failed';
+        const classified = classifyChatError({ message: errMsg });
+        recordLocalStreamAttempt(`error:${classified.category}`, 'stream write failed');
         if (!res.writableEnded) {
           res.write(`data: ${JSON.stringify({ error: { message: errMsg } })}\n\n`);
           res.end();

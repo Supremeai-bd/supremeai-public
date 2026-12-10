@@ -43,6 +43,7 @@ import {
   resolveReasoningEffort,
   resolveServerAutoModel,
   resolveUpstreamGeminiModel,
+  isUnmappedBrandEngine,
   extractTextFromMessageContent,
   messageHasVisionOrAttachment,
   messageHasActualImage,
@@ -85,6 +86,7 @@ import {
   type ServerAuditRecord,
 } from './src/server/platformState';
 import { supabaseRestRequest } from './src/server/supabaseRest';
+import { createSupabaseUsageSink } from './src/server/supabaseUsageSink';
 import {
   createCustomerDirectorySeed,
   createServerIdentityManager,
@@ -470,6 +472,9 @@ async function startServer() {
     verifyAdminAuthorization,
     resolveServerAutoModel,
     resolveUpstreamGeminiModel,
+    // বাংলা মন্তব্য (G2): brand→engine mapping না থাকলে fail closed — নিচের দুটো
+    // একই module থেকে আসে, তাই production ctx-ও সৎ 503 SSE দেয় (নীরব fallback নয়)।
+    isUnmappedBrandEngine,
     buildGeminiPartsFromMessage,
     buildGeminiGenerateConfig,
     collectGroundingSourcesAndUsage,
@@ -481,6 +486,8 @@ async function startServer() {
     resolveReasoningEffort,
     detectBengaliOrBanglish,
     classifyVisionHttpError,
+    // বাংলা মন্তব্য: credentials না থাকলে sink = null; থাকলে PostgREST insert fire-and-forget।
+    usageSink: createSupabaseUsageSink(),
   });
 
   app.use('/api/workspace', routeRateLimit(600, { scope: 'area' }), requireAuthMiddleware);

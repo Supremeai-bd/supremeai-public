@@ -49,6 +49,8 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   attachmentDropHint: 'বিশ্লেষণের জন্য ছবি বা ফাইল এখানে ছাড়ুন',
   attachmentMaxLimitError: 'প্রতি মেসেজে সর্বোচ্চ ৪টি সংযুক্তি যোগ করা যাবে।',
   attachmentDisabledError: 'ছবি ও ফাইল সংযুক্তি বর্তমানে বন্ধ রয়েছে।',
+  attachmentVisionLimitedNotice:
+    'মডেল-ভিশন বন্ধ — ছবিটি তবু লোকালি বিশ্লেষণ হবে (রঙ, উজ্জ্বলতা, লেআউট, ধরন)।',
   attachmentProcessing: 'ছবি অপ্টিমাইজ হচ্ছে...',
   visionModeLabel: 'ভিশন মোড',
   visionModeInspectingHint: 'AI আপলোড করা ছবি সরাসরি বিশ্লেষণ করবে',
@@ -323,6 +325,10 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   repoUrlLabel: 'GitHub রিপোজিটরি URL *',
   defaultBranchLabel: 'ডিফল্ট ব্রাঞ্চ',
   primaryLanguageLabel: 'প্রধান ভাষা',
+  repoUrlHint: 'যেকোনো GitHub রিপো লিংক দিন — নাম, ডিফল্ট শাখা, ভাষা ও বর্ণনা স্বয়ংক্রিয়ভাবে আসবে।',
+  repoMetadataRefresh: 'GitHub থেকে তথ্য আবার আনুন',
+  repoAdvancedOptions: 'অ্যাডভান্সড অপশন (ঐচ্ছিক)',
+  repoAddOneFieldHint: 'শুধু রিপোজিটরির লিংক দিলেই হবে।',
   descriptionLabel: 'বিবরণ',
   saveProjectBtn: 'প্রজেক্ট সংরক্ষণ করুন',
   forkRepositoryBtn: 'রিপোজিটরি ফর্ক করুন',
@@ -974,6 +980,10 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   visionOcrSendToTextAi: 'পাওয়া লেখাটি Free Text AI-তে পাঠান',
   visionOcrPreviewLabel: 'OCR থেকে পাওয়া লেখা (পাঠানোর আগে যাচাই/এডিট করুন)',
   visionOcrDismiss: 'বন্ধ করুন',
+  visionVisualActionBtn: 'ছবির দৃশ্য বিশ্লেষণ করুন (API কী ছাড়াই)',
+  visionVisualRunning: 'পিক্সেল বিশ্লেষণ চলছে...',
+  visionVisualUnavailable: 'এই ডিভাইসে ছবির পিক্সেল পড়া যায়নি।',
+  visionVisualSendBtn: 'বিশ্লেষণ AI-তে পাঠান',
   // Live Data Fabric (Federation auto-sync)
   syncTier1Title: 'Tier 1: কোর ও অপরিহার্য সার্ভিস',
   syncTier1Desc:

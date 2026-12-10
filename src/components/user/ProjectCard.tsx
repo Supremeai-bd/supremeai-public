@@ -102,7 +102,18 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 {project.name}
               </h3>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                <span>{project.language}</span>
+                {/* বাংলা মন্তব্য: ভাষা এখন GitHub থেকে আসা আসল তথ্য — নাম + (থাকলে) শতাংশ।
+                    আগে হাতে-লেখা/ডিফল্ট "TypeScript" দেখাত, যা বিভ্রান্তির উৎস ছিল। */}
+                <span>{project.language || '—'}</span>
+                {project.languageShares && project.languageShares.length > 1 && (
+                  <span className="text-slate-400 dark:text-slate-500">
+                    ·{' '}
+                    {project.languageShares
+                      .slice(1, 3)
+                      .map((l) => `${l.language} ${l.percent}%`)
+                      .join(' · ')}
+                  </span>
+                )}
                 {project.forkedFrom && (
                   <>
                     <span>·</span>

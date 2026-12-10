@@ -6,6 +6,12 @@ import {
 } from '../services/intentOrchestrator';
 import { parseSmartIntent } from './chatAutoIntent';
 import { shouldRouteToAutonomousAgent } from '../shared/agentTypes';
+import {
+  analyzeVoiceCommand,
+  cleanVoiceTranscript,
+  detectSpeechControlCommand,
+  stripVoiceWakePrefix,
+} from '../shared/voiceIntent';
 
 /**
  * বাংলা মন্তব্য: JARVIS বাটন ও ভয়েস-কমান্ড রাউটিংয়ের একক ও বিশুদ্ধ লজিক (Pure Module)।
@@ -48,6 +54,11 @@ export interface SpokenCommandClassification {
   cleanedTranscript: string;
   language: 'en' | 'bn' | 'banglish';
   dashboardMatch: DashboardActionMatch;
+  /**
+   * বাংলা মন্তব্য: "একটু আস্তে বলো", "আবার বলো" জাতীয় কথা-বলার নিয়ন্ত্রণ — এটি ড্যাশবোর্ড
+   * অ্যাকশন নয়, তাই প্রেসেট থিম/ভাষা বদলের সাথে মিশে যায় না (আলাদা ধরা হয়)।
+   */
+  spokenControl?: 'slower' | 'faster' | 'louder' | 'quieter' | 'repeat';
   primaryGoal:
     | 'chat'
     | 'build_app'
@@ -59,9 +70,6 @@ export interface SpokenCommandClassification {
   autoOpenDockTab: 'none' | 'preview' | 'code' | 'browser' | 'schedule';
   shouldInterruptLiveReply: boolean;
 }
-
-const WAKE_PREFIX_REGEX =
-  /^(?:(?:hey|ok|okay|hi|hello)\s+)?(?:jarvis|জার্ভিস|সুপ্রিম|supreme)(?:[,:\-\s]+|$)/i;
 
 const SPOKEN_BUILD_REGEX =
   /\b(build|create|make|design|develop|generate)\s+(?:me\s+)?(?:a|an|the)?\s*(?:\w+\s+){0,3}(?:app|website|site|web\s*app|dashboard|page|tool|calculator|game|portal|store|shop|form|bot|component)\b|\b(?:app|website|site|dashboard|hisab|dokan|store|portfolio|software|calculator)\b.*\b(banao|banabo|banai|create|build|make|dao|chai|lagbe)\b|(?:অ্যাপ|ওয়েবসাইট|সাইট|ড্যাশবোর্ড|সফটওয়্যার|টুল|ফর্ম|ক্যালকুলেটর).*(?:বানাও|তৈরি|দাও|করো)/i;
@@ -87,13 +95,22 @@ export function classifySpokenJarvisCommand(params: {
   workspaceFileCount?: number;
   knowledgeDocs?: KnowledgeDoc[];
 }): SpokenCommandClassification {
-  const raw = (params.transcript || '').trim();
-  const stripped = raw.replace(WAKE_PREFIX_REGEX, '').trim();
-  const cleanedTranscript = stripped.length >= 2 ? stripped : raw;
-  const language = detectPromptLanguage(cleanedTranscript);
+  // বাংলা মন্তব্য: STT কাঁচা টেক্সট → shared cleaner → wake-word strip। আগে `ধন্যবাদ.`,
+  // `Thank you for watching!`, স্টটার ("আমি আমি") বা ভাঙা যুক্তাক্ষর সরাসরি ইনটেন্টে যেত।
+  const raw = cleanVoiceTranscript(params.transcript || '');
+  const language = detectPromptLanguage(stripVoiceWakePrefix(raw));
   const isAdmin = Boolean(params.isAdmin);
 
-  const dashboardMatch = detectDirectDashboardActionWithPayload(cleanedTranscript, isAdmin);
+  // বাংলা মন্তব্য (root-fix): wake-word স্ট্রিপ করা টেক্সটই ইংরেজি ম্যাচারে যায়, কিন্তু
+  // spoken-matcher-কে **raw** দিতে হয় — নইলে "জার্ভিস বন্ধ" strip হয়ে "বন্ধ" থাকত এবং
+  // disable_jarvis মিস হতো। `analyzeVoiceCommand` নিজেই ভেতরে prefix স্ট্রিপ করে।
+  const directMatch = detectDirectDashboardActionWithPayload(stripVoiceWakePrefix(raw), isAdmin);
+  const voiceCommand = analyzeVoiceCommand({ transcript: raw, isAdmin, directMatch });
+  const cleanedTranscript = voiceCommand.cleanedTranscript;
+  const dashboardMatch: DashboardActionMatch =
+    voiceCommand.kind === 'dashboard_action'
+      ? { action: voiceCommand.dashboardAction, payload: voiceCommand.dashboardPayload }
+      : directMatch;
   if (dashboardMatch.action !== 'none') {
     return {
       kind: 'dashboard_action',
@@ -103,6 +120,21 @@ export function classifySpokenJarvisCommand(params: {
       primaryGoal: 'dashboard_action',
       autoOpenDockTab: dashboardMatch.action === 'open_workspace_dock' ? 'preview' : 'none',
       shouldInterruptLiveReply: true,
+    };
+  }
+
+  // বাংলা মন্তব্য: কথা-বলার পেস/ভলিউম নিয়ন্ত্রণ — conversational, তাই চ্যাট টাস্ক নয়।
+  const spokenControl = detectSpeechControlCommand(cleanedTranscript);
+  if (spokenControl) {
+    return {
+      kind: 'live_chat',
+      cleanedTranscript,
+      language,
+      dashboardMatch,
+      spokenControl,
+      primaryGoal: 'chat',
+      autoOpenDockTab: 'none',
+      shouldInterruptLiveReply: false,
     };
   }
 
@@ -125,7 +157,8 @@ export function classifySpokenJarvisCommand(params: {
   });
 
   const isBuild = smartIntent.enableProjectBuilder || SPOKEN_BUILD_REGEX.test(cleanedTranscript);
-  const isResearch = smartIntent.enableDeepResearch || SPOKEN_DEEP_RESEARCH_REGEX.test(cleanedTranscript);
+  const isResearch =
+    smartIntent.enableDeepResearch || SPOKEN_DEEP_RESEARCH_REGEX.test(cleanedTranscript);
   const isSearch = SPOKEN_SEARCH_OR_NEWS_REGEX.test(cleanedTranscript);
   const isMultiStep = shouldRouteToAutonomousAgent({
     promptText: cleanedTranscript,
@@ -133,9 +166,10 @@ export function classifySpokenJarvisCommand(params: {
     deepResearch: isResearch,
     workspaceFileCount: params.workspaceFileCount || 0,
   });
-  const isSchedule = /\b(schedule|remind\s*me|every\s*day|daily|weekly|cron|protidin|প্রতিদিন|শিডিউল|রিমাইন্ডার)\b/i.test(
-    cleanedTranscript
-  );
+  const isSchedule =
+    /\b(schedule|remind\s*me|every\s*day|daily|weekly|cron|protidin|প্রতিদিন|শিডিউল|রিমাইন্ডার)\b/i.test(
+      cleanedTranscript
+    );
 
   if (isSchedule || isMultiStep || isBuild || isResearch || isSearch) {
     const primaryGoal = isSchedule

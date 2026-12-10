@@ -1,0 +1,224 @@
+{
+  "$comment": "FROZEN RECORD. v6 scored 64.7% (22/34) as a genuine held-out set, then its failures exposed the reason-tier bias and two over-broad guards. Post-fix it reads 100%, which is NOT a generalisation estimate. Kept as a regression guard. held-out-v7.json is the run-once measurement.",
+  "version": 6,
+  "frozenAt": "2026-12-09",
+  "split": "tuned-v6",
+  "cases": [
+    {
+      "id": "h6-two-writers",
+      "prompt": "Two writers update the same row at once — can money be double counted?",
+      "expect": "supreme-reason",
+      "rationale": "correctness under concurrency, no listed noun"
+    },
+    {
+      "id": "h6-replay",
+      "prompt": "If we replay this event stream from the beginning, is the end state guaranteed identical?",
+      "expect": "supreme-reason",
+      "rationale": "determinism/guarantee reasoning"
+    },
+    {
+      "id": "h6-token-theft",
+      "prompt": "Someone stole a refresh token. What is the worst an attacker can do before we revoke?",
+      "expect": "supreme-reason",
+      "rationale": "threat reasoning"
+    },
+    {
+      "id": "h6-consensus-split",
+      "prompt": "Under a network partition, which side of our cluster keeps accepting writes?",
+      "expect": "supreme-reason",
+      "rationale": "partition behaviour — correctness"
+    },
+    {
+      "id": "h6-bn-conflict",
+      "prompt": "দুই জায়গা থেকে একই রেকর্ড আপডেট হলে কোনটা থাকবে, আর ডেটা হারাবে কি?",
+      "expect": "supreme-reason",
+      "rationale": "Bangla conflict/loss reasoning"
+    },
+    {
+      "id": "h6-go-service",
+      "prompt": "Write a Go service that exposes /health and graceful shutdown.",
+      "expect": "supreme-deep",
+      "rationale": "build a service"
+    },
+    {
+      "id": "h6-ecommerce-full",
+      "prompt": "We need a storefront with cart, payments and order emails.",
+      "expect": "supreme-deep",
+      "rationale": "need + storefront build"
+    },
+    {
+      "id": "h6-dbt",
+      "prompt": "Create dbt models for the sales mart.",
+      "expect": "supreme-deep",
+      "rationale": "create + dbt models"
+    },
+    {
+      "id": "h6-port-legacy",
+      "prompt": "Port the legacy jQuery pages to React one by one, all 30 of them.",
+      "expect": "supreme-deep",
+      "rationale": "large scoped port"
+    },
+    {
+      "id": "h6-gas-price",
+      "prompt": "What is the petrol price in Bangladesh this week?",
+      "expect": "supremeai-web",
+      "rationale": "time-bound published price"
+    },
+    {
+      "id": "h6-earthquake",
+      "prompt": "Was there an earthquake anywhere today?",
+      "expect": "supremeai-web",
+      "rationale": "breaking event lookup"
+    },
+    {
+      "id": "h6-release-notes",
+      "prompt": "What changed in the latest Chrome release?",
+      "expect": "supremeai-web",
+      "rationale": "latest release lookup; 'release' is in the live-data list"
+    },
+    {
+      "id": "h6-holiday",
+      "prompt": "Is tomorrow a public holiday in Bangladesh?",
+      "expect": "supremeai-web",
+      "rationale": "TRAP: 'tomorrow' is not in the current live-data list"
+    },
+    {
+      "id": "h6-rust-borrow",
+      "prompt": "Why does the borrow checker reject this function?",
+      "expect": "supreme-core",
+      "rationale": "language semantics"
+    },
+    {
+      "id": "h6-embed-memory",
+      "prompt": "We are 3KB over the flash budget on the microcontroller. What should I cut?",
+      "expect": "supreme-core",
+      "rationale": "embedded engineering decision"
+    },
+    {
+      "id": "h6-cache-invalidation",
+      "prompt": "Our CDN serves stale HTML for a minute after deploy. How do I invalidate on release?",
+      "expect": "supreme-core",
+      "rationale": "ops/cache question"
+    },
+    {
+      "id": "h6-customer-refund",
+      "prompt": "A customer says they were charged twice. What is our refund flow?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: support-ish but operational; core is right per contract"
+    },
+    {
+      "id": "h6-bn-erro",
+      "prompt": "সার্ভার থেকে ৫০৩ আসছে, কী করবো?",
+      "expect": "supreme-core",
+      "rationale": "Bangla ops triage"
+    },
+    {
+      "id": "h6-column-types",
+      "prompt": "Postgres column type for money — numeric or bigint cents?",
+      "expect": "supreme-core",
+      "rationale": "schema decision"
+    },
+    {
+      "id": "h6-bn-thanks2",
+      "prompt": "অনেক ধন্যবাদ, দারুণ কাজ হয়েছে।",
+      "expect": "supreme-spark",
+      "rationale": "acknowledgement"
+    },
+    {
+      "id": "h6-goodnight",
+      "prompt": "ok good night then",
+      "expect": "supreme-spark",
+      "rationale": "sign-off"
+    },
+    {
+      "id": "h6-hex-color",
+      "prompt": "Convert #ff8800 to rgb.",
+      "expect": "supreme-spark",
+      "rationale": "byte-level conversion"
+    },
+    {
+      "id": "h6-written-number",
+      "prompt": "Write 1,204,000 in words.",
+      "expect": "supreme-spark",
+      "rationale": "'write' + trivial formatting"
+    },
+    {
+      "id": "h6-capital-2",
+      "prompt": "capital of peru?",
+      "expect": "supreme-spark",
+      "rationale": "instant fact"
+    },
+    {
+      "id": "h6-trap-replay-test",
+      "prompt": "Add a replay test for the event handler.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'replay' appears in a correctness question above; here it is ordinary coding"
+    },
+    {
+      "id": "h6-trap-partition-sql",
+      "prompt": "Partition this table by month in Postgres.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'partition' appears in the distributed question; here it is DDL work, not a build request"
+    },
+    {
+      "id": "h6-trap-attack-string",
+      "prompt": "Sanitize user input before it reaches the template.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: security-adjacent but a concrete coding task, not an audit"
+    },
+    {
+      "id": "h6-trap-release-deploy",
+      "prompt": "Write the release script that bumps versions and tags.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'release' is a live-data token; 'write the script' is coding"
+    },
+    {
+      "id": "h6-trap-stream-build",
+      "prompt": "Our stream processor drops events under load. Diagnose.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'stream'/'processor' are build nouns; this is diagnosis, no build verb"
+    },
+    {
+      "id": "h6-image-chart",
+      "prompt": "What trend does this chart show?",
+      "expect": "supreme-core",
+      "rationale": "vision",
+      "attachments": [
+        {
+          "mimeType": "image/png",
+          "data": "data:image/png;base64,aGVsbG8="
+        }
+      ]
+    },
+    {
+      "id": "h6-image-search-page",
+      "prompt": "Find the search box in this UI screenshot.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'find'/'search' with an image — vision, not a web fetch",
+      "attachments": [
+        {
+          "mimeType": "image/jpeg",
+          "data": "data:image/jpeg;base64,aGVsbG8="
+        }
+      ]
+    },
+    {
+      "id": "h6-emoji",
+      "prompt": "🔥",
+      "expect": "supreme-spark",
+      "rationale": "no words at all"
+    },
+    {
+      "id": "h6-bn-short-ack",
+      "prompt": "আচ্ছা ঠিক আছে",
+      "expect": "supreme-spark",
+      "rationale": "short Bangla acknowledgement"
+    },
+    {
+      "id": "h6-long-thanks",
+      "prompt": "That is perfect, thank you so much for the detailed walkthrough, it saved me a whole afternoon of guessing.",
+      "expect": "supreme-spark",
+      "rationale": "TRAP: long but purely conversational"
+    }
+  ]
+}

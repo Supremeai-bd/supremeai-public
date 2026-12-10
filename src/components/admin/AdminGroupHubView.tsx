@@ -331,8 +331,11 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({ groupId, o
             metrics: [
               { label: 'Traffic', value: `${r.requestsPerMin} RPM` },
               { label: 'Error Rate', value: `${r.errorRatePercent}%`, tone: status },
-              { label: 'Input Cost', value: `$${r.costPer1MIn}/1M` },
-              { label: 'Customer Price', value: `$${r.customerPricePer1M}/1M` },
+              // বাংলা মন্তব্য: এই দামগুলো seed/illustrative — বিলের সাথে মেলানো নয়
+              // (src/evals/budget/BUDGET.md)। তাই লেবেলেই সেটা লেখা থাকল, যাতে operator
+              // এটাকে verified rate ভুল না পড়ে।
+              { label: 'Input Cost (unverified)', value: `$${r.costPer1MIn}/1M` },
+              { label: 'Customer Price (unverified)', value: `$${r.customerPricePer1M}/1M` },
             ],
             payload: { routeId: r.id, autoFailoverActive: r.autoFailoverActive },
           },
