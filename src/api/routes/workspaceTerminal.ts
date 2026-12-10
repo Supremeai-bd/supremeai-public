@@ -36,6 +36,11 @@ import {
   safeEdgeFetch,
 } from '../../../functions/_lib/edgeHelpers';
 import { allowMethods, runShellBuiltins } from '../../shared/honoWorkspaceCommon';
+import {
+  assertNotKnownThreatUrl,
+  checkKnownThreatSafe,
+  KnownThreatUrlError,
+} from '../../shared/urlThreatFeed';
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 const METHOD_405 = { error: 'Method not allowed', exitCode: 1 } as const;
@@ -54,6 +59,8 @@ export interface WorkspaceTerminalDeps {
   authenticate?: (c: ApiContext) => Promise<Response | null>;
   /** command executor — Node: sandboxed host shell (fs/exec + সিকিউরিটি গার্ড)। */
   runShellCommand?: (c: ApiContext, rawCommand: string) => Promise<Response>;
+  /** URLhaus/OpenPhish-এর normalized exact URL/host lookup; feed outage হলে fail-open। */
+  isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
   /** file walk (Node only) — অনুপস্থিত হলে 404 (Edge)। */
   listWorkspaceFiles?: () => Response;
   /** file reader (Node only) — অনুপস্থিত হলে 404 (Edge)। */
@@ -84,7 +91,11 @@ async function defaultEdgeAuthenticate(c: ApiContext): Promise<Response | null> 
 }
 
 /** Edge default shell — পুরনো `functions/api/workspace/terminal.ts` থেকে হুবহু। */
-async function defaultEdgeRunShellCommand(c: ApiContext, rawCommand: string): Promise<Response> {
+async function defaultEdgeRunShellCommand(
+  c: ApiContext,
+  rawCommand: string,
+  threatChecker: (url: string | URL) => Promise<boolean>
+): Promise<Response> {
   const env = (c.env ?? {}) as Record<string, string | undefined>;
   const json = (body: unknown, status = 200): Response =>
     Response.json(body, { status, headers: NO_STORE });
@@ -169,13 +180,18 @@ async function defaultEdgeRunShellCommand(c: ApiContext, rawCommand: string): Pr
     }
     const started = Date.now();
     try {
-      const res = await safeEdgeFetch(rawTarget, { method: 'GET' }, 5000);
+      const res = await safeEdgeFetch(rawTarget, { method: 'GET' }, 5000, 5, (redirectTarget) =>
+        assertNotKnownThreatUrl(redirectTarget, false, threatChecker)
+      );
       const latencyMs = Date.now() - started;
       return json({
         exitCode: 0,
         stdout: `HTTP ${res.status} ${res.statusText} · ${latencyMs}ms · ${rawTarget}`,
       });
     } catch (err: unknown) {
+      if (err instanceof KnownThreatUrlError) {
+        return json({ exitCode: 1, stderr: err.message, code: err.code }, 403);
+      }
       return json({
         exitCode: 1,
         stderr: err instanceof Error ? err.message : 'Edge ping failed',
@@ -225,7 +241,10 @@ async function defaultEdgeRunProject(_request: Request, body: ProjectRunBody): P
 export function createWorkspaceTerminalRoutes(deps: WorkspaceTerminalDeps = {}): Hono<ApiEnv> {
   const app = new Hono<ApiEnv>();
   const authenticate = deps.authenticate ?? defaultEdgeAuthenticate;
-  const runShellCommand = deps.runShellCommand ?? defaultEdgeRunShellCommand;
+  const threatChecker = deps.isKnownThreatUrl ?? checkKnownThreatSafe;
+  const runShellCommand =
+    deps.runShellCommand ??
+    ((c, rawCommand) => defaultEdgeRunShellCommand(c, rawCommand, threatChecker));
   const runProject = deps.runProject ?? defaultEdgeRunProject;
 
   // ─── POST /api/workspace/terminal ────────────────────────────────────────
@@ -242,6 +261,17 @@ export function createWorkspaceTerminalRoutes(deps: WorkspaceTerminalDeps = {}):
     const rawCommand = String(body.command || '').trim();
     if (!rawCommand) {
       return c.json({ error: 'Command cannot be empty.', exitCode: 1 }, 400, NO_STORE);
+    }
+    const [command, target] = rawCommand.split(/\s+/);
+    if (command?.toLowerCase() === 'ping' && /^https?:\/\//i.test(target || '')) {
+      try {
+        await assertNotKnownThreatUrl(new URL(target), false, threatChecker);
+      } catch (error) {
+        if (error instanceof KnownThreatUrlError) {
+          return c.json({ exitCode: 1, stderr: error.message, code: error.code }, 403, NO_STORE);
+        }
+        throw error;
+      }
     }
     return runShellCommand(c, rawCommand);
   });

@@ -111,6 +111,8 @@ export interface LocalBrowserFetchOptions {
   cookie?: string;
   contentType?: string;
   body?: string;
+  /** বাংলা মন্তব্য: Native fetcher token-টি শুধু কনফিগার করা Studio URL-check endpoint-এ পাঠায়। */
+  reputationBearer?: string;
 }
 
 export interface HomeTunnelStatus {
@@ -145,6 +147,7 @@ export async function localBrowserFetch(
       ...(options?.cookie ? { cookie: options.cookie } : {}),
       ...(options?.contentType ? { contentType: options.contentType } : {}),
       ...(options?.body !== undefined ? { body: options.body } : {}),
+      ...(options?.reputationBearer ? { reputationBearer: options.reputationBearer } : {}),
     });
   } catch (err) {
     console.warn('[desktopBridge] localBrowserFetch failed:', err);

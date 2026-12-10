@@ -38,7 +38,9 @@ const firstHeaderToken = (value: string | undefined): string =>
 
 // Forwarded header-এর প্রথম element-এ proto=https কিনা (exact, substring নয়)।
 const forwardedProtoIsHttps = (value: string | undefined): boolean => {
-  const firstElement = String(value || '').split(',')[0].toLowerCase();
+  const firstElement = String(value || '')
+    .split(',')[0]
+    .toLowerCase();
   return /(?:^|;)\s*proto=https\s*(?:;|$)/.test(firstElement.trim());
 };
 
@@ -55,12 +57,45 @@ export const isHttpsRequest = (req: Request): boolean => {
   return false;
 };
 
+const SENSITIVE_REDIRECT_HEADERS = new Set([
+  'authorization',
+  'cookie',
+  'cookie2',
+  'origin',
+  'referer',
+  'proxy-authorization',
+  'x-supremeai-key',
+  'x-supremeai-webhook-secret',
+  'x-vault-cookie',
+  'x-api-key',
+  'x-admin-token',
+  'x-admin-stepup-token',
+]);
+
+/** বাংলা মন্তব্য: ভিন্ন origin-এ session credential ও token-জাতীয় header পাঠানো হয় না। */
+function stripSensitiveHeadersOnCrossOriginRedirect(
+  init: RequestInit,
+  fromOrigin: string,
+  toOrigin: string
+): RequestInit {
+  if (!init.headers || fromOrigin === toOrigin) return init;
+  const source = new Headers(init.headers);
+  const cleaned = new Headers();
+  source.forEach((value, key) => {
+    const lower = key.toLowerCase();
+    if (SENSITIVE_REDIRECT_HEADERS.has(lower) || lower.includes('token')) return;
+    cleaned.set(key, value);
+  });
+  return { ...init, headers: cleaned };
+}
+
 // SSRF-hardened outbound fetch helper: validates hostname + resolved DNS IPs on initial request and every redirect hop
 export const safeFetchWithRedirectCheck = async (
   initialUrl: string | URL,
   init: RequestInit = {},
   isLocalRelative = false,
-  maxRedirects = 5
+  maxRedirects = 5,
+  beforeRequest?: (target: URL) => Promise<void>
 ): Promise<globalThis.Response> => {
   let currentUrl = typeof initialUrl === 'string' ? new URL(initialUrl) : initialUrl;
   let currentLocal = isLocalRelative;
@@ -71,6 +106,7 @@ export const safeFetchWithRedirectCheck = async (
     if (check.restricted) {
       throw new Error(check.reason || 'Blocked outbound request to restricted or private target.');
     }
+    await beforeRequest?.(currentUrl);
 
     const response = await fetch(currentUrl.toString(), currentInit);
     if (
@@ -85,9 +121,15 @@ export const safeFetchWithRedirectCheck = async (
       if (hop === maxRedirects) {
         throw new Error('Too many redirects from upstream target.');
       }
+      const previousOrigin = currentUrl.origin;
       const nextUrl = new URL(location, currentUrl);
+      currentInit = stripSensitiveHeadersOnCrossOriginRedirect(
+        currentInit,
+        previousOrigin,
+        nextUrl.origin
+      );
       currentLocal =
-        currentLocal && nextUrl.origin === currentUrl.origin && nextUrl.pathname.startsWith('/');
+        currentLocal && nextUrl.origin === previousOrigin && nextUrl.pathname.startsWith('/');
       currentUrl = nextUrl;
       if (
         response.status === 303 ||

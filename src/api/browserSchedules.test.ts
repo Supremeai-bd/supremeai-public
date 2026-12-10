@@ -9,14 +9,31 @@ import os from 'node:os';
 import path from 'node:path';
 import { getRequestListener } from '@hono/node-server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createBrowserSchedulesRoutes } from './routes/browserSchedules';
+import {
+  createBrowserSchedulesRoutes,
+  type ScheduleStore,
+  type StoredSchedule,
+} from './routes/browserSchedules';
 import { createNodeBrowserSchedulesDeps } from '../server/workspaceNodeDeps';
 
 describe('workspace/browserSchedules routes — auth, ownership, SSRF & run-stage guards', () => {
   let tmpDir = '';
   let srv: http.Server;
   let url = '';
-  const fetchMock = vi.fn<(initialUrl: string | URL) => Promise<globalThis.Response>>();
+  const fetchMock =
+    vi.fn<
+      (
+        initialUrl: string | URL,
+        init?: RequestInit,
+        isLocalRelative?: boolean,
+        maxRedirects?: number,
+        beforeRequest?: (target: URL) => Promise<void>
+      ) => Promise<globalThis.Response>
+    >();
+  const threatChecker = vi.fn(async (target: string | URL) => {
+    return new URL(target).hostname === 'bad.example.test';
+  });
+  let simulatedRedirect: URL | null = null;
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'supremeai-sched-'));
@@ -50,7 +67,13 @@ describe('workspace/browserSchedules routes — auth, ownership, SSRF & run-stag
           const u = req.headers['x-user'];
           return typeof u === 'string' && u.trim() ? u.trim() : null;
         },
-        safeFetchWithRedirectCheck: (target) => fetchMock(target),
+        isKnownThreatUrl: threatChecker,
+        safeFetchWithRedirectCheck: async (target, init, isLocal, maxRedirects, beforeRequest) => {
+          const initialTarget = target instanceof URL ? target : new URL(target);
+          await beforeRequest?.(initialTarget);
+          if (simulatedRedirect) await beforeRequest?.(simulatedRedirect);
+          return fetchMock(target, init, isLocal, maxRedirects, beforeRequest);
+        },
       })
     );
 
@@ -185,5 +208,102 @@ describe('workspace/browserSchedules routes — auth, ownership, SSRF & run-stag
         })
       ).status
     ).toBe(200);
+  });
+
+  it('checks Node schedule redirects against the threat feed before fetching them', async () => {
+    vi.stubEnv('GEMINI_API_KEY', '');
+    fetchMock.mockReset();
+    threatChecker.mockClear();
+    const created = await fetch(`${url}/api/workspace/browser-schedules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-user': 'alice@example.com' },
+      body: JSON.stringify({
+        domain: 'example.com',
+        targetUrl: 'https://example.com/start',
+        vaultEntryId: 'v-threat-redirect',
+      }),
+    });
+    const createdPayload = (await created.json()) as { schedule: { id: string } };
+
+    simulatedRedirect = new URL('https://bad.example.test/landing');
+    const run = await fetch(`${url}/api/workspace/browser-schedules/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-user': 'alice@example.com' },
+      body: JSON.stringify({ id: createdPayload.schedule.id }),
+    });
+    const runPayload = (await run.json()) as {
+      success: boolean;
+      status: string;
+      schedule: { lastRunStatus: string; lastRunSummary: string };
+    };
+
+    expect(run.status).toBe(200);
+    expect(runPayload).toMatchObject({
+      success: false,
+      status: 'error',
+      schedule: { lastRunStatus: 'error' },
+    });
+    expect(runPayload.schedule.lastRunSummary).toContain(
+      'listed in a malware or phishing threat feed'
+    );
+    expect(threatChecker).toHaveBeenCalledWith(simulatedRedirect);
+    expect(fetchMock).not.toHaveBeenCalled();
+    simulatedRedirect = null;
+    vi.unstubAllEnvs();
+  });
+});
+
+describe('browser schedule URL threat checks', () => {
+  it('blocks feed-listed targets on create and run before storing or fetching them', async () => {
+    const record: StoredSchedule = {
+      id: 'sched-threat',
+      domain: 'bad.example.test',
+      targetUrl: 'https://bad.example.test/login',
+      vaultEntryId: 'vault-1',
+    };
+    const store = {
+      list: vi.fn(async () => ({ ok: true, status: 200, schedules: [record] })),
+      run: vi.fn(async () => ({
+        success: true,
+        persisted: true,
+        status: 'ok' as const,
+        summary: 'unexpected run',
+      })),
+      create: vi.fn(async (_owner: string, schedule: StoredSchedule) => ({
+        ok: true,
+        schedule,
+        schedules: [schedule],
+      })),
+      update: vi.fn(),
+      remove: vi.fn(),
+    } as unknown as ScheduleStore;
+    const app = createBrowserSchedulesRoutes({
+      resolveScheduleOwner: async () => 'user-1',
+      validateTargetUrl: () => ({ valid: true }),
+      isKnownThreatUrl: async () => true,
+      store,
+    });
+
+    const create = await app.request('/api/workspace/browser-schedules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        domain: 'bad.example.test',
+        targetUrl: record.targetUrl,
+        vaultEntryId: 'vault-1',
+      }),
+    });
+    expect(create.status).toBe(403);
+    await expect(create.json()).resolves.toMatchObject({ code: 'known_threat_url' });
+    expect(store.create).not.toHaveBeenCalled();
+
+    const run = await app.request('/api/workspace/browser-schedules/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: record.id }),
+    });
+    expect(run.status).toBe(403);
+    await expect(run.json()).resolves.toMatchObject({ code: 'known_threat_url' });
+    expect(store.run).not.toHaveBeenCalled();
   });
 });

@@ -33,6 +33,7 @@ import {
   type ScheduleRunStage,
 } from '../shared/scheduleExecution';
 import { isRestrictedProxyTarget, resolveAndCheckProxyTarget } from '../shared/serverSecurity';
+import { assertNotKnownThreatUrl, checkKnownThreatSafe } from '../shared/urlThreatFeed';
 
 export type ExpressGuard = (
   req: ExpressRequest,
@@ -198,7 +199,8 @@ export function createNodeBrowserProxyDeps(opts: {
     initialUrl: string | URL,
     init?: RequestInit,
     isLocalRelative?: boolean,
-    maxRedirects?: number
+    maxRedirects?: number,
+    beforeRequest?: (target: URL) => Promise<void>
   ) => Promise<globalThis.Response>;
   /**
    * W3.5 auth-fix: `mountApiOnExpress` (server.ts L161) Express workspace guard
@@ -219,7 +221,10 @@ export function createNodeBrowserProxyDeps(opts: {
       const check = isRestrictedProxyTargetForRedirect(finalUrl);
       return check;
     },
-    fetchUpstream: (url, init, o) => opts.safeFetchWithRedirectCheck(url, init, o.isLocalRelative),
+    fetchUpstream: (url, init, o) =>
+      opts.safeFetchWithRedirectCheck(url, init, o.isLocalRelative, 5, (target) =>
+        o.beforeRequest(target, o.isLocalRelative && target.origin === url.origin)
+      ),
     localBaseOrigin: () => `http://127.0.0.1:${opts.PORT}`,
     parentOriginOf: (request) => {
       const origin = (request.headers.get('Origin') || '').trim();
@@ -254,11 +259,13 @@ interface NodeScheduleStoreInstall {
   /** Optional override for persisted schedule directory (defaults to `.studio-data`)। */
   dataDir?: string;
   resolveAuthenticatedEmail: ExpressEmailResolver;
+  isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
   safeFetchWithRedirectCheck: (
     initialUrl: string | URL,
     init?: RequestInit,
     isLocalRelative?: boolean,
-    maxRedirects?: number
+    maxRedirects?: number,
+    beforeRequest?: (target: URL) => Promise<void>
   ) => Promise<globalThis.Response>;
 }
 
@@ -272,6 +279,7 @@ export function createNodeBrowserSchedulesDeps(
 ): BrowserSchedulesDeps & {
   startCron: () => void;
 } {
+  const threatChecker = install.isKnownThreatUrl ?? checkKnownThreatSafe;
   const studioDataDir = install.dataDir ?? path.join(process.cwd(), '.studio-data');
   const schedulePersistFile = path.join(studioDataDir, 'browser-schedules.json');
   const scheduleStore = new Map<string, StoredSchedule>();
@@ -401,7 +409,9 @@ export function createNodeBrowserSchedulesDeps(
           },
           signal: AbortSignal.timeout(8000),
         },
-        false
+        false,
+        5,
+        (target) => assertNotKnownThreatUrl(target, false, threatChecker)
       );
       const latencyMs = Date.now() - started;
       const rawBody = await resp.text().catch(() => '');
@@ -524,6 +534,7 @@ export function createNodeBrowserSchedulesDeps(
 
   return {
     store,
+    isKnownThreatUrl: threatChecker,
     resolveScheduleOwner: async (request) => {
       const raw = await install.resolveAuthenticatedEmail({
         headers: Object.fromEntries(request.headers.entries()),
@@ -562,7 +573,8 @@ export interface WorkspaceNodeInstall {
     initialUrl: string | URL,
     init?: RequestInit,
     isLocalRelative?: boolean,
-    maxRedirects?: number
+    maxRedirects?: number,
+    beforeRequest?: (target: URL) => Promise<void>
   ) => Promise<globalThis.Response>;
 }
 

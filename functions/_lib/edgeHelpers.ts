@@ -563,7 +563,8 @@ export async function safeEdgeFetch(
   initialUrl: string | URL,
   init: RequestInit = {},
   timeoutMs: number = 10000,
-  maxRedirects: number = 5
+  maxRedirects: number = 5,
+  beforeRequest?: (target: URL) => Promise<void>
 ): Promise<Response> {
   let currentUrl = typeof initialUrl === 'string' ? new URL(initialUrl) : initialUrl;
   let currentInit: RequestInit = { ...init, redirect: 'manual' };
@@ -575,6 +576,7 @@ export async function safeEdgeFetch(
     if (isRestrictedEdgeHost(currentUrl.hostname)) {
       throw new Error('Access to private network or metadata addresses is restricted.');
     }
+    await beforeRequest?.(currentUrl);
 
     const res = await fetchWithTimeout(currentUrl.toString(), currentInit, timeoutMs);
     if (

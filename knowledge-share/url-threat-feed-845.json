@@ -1,0 +1,46 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "application-security",
+  "topic": "Wire URL threat-feed checks through every outbound redirect hop",
+  "insight": "SSRF policy and threat reputation answer different questions and must remain separate. Reuse the in-memory URLhaus/OpenPhish cache at each outbound-fetch boundary, including before each redirect hop; native Rust fetches can call the authenticated Studio check endpoint because they cannot share the TypeScript process cache. Feed failures remain fail-open, while a typed positive match blocks before the target request.",
+  "pitfalls": [
+    "Checking only the initial URL lets redirects bypass the reputation check; the callback must run before every hop is fetched.",
+    "Fail-open applies only to reputation-feed outages, not to the existing SSRF/DNS guard.",
+    "Do not persist or redistribute feed contents, and do not use substring matching; normalize and compare exact URLs or hosts."
+  ],
+  "reusable_pattern": "Keep reputation checks outside the SSRF policy. Parse and SSRF-check each outbound target, consult the shared normalized exact-membership cache immediately before the request, and pass the same check into the manual redirect loop. For another runtime, relay only the target URL to an authenticated check endpoint and block only its explicit known-threat response; treat endpoint failures as unknown.",
+  "verification": {
+    "focused_vitest": "11 targeted files, 144 tests passed",
+    "typecheck": "npm run typecheck passed",
+    "targeted_eslint": "passed",
+    "format_and_diff_check": "Prettier and git diff --check passed",
+    "rust": "Not run: cargo and rustfmt are unavailable in the environment"
+  },
+  "touched_files": [
+    "functions/_lib/edgeHelpers.ts",
+    "functions/_lib/edgeHelpers.test.ts",
+    "functions/api/workspace/browser-schedules.test.ts",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/tray_tunnel.rs",
+    "src/api/browserProxy.test.ts",
+    "src/api/browserSchedules.test.ts",
+    "src/api/routes/browserProxy.ts",
+    "src/api/routes/browserSchedules.ts",
+    "src/api/routes/workspaceHomeRelay.ts",
+    "src/api/routes/workspaceTerminal.ts",
+    "src/api/workspaceHomeRelay.test.ts",
+    "src/api/workspaceTerminal.test.ts",
+    "src/bridge/desktopBridge.ts",
+    "src/components/user/AiMemoryView.tsx",
+    "src/server/httpGuards.test.ts",
+    "src/server/httpGuards.ts",
+    "src/server/routes/stream.test.ts",
+    "src/server/routes/stream.ts",
+    "src/server/routes/streamUsageLedger.test.ts",
+    "src/server/workspaceNodeDeps.ts",
+    "src/server/workspaceTerminalNode.ts",
+    "src/stores/useWorkspaceStore.ts"
+  ],
+  "source": "Supremeai-bd/supremeai-public#845 and the existing src/shared/urlThreatFeed.ts implementation",
+  "confidence": 0.94
+}
