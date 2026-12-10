@@ -1,0 +1,427 @@
+diff --git a/browser/live_cast.py b/browser/live_cast.py
+index c276f2a..94b9e7f 100644
+--- a/browser/live_cast.py
++++ b/browser/live_cast.py
+@@ -40,6 +40,7 @@ from __future__ import annotations
+ 
+ import asyncio
+ import logging
++import math
+ import os
+ from typing import Any, Callable
+ 
+@@ -47,10 +48,10 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+ 
+ try:
+     from live_token import verify_live_token  # flat layout (Dockerfile COPY *.py)
+-    from set_of_marks import extract_interactive_elements, overlay_payload
++    from set_of_marks import build_marks, extract_interactive_elements, overlay_payload
+ except ImportError:
+     from browser.live_token import verify_live_token  # monorepo
+-    from browser.set_of_marks import extract_interactive_elements, overlay_payload  # monorepo package layout
++    from browser.set_of_marks import build_marks, extract_interactive_elements, overlay_payload  # monorepo package layout
+ 
+ logger = logging.getLogger("supremeai.browser.live_cast")
+ 
+@@ -205,6 +206,58 @@ async def start_screencast(cdp: Any) -> dict[str, Any]:
+     return params
+ 
+ 
++def _positive_dimension(value: Any, fallback: int) -> float:
++    try:
++        parsed = float(value)
++    except (TypeError, ValueError):
++        return float(fallback)
++    return parsed if math.isfinite(parsed) and parsed > 0 else float(fallback)
++
++
++def scale_marks_to_frame(
++    marks: list[dict[str, Any]], viewport_size: Any
++) -> list[dict[str, Any]]:
++    """Map CSS viewport boxes into the fixed 1280x720 canvas coordinate space."""
++    size = viewport_size if isinstance(viewport_size, dict) else {}
++    scale_x = FRAME_WIDTH / _positive_dimension(size.get("width"), FRAME_WIDTH)
++    scale_y = FRAME_HEIGHT / _positive_dimension(size.get("height"), FRAME_HEIGHT)
++    scaled: list[dict[str, Any]] = []
++    for mark in marks:
++        try:
++            x, y, width, height = (
++                float(mark[key]) for key in ("x", "y", "width", "height")
++            )
++        except (KeyError, TypeError, ValueError):
++            continue
++        if not all(math.isfinite(value) for value in (x, y, width, height)):
++            continue
++        left = max(0.0, x * scale_x)
++        top = max(0.0, y * scale_y)
++        right = min(float(FRAME_WIDTH), (x + width) * scale_x)
++        bottom = min(float(FRAME_HEIGHT), (y + height) * scale_y)
++        if right <= left or bottom <= top:
++            continue
++        scaled.append(
++            {
++                **mark,
++                "x": round(left, 1),
++                "y": round(top, 1),
++                "width": round(right - left, 1),
++                "height": round(bottom - top, 1),
++            }
++        )
++    return scaled
++
++
++async def live_marks_payload(page: Any) -> dict[str, Any]:
++    """Build a page's numbered interactive-element overlay for the current frame."""
++    elements = await extract_interactive_elements(page)
++    marks = scale_marks_to_frame(
++        build_marks(elements), getattr(page, "viewport_size", None)
++    )
++    return overlay_payload(marks, frame_width=FRAME_WIDTH, frame_height=FRAME_HEIGHT)
++
++
+ async def stop_screencast(cdp: Any) -> None:
+     """Best-effort stop; never raises during teardown."""
+     try:
+@@ -252,6 +305,13 @@ async def _send_error(websocket: WebSocket, message: str) -> None:
+         logger.debug("live_cast: error frame undeliverable (socket already closed)")
+ 
+ 
++async def _send_marks(websocket: WebSocket, page: Any) -> None:
++    try:
++        await websocket.send_json(await live_marks_payload(page))
++    except Exception as exc:  # noqa: BLE001 — socket/page may have gone away
++        logger.debug("live cast marks relay suppressed (%s)", type(exc).__name__)
++
++
+ @router.websocket("/ws/sessions/{session_id}")
+ async def live_session_websocket(websocket: WebSocket, session_id: str) -> None:
+     """Authenticated live screencast socket for ONE browser session."""
+@@ -301,6 +361,7 @@ async def live_session_websocket(websocket: WebSocket, session_id: str) -> None:
+                 "format": "jpeg",
+             }
+         )
++        await _send_marks(websocket, page)
+ 
+         while True:
+             try:
+@@ -336,6 +397,8 @@ async def live_session_websocket(websocket: WebSocket, session_id: str) -> None:
+                 await websocket.send_json(
+                     {"type": "input_ack", "action": action, "result": result}
+                 )
++                if action in {"click", "type", "keydown", "navigate", "back", "forward", "wheel"}:
++                    await _send_marks(websocket, page)
+                 continue
+ 
+             await _send_error(websocket, f"unknown message type {msg_type!r}")
+diff --git a/browser/persistent_profile.py b/browser/persistent_profile.py
+index aa6c471..9d939d7 100644
+--- a/browser/persistent_profile.py
++++ b/browser/persistent_profile.py
+@@ -31,6 +31,7 @@ import os
+ import re
+ from pathlib import Path
+ from typing import Any
++from urllib.parse import urlsplit
+ 
+ logger = logging.getLogger("supremeai.browser.persistent_profile")
+ 
+@@ -149,15 +150,89 @@ async def persist_context(context: Any, user_id: str, *, vault: Any | None = Non
+     return save_storage_state(user_id, state, vault=vault)
+ 
+ 
++def _local_storage_init_script(state: dict[str, Any]) -> str | None:
++    """Create a one-time, origin-scoped Playwright init script from storage_state."""
++    entries: list[list[Any]] = []
++    raw_origins = state.get("origins")
++    if not isinstance(raw_origins, list):
++        return None
++    for item in raw_origins:
++        if not isinstance(item, dict):
++            continue
++        origin = item.get("origin")
++        if not isinstance(origin, str) or len(origin) > 512:
++            continue
++        try:
++            parsed = urlsplit(origin)
++            parsed.port  # force validation of a malformed explicit port
++            # Playwright storage_state origins are origin-only; reject path, credentials,
++            # opaque schemes and malformed hostnames before putting anything into JS.
++            if (
++                parsed.scheme not in {"http", "https"}
++                or not parsed.hostname
++                or parsed.username is not None
++                or parsed.password is not None
++                or parsed.path
++                or parsed.query
++                or parsed.fragment
++            ):
++                continue
++        except ValueError:
++            continue
++        raw_values = item.get("localStorage")
++        if not isinstance(raw_values, list):
++            continue
++        pairs: list[list[str]] = []
++        for pair in raw_values:
++            if not isinstance(pair, dict):
++                continue
++            name, value = pair.get("name"), pair.get("value")
++            if isinstance(name, str) and isinstance(value, str):
++                pairs.append([name, value])
++        if pairs:
++            entries.append([origin, pairs])
++    if not entries:
++        return None
++    stores_json = json.dumps(entries, ensure_ascii=True, separators=(",", ":"))
++    return (
++        "(() => {"
++        f"const stores = new Map({stores_json});"
++        "try {"
++        "const marker = '__supremeai_profile_hydrated_v1';"
++        "if (sessionStorage.getItem(marker) !== '1') {"
++        "for (const [key, value] of (stores.get(window.location.origin) || [])) {"
++        "window.localStorage.setItem(key, value);"
++        "}"
++        "sessionStorage.setItem(marker, '1');"
++        "}"
++        "} catch (_) {}"
++        "})();"
++    )
++
++
+ async def hydrate_context(context: Any, user_id: str, *, vault: Any | None = None) -> bool:
+-    """Load + apply the user's encrypted state into a fresh context."""
++    """Load + apply encrypted cookies and origin-scoped localStorage to a fresh context."""
+     state = load_storage_state(user_id, vault=vault)
+     if not state:
+         return False
+-    cookies = state.get("cookies") or []
+-    if not cookies:
+-        return False
+-    result = context.add_cookies(cookies)
+-    if hasattr(result, "__await__"):
+-        await result
+-    return True
++    hydrated = False
++    cookies = state.get("cookies")
++    if isinstance(cookies, list) and cookies:
++        result = context.add_cookies(cookies)
++        if hasattr(result, "__await__"):
++            await result
++        hydrated = True
++    script = _local_storage_init_script(state)
++    add_init_script = getattr(context, "add_init_script", None)
++    if script and callable(add_init_script):
++        try:
++            result = add_init_script(script)
++            if hasattr(result, "__await__"):
++                await result
++            hydrated = True
++        except Exception as exc:  # noqa: BLE001 — cookie restore remains useful
++            logger.warning(
++                "[persistent-profile] localStorage hydrate unavailable (%s)",
++                type(exc).__name__,
++            )
++    return hydrated
+diff --git a/browser/set_of_marks.py b/browser/set_of_marks.py
+index 0ff3b1d..dbf616e 100644
+--- a/browser/set_of_marks.py
++++ b/browser/set_of_marks.py
+@@ -44,7 +44,9 @@ INTERACTIVE_JS = """
+     if (r.top > innerHeight || r.left > innerWidth) continue;
+     const style = getComputedStyle(el);
+     if (style.visibility === 'hidden' || style.display === 'none') continue;
+-    const name = (el.getAttribute('aria-label') || el.innerText || el.value || '').trim();
++    const isTextEntry = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
++    const name = (el.getAttribute('aria-label') || el.getAttribute('placeholder') ||
++      (isTextEntry ? '' : el.innerText) || el.getAttribute('title') || '').trim();
+     out.push({
+       role: (el.getAttribute('role') || el.tagName.toLowerCase()),
+       name: name.slice(0, 120),
+diff --git a/browser/tests/test_live_cast.py b/browser/tests/test_live_cast.py
+index 4647018..5266140 100644
+--- a/browser/tests/test_live_cast.py
++++ b/browser/tests/test_live_cast.py
+@@ -76,11 +76,18 @@ class FakePage:
+         self.keyboard = FakeKeyboard()
+         self.nav: list[tuple] = []
+         self.context = self  # page.context.new_cdp_session(page)
++        self.viewport_size = {"width": 1280, "height": 800}
++        self.interactive_elements = []
++        self.evaluate_scripts = []
+ 
+     # page.context.new_cdp_session(page) — the page doubles as its context
+     async def new_cdp_session(self, page):
+         return self.cdp
+ 
++    async def evaluate(self, script):
++        self.evaluate_scripts.append(script)
++        return self.interactive_elements
++
+     async def goto(self, url, wait_until=None) -> None:
+         self.nav.append(("goto", url, wait_until))
+ 
+@@ -223,8 +230,15 @@ def test_ws_ready_message_and_screencast_params(client: TestClient):
+     live_cast.register_live_session("s1", page)
+     with _connect(client) as ws:
+         ready = ws.receive_json()
++        initial_marks = ws.receive_json()
+         methods_during_stream = page.cdp.methods()
+     assert ready == {"type": "ready", "width": 1280, "height": 720, "format": "jpeg"}
++    assert initial_marks == {
++        "type": "marks",
++        "frame": {"width": 1280, "height": 720, "format": "jpeg"},
++        "count": 0,
++        "marks": [],
++    }
+     # spec-fixed startScreencast parameters, in order: enable then start
+     assert methods_during_stream == ["Page.enable", "Page.startScreencast"]
+     params = page.cdp.sent[1][1]
+@@ -244,6 +258,7 @@ def test_ws_release_hands_control_back(client: TestClient):
+     live_cast.register_live_session("s1", page)
+     with _connect(client) as ws:
+         ws.receive_json()  # ready
++        ws.receive_json()  # initial marks
+         ws.send_json({"type": "release"})
+         assert ws.receive_json() == {"type": "released"}
+     # teardown stopped the stream
+@@ -254,7 +269,8 @@ def test_ws_ping_pong(client: TestClient):
+     page = FakePage()
+     live_cast.register_live_session("s1", page)
+     with _connect(client) as ws:
+-        ws.receive_json()
++        ws.receive_json()  # ready
++        ws.receive_json()  # initial marks
+         ws.send_json({"type": "ping"})
+         assert ws.receive_json() == {"type": "pong"}
+ 
+@@ -263,7 +279,8 @@ def test_ws_unknown_message_type_gets_error(client: TestClient):
+     page = FakePage()
+     live_cast.register_live_session("s1", page)
+     with _connect(client) as ws:
+-        ws.receive_json()
++        ws.receive_json()  # ready
++        ws.receive_json()  # initial marks
+         ws.send_json({"type": "telepathy"})
+         err = ws.receive_json()
+         assert err["type"] == "error"
+@@ -369,11 +386,39 @@ def test_ws_input_roundtrip_over_socket(client: TestClient):
+     live_cast.register_live_session("s1", page)
+     with _connect(client) as ws:
+         ws.receive_json()  # ready
++        ws.receive_json()  # initial marks
+         ws.send_json(
+             {"type": "input", "action": "click", "data": {"x": 10, "y": 10, "vw": 640, "vh": 360}}
+         )
+         ack = ws.receive_json()
++        refreshed_marks = ws.receive_json()
+         assert ack["type"] == "input_ack"
+         assert ack["action"] == "click"
+         assert ack["result"]["x"] == 20.0
++        assert refreshed_marks["type"] == "marks"
+         assert page.mouse.calls[0][1:3] == (20.0, 20.0)
++
++
++def test_ws_emits_scaled_set_of_marks_and_refreshes_after_navigation(client: TestClient):
++    page = FakePage()
++    page.interactive_elements = [
++        {
++            "name": "Continue",
++            "role": "button",
++            "bbox": {"x": 10, "y": 40, "width": 100, "height": 40},
++            "interactive": True,
++        }
++    ]
++    live_cast.register_live_session("s1", page)
++    with _connect(client) as ws:
++        ws.receive_json()  # ready
++        initial = ws.receive_json()
++        assert initial["type"] == "marks"
++        assert initial["frame"] == {"width": 1280, "height": 720, "format": "jpeg"}
++        assert initial["marks"] == [
++            {"n": 1, "label": "Continue", "role": "button", "x": 10.0, "y": 36.0, "width": 100.0, "height": 36.0}
++        ]
++        ws.send_json({"type": "input", "action": "navigate", "data": {"url": "https://example.test"}})
++        assert ws.receive_json()["type"] == "input_ack"
++        assert ws.receive_json()["type"] == "marks"
++    assert len(page.evaluate_scripts) == 2  # initial overlay + refresh after navigation
+diff --git a/browser/tests/test_persistent_profile.py b/browser/tests/test_persistent_profile.py
+index 6d9e3c3..9d93fea 100644
+--- a/browser/tests/test_persistent_profile.py
++++ b/browser/tests/test_persistent_profile.py
+@@ -85,14 +85,21 @@ async def test_hydrate_and_persist_roundtrip_through_context(vault):
+     class FakeContext:
+         def __init__(self):
+             self.added = []
++        self.scripts = []
+ 
+         def add_cookies(self, cookies):
+             self.added.extend(cookies)
+ 
++        def add_init_script(self, script):
++            self.scripts.append(script)
++
+         async def storage_state(self):
+             return {
+                 "cookies": [{"name": "sid", "value": SECRET_COOKIE, "domain": ".x.test"}],
+-                "origins": [],
++                "origins": [{
++                    "origin": "https://example.test",
++                    "localStorage": [{"name": "theme", "value": "dark"}],
++                }],
+             }
+ 
+     ctx = FakeContext()
+@@ -107,3 +114,36 @@ async def test_hydrate_and_persist_roundtrip_through_context(vault):
+     fresh = FakeContext()
+     assert await pp.hydrate_context(fresh, "carol", vault=vault) is True
+     assert fresh.added[0]["value"] == SECRET_COOKIE
++    assert len(fresh.scripts) == 1
++    assert "https://example.test" in fresh.scripts[0]
++    assert "localStorage.setItem" in fresh.scripts[0]
++
++
++async def test_hydrate_restores_origin_scoped_storage_without_cookies(vault):
++    class FakeContext:
++        def __init__(self):
++            self.scripts = []
++
++        def add_init_script(self, script):
++            self.scripts.append(script)
++
++    pp.save_storage_state(
++        "dana",
++        {
++            "cookies": [],
++            "origins": [
++                {"origin": "https://app.example.test", "localStorage": [{"name": "theme", "value": "dark"}]},
++                {"origin": "https://user:secret@example.test", "localStorage": [{"name": "bad", "value": "x"}]},
++                {"origin": "https://example.test/path", "localStorage": [{"name": "bad-path", "value": "x"}]},
++            ],
++        },
++        vault=vault,
++    )
++    context = FakeContext()
++    assert await pp.hydrate_context(context, "dana", vault=vault) is True
++    assert len(context.scripts) == 1
++    script = context.scripts[0]
++    assert "https://app.example.test" in script
++    assert "https://user:secret@example.test" not in script
++    assert "https://example.test/path" not in script
++    assert "sessionStorage.getItem" in script  # imported state is not replayed over later edits
+diff --git a/browser/tests/test_set_of_marks.py b/browser/tests/test_set_of_marks.py
+index 75ff38b..f2440d4 100644
+--- a/browser/tests/test_set_of_marks.py
++++ b/browser/tests/test_set_of_marks.py
+@@ -56,6 +56,11 @@ def test_build_marks_respects_cap():
+     assert marks[-1]["n"] == 50
+ 
+ 
++def test_interactive_script_never_reads_current_form_values():
++    assert ".value" not in som.INTERACTIVE_JS
++    assert "placeholder" in som.INTERACTIVE_JS
++
++
+ def test_overlay_payload_contract():
+     marks = som.build_marks([_el("Go", 1, 2)])
+     payload = som.overlay_payload(marks)

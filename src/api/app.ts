@@ -48,6 +48,7 @@ import { createChatRoutes, type ChatBackend } from './routes/chat';
 import { createWorkspaceRoutes, type WorkspaceDeps } from './routes/workspace';
 import { createBrowserProxyRoutes, type BrowserProxyDeps } from './routes/browserProxy';
 import { createBrowserSchedulesRoutes, type BrowserSchedulesDeps } from './routes/browserSchedules';
+import { createBrowserLiveRoutes, type BrowserLiveDeps } from './routes/browserLive';
 import {
   createWorkspaceTerminalRoutes,
   type WorkspaceTerminalDeps,
@@ -127,6 +128,8 @@ export interface ApiDeps {
    * হয় `src/server/workspaceNodeDeps.ts` থেকে)। না দিলে (Edge) core-preferences relay।
    */
   browserSchedules?: BrowserSchedulesDeps;
+  /** Owner-checked session catalog/lifecycle and short-lived live-browser token issuer. */
+  browserLive?: BrowserLiveDeps;
   /**
    * `/api/workspace/terminal` + `/files` + `/file` + `/project-run`: Node-এর
    * sandboxed host shell + fs reader + admin runner (install হয়
@@ -251,6 +254,7 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createWorkspaceRoutes(deps.workspace));
   app.route('/', createBrowserProxyRoutes(deps.browserProxy));
   app.route('/', createBrowserSchedulesRoutes(deps.browserSchedules));
+  app.route('/', createBrowserLiveRoutes(deps.browserLive));
   app.route('/', createWorkspaceTerminalRoutes(deps.terminal));
   app.route('/', createWorkspaceHomeRelayRoutes());
 

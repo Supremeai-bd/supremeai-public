@@ -16,6 +16,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { BrowserProxyDeps } from '../api/routes/browserProxy';
+import type { BrowserLiveDeps } from '../api/routes/browserLive';
 import {
   nodeValidateTargetUrl,
   type BrowserSchedulesDeps,
@@ -32,6 +33,7 @@ import {
   type ScheduleRunStage,
 } from '../shared/scheduleExecution';
 import { isRestrictedProxyTarget, resolveAndCheckProxyTarget } from '../shared/serverSecurity';
+import { assertNotKnownThreatUrl, checkKnownThreatSafe } from '../shared/urlThreatFeed';
 
 export type ExpressGuard = (
   req: ExpressRequest,
@@ -193,11 +195,13 @@ function createInMemoryVaultStore(): BrowserVaultStore {
  */
 export function createNodeBrowserProxyDeps(opts: {
   PORT: number;
+  isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
   safeFetchWithRedirectCheck: (
     initialUrl: string | URL,
     init?: RequestInit,
     isLocalRelative?: boolean,
-    maxRedirects?: number
+    maxRedirects?: number,
+    beforeRequest?: (target: URL) => Promise<void>
   ) => Promise<globalThis.Response>;
   /**
    * W3.5 auth-fix: `mountApiOnExpress` (server.ts L161) Express workspace guard
@@ -218,7 +222,11 @@ export function createNodeBrowserProxyDeps(opts: {
       const check = isRestrictedProxyTargetForRedirect(finalUrl);
       return check;
     },
-    fetchUpstream: (url, init, o) => opts.safeFetchWithRedirectCheck(url, init, o.isLocalRelative),
+    isKnownThreatUrl: opts.isKnownThreatUrl,
+    fetchUpstream: (url, init, o) =>
+      opts.safeFetchWithRedirectCheck(url, init, o.isLocalRelative, 5, (target) =>
+        o.beforeRequest(target, o.isLocalRelative)
+      ),
     localBaseOrigin: () => `http://127.0.0.1:${opts.PORT}`,
     parentOriginOf: (request) => {
       const origin = (request.headers.get('Origin') || '').trim();
@@ -253,11 +261,13 @@ interface NodeScheduleStoreInstall {
   /** Optional override for persisted schedule directory (defaults to `.studio-data`)। */
   dataDir?: string;
   resolveAuthenticatedEmail: ExpressEmailResolver;
+  isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
   safeFetchWithRedirectCheck: (
     initialUrl: string | URL,
     init?: RequestInit,
     isLocalRelative?: boolean,
-    maxRedirects?: number
+    maxRedirects?: number,
+    beforeRequest?: (target: URL) => Promise<void>
   ) => Promise<globalThis.Response>;
 }
 
@@ -400,7 +410,10 @@ export function createNodeBrowserSchedulesDeps(
           },
           signal: AbortSignal.timeout(8000),
         },
-        false
+        false,
+        5,
+        (target) =>
+          assertNotKnownThreatUrl(target, false, install.isKnownThreatUrl ?? checkKnownThreatSafe)
       );
       const latencyMs = Date.now() - started;
       const rawBody = await resp.text().catch(() => '');
@@ -530,6 +543,7 @@ export function createNodeBrowserSchedulesDeps(
       return raw ? raw.trim().toLowerCase() : null;
     },
     validateTargetUrl: nodeValidateTargetUrl,
+    isKnownThreatUrl: install.isKnownThreatUrl,
     startCron: () => {
       const timer = setInterval(() => {
         const now = new Date();
@@ -557,11 +571,13 @@ export interface WorkspaceNodeInstall {
   /** W2 browser-proxy + browser-schedules (late-bound getters — প্রতি request-এ পড়া হয়)। */
   PORT: number;
   APP_VERSION: string;
+  isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
   safeFetchWithRedirectCheck: (
     initialUrl: string | URL,
     init?: RequestInit,
     isLocalRelative?: boolean,
-    maxRedirects?: number
+    maxRedirects?: number,
+    beforeRequest?: (target: URL) => Promise<void>
   ) => Promise<globalThis.Response>;
 }
 
@@ -578,12 +594,17 @@ export function installWorkspaceNodeDeps(install: WorkspaceNodeInstall): void {
   });
 
   // W2: browser-proxy + browser-schedules — holder-এ ভরা হয় (mount আগেই reference পেয়েছে)।
+  Object.assign(nodeBrowserLiveDeps, {
+    isKnownThreatUrl: install.isKnownThreatUrl,
+    checkTarget: (target: URL) => resolveAndCheckProxyTarget(target, false),
+  });
   Object.assign(
     nodeBrowserProxyDeps,
     createNodeBrowserProxyDeps({
       get PORT() {
         return install.PORT;
       },
+      isKnownThreatUrl: install.isKnownThreatUrl,
       safeFetchWithRedirectCheck: install.safeFetchWithRedirectCheck,
       requireAuthMiddleware: install.requireAuthMiddleware,
     })
@@ -591,6 +612,7 @@ export function installWorkspaceNodeDeps(install: WorkspaceNodeInstall): void {
   const schedulesDeps = createNodeBrowserSchedulesDeps({
     APP_VERSION: install.APP_VERSION,
     resolveAuthenticatedEmail: install.resolveAuthenticatedEmail,
+    isKnownThreatUrl: install.isKnownThreatUrl,
     safeFetchWithRedirectCheck: install.safeFetchWithRedirectCheck,
   });
   const { startCron, ...schedulesPublic } = schedulesDeps;
@@ -609,3 +631,6 @@ export const nodeBrowserProxyDeps: BrowserProxyDeps = {};
 
 /** `mountApiOnExpress`-এর default browser-schedules deps (late binding — একই pattern)। */
 export const nodeBrowserSchedulesDeps: BrowserSchedulesDeps = {};
+
+/** `mountApiOnExpress`-এর default live-browser deps (late-bound configuration). */
+export const nodeBrowserLiveDeps: BrowserLiveDeps = {};
