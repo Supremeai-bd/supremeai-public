@@ -130,31 +130,13 @@ jobs:
         run: python3 scripts/ci/update_rank_one_pr.py
 
   warning-summary:
-    name: 'Summarize Workflow Warnings'
+    name: "Summarize Workflow Warnings"
     # বাংলা মন্তব্য (#1493): read-only observer; কোনো deploy/maintenance gate নয়।
     if: always()
     continue-on-error: true
-    needs:
-      [
-        fail-fast-cancel,
-        auto-update-open-prs,
-        smart-pr-guard,
-        ci-twin-parity,
-        code-quality,
-        codeql,
-        codeql-rust,
-        rust-dependency-audit,
-        build-web,
-        e2e-playwright,
-        build-desktop-windows,
-        build-android-tauri-apk,
-        build-vscode-vsix,
-        publish-unified-release,
-        deploy-admin-redirect,
-        pr-landing-decision,
-        sync-cross-repo-patches,
-        server-budget-report,
-      ]
+    needs: [fail-fast-cancel, auto-update-open-prs, smart-pr-guard, ci-twin-parity, code-quality,
+            codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix,
+            publish-unified-release, deploy-admin-redirect, pr-landing-decision, sync-cross-repo-patches, server-budget-report]
     # hierarchy-exception: read-only API reporting uses an isolated hosted runner without production credentials.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -967,7 +949,7 @@ jobs:
     # এখন supremeai-admin প্রজেক্টে শুধু ২টা স্ট্যাটিক ফাইল (_redirects + index.html) ডিপ্লয় হয়,
     # যা মূল স্টুডিওর অ্যাডমিন প্যানেলে (?tab=admin-overview) 301 redirect করে।
     # শুধু redirect ফোল্ডার বদলালে অথবা হাতে workflow_dispatch চালালে চলে।
-    name: 'Deploy Admin Redirect (supremeai-admin → studio)'
+    name: "Deploy Admin Redirect (supremeai-admin → studio)"
     concurrency:
       group: supremeai-deploy-admin-redirect-${{ github.ref }}
       cancel-in-progress: false
