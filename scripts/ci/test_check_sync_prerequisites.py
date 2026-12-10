@@ -41,6 +41,12 @@ class TestSyncPrerequisites(unittest.TestCase):
         (self.directory / "folder.patch").mkdir()
         self.assertEqual(self.run_check()[0], 0)
 
+    def test_ignores_nested_deferred_patch_inputs(self):
+        deferred = self.directory / "deferred"
+        deferred.mkdir()
+        (deferred / "voice.patch").write_text("diff")
+        self.assertEqual(self.run_check()[0], 0)
+
     def test_queued_patch_without_credential_fails_visibly(self):
         (self.directory / "queued.patch").write_text("diff")
         code, output = self.run_check()
@@ -104,6 +110,8 @@ class TestSyncPrerequisites(unittest.TestCase):
             "python scripts/ci/check_sync_prerequisites.py --patch-dir .patches/private",
             preflight,
         )
+        # Deferred subdirectories are intentionally preserved but not auto-applied.
+        self.assertIn("find .patches/private -maxdepth 1", group)
 
 
 if __name__ == "__main__":
