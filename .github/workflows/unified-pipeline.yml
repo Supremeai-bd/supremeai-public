@@ -2,7 +2,7 @@ name: 'SupremeAI Unified CI & Release Pipeline (Web + Desktop + Android + VSIX)'
 
 # বাংলা মন্তব্য (2026-11-27):
 #  • CodeQL Security Analysis আলাদা workflow (codeql.yml) ছিল — এখন এই পাইপলাইনের ভেতরে
-#    `codeql` job (চেকের নাম একই: "Analyze (javascript-typescript)"), সাপ্তাহিক স্ক্যানও এখানে।
+#    JS/TS check name "Analyze (javascript-typescript)" unchanged; separate `codeql-rust` adds Rust.
 #  • নতুন `code-quality` job: ESLint + TypeScript + server budget + npm audit — সব warning
 #    Job Summary-তে টেবিলে দেখায় (rule/ফাইল/পুরো তালিকা) যাতে কোনো warning চাপা না পড়ে।
 #    error হলে merge আটকায়, warning শুধু দৃশ্যমান থাকে।
@@ -37,7 +37,7 @@ on:
     tags:
       - 'v*'
   schedule:
-    # Weekly CodeQL baseline scan + Windows/Android native smoke builds (Issue #290).
+    # Weekly JS/TS + Rust CodeQL baseline and RustSec audit; native smoke builds (Issue #290).
     - cron: '0 3 * * 1'
   workflow_dispatch:
     inputs:
@@ -135,7 +135,7 @@ jobs:
     if: always()
     continue-on-error: true
     needs: [fail-fast-cancel, auto-update-open-prs, smart-pr-guard, ci-twin-parity, code-quality,
-            codeql, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix,
+            codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix,
             publish-unified-release, deploy-admin-redirect, pr-landing-decision, sync-cross-repo-patches, server-budget-report]
     # hierarchy-exception: read-only API reporting uses an isolated hosted runner without production credentials.
     runs-on: ubuntu-24.04
@@ -160,7 +160,7 @@ jobs:
 
   smart-pr-guard:
     name: '0/4 Smart Intelligent PR Guard (<15s)'
-    # Weekly schedule runs only CodeQL; every job that needs this guard is skipped too.
+    # Weekly schedule skips PR preflight; JavaScript/Rust CodeQL and RustSec audit still run.
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -298,7 +298,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: javascript-typescript
           build-mode: none
@@ -306,7 +306,7 @@ jobs:
           queries: security-extended
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: '/language:javascript-typescript'
           output: codeql-sarif
@@ -314,6 +314,104 @@ jobs:
       - name: CodeQL findings → Job Summary
         if: always()
         run: python3 scripts/ci/quality_summary.py sarif codeql-sarif
+
+  codeql-rust:
+    name: 'Analyze (rust)'
+    # Rust has a supported CodeQL extractor; none mode avoids a full Tauri build.
+    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24 for verified native lock materialization
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Materialize checksum-verified Tauri lockfile
+        run: npm run native:lock
+
+      - name: Setup pinned Rust toolchain for CodeQL Rust analysis
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: '1.100.1'
+          build-warnings: allow
+          cache: false
+          matcher: false
+
+      - name: Initialize CodeQL for Rust
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: rust
+          build-mode: none
+          queries: security-extended
+
+      - name: Perform CodeQL Rust Analysis
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: '/language:rust'
+          output: codeql-rust-sarif
+
+      - name: Rust CodeQL findings → Job Summary
+        if: always()
+        run: python3 scripts/ci/quality_summary.py sarif codeql-rust-sarif
+
+  rust-dependency-audit:
+    name: 'Rust Dependency Audit (cargo-audit)'
+    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24 for verified native lock materialization
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Materialize checksum-verified Tauri lockfile
+        run: npm run native:lock
+
+      - name: Verify Rust audit fail-closed guard
+        run: python3 -m unittest discover -s scripts/ci -p 'test_rust_security_scan.py'
+
+      - name: Download and verify pinned cargo-audit release
+        env:
+          CARGO_AUDIT_VERSION: '0.23.0'
+          CARGO_AUDIT_SHA256: 'b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59'
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="cargo-audit-x86_64-unknown-linux-gnu-v${CARGO_AUDIT_VERSION}.tgz"
+          archive="${RUNNER_TEMP}/${asset}"
+          url="https://github.com/RustSec/rustsec/releases/download/cargo-audit/v${CARGO_AUDIT_VERSION}/${asset}"
+          curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 \
+            --retry 1 --retry-delay 2 --max-time 90 "$url" --output "$archive"
+          printf '%s  %s\n' "$CARGO_AUDIT_SHA256" "$archive" | sha256sum --check --strict
+          install_dir="${RUNNER_TEMP}/cargo-audit"
+          mkdir -p "$install_dir"
+          tar -xzf "$archive" -C "$install_dir"
+          binary="$(find "$install_dir" -type f -name cargo-audit -print -quit)"
+          test -n "$binary"
+          chmod 755 "$binary"
+          "$binary" --version
+          echo "$(dirname "$binary")" >> "$GITHUB_PATH"
+
+      - name: Audit the locked Rust dependency graph
+        run: python3 scripts/ci/rust_security_scan.py --workspace . --timeout-seconds 240
 
   build-web:
     name: '1/4 Build & Deploy Web Studio'
