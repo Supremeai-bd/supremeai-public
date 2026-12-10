@@ -1,0 +1,32 @@
+{
+  "agent_name": "supremeai-phase0-baseline",
+  "domain": "evals",
+  "topic": "Honest routing baseline: separating regression sets from held-out measurement",
+  "insight": "The repo could not state a routing quality figure because no labelled set existed, so every capability number was a hypothesis. Adding a benchmark is only half the fix: the first four sets were written, run once, and then tuned against — which converts them into regression suites whose 100% is arithmetic, not evidence. Only a set written after the final change and run exactly once yields a generalisation number: held-out-v7 gave 66.7% (24/36). Reporting that 66.7% next to the tuned 100% rows, with the difference explained, is the deliverable. While measuring, the sets also exposed real defects that no amount of code reading had surfaced: spark was the fallback tier so unfamiliar technical prompts silently went to the cheapest engine, reason under-triggered on correctness questions phrased without its own vocabulary, and a ':'-based error detector matched ordinary colons.",
+  "pitfalls": [
+    "A benchmark you tune against stops measuring generalisation. Freeze it, rename it tuned-*, and write a new split for the next number — otherwise every improvement is guaranteed by construction.",
+    "Never report a tuned split's score as a capability estimate; keep it only as a regression guard and say so in the file and the doc.",
+    "Label sets from the published contract before running them. If a case fails, decide explicitly whether it is a router defect or a mislabelled case, and record the classification — silently editing labels is how benchmarks become marketing.",
+    "A default/fallback tier is a hidden quality ceiling: everything the rules miss lands there. Fail open to the ordinary tier, not the cheapest one.",
+    "Keyword regexes leak through substrings: 'proof' matched 'proofread'/'provenance', 'audit' matched 'audit log'. Use negative lookahead or phrase context.",
+    "Accuracy must be null when measured==0, and a crashing case must count as skipped, not as a wrong answer — 0 and 'not measured' are different claims."
+  ],
+  "reusable_pattern": "For any rule-based classifier shipped as a product feature: (1) write a labelled set from the contract, (2) run it once, (3) fix defects from the contract not the labels, (4) freeze that set as regression, (5) write a fresh set for the number you are allowed to quote, (6) publish null-not-zero semantics in the harness itself so the code cannot claim more than it measured.",
+  "touched_files": [
+    "src/evals/routing/runRoutingBenchmark.ts",
+    "src/evals/routing/runRoutingBenchmark.test.ts",
+    "src/evals/routing/cli.ts",
+    "src/evals/routing/cases.json",
+    "src/evals/routing/tuned-v3.json",
+    "src/evals/routing/tuned-v4.json",
+    "src/evals/routing/tuned-v5.json",
+    "src/evals/routing/tuned-v6.json",
+    "src/evals/routing/held-out-v7.json",
+    "src/evals/routing/BASELINE.md",
+    "src/server/geminiVision.ts",
+    "docs/reviews/2026-12-09-capability-readiness-and-composition-audit.md",
+    "package.json"
+  ],
+  "source": "direct measurement in this repo, 2026-12-09",
+  "confidence": "high for the routing number (single run, 36 cases, reported as-is); explicitly none for answer quality, hallucination, latency or cost, which this benchmark does not measure"
+}

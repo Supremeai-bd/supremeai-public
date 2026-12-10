@@ -12,6 +12,11 @@ import {
   executeSttProviderCascade,
   normalizeAudioInput,
 } from '../../shared/audioTranscription';
+import {
+  cleanVoiceTranscript,
+  isUsableVoiceTranscript,
+  resolveSttLanguageHint,
+} from '../../shared/voiceIntent';
 import { createSlidingWindowRateLimiter, extractClientIp } from '../../shared/requestGuard';
 
 /**
@@ -190,15 +195,39 @@ function buildIntentUserContent(body: JsonBody, prompt: string): string {
     : '';
   const memorySummary =
     typeof body.memorySummary === 'string' ? body.memorySummary.slice(0, 400) : '';
+  const voiceNote = body.voice === true ? buildVoiceIntentHint(prompt) : '';
+  const languageHint =
+    typeof body.language === 'string' && body.language.trim()
+      ? `App Language: ${resolveSttLanguageHint(body.language)}`
+      : '';
   return [
     memorySummary ? `User Profile Memory:\n${memorySummary}` : '',
     recentContext ? `Recent Conversation:\n${recentContext}` : '',
+    languageHint,
     `Has Attachment: ${body.hasAttachment ? 'yes' : 'no'}`,
     `User Is Admin: ${body.isAdmin ? 'yes' : 'no'}`,
+    voiceNote,
     `Current User Request:\n${prompt.slice(0, 1200)}`,
   ]
     .filter(Boolean)
     .join('\n\n');
+}
+
+/**
+ * বাংলা মন্তব্য: ভয়েস-উৎসের অনুরোধ মডেলকে "উদারভাবে" বুঝতে বলে — STT-তে যুক্তাক্ষর ভাঙা,
+ * হয়তো বাক্য শেষ হয়নি, বা বাংলিশ-প্রত্যয় থাকতে পারে; literal নয়, intent (উদ্দেশ্য) ধরতে হবে।
+ * আলাদা মডেল-হিন্ট ব্লক, তাই টেক্সট-চ্যাটের আচরণ অপরিবর্তিত থাকে।
+ */
+function buildVoiceIntentHint(prompt: string): string {
+  const hasBengali = /[\u0980-\u09FF]/.test(prompt);
+  const hasLatin = /[A-Za-z]{2,}/.test(prompt);
+  const parts = [
+    'Input Source: SPEECH (transcribed by STT — may contain minor spelling/spacing noise or be an unfinished sentence).',
+    'Interpret the user INTENT generously; do not treat transcription artifacts as the request itself.',
+  ];
+  if (hasBengali && hasLatin) parts.push('Likely Banglish / mixed script.');
+  else if (hasBengali) parts.push('Likely Bengali (বাংলা or a regional dialect).');
+  return parts.join(' ');
 }
 
 /**
@@ -275,6 +304,33 @@ async function analyzeWithGateway(
     2500
   );
   return parseIntentJson(completion);
+}
+
+/**
+ * বাংলা মন্তব্য: ভয়েস-বুদ্ধিমত্তার রুট-লেভেল post-processing — এক জায়গায় হলে সব ক্লায়েন্ট
+ * (Web/Android/Desktop/VS Code) স্বয়ংক্রিয়ভাবে উপকৃত হয়।
+ *   - হ্যালুসিনেশন/filler পরিষ্কার (shared voiceIntent.cleanVoiceTranscript),
+ *   - ব্যবহারযোগ্য কিনা যাচাই — খালি হলে `noSpeech: true` (ক্লায়েন্ট "কিছু শোনা যায়নি"
+ *     বার্তা দেখাবে, ফাঁকা টার্ন পাঠাবে না),
+ *   - STT ভাষা-হিন্ট নরমালাইজ (bn-ctg → bn) যাতে চাটগাঁইয়া/সিলেটি অডিওও ঠিক লেখা হয়।
+ * প্রতি-প্রোভাইডার ব্যর্থতা খোঁজার বদলে রেসপন্স-শেপ এক রাখা হয়: `transcript`, `model`,
+ * `source`, `latencyMs`, `cleaned`, `noSpeech`।
+ */
+function finalizeTranscription(
+  result: { transcript: string; model: string; source: string },
+  startMs: number,
+  now: () => number
+): Record<string, unknown> {
+  const cleaned = cleanVoiceTranscript(result.transcript);
+  const usable = isUsableVoiceTranscript(cleaned);
+  return {
+    transcript: cleaned,
+    model: result.model,
+    source: result.source,
+    latencyMs: now() - startMs,
+    cleaned: cleaned !== result.transcript.trim(),
+    noSpeech: !usable,
+  };
 }
 
 /** বাংলা মন্তব্য: Edge-এর tier 1 — core gateway-এর `/api/transcribe`; ব্যর্থ হলে null। */
@@ -436,7 +492,11 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     if (!normalized.ok) {
       return c.json({ error: normalized.error }, normalized.status as 400 | 413, NO_STORE);
     }
-    const language = typeof body.language === 'string' ? body.language.trim() : undefined;
+    // বাংলা মন্তব্য: ডায়ালেক্ট কোড (bn-ctg/bn-syl/…) প্রোভাইডার ভাষা-হিন্টে ভেঙে যায়;
+    // shared resolver একে প্রমিত base code-এ নামায় (bn-ctg → bn), অজানা মান → নিরাপদ ডিফল্ট।
+    const language = resolveSttLanguageHint(
+      typeof body.language === 'string' && body.language.trim() ? body.language.trim() : undefined
+    );
     const env = (c.env ?? {}) as Env;
     const send = deps.fetch ?? fetch;
     const startMs = now();
@@ -448,7 +508,10 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
           mimeType: normalized.value.mimeType,
           ...(language ? { language } : {}),
         });
-        if (relayed) return c.json({ ...relayed, latencyMs: now() - startMs }, 200, NO_STORE);
+        if (relayed) {
+          // বাংলা মন্তব্য: upstream-ই ইতিমধ্যে পরিষ্কার ধরে নেওয়া হয় না — একই শেপ চালু থাকে।
+          return c.json(finalizeTranscription(relayed, startMs, now), 200, NO_STORE);
+        }
       } catch {
         // বাংলা মন্তব্য: upstream অনুপলব্ধ — নিচের লোকাল STT cascade-এ পড়ে যাও
       }
@@ -469,12 +532,11 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
         return c.json({ error: outcome.error }, outcome.status as 502 | 503, NO_STORE);
       }
       return c.json(
-        {
-          transcript: outcome.transcript,
-          model: outcome.model,
-          source: outcome.source,
-          latencyMs: now() - startMs,
-        },
+        finalizeTranscription(
+          { transcript: outcome.transcript, model: outcome.model, source: outcome.source },
+          startMs,
+          now
+        ),
         200,
         NO_STORE
       );
@@ -491,8 +553,16 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     if (!parsed.ok) return parsed.response;
     const { body } = parsed;
 
-    const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
-    if (!prompt) return c.json({ error: 'prompt is required' }, 400, NO_STORE);
+    // বাংলা মন্তব্য: ভয়েস থেকে আসা প্রম্পট হলে আগে একই cleaner চালানো হয় — তাই intent
+    // মডেল filler/স্টটার/হ্যালুসিনেশন দেখে বিভ্রান্ত হয় না (টেক্সট-চ্যাট অপরিবর্তিত)।
+    const isVoice = body.voice === true;
+    const rawPrompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+    const prompt = isVoice ? cleanVoiceTranscript(rawPrompt) : rawPrompt;
+    if (!prompt) {
+      return isVoice
+        ? c.json({ source: 'heuristic', noSpeech: true }, 200, NO_STORE)
+        : c.json({ error: 'prompt is required' }, 400, NO_STORE);
+    }
 
     const env = (c.env ?? {}) as Env;
     const userContent = buildIntentUserContent(body, prompt);

@@ -52,6 +52,8 @@ export type ChatAttachment = {
   mimeType?: string;
   data?: string;
   extractedText?: string;
+  /** ছবির পিক্সেল থেকে মাপা তথ্য (ক্লায়েন্টে আপলোডের সময় গণনা করা)। */
+  visualFacts?: string;
 };
 
 export interface ChatMessagePayload {
@@ -91,7 +93,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isAttachment(value: unknown): value is ChatAttachment {
   return (
     isRecord(value) &&
-    ['name', 'mimeType', 'data', 'extractedText'].every(
+    ['name', 'mimeType', 'data', 'extractedText', 'visualFacts'].every(
       (key) => value[key] === undefined || typeof value[key] === 'string'
     )
   );

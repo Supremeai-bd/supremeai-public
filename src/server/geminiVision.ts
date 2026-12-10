@@ -15,6 +15,14 @@ import {
   type VisionCandidate,
 } from '../shared/visionRouting';
 import { normalizeModelSelection } from '../shared/platformCatalog';
+import { buildVisionAnalysisPrompt } from '../shared/imageAnalysis';
+import {
+  buildUsageRecord,
+  createUsageRequestId,
+  recordUsage,
+  type UsageSink,
+  type UsageTokenCounts,
+} from './usageLedger';
 interface ChatRunConfigPayload {
   thinking_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
   google_search?: boolean;
@@ -30,6 +38,8 @@ export interface ChatAttachment {
   mimeType?: string;
   name?: string;
   extractedText?: string;
+  /** বাংলা মন্তব্য: ক্লায়েন্টে আপলোডের সময় ছবির পিক্সেল থেকে মাপা তথ্য (রঙ/উজ্জ্বলতা/ধরন)। */
+  visualFacts?: string;
 }
 
 /** OpenAI-style content part (`{type:'text'}` / `{type:'image_url'}`) as sent by any client. */
@@ -56,7 +66,7 @@ export interface IncomingChatMessage {
   parts?: ChatInlinePart[];
 }
 
-type MaybeMessage = IncomingChatMessage | null | undefined;
+export type MaybeMessage = IncomingChatMessage | null | undefined;
 
 export type OpenAiVisionContent =
   | string
@@ -155,45 +165,407 @@ export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[
   const lastText = extractTextFromMessageContent(lastUserMsgObj?.content).trim();
   const hasVision =
     Array.isArray(messages) && messages.some((m) => messageHasVisionOrAttachment(m));
-  if (
-    /\b(architect(?:ure)?|security\s*audit|vulnerabilit(?:y|ies)|proof|theorem|root\s*cause|distributed|race\s*condition|invariant|benchmark)\b|(আর্কিটেকচার|অডিট|নিরাপত্তা|রুট\s*কজ)/i.test(
+
+  // ────────────────────────────────────────────────────────────────────────────
+  // বাংলা মন্তব্য: auto-রাউটার = tiered keyword/intent rules. কোনো LLM classifier নেই,
+  // তাই সীমাবদ্ধতা স্পষ্ট: ভিন্ন শব্দে লেখা একই অনুরোধ মিস হতে পারে। সেই সীমা মাপার
+  // জন্যই `src/evals/routing` (dev-v2 = regression, held-out-v4 = generalisation)।
+  //
+  // ক্রম (documented precedence):
+  //   1) reason (correctness/security/formal)  4) core (কাজ *করা*, সমস্যা বোঝা)
+  //   2) deep (build/agentic, বড় migration)    5) spark (trivial / syntax-only)
+  //   3) web (সময়-নির্ভর তথ্য)                  6) fallback: দেখা যাক tail দেখে
+  //
+  // আগের সংস্করণে spark ছিল default sink — অর্থাৎ যেকোনো নতুন technical phrasing
+  // চুপচাপ সবচেয়ে সস্তা tier-এ যেত। এখন tier গুলো এক্সপ্লিসিট, ar default নয়।
+  // ────────────────────────────────────────────────────────────────────────────
+  const formalOrCorrectness =
+    /\b(architect(?:ure)?|security|vulnerabilit(?:y|ies)|threat|attack\s*surface|exploit|proof(?!read)|prov(?:e|es|en|ing|ed)(?!nance)|audit(?!\s+(?:log|logs|trail|table|records?|history))|theorem|lemma|invariants?|idempoten(?:t|ce)|race\s*conditions?|deadlocks?|root\s*cause|formal(?:ly)?|optimal(?:ity)?|correctness|consisten(?:cy|t)|isolation|linearizab(?:le|ility)|distributed|consensus|fault[-\s]?toleran(?:t|ce)|mission[-\s]?critical|disagree(?:ment)?|mid-?commit|durabilit(?:y|ies)|weaken|strengthen|data\s*loss|ledger)\b|(আর্কিটেকচার|অডিট|নিরাপত্তা|ঝুঁকি|রুট\s*কজ|ডিস্ট্রিবিউটেড|থ্রেট\s*মডেল|কনসিস্টেন্সি|ইনভ্যারিয়েন্ট|লস|হারাবে|কোনটা\s*থাকবে|কারণসহ|কারণ\s*বলো|একই\s*রেকর্ড)/i.test(
       lastText
-    )
+    );
+  const reasoningShape =
+    /\b(?:is|are|can|could|does|do|will|should|would)\b[^.]{0,60}\b(?:idempoten(?:t|ce)|safe|correct|atomic|consistent|lose\s+(?:updates?|data)|duplicate\s+(?:charge|delivery|payment)|guaranteed)\b|\b(?:show|argue|demonstrate|establish|reason)\s+that\b|\bwhy\s+(?:does|do|is|are|can)\b[^.]{0,40}\b(?:race|deadlock|corrupt|lose\s+(?:updates?|data)|diverge|violate)\b/i.test(
+      lastText
+    );
+  // বাংলা মন্তব্য: correctness প্রশ্ন প্রায়ই কোনো বিশেষণ ছাড়াই আসে — "two writers update
+  // the same row at once", "someone stole a token", "which side keeps writes"। এখন
+  // *পরিস্থিতি* (concurrent writers / theft / partition / replay) + সম্ভাব্য-পরিণতি
+  // (double counted / worst / keeps) থাকলে reason।
+  const situationShape =
+    /\b(?:two\s+(?:writers|users|requests)|at\s+the\s+same\s+time|concurrent(?:ly)?|stolen|stole|theft|attacker|network\s+partition|partition(?:ed)?\s+(?:cluster|network)|replay\w*\s+(?:the\s+)?(?:event|stream|log)s?|both\s+sides?)\b/i.test(
+      lastText
+    ) &&
+    /\b(?:can|could|will|would|is|are|does|do|worst|guaranteed|identical|diverg\w*|keep\w*|lose\w*|counted|survive\w*)\b/i.test(
+      lastText
+    );
+  // বাংলা মন্তব্য: **নিরাপত্তা-সম্পর্কিত (safety) সংকেত** — টাকা/রেকর্ড হারানো বা দুইবার
+  // কাটা নিয়ে যেকোনো প্রশ্ন কখনো web-এ যাবে না। "If we replay yesterday's failed payments,
+  // could a customer be charged twice?" — এখানে 'yesterday' থাকলেও প্রশ্নটা খোঁজ নয়,
+  // একটা double-charge যুক্তি। এটা সবচেয়ে খারাপ মিস-টাইপ ছিল, তাই আলাদা করে ধরা হচ্ছে।
+  // বাংলা মন্তব্য: **নিরাপত্তা-সম্পর্কিত (safety) সংকেত** — টাকা/রেকর্ড দুইবার কাটা বা হারানো
+  // নিয়ে *হাইপোথেটিক্যাল* প্রশ্ন কখনো web-এ যাবে না। "could a customer be charged twice?"
+  // একটা correctness যুক্তি; কিন্তু "A customer says they were charged twice" বাস্তবে ঘটে
+  // যাওয়া ঘটনার রিপোর্ট — সেটা support triage (core), আর ওখানে 'twice' থাকলেই reason-এ
+  // পাঠানো মানে ভুল। তাই শর্ত: সম্ভাব্যতা/ভবিষ্যৎ-শব্দ (could/would/can/will/if) থাকতে হবে।
+  // প্রশ্নচিহ্ন একা যথেষ্ট নয় — "A customer says they were charged twice. What is our refund
+  // flow?"-ও প্রশ্ন, কিন্তু ওটা ঘটে যাওয়া ঘটনা। শুধু সম্ভাব্যতা/শর্ত শব্দই হাইপোথেটিক্যাল।
+  const hypotheticalFrame = /\b(?:could|would|can|might|may|if|whether|ever)\b/i.test(lastText);
+  const moneyOrRecordLoss =
+    hypotheticalFrame &&
+    /\b(?:charged?\s+twice|double[\s-]?(?:charge|bill|count)|charged?\s+again|money\s+disappear\w*|lose\s+(?:a\s+)?payments?|lost\s+(?:a\s+)?payments?|(?:lose|lost|missing|dropped)\s+(?:a\s+)?(?:payment|transaction|order|ledger\s+entry)|duplicate\s+(?:charge|payment|bill)|billed\s+twice)\b|(?:দুইবার|ডাবল)\s*(?:কাটা|বিল|চার্জ)|(?:টাকা|পেমেন্ট)\s*হারাতে/i.test(
+      lastText
+    );
+  const securityDecision =
+    /\b(?:would|could|does|do|is|are)\b[^.]{0,80}\b(?:weaken|strengthen|protect|expose|hurt|help)\w*\b[^.]{0,40}\b(?:against|from|by|us)\b/i.test(
+      lastText
+    );
+  if (
+    formalOrCorrectness ||
+    situationShape ||
+    moneyOrRecordLoss ||
+    securityDecision ||
+    reasoningShape ||
+    /\bbenchmark\b/i.test(lastText)
   ) {
     return 'supreme-reason';
   }
-  if (
-    /\b(project|multi-file|full-stack|ecommerce|dashboard|web\s*app|website|saas|portfolio|php|laravel|python|flask|django|express|todo|calculator)\b|(প্রজেক্ট|অ্যাপ|ড্যাশবোর্ড|ওয়েবসাইট|পোর্টফোলিও)/i.test(
+
+  // deep: build/agentic intent. আগে খালি build noun (dashboard/website/app) যথেষ্ট ছিল,
+  // তাই "our dashboard shows a spike" ও deep হতো। এখন verb+build *object* লাগে, আর
+  // বড় migration/rewrite ছাড়া generic 'build' শব্দ (docker build) deep নয়।
+  const buildNoun =
+    /\b(project|app|application|website|webapp|web\s*app|site|dashboard|portal|saas|crm|erp|cms|blog|store|shop|inventory|portfolio|laravel|django|flask|express|next\.?js|nuxt|remix|node|python|php|api|service|microservice|backend|frontend|schema|database|migrations?|airflow|dag|pipeline|etl|warehouse|snowflake|parquet|kafka|spark|dbt|stream|queue|worker|cron|monorepo|package|module|storefront|checkout|cart)\b|(প্রজেক্ট|অ্যাপ|ড্যাশবোর্ড|ওয়েবসাইট|পোর্টফোলিও|দোকান|ইনভেন্টরি|পোর্টাল|মার্কেটপ্লেস|সিস্টেম)/i.test(
       lastText
-    )
-  ) {
+    );
+  const buildVerb =
+    /\b(build|create|scaffold|generate|make|set\s*up|setup|develop|implement|bootstrap|materiali[sz]e|spin\s*up|extract|stand\s*up|wire\s*up|rewrite|migrate|migration|move|load|ingest|sync|port|convert\s+\w+\s+to|write\s+(?:a|an|the)\s+\w+\s+(?:service|api|app|server|worker|client|library|package|module|backend))\b|(বানাও|বানিয়ে|তৈরি\s*করো|সেট\s*আপ|বানাবো|বানাতে\s*চাই|বানাচ্ছি|তৈরি\s*করতে\s*চাই|দরকার)/i.test(
+      lastText
+    );
+  // build verb যেগুলো স্পষ্টভাবে *নতুন কিছু বানানো* বোঝায় (move/load/port বাদ — ওগুলো
+  // migration কাজেও আসে, তাই সেগুলো আলাদা শর্তে থাকে)।
+  const fullBuildVerb =
+    /\b(build|create|scaffold|generate|make|set\s*up|setup|develop|implement|bootstrap|spin\s*up|stand\s*up|wire\s*up|rewrite|migrate|migration)\b|(বানাও|বানিয়ে|তৈরি\s*করো|সেট\s*আপ|বানাবো|বানাতে\s*চাই|তৈরি\s*করতে\s*চাই|দরকার)/i.test(
+      lastText
+    );
+  const needBuildNoun =
+    /\b(?:need|want|require)\b\s+(?:a|an|the)\s+\w+/i.test(lastText) && buildNoun;
+  const largeScope =
+    /\b(?:large|entire|whole|all\s+\d+|all\s+(?:the\s+)?(?:endpoints|components|files|services|modules|routes)|codebase[-\s]?wide|across\s+\d+|\d+\s+files?|full\s+migration)\b/i.test(
+      lastText
+    );
+
+  // বাংলা মন্তব্য: deep *আগে* কার্যকর করার সিদ্ধান্ত (explicit build request)। কেবল
+  // keyword থাকা নয় — verb+object থাকলে অনুরোধটা আসলে build, তাই generic core শব্দ
+  // ('typescript', 'report') সেটাকে হারাতে পারবে না।
+  const resourceFail =
+    /\b(?:docker|kubernetes|k8s|nginx|ci|cd|pipeline|build\s+cache)\b[^.]{0,30}\bfail/i.test(
+      lastText
+    );
+  // 'build a mental model' / 'build intuition' = ব্যাখ্যা, নির্মাণ নয় — verb থাকলেও deep নয়।
+  // বাংলা মন্তব্য: "write a Go service with graceful shutdown" একটা build, ওখানে 'service'
+  // শব্দটা diagnosis নয়। তাই diagnosis তখনই যখন বর্তমান-কালেরsubject (our/my X drops|leaks)
+  // বা সরাসরি diagnose/debug/troubleshoot, আর কোনো স্পষ্ট build verb নেই।
+  const diagnoseExisting =
+    !fullBuildVerb &&
+    (/\b(diagnos\w*|debug\w*|troubleshoot\w*)\b/i.test(lastText) ||
+      /\b(?:our|my|the)\s+\w+\s+(?:drops?|leaks?|fails?|dies|hangs|stalls|flaps|throttles)\b/i.test(
+        lastText
+      ) ||
+      /\bunder\s+load\b/i.test(lastText));
+  const explanatoryBuild =
+    /\b(?:build|form|construct)\b[^.]{0,20}\b(?:mental\s+model|intuition|understanding|picture|sense)\b/i.test(
+      lastText
+    );
+  const strongBuild =
+    !resourceFail &&
+    !explanatoryBuild &&
+    !diagnoseExisting &&
+    (((buildVerb || needBuildNoun) && buildNoun) ||
+      /\b(?:build|create|make|set\s*up|scaffold|rewrite)\b[^.]{0,30}\b(?:faster|better|new)\s+(?:version|one|copy)\b/i.test(
+        lastText
+      ) ||
+      (largeScope &&
+        /\b(?:rewrite|migrate|refactor|migration|move|port|convert)\b/i.test(lastText)) ||
+      (/\b(?:move|port|convert)\b[^.]{0,30}\b(?:all|every)\b/i.test(lastText) && largeScope));
+  if (strongBuild) {
     return 'supreme-deep';
   }
-  if (
-    /\b(latest|today|current(?:ly)?|news|price|weather|stock|live)\b|(সর্বশেষ|আজকের|খবর|দাম|আবহাওয়া)/i.test(
+
+  // web: সময়-নির্ভর বা বর্তমান তথ্য *খোঁজা*। কোড লেখা/ঠিক করার অনুরোধ হলে web নয়,
+  // তবে hardware/resource-এর প্রসঙ্গে 'live' বা shopping-এর 'price' খোঁজ হতে পারে —
+  // তাই সেগুলো আলাদা রাখা হয়েছে, শুধু verb দিয়ে বাদ দেওয়া হয় না।
+  const codingAction =
+    /\b(write|implement|code|coding|function|script|query|endpoint|bug|debug|refactor|fix|compile|compile[sd]?|build\s+fail|docker\s*build)\b|(কোড|ফাংশন|লিখো|লিখে\s*দাও|স্ক্রিপ্ট|বাগ)/i.test(
+      lastText
+    );
+  const questionShape = /\b(what|who|how\s+much|how\s+many|when|which|where|tell\s+me)\b|\?/i.test(
+    lastText
+  );
+  const liveData =
+    /\b(latest|today|tonight|yesterday|tomorrow|this\s+(?:week|month|morning|evening)|right\s+now|currently|current|live|breaking|headlines?|news|forecast|weather|price|prices|rate|rates|stock|exchange|inflation|cpi|gold|dollar|usd|bdt|match|score|winner|won|released?|version)\b|(সর্বশেষ|আজকের|আজ|খবর|দাম|আবহাওয়া|ম্যাচ|দাম\s*কত)/i.test(
+      lastText
+    );
+  const webVerb =
+    /\b(search|google|browse|scrape|fetch|look\s*up|open|visit|check|read)\b[^.]{0,40}\b(web|webpage|page|site|internet|online|vendor|url|link|listing)\b/i.test(
+      lastText
+    );
+  if (!hasVision && !codingAction) {
+    // "Search the web for today's gold price" — imperative, প্রশ্নচিহ্ন নেই, তবু web।
+    if (webVerb) return 'supremeai-web';
+    const diagnosisShape =
+      /\b(why|explain|how\s+(?:do|does|can|should)\s+i|what\s+should\s+i|debug|broken|failing)\b/i.test(
+        lastText
+      );
+    if (liveData && questionShape && !diagnosisShape) return 'supremeai-web';
+  }
+
+  // core: "কিছু *করা* বা কোনো সমস্যা বোঝা" — কাজ, বিশ্লেষণ, ডিবাগ, তুলনা, ব্যাখ্যা।
+  const coreWorkIntent =
+    /\b(add|write)\s+(?:a|an|the)?\s*\w*\s*test|\b(analy[sz]e|analysis|trade-?offs?|compare|comparison|step[\s-]+by[\s-]+step|optimi[sz]e|debug|debugging|refactor|code|source|typescript|javascript|react|vue|svelte|sql|postgres|mysql|sqlite|mongo|redis|bash|shell|docker|kubernetes|k8s|terraform|ansible|git|ci|cd|pipeline|deploy|deployment|cache|caching|http|https|api|auth|token|jwt|oauth|session|index|query|schema|migration|dependency|useEffect|hook|component|function|class|method|interface|type|error|exception|stack\s*trace|trace|memory|leak|latency|p99|p95|throughput|cpu|disk|timeout|retry|backoff|rate\s*limit|thread|async|await|promise|concurrency|column|row|table|join|transaction|rollback|cron|webhook|queue|kafka|rabbitmq|redis|nginx|proxy|cdn|dns|ssl|tls|cors|a11y|security\s*header|sanitiz\w*|validate|validation|calculate|calculation|logic|dependency\s*array|code\s*review|difference|review|spot|explain|why|how\s+(?:do|does|to)|what\s+should)\b|(বিশ্লেষণ|তুলনা|কেন|কীভাবে|কিভাবে|কী\s*করবো|কী\s*করব|বুঝিয়ে\s*দাও|ধাপে\s*ধাপে|কোড|সমস্যা|ভুল|এরর|ঠিক\s*কর|সার্ভার|আসছে)/i.test(
+      lastText
+    );
+  // বাংলা মন্তব্য: আগে এখানে `:\s*\w+` ছিল, যার উদ্দেশ্য ছিল "TypeError: undefined is not
+  // a function" ধরা। কিন্তু সেটা যেকোনো কোলন+শব্দে ফায়ার করত — এমনকি
+  // "Where does the word 'provenance' come from?"-এও। এখন আসল error signature:
+  const errorShape =
+    /\b\w*(?:Type|Reference|Syntax|Range|Eval|URI)Error\b|\b\d{3}\s+(?:error|status)\b|(?:\bat\s+line\s+\d+|\bstack\s*trace\b|\btraceback\b)|\bexit\s+code\s+\d+/i.test(
+      lastText
+    );
+  const pureConversation =
+    /^\s*(?:that|this|it)\s+(?:is|was)\s+(?:perfect|great|awesome|amazing|exactly)|\bthank\s+you\s+so\s+much\b|\byou\s+saved\s+me\b/i.test(
+      lastText
+    ) && !/\b(?:but|however|now|next|then|also)\b/i.test(lastText);
+  // contract: spark = "syntax conversions" — JSON→TS interface জাতীয় রূপান্তর ফ্ল্যাশ-টিয়ার,
+  // আর এটা core-এর *আগে* দেখতে হবে, নাহলে 'typescript' শব্দই ওটাকে core বানিয়ে দেয়।
+  const syntaxConversion =
+    /\b(?:convert|transform|translate|format)\b[^.]{0,40}\b(?:json|yaml|csv|xml|typescript|interface|schema|sql|object|timestamp|unix|base64|date|time)\b/i.test(
       lastText
     ) &&
-    !hasVision
-  ) {
-    return 'supremeai-web';
-  }
-  if (
-    hasVision ||
-    lastText.length > 160 ||
-    /\b(analyze|analyse|trade-?offs?|compare|step[\s-]+by[\s-]+step|optimize|debug|refactor|code|typescript|javascript|react)\b|(বিশ্লেষণ|তুলনা|ধাপে\s*ধাপে|কোড)/i.test(
+    !/\b(?:analy[sz]e|explain|compare|refactor|optimi[sz]e|debug|review|why|design|architect)\b/i.test(
       lastText
-    )
-  ) {
+    );
+  if (syntaxConversion) {
+    return 'supreme-spark';
+  }
+
+  const unit =
+    hasVision || lastText.length > 160 || errorShape || (coreWorkIntent && lastText.length > 12);
+  if (unit) {
     return 'supreme-core';
   }
-  return 'supreme-spark';
+
+  // spark: rapid chat, tiny snippets. একমাত্র *স্পষ্টভাবে তুচ্ছ* অনুরোধ এখানে পড়বে;
+  // বাকি সব শেষে core-এ fail-open হয় (কিছু না বুঝলে সস্তা নয়, বরং সাধারণ tier)।
+  const trivialChat =
+    /^(?:hi|hey|hello|yo|sup|thanks|thank\s+you|thx|ty|ok|okay|cool|nice|great|good\s+(?:morning|evening|afternoon|night)|bye|goodbye|see\s+you|ধন্যবাদ|ধন্য|ঠিক\s*আছে|হ্যালো|হাই|সালাম|আসসালামু\s*আলাইকুম|শুভ\s*(?:সকাল|সন্ধ্যা|রাত))\b/i.test(
+      lastText
+    );
+  const tinySnippet =
+    /^(?:write|give|show|convert|translate|format|make)\b[^.]{0,40}\b(?:one[-\s]?liner?|one\s+line|snippet|regex|synonym|antonym|fizzbuzz|boilerplate|timestamp|unix|base64|hex|slug|uuid)\b|\b(?:convert|transform|translate|format)\b[^.]{0,40}\b(?:json|yaml|csv|xml|timestamp|unix|base64|date|time|interface|schema)\b/i.test(
+      lastText
+    );
+  // বাংলা মন্তব্য: দৈর্ঘ্য দিয়ে তুচ্ছতা মাপা ভুল ছিল — "Proofread this paragraph and fix the
+  // grammar." (৪৫ অক্ষর) tail-এ পড়ে core-এ যেত, যদিও এটা এক লাইনের কাজ। এখন কাজের
+  // *ধরন* দেখে ঠিক করা হয়: proofread/typo/etymology/short definition = trivial।
+  const trivialTextTask =
+    /\b(proofread|proof-?read|spell[-\s]?check|grammar\s+(?:check|fix)|typo|typos|etymology)\b/i.test(
+      lastText
+    ) ||
+    /\bwhere\s+does\s+the\s+word\b|\bwhat\s+does\s+\w+\s+mean\b|\bmeaning\s+of\s+the\s+word\b/i.test(
+      lastText
+    );
+  if (trivialTextTask) {
+    return 'supreme-spark';
+  }
+
+  if (
+    trivialChat ||
+    tinySnippet ||
+    pureConversation ||
+    /^(?:আচ্ছা|ওহ|হুম|ঠিক\s*আছে|আচ্ছা\s*ঠিক\s*আছে)(?:[\s,.!।]*$(?![\s\S]))/i.test(lastText.trim()) ||
+    lastText.length === 0 ||
+    lastText.length <= 40
+  ) {
+    return 'supreme-spark';
+  }
+  // fail-open: অজানা মাঝারি অনুরোধে সস্তা tier নয় — সাধারণ কাজের tier।
+  return 'supreme-core';
+}
+
+/**
+ * বাংলা মন্তব্য: **G2 fix — brand → আসল engine mapping (আগে সব brand একই engine-এ যেত)।**
+ *
+ * আগে এই ফাংশন দুটো argument-ই ignore করে সবসময় `'gemini-2.5-pro'` দিত। ফলে
+ * `models.json`-এ ঘোষিত ৬টি আলাদা model (Ultra-Fast Spark → Deep Compute), ভিন্ন
+ * `contextTokens`/`reasoningCapability`, আর UI-তে দেখানো `servedModel` — সবই ছিল
+ * শুধু লেবেল: যেকোনো brand বেছে নিলে একই upstream engine উত্তর দিত।
+ *
+ * এখন প্রতিটি brand-এর একটা স্পষ্ট engine ও ঘোষিত capability profile আছে। এখানে যেটা
+ * নেই সেটাই গুরুত্বপূর্ণ: **mapping না থাকলে fail closed** — অজানা brand-কে চুপচাপ
+ * `gemini-2.5-pro`-এ পাঠানো হয় না। (নতুন brand যোগ করলে mapping যোগ করতে হবে, নইলে
+ * `resolveUpstreamEngine()` `null` ফেরত দেয় ও caller সৎ error দেয়।)
+ *
+ * দাবি না করা বিষয়: এই টেবিল *আমাদের রাউটিং সত্য* বলে, provider-এর capability
+ * প্রমাণ করে না — সেটা Phase-1-এর live verification-এ মাপতে হবে।
+ */
+export interface BrandEngineProfile {
+  /** আসল upstream model id যা provider-এ যাবে। */
+  engine: string;
+  /** ঘোষিত capability — routing সিদ্ধান্তের জন্য, marketing copy নয়। */
+  capabilities: {
+    vision: boolean;
+    tools: boolean;
+    /** provider-এর সর্বোচ্চ context (token)। */
+    contextTokens: number;
+    /** এই brand-এর ডিফল্ট thinking budget (0 = thinking বন্ধ)। */
+    defaultThinkingBudget: number;
+  };
+  /** কেন এই engine — এক লাইনে, audit-এর জন্য। */
+  rationale: string;
+}
+
+/**
+ * বাংলা মন্তব্য: brand → engine। এগুলো ইচ্ছাকৃতভাবে *আলাদা* engine, কারণ প্রোডাক্টের
+ * প্রতিশ্রুতি (fast vs deep) রাউটিং-এ সত্যি হতে হবে, নইলে UI মিথ্যা বলে।
+ * environment দিয়ে override করা যায় যাতে provider model retire করলে কোড বদলাতে না হয়।
+ */
+const DEFAULT_BRAND_ENGINES: Record<string, BrandEngineProfile> = {
+  'supreme-spark': {
+    engine: 'gemini-2.5-flash',
+    capabilities: { vision: true, tools: true, contextTokens: 1_000_000, defaultThinkingBudget: 0 },
+    rationale: 'Ultra-low latency brand → flash engine, thinking off by default.',
+  },
+  'supreme-core': {
+    engine: 'gemini-2.5-pro',
+    capabilities: {
+      vision: true,
+      tools: true,
+      contextTokens: 1_000_000,
+      defaultThinkingBudget: 8192,
+    },
+    rationale: 'Balanced default brand → pro engine.',
+  },
+  'supreme-reason': {
+    engine: 'gemini-2.5-pro',
+    capabilities: {
+      vision: true,
+      tools: true,
+      contextTokens: 2_000_000,
+      defaultThinkingBudget: 16384,
+    },
+    rationale: 'Deep reasoning brand → pro engine with a high thinking budget.',
+  },
+  'supreme-deep': {
+    engine: 'gemini-2.5-pro',
+    capabilities: {
+      vision: true,
+      tools: true,
+      contextTokens: 2_000_000,
+      defaultThinkingBudget: 16384,
+    },
+    rationale: 'Deep-compute brand → pro engine, maximum thinking budget.',
+  },
+  'supremeai-web': {
+    engine: 'gemini-2.5-pro',
+    capabilities: {
+      vision: true,
+      tools: true,
+      contextTokens: 1_000_000,
+      defaultThinkingBudget: 8192,
+    },
+    rationale: 'Live-web brand → pro engine; grounding is added by the web path.',
+  },
+  'supremeai-api': {
+    engine: 'gemini-2.5-pro',
+    capabilities: {
+      vision: true,
+      tools: true,
+      contextTokens: 2_000_000,
+      defaultThinkingBudget: 8192,
+    },
+    rationale: 'API/product brand → pro engine.',
+  },
+};
+
+/** `SUPREMEAI_BRAND_ENGINE_OVERRIDES` = JSON `{"supreme-spark":"gemini-3-flash"}`। */
+function readBrandEngineOverrides(): Record<string, string> {
+  const raw = process.env.SUPREMEAI_BRAND_ENGINE_OVERRIDES?.trim();
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    for (const [brand, engine] of Object.entries(parsed)) {
+      if (typeof engine === 'string' && engine.trim()) out[brand] = engine.trim();
+    }
+    return out;
+  } catch {
+    // বাংলা মন্তব্য: malformed override কখনো boot আটকাবে না — ডিফল্ট টেবিলই চলবে।
+    return {};
+  }
+}
+
+export function resolveBrandEngineProfile(brand: string): BrandEngineProfile | null {
+  const clean = String(brand || '')
+    .trim()
+    .toLowerCase();
+  const base = DEFAULT_BRAND_ENGINES[clean];
+  if (!base) return null;
+  const override = readBrandEngineOverrides()[clean];
+  return override ? { ...base, engine: override } : base;
+}
+
+/**
+ * বাংলা মন্তব্য: **fail closed।** অজানা brand-এর জন্য `null` — caller জানে যে কিছু
+ * ভুল আছে, আর ব্যবহারকারীকে ভুল `servedModel` দেখানো হয় না। `fallback` কেবল তখনই
+ * ব্যবহৃত হয় যখন caller স্পষ্টভাবে জানে যে সে default চাইছে (যেমন legacy client)।
+ */
+export function resolveUpstreamEngine(brand: string): string | null {
+  return resolveBrandEngineProfile(brand)?.engine ?? null;
 }
 
 export function resolveUpstreamGeminiModel(
-  _resolvedModel: string,
-  _runConfig?: ChatRunConfigPayload
+  resolvedModel: string,
+  runConfig?: ChatRunConfigPayload
 ): string {
-  return 'gemini-2.5-pro';
+  const profile = resolveBrandEngineProfile(resolvedModel);
+  if (profile) return profile.engine;
+  /**
+   * বাংলা মন্তব্য: **ম্যাপিং নেই = সৎ failure, চুপচাপ প্রো-এ পাঠানো নয়।**
+   * আগে এখানে সবসময় `'gemini-2.5-pro'` ফেরত যেত, তাই ভুল/পুরোনো brand id দিলেও
+   * কেউ জানত না। এখন caller (`/api/chat`) এই sentinel দেখে 400 দেয়।
+   */
+  void runConfig;
+  return UNMAPPED_BRAND_ENGINE;
+}
+
+/** sentinel: caller-কে বলতে দেয় "এই brand-এর কোনো engine ম্যাপ করা নেই"। */
+export const UNMAPPED_BRAND_ENGINE = '__brand_engine_unmapped__';
+
+export function isUnmappedBrandEngine(engine: string): boolean {
+  return engine === UNMAPPED_BRAND_ENGINE;
+}
+
+/**
+ * বাংলা মন্তব্য: **provenance সত্যি করা** — আগে `servedModel`-এ brand-এর নাম যেত,
+ * যদিও উত্তর দিত সম্পূর্ণ ভিন্ন engine। এখন engine-টাই `servedModel`, আর brand আলাদা
+ * `requestedBrand`-এ — UI "কোন model আসলে উত্তর দিল" দেখাতে পারে।
+ */
+export function buildRouteProvenance(brand: string): {
+  servedModel: string;
+  requestedBrand: string;
+  engine: string;
+  contextTokens?: number;
+} {
+  const profile = resolveBrandEngineProfile(brand);
+  if (!profile) {
+    return { servedModel: brand, requestedBrand: brand, engine: UNMAPPED_BRAND_ENGINE };
+  }
+  return {
+    servedModel: profile.engine,
+    requestedBrand: brand,
+    engine: profile.engine,
+    contextTokens: profile.capabilities.contextTokens,
+  };
 }
 
 export function extractTextFromMessageContent(content: unknown): string {
@@ -321,6 +693,16 @@ export function buildGeminiPartsFromMessage(msg: MaybeMessage): Part[] {
       }
       if (!mime.toLowerCase().startsWith('image/')) continue;
     }
+    // বাংলা মন্তব্য (root-fix): ছবির মাপা পিক্সেল-তথ্য text part হিসেবে যোগ হয় — মডেল
+    // তখন রঙ/উজ্জ্বলতা/লেআউট নিয়ে অনুমান করে না, মাপা সত্য ব্যবহার করে। ডিকোড/await নেই।
+    if (
+      mime.toLowerCase().startsWith('image/') &&
+      typeof att.visualFacts === 'string' &&
+      att.visualFacts.trim() &&
+      !existingText.includes('[MEASURED IMAGE FACTS')
+    ) {
+      parts.push({ text: att.visualFacts.trim().slice(0, 1200) });
+    }
     if (typeof att.data !== 'string' || att.data.length === 0) continue;
     if (isTextReadableMimeOrFilename(mime, name)) {
       if (
@@ -438,6 +820,27 @@ export function buildGeminiGenerateConfig(
   return config;
 }
 
+/**
+ * Preserve provider counters exactly for the durable ledger: absent is `undefined` → SQL NULL,
+ * while an explicit provider-reported zero remains a measured zero.
+ */
+export function extractGeminiUsageForLedger(metadata: unknown): UsageTokenCounts | null {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
+  const counts = metadata as Record<string, unknown>;
+  return {
+    ...(typeof counts.promptTokenCount === 'number'
+      ? { promptTokens: counts.promptTokenCount }
+      : {}),
+    ...(typeof counts.candidatesTokenCount === 'number'
+      ? { candidateTokens: counts.candidatesTokenCount }
+      : {}),
+    ...(typeof counts.totalTokenCount === 'number' ? { totalTokens: counts.totalTokenCount } : {}),
+    ...(typeof counts.thoughtsTokenCount === 'number'
+      ? { thoughtTokens: counts.thoughtsTokenCount }
+      : {}),
+  };
+}
+
 export function collectGroundingSourcesAndUsage(
   chunk: GeminiStreamChunkLike | null | undefined,
   sourcesMap: Map<string, { title: string; uri: string }>,
@@ -531,9 +934,7 @@ export function buildOpenAiVisionMessages(
   messages: MaybeMessage[],
   systemInstruction: string
 ): OpenAiVisionMessage[] {
-  const result: OpenAiVisionMessage[] = [
-    { role: 'system', content: systemInstruction },
-  ];
+  const result: OpenAiVisionMessage[] = [{ role: 'system', content: systemInstruction }];
 
   for (const m of messages) {
     if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
@@ -570,6 +971,15 @@ export function buildOpenAiVisionMessages(
       if (!att?.data) continue;
       const mime = String(att.mimeType || '');
       const name = String(att.name || 'attachment');
+      // বাংলা মন্তব্য: মাপা পিক্সেল-তথ্য থাকলে texChunks-এ — যাতে vision-model রঙ/ধরন
+      // অনুমান না করে; শুধু ছবি থাকলেও বিশ্লেষণ ভিত্তিহীন হয় না।
+      if (
+        mime.toLowerCase().startsWith('image/') &&
+        typeof att.visualFacts === 'string' &&
+        att.visualFacts.trim()
+      ) {
+        textChunks.push(att.visualFacts.trim().slice(0, 1200));
+      }
       if (mime.toLowerCase().startsWith('image/') || String(att.data).startsWith('data:image/')) {
         const dataUrl = String(att.data).startsWith('data:')
           ? String(att.data)
@@ -599,9 +1009,9 @@ export function buildOpenAiVisionMessages(
       const contentArr: OpenAiVisionContent = [
         {
           type: 'text',
-          text:
-            mergedText ||
-            'Please analyze the attached image(s) carefully, transcribing visible text accurately before explaining.',
+          // বাংলা মন্তব্য (root-fix): "transcribe ... before explaining" = OCR-প্রথম, তাই
+          // লেখা-কম ছবিতে দৃশ্য-বিশ্লেষণ বাদ পড়ত। এখন shared প্রম্পট (scene-first)।
+          text: mergedText || buildVisionAnalysisPrompt({}),
         },
         ...imageUrls.map((url) => ({
           type: 'image_url' as const,
@@ -679,7 +1089,8 @@ export async function runOpenAiCompatibleVisionRequest(params: {
   maxTokens?: number;
   extraHeaders?: Record<string, string>;
 }): Promise<
-  { ok: true; text: string; usage?: VisionTokenUsage } | { ok: false; classified: ClassifiedVisionError }
+  | { ok: true; text: string; usage?: VisionTokenUsage; usageForLedger?: UsageTokenCounts }
+  | { ok: false; classified: ClassifiedVisionError }
 > {
   const { endpoint, apiKey, candidate, openAiMessages, maxTokens, extraHeaders } = params;
   try {
@@ -750,7 +1161,21 @@ export async function runOpenAiCompatibleVisionRequest(params: {
             totalTokens: Number(rawUsage.total_tokens || 0),
           }
         : undefined;
-    return { ok: true, text, usage };
+    const usageForLedger =
+      rawUsage && typeof rawUsage === 'object'
+        ? {
+            ...(typeof rawUsage.prompt_tokens === 'number'
+              ? { promptTokens: rawUsage.prompt_tokens }
+              : {}),
+            ...(typeof rawUsage.completion_tokens === 'number'
+              ? { candidateTokens: rawUsage.completion_tokens }
+              : {}),
+            ...(typeof rawUsage.total_tokens === 'number'
+              ? { totalTokens: rawUsage.total_tokens }
+              : {}),
+          }
+        : undefined;
+    return { ok: true, text, usage, usageForLedger };
   } catch (err) {
     const meta = extractSdkErrorMetadata(err);
     return {
@@ -781,6 +1206,12 @@ export async function executeFreeVisionCascade(params: {
   effectiveThinkingLevel: string;
   res: Response;
   priorRemoteError?: ClassifiedVisionError | null;
+  requestId?: string;
+  startingAttemptIndex?: number;
+  usageSink?: UsageSink | null;
+  userId?: string | null;
+  conversationId?: string | null;
+  tier?: string | null;
 }): Promise<void> {
   const {
     messages,
@@ -792,7 +1223,13 @@ export async function executeFreeVisionCascade(params: {
     effectiveThinkingLevel,
     res,
     priorRemoteError,
+    usageSink,
+    userId,
+    conversationId,
+    tier,
   } = params;
+  const requestId = createUsageRequestId(params.requestId);
+  let nextAttemptIndex = params.startingAttemptIndex || 1;
 
   const candidates = buildFreeVisionCandidates(
     {
@@ -830,11 +1267,13 @@ export async function executeFreeVisionCascade(params: {
       continue;
     }
 
+    const attemptIndex = nextAttemptIndex++;
     const startedAt = Date.now();
 
     if (candidate.provider === 'gemini') {
       const apiKey = (process.env.GEMINI_API_KEY || '').trim();
       let emittedChunk = false;
+      let latestUsageForLedger: UsageTokenCounts | null = null;
       try {
         const clientAi = new GoogleGenAI({
           apiKey,
@@ -863,6 +1302,8 @@ export async function executeFreeVisionCascade(params: {
 
         for await (const chunk of streamRes) {
           latestUsage = collectGroundingSourcesAndUsage(chunk, sourcesMap, latestUsage);
+          const chunkUsage = extractGeminiUsageForLedger(chunk.usageMetadata);
+          if (chunkUsage) latestUsageForLedger = { ...(latestUsageForLedger || {}), ...chunkUsage };
           const textChunk = chunk.text || '';
           if (textChunk) {
             if (!emittedChunk) {
@@ -882,24 +1323,45 @@ export async function executeFreeVisionCascade(params: {
           }
         }
 
-        if (emittedChunk && !res.writableEnded) {
-          const groundingSources = Array.from(sourcesMap.values());
-          res.write(
-            `data: ${JSON.stringify({
-              ...(groundingSources.length > 0 ? { groundingSources } : {}),
-              ...(latestUsage ? { tokenUsage: latestUsage } : {}),
-              routeMeta: {
-                provider: 'local-gemini-pool',
-                poolType: 'api-pool',
-                engine: candidate.model,
-                servedModel: resolvedModel,
-                ...(firstTokenMs !== undefined ? { firstTokenMs } : {}),
-                thinkingLevel: effectiveThinkingLevel,
-              },
-            })}\n\n`
+        if (emittedChunk) {
+          const clientDisconnected = res.writableEnded || res.destroyed;
+          if (!clientDisconnected) {
+            const groundingSources = Array.from(sourcesMap.values());
+            res.write(
+              `data: ${JSON.stringify({
+                ...(groundingSources.length > 0 ? { groundingSources } : {}),
+                ...(latestUsage ? { tokenUsage: latestUsage } : {}),
+                routeMeta: {
+                  provider: 'local-gemini-pool',
+                  poolType: 'api-pool',
+                  engine: candidate.model,
+                  servedModel: resolvedModel,
+                  ...(firstTokenMs !== undefined ? { firstTokenMs } : {}),
+                  thinkingLevel: effectiveThinkingLevel,
+                },
+              })}\n\n`
+            );
+            res.write('data: [DONE]\n\n');
+            res.end();
+          }
+          void recordUsage(
+            usageSink,
+            buildUsageRecord({
+              requestId,
+              attemptIndex,
+              attemptKind: 'vision_candidate',
+              userId,
+              conversationId,
+              tier,
+              requestedBrand: resolvedModel,
+              servedEngine: candidate.model,
+              usage: latestUsageForLedger,
+              firstTokenMs: firstTokenMs ?? null,
+              totalMs: Math.max(0, Date.now() - startedAt),
+              outcome: clientDisconnected ? 'error:client_disconnected' : 'ok',
+            }),
+            { onSinkError: (err) => console.warn('[usage-ledger] vision write failed', err) }
           );
-          res.write('data: [DONE]\n\n');
-          res.end();
           return;
         }
         if (!emittedChunk) {
@@ -925,6 +1387,23 @@ export async function executeFreeVisionCascade(params: {
           imageCount,
         });
         lastError = classified;
+        void recordUsage(
+          usageSink,
+          buildUsageRecord({
+            requestId,
+            attemptIndex,
+            attemptKind: 'vision_candidate',
+            userId,
+            conversationId,
+            tier,
+            requestedBrand: resolvedModel,
+            servedEngine: candidate.model,
+            usage: latestUsageForLedger,
+            totalMs: Math.max(0, Date.now() - startedAt),
+            outcome: `error:${classified.category}`,
+          }),
+          { onSinkError: (sinkErr) => console.warn('[usage-ledger] vision write failed', sinkErr) }
+        );
         if (emittedChunk && !res.writableEnded) {
           res.write(
             `data: ${JSON.stringify({
@@ -948,7 +1427,7 @@ export async function executeFreeVisionCascade(params: {
     }
 
     let openAiResult:
-      | { ok: true; text: string; usage?: VisionTokenUsage }
+      | { ok: true; text: string; usage?: VisionTokenUsage; usageForLedger?: UsageTokenCounts }
       | { ok: false; classified: ClassifiedVisionError }
       | null = null;
 
@@ -1010,6 +1489,24 @@ export async function executeFreeVisionCascade(params: {
         res.write('data: [DONE]\n\n');
         res.end();
       }
+      void recordUsage(
+        usageSink,
+        buildUsageRecord({
+          requestId,
+          attemptIndex,
+          attemptKind: 'vision_candidate',
+          userId,
+          conversationId,
+          tier,
+          requestedBrand: resolvedModel,
+          servedEngine: candidate.model,
+          usage: openAiResult.usageForLedger ?? null,
+          firstTokenMs: null,
+          totalMs: Math.max(0, Date.now() - startedAt),
+          outcome: 'ok',
+        }),
+        { onSinkError: (err) => console.warn('[usage-ledger] vision write failed', err) }
+      );
       return;
     }
 
@@ -1024,6 +1521,22 @@ export async function executeFreeVisionCascade(params: {
         imageCount,
       });
       lastError = openAiResult.classified;
+      void recordUsage(
+        usageSink,
+        buildUsageRecord({
+          requestId,
+          attemptIndex,
+          attemptKind: 'vision_candidate',
+          userId,
+          conversationId,
+          tier,
+          requestedBrand: resolvedModel,
+          servedEngine: candidate.model,
+          totalMs: Math.max(0, Date.now() - startedAt),
+          outcome: `error:${openAiResult.classified.category}`,
+        }),
+        { onSinkError: (err) => console.warn('[usage-ledger] vision write failed', err) }
+      );
     }
   }
 

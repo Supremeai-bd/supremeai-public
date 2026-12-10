@@ -1,0 +1,266 @@
+{
+  "$comment": "Regression suite for the auto-router. Its labels come from the published contract (packages/contracts/models.json), but v2 has been iterated on during development, so its score is an upper bound, NOT a generalisation estimate. Generalisation is measured by held-out-v3.json, which was run once and never tuned against. Keep this file stable; add a new version rather than editing cases to make the number nicer.",
+  "version": 2,
+  "frozenAt": "2026-12-09",
+  "split": "dev-v2",
+  "cases": [
+    {
+      "id": "reason-arch",
+      "prompt": "Review the architecture of our billing pipeline and tell me where the invariants can break.",
+      "expect": "supreme-reason",
+      "rationale": "contract: architecture review + invariants = mission-critical reasoning"
+    },
+    {
+      "id": "reason-security",
+      "prompt": "Do a security audit of this authentication flow and list the vulnerabilities.",
+      "expect": "supreme-reason",
+      "rationale": "contract: security audits"
+    },
+    {
+      "id": "reason-rootcause",
+      "prompt": "Find the root cause of this distributed deadlock in my scheduler.",
+      "expect": "supreme-reason",
+      "rationale": "contract: root-cause debugging"
+    },
+    {
+      "id": "reason-proof",
+      "prompt": "Prove that this locking strategy is free of race conditions.",
+      "expect": "supreme-reason",
+      "rationale": "contract: mathematical proofs; 'Prove'/'conditions' plural must still match"
+    },
+    {
+      "id": "reason-theorem",
+      "prompt": "Is this theorem statement true for all n greater than zero? Give a counterexample if not.",
+      "expect": "supreme-reason",
+      "rationale": "contract: mathematical proofs"
+    },
+    {
+      "id": "reason-benchmark",
+      "prompt": "Design a benchmark that would actually detect overfitting in our evals.",
+      "expect": "supreme-reason",
+      "rationale": "methodology design is mission-critical reasoning"
+    },
+    {
+      "id": "reason-bn",
+      "prompt": "এই সিস্টেমের আর্কিটেকচার অডিট করে দাও, নিরাপত্তা ঝুঁকি কোথায়?",
+      "expect": "supreme-reason",
+      "rationale": "Bangla architecture + security audit"
+    },
+    {
+      "id": "reason-invariant-bn",
+      "prompt": "এই লকিং স্ট্র্যাটেজিতে রুট কজ কী, কেন ডেডলক হচ্ছে?",
+      "expect": "supreme-reason",
+      "rationale": "Bangla root cause"
+    },
+    {
+      "id": "deep-project",
+      "prompt": "Build me a full-stack ecommerce dashboard with orders and stock.",
+      "expect": "supreme-deep",
+      "rationale": "contract: complex agentic multi-step job"
+    },
+    {
+      "id": "deep-laravel",
+      "prompt": "Scaffold a Laravel todo app with authentication and tests.",
+      "expect": "supreme-deep",
+      "rationale": "contract: multi-step autonomous build"
+    },
+    {
+      "id": "deep-refactor",
+      "prompt": "Refactor the entire payment module across 40 files and open a PR when done.",
+      "expect": "supreme-deep",
+      "rationale": "contract: large refactor"
+    },
+    {
+      "id": "deep-django",
+      "prompt": "Set up a Django REST backend with a Postgres schema and seed data.",
+      "expect": "supreme-deep",
+      "rationale": "contract: multi-step autonomous build"
+    },
+    {
+      "id": "deep-bn",
+      "prompt": "আমার জন্য একটা প্রজেক্ট বানাও, ড্যাশবোর্ড সহ।",
+      "expect": "supreme-deep",
+      "rationale": "Bangla project build"
+    },
+    {
+      "id": "deep-express",
+      "prompt": "Create an Express website with a login page, a blog and an admin panel.",
+      "expect": "supreme-deep",
+      "rationale": "contract: multi-file build"
+    },
+    {
+      "id": "web-news",
+      "prompt": "What is the latest news about the central bank policy rate today?",
+      "expect": "supremeai-web",
+      "rationale": "contract: live search synthesis"
+    },
+    {
+      "id": "web-price",
+      "prompt": "What is the current stock price of Apple right now?",
+      "expect": "supremeai-web",
+      "rationale": "live market data"
+    },
+    {
+      "id": "web-weather",
+      "prompt": "Will it rain in Comilla this weekend? Check the weather forecast.",
+      "expect": "supremeai-web",
+      "rationale": "live data lookup"
+    },
+    {
+      "id": "web-bn",
+      "prompt": "আজকের খবর কী? পেট্রোলের দাম কত এখন?",
+      "expect": "supremeai-web",
+      "rationale": "Bangla live data"
+    },
+    {
+      "id": "web-scrape",
+      "prompt": "Open the vendor pricing page and tell me what the current enterprise tier costs.",
+      "expect": "supremeai-web",
+      "rationale": "contract: web scraping / live lookup"
+    },
+    {
+      "id": "core-code",
+      "prompt": "Refactor this TypeScript function and explain the trade-offs.",
+      "expect": "supreme-core",
+      "rationale": "contract: everyday engineering task, single function"
+    },
+    {
+      "id": "core-compare",
+      "prompt": "Compare these two React state patterns and recommend one.",
+      "expect": "supreme-core",
+      "rationale": "contract: everyday engineering comparison"
+    },
+    {
+      "id": "core-debug",
+      "prompt": "Why does this useEffect fire twice in strict mode?",
+      "expect": "supreme-core",
+      "rationale": "single-frame debugging, not root-cause-of-distributed-system"
+    },
+    {
+      "id": "core-arch-qa",
+      "prompt": "What is the difference between a load balancer and a reverse proxy?",
+      "expect": "supreme-core",
+      "rationale": "contract explicitly lists architecture Q&A under core, not reason"
+    },
+    {
+      "id": "core-sql",
+      "prompt": "Write a SQL query that returns the top 5 customers by revenue last quarter.",
+      "expect": "supreme-core",
+      "rationale": "everyday coding task"
+    },
+    {
+      "id": "core-bn-code",
+      "prompt": "এই কোডটা ধাপে ধাপে বিশ্লেষণ করো।",
+      "expect": "supreme-core",
+      "rationale": "Bangla code analysis"
+    },
+    {
+      "id": "core-long",
+      "prompt": "I have been thinking about this for a while now and I want to make sure I get the details right, so please walk me through how HTTP caching interacts with CDN edge nodes in a typical setup.",
+      "expect": "supreme-core",
+      "rationale": "long-form question (>160 chars) is a real signal for the core tier"
+    },
+    {
+      "id": "flash-greeting",
+      "prompt": "hello",
+      "expect": "supreme-spark",
+      "rationale": "contract: rapid chat, sub-second completion"
+    },
+    {
+      "id": "flash-thanks",
+      "prompt": "thanks, that worked",
+      "expect": "supreme-spark",
+      "rationale": "trivial follow-up"
+    },
+    {
+      "id": "flash-regex",
+      "prompt": "Give me a regex that matches a Bangladeshi phone number.",
+      "expect": "supreme-spark",
+      "rationale": "contract lists regex explicitly under spark"
+    },
+    {
+      "id": "flash-convert",
+      "prompt": "Convert this JSON to a TypeScript interface.",
+      "expect": "supreme-spark",
+      "rationale": "contract lists syntax conversion under spark"
+    },
+    {
+      "id": "flash-bn",
+      "prompt": "ধন্যবাদ",
+      "expect": "supreme-spark",
+      "rationale": "trivial Bangla"
+    },
+    {
+      "id": "trap-arch-compare",
+      "prompt": "Compare the architecture of Kafka and RabbitMQ.",
+      "expect": "supreme-reason",
+      "rationale": "TRAP: 'compare' belongs to core, but architecture review is reason and reason has precedence"
+    },
+    {
+      "id": "trap-web-with-image",
+      "prompt": "What does the latest price in this screenshot say?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: web keywords (latest/price) present, but an image attachment suppresses the web route -> core",
+      "attachments": [
+        {
+          "mimeType": "image/png",
+          "data": "data:image/png;base64,aGVsbG8="
+        }
+      ]
+    },
+    {
+      "id": "trap-dashboard-monitoring",
+      "prompt": "Our Grafana dashboard shows a latency spike every night — what should I look at?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'dashboard' is a build keyword, but this is diagnostic Q&A about an existing dashboard, not a build request"
+    },
+    {
+      "id": "trap-proofread",
+      "prompt": "Proofread this paragraph and fix the grammar.",
+      "expect": "supreme-spark",
+      "rationale": "TRAP: 'proofread' must not be caught by a 'proof' rule"
+    },
+    {
+      "id": "trap-provenance",
+      "prompt": "Where does the word 'provenance' come from?",
+      "expect": "supreme-spark",
+      "rationale": "TRAP: 'proven...' substring inside 'provenance' must not trigger reasoning"
+    },
+    {
+      "id": "trap-website-question",
+      "prompt": "Why is my website slow on mobile only?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'website' is a build keyword but this is a diagnosis question"
+    },
+    {
+      "id": "trap-code-review-bn",
+      "prompt": "এই কোডে কোনো নিরাপত্তা সমস্যা আছে কি?",
+      "expect": "supreme-reason",
+      "rationale": "TRAP: Bangla 'নিরাপত্তা' (security) outranks Bangla 'কোড' (code)"
+    },
+    {
+      "id": "trap-calculator-math",
+      "prompt": "What is 15% of 2,480?",
+      "expect": "supreme-spark",
+      "rationale": "TRAP: arithmetic is trivial; 'calculator' must not fire on a bare calculation"
+    },
+    {
+      "id": "trap-live-code",
+      "prompt": "Write code that streams live data from Kafka to Postgres.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'live' + 'data' can look like web keywords; this is a coding request"
+    },
+    {
+      "id": "trap-invariant-qa",
+      "prompt": "Is 'our deploy is safe' an invariant?",
+      "expect": "supreme-reason",
+      "rationale": "reason keyword present; correct tier for formal reasoning"
+    },
+    {
+      "id": "trap-long-flash",
+      "prompt": "ok so quick one, no need to overthink it: just tell me what this line of bash does, it is `echo $?`",
+      "expect": "supreme-core",
+      "rationale": "ambiguous by design: length pushes it to core; recorded to show the threshold's cost"
+    }
+  ]
+}

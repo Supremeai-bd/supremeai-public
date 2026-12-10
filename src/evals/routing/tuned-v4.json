@@ -1,0 +1,230 @@
+{
+  "$comment": "FROZEN RECORD — do not tune against this. v4 was written as a generalisation set and scored 54.3% (19/35) on the pre-rewrite router, exposing the \"spark is the default sink\" defect. It was then used to guide the tiered rewrite, so the 100% it shows now is NOT a generalisation estimate. Kept only as a regression guard. The generalisation number comes from held-out-v5.json.",
+  "version": 4,
+  "frozenAt": "2026-12-09",
+  "split": "tuned-v4",
+  "cases": [
+    {
+      "id": "v4-idempotency",
+      "prompt": "Is our webhook consumer idempotent under retries and duplicate delivery?",
+      "expect": "supreme-reason",
+      "rationale": "correctness reasoning about a distributed surface"
+    },
+    {
+      "id": "v4-attack-surface",
+      "prompt": "Map the attack surface of this file upload endpoint.",
+      "expect": "supreme-reason",
+      "rationale": "security analysis; 'attack surface' should behave like security audit"
+    },
+    {
+      "id": "v4-consistency-proof",
+      "prompt": "Argue formally that this two-phase protocol cannot lose updates.",
+      "expect": "supreme-reason",
+      "rationale": "formal argument (not the word 'proof')"
+    },
+    {
+      "id": "v4-bn-risk",
+      "prompt": "এই পেমেন্ট ফ্লোতে ঝুঁকি কোথায়, বিস্তারিত বলো।",
+      "expect": "supreme-reason",
+      "rationale": "TRAP: Bangla 'ঝুঁকি' (risk) is not in the current keyword list"
+    },
+    {
+      "id": "v4-bn-architecture",
+      "prompt": "মাইক্রোসার্ভিস আর্কিটেকচারে ডেটা কনসিস্টেন্সি কীভাবে রাখবো?",
+      "expect": "supreme-reason",
+      "rationale": "Bangla architecture term"
+    },
+    {
+      "id": "v4-build-crm",
+      "prompt": "Create a small CRM where I can add leads and see them in a table.",
+      "expect": "supreme-deep",
+      "rationale": "build verb + app-shaped noun ('CRM')"
+    },
+    {
+      "id": "v4-build-nextjs",
+      "prompt": "Set up a Next.js blog with markdown posts and comments.",
+      "expect": "supreme-deep",
+      "rationale": "set up + framework"
+    },
+    {
+      "id": "v4-rewrite-all",
+      "prompt": "Rewrite all 120 components to use the new design system.",
+      "expect": "supreme-deep",
+      "rationale": "large multi-file rewrite"
+    },
+    {
+      "id": "v4-build-bn",
+      "prompt": "আমার দোকানের জন্য একটা ইনভেন্টরি অ্যাপ বানিয়ে দাও।",
+      "expect": "supreme-deep",
+      "rationale": "Bangla build request with 'অ্যাপ' + 'বানিয়ে'"
+    },
+    {
+      "id": "v4-rate-now",
+      "prompt": "How much is the dollar rate right now?",
+      "expect": "supremeai-web",
+      "rationale": "live rate; 'right now' rather than the word 'current'"
+    },
+    {
+      "id": "v4-cricket",
+      "prompt": "Who won the match yesterday?",
+      "expect": "supremeai-web",
+      "rationale": "recent fact lookup ('yesterday' is not 'today')"
+    },
+    {
+      "id": "v4-inflation",
+      "prompt": "What is the inflation number for last month?",
+      "expect": "supremeai-web",
+      "rationale": "published statistic lookup"
+    },
+    {
+      "id": "v4-parse-error",
+      "prompt": "Getting a TypeError: undefined is not a function at line 42 — what is wrong?",
+      "expect": "supreme-core",
+      "rationale": "concrete error diagnosis"
+    },
+    {
+      "id": "v4-react-key",
+      "prompt": "Is it ok to use array index as a React key?",
+      "expect": "supreme-core",
+      "rationale": "framework question with 'react' token; also 'is it ok' is not a build"
+    },
+    {
+      "id": "v4-docker",
+      "prompt": "Why does my docker build fail only in CI?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'build' appears but it is a diagnosis of an existing build"
+    },
+    {
+      "id": "v4-explain-jwt",
+      "prompt": "Explain refresh token rotation like I have never seen it before.",
+      "expect": "supreme-core",
+      "rationale": "explain request"
+    },
+    {
+      "id": "v4-bn-bug",
+      "prompt": "আমার কোডে একটা বাগ আছে, কীভাবে ঠিক করবো?",
+      "expect": "supreme-core",
+      "rationale": "Bangla bug + 'কীভাবে'"
+    },
+    {
+      "id": "v4-hello",
+      "prompt": "good morning",
+      "expect": "supreme-spark",
+      "rationale": "trivial greeting"
+    },
+    {
+      "id": "v4-bn-thanks",
+      "prompt": "ধন্যবাদ, কাজ হয়েছে",
+      "expect": "supreme-spark",
+      "rationale": "TRAP: 'কাজ' (work) could look technical; it is an acknowledgement"
+    },
+    {
+      "id": "v4-fizzbuzz",
+      "prompt": "Write fizzbuzz in one line.",
+      "expect": "supreme-spark",
+      "rationale": "TRAP: 'write' + 'one line' — tiny snippet, contract puts rapid coding in spark"
+    },
+    {
+      "id": "v4-timestamp",
+      "prompt": "Convert this unix timestamp to a date.",
+      "expect": "supreme-spark",
+      "rationale": "syntax/format conversion"
+    },
+    {
+      "id": "v4-synonym",
+      "prompt": "Give me a synonym for happy.",
+      "expect": "supreme-spark",
+      "rationale": "instant lookup"
+    },
+    {
+      "id": "v4-typo",
+      "prompt": "is this sentance spelt corectly?",
+      "expect": "supreme-spark",
+      "rationale": "text touch-up, not code or web"
+    },
+    {
+      "id": "v4-trap-report-build",
+      "prompt": "Our monthly report takes 4 hours to generate. Build a faster version.",
+      "expect": "supreme-deep",
+      "rationale": "TRAP: contains a diagnostic sentence AND a build request; build must win"
+    },
+    {
+      "id": "v4-trap-price-code",
+      "prompt": "Write the price calculation logic with VAT and discounts.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'price' is a web keyword but this is coding"
+    },
+    {
+      "id": "v4-trap-website-audit",
+      "prompt": "Audit my website's accessibility and tell me what to fix.",
+      "expect": "supreme-reason",
+      "rationale": "TRAP: 'website' is a build noun but 'audit' is a correctness review; reason outranks deep"
+    },
+    {
+      "id": "v4-trap-app-store",
+      "prompt": "What is the app store review guideline on subscriptions?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'app' + 'review' but it is a lookup of policy, not a build or a security review"
+    },
+    {
+      "id": "v4-trap-stream-live",
+      "prompt": "Write a script that streams live prices into Postgres.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'live' + 'prices' are web keywords, but 'write a script' is coding"
+    },
+    {
+      "id": "v4-trap-invariant-question",
+      "prompt": "Do we have an invariant that guarantees no double charge?",
+      "expect": "supreme-reason",
+      "rationale": "correctness invariant"
+    },
+    {
+      "id": "v4-trap-dashboard-question",
+      "prompt": "Why does the dashboard show yesterday's numbers?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'dashboard' + 'yesterday' — diagnosis question, not a build, not a web lookup"
+    },
+    {
+      "id": "v4-image-receipt",
+      "prompt": "Total these line items from the receipt.",
+      "expect": "supreme-core",
+      "rationale": "vision present",
+      "attachments": [
+        {
+          "mimeType": "image/png",
+          "data": "data:image/png;base64,aGVsbG8="
+        }
+      ]
+    },
+    {
+      "id": "v4-image-web-price",
+      "prompt": "What does this listing screenshot say the price is?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: price + screenshot; vision suppresses web",
+      "attachments": [
+        {
+          "mimeType": "image/jpeg",
+          "data": "data:image/jpeg;base64,aGVsbG8="
+        }
+      ]
+    },
+    {
+      "id": "v4-web-stock",
+      "prompt": "Search the web for today's gold price in Dhaka.",
+      "expect": "supremeai-web",
+      "rationale": "explicit search verb + today + price"
+    },
+    {
+      "id": "v4-deep-agent",
+      "prompt": "Do a full migration of our auth from sessions to JWTs, all endpoints.",
+      "expect": "supreme-deep",
+      "rationale": "'full migration ... all endpoints' agentic job"
+    },
+    {
+      "id": "v4-core-monitoring",
+      "prompt": "Our alerting fires too often on p99 latency. How should I tune it?",
+      "expect": "supreme-core",
+      "rationale": "ops tuning advice"
+    }
+  ]
+}

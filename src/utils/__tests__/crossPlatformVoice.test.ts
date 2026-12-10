@@ -265,13 +265,21 @@ describe('Cross-platform voice message & STT architecture', () => {
     });
     expect(res.status).toBe(200);
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://tauri.localhost');
-    const json = (await res.json()) as { transcript?: string; source?: string };
-    // বাংলা মন্তব্য: unified Hono route-এ Node-এর `latencyMs` এখন Edge-এও আসে — বাকি shape অপরিবর্তিত।
+    const json = (await res.json()) as {
+      transcript?: string;
+      source?: string;
+      cleaned?: boolean;
+      noSpeech?: boolean;
+    };
+    // বাংলা মন্তব্য: unified Hono route-এ Node-এর `latencyMs` এখন Edge-এও আসে; ভয়েস-বুদ্ধিমত্তা
+    // স্তর যোগ হওয়ায় `cleaned` ও `noSpeech` (কথা শোনা যায়নি কিনা) — সুপারসেট, বাকি shape অপরিবর্তিত।
     expect(json).toEqual({
       transcript: 'হ্যালো বাংলাদেশ',
       model: 'whisper-large-v3-turbo',
       source: 'groq',
       latencyMs: expect.any(Number),
+      cleaned: false,
+      noSpeech: false,
     });
   });
 

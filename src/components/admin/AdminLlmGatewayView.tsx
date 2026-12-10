@@ -126,18 +126,28 @@ export const AdminLlmGatewayView: React.FC<AdminLlmGatewayViewProps> = ({
         ).toFixed(1)
       : '0.0';
 
-  const avgSuccessRate =
-    providerLatencies.length > 0
-      ? (
-          providerLatencies.reduce((acc, p) => acc + (Number(p.successRate) || 0), 0) /
-          providerLatencies.length
-        ).toFixed(2)
-      : routes.length > 0
-        ? (
-            100 -
-            routes.reduce((acc, r) => acc + (Number(r.errorRatePercent) || 0), 0) / routes.length
-          ).toFixed(2)
-        : '0.00';
+  /**
+   * বাংলা মন্তব্য: **অজানা success rate-কে 0 হিসেবে গড়ে ফেলা হয় না।**
+   * আগে `Number(p.successRate) || 0` — তাই একটা unmeasured provider পুরো fleet-এর
+   * গড় false ভাবে নিচে নামিয়ে দিত। এখন শুধু মাপা provider-গুলোই গড়ে ঢোকে; কোনো
+   * মাপা মান না থাকলে ফলাফল `null` (UI "—" দেখায়), বানানো 0 নয়।
+   */
+  const measuredSuccessRates = providerLatencies
+    .map((p) => p.successRate)
+    .filter((r): r is number => typeof r === 'number' && Number.isFinite(r));
+  const avgSuccessRate: string | null =
+    measuredSuccessRates.length > 0
+      ? (measuredSuccessRates.reduce((acc, r) => acc + r, 0) / measuredSuccessRates.length).toFixed(
+          2
+        )
+      : providerLatencies.length > 0
+        ? null
+        : routes.length > 0
+          ? (
+              100 -
+              routes.reduce((acc, r) => acc + (Number(r.errorRatePercent) || 0), 0) / routes.length
+            ).toFixed(2)
+          : null;
 
   const avgLatencyMs =
     providerLatencies.length > 0
@@ -248,360 +258,413 @@ export const AdminLlmGatewayView: React.FC<AdminLlmGatewayViewProps> = ({
       </div>
 
       {subview === 'routes' && (
-      <>
-      {/* Gateway Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <div className="text-xs text-slate-400 font-medium">{t.gatewayHealthScore}</div>
-          <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-            {routes.length > 0 || providerLatencies.length > 0 ? `${avgSuccessRate}%` : '—'}
-          </div>
-          <div className="text-[10px] text-slate-400 mt-1">
-            {providerLatencies.length > 0
-              ? `${providerLatencies.length} telemetry providers`
-              : `${routes.length} configured routes`}
-          </div>
-        </div>
+        <>
+          {/* Gateway Metric Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+            <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 shadow-xs">
+              <div className="text-xs text-slate-400 font-medium">{t.gatewayHealthScore}</div>
+              <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                {/* বাংলা মন্তব্য: অজানা হলে "null%" নয় — সৎভাবে "—" */}
+                {avgSuccessRate !== null ? `${avgSuccessRate}%` : '—'}
+              </div>
+              <div className="text-[10px] text-slate-400 mt-1">
+                {providerLatencies.length > 0
+                  ? `${providerLatencies.length} telemetry providers`
+                  : `${routes.length} configured routes`}
+              </div>
+            </div>
 
-        <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <div className="text-xs text-slate-400 font-medium">{t.avgGatewayLatency}</div>
-          <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
-            {avgLatencyMs !== null ? `${avgLatencyMs} ms` : '—'}
-          </div>
-          <div className="text-[10px] text-emerald-500 mt-1">
-            {providerLatencies.length > 0
-              ? `${providerLatencies[0]?.displayName || 'Gateway'}`
-              : 'Awaiting live probes'}
-          </div>
-        </div>
+            <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 shadow-xs">
+              <div className="text-xs text-slate-400 font-medium">{t.avgGatewayLatency}</div>
+              <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
+                {avgLatencyMs !== null ? `${avgLatencyMs} ms` : '—'}
+              </div>
+              <div className="text-[10px] text-emerald-500 mt-1">
+                {providerLatencies.length > 0
+                  ? `${providerLatencies[0]?.displayName || 'Gateway'}`
+                  : 'Awaiting live probes'}
+              </div>
+            </div>
 
-        <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <div className="text-xs text-slate-400 font-medium">{t.autoFailoverCircuit}</div>
-          <div className="text-xl font-bold text-blue-600 dark:text-blue-400 mt-1">
-            {failoverArmedCount} / {routes.length}
-          </div>
-          <div className="text-[10px] text-slate-400 mt-1">503 / High Demand Guard</div>
-        </div>
+            <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 shadow-xs">
+              <div className="text-xs text-slate-400 font-medium">{t.autoFailoverCircuit}</div>
+              <div className="text-xl font-bold text-blue-600 dark:text-blue-400 mt-1">
+                {failoverArmedCount} / {routes.length}
+              </div>
+              <div className="text-[10px] text-slate-400 mt-1">503 / High Demand Guard</div>
+            </div>
 
-        <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <div className="text-xs text-slate-400 font-medium">{t.blendedGrossMargin}</div>
-          <div className="text-xl font-bold text-purple-600 dark:text-purple-400 mt-1">
-            {routes.length > 0 ? `${avgMargin}%` : '—'}
+            <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 shadow-xs">
+              <div className="text-xs text-slate-400 font-medium">{t.blendedGrossMargin}</div>
+              <div className="text-xl font-bold text-purple-600 dark:text-purple-400 mt-1">
+                {routes.length > 0 ? `${avgMargin}%` : '—'}
+              </div>
+              <div className="text-[10px] text-purple-500 mt-1">Wholesale vs Retail</div>
+            </div>
           </div>
-          <div className="text-[10px] text-purple-500 mt-1">Wholesale vs Retail</div>
-        </div>
-      </div>
 
-      {/* Interactive Recharts Gateway Telemetry: RPM & Latency */}
-      {(routeChartData.length > 0 || latencyChartData.length > 0) && (
-        <div
-          data-testid="gateway-visual-charts"
-          className="grid grid-cols-1 lg:grid-cols-2 gap-4"
-        >
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <BarChart3 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                <div>
-                  <h2 className="text-xs font-bold text-slate-900 dark:text-white">
-                    Gateway Traffic by Route (RPM)
-                  </h2>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Click any route bar to isolate its routing &amp; pricing card
-                  </p>
+          {/* Interactive Recharts Gateway Telemetry: RPM & Latency */}
+          {(routeChartData.length > 0 || latencyChartData.length > 0) && (
+            <div
+              data-testid="gateway-visual-charts"
+              className="grid grid-cols-1 lg:grid-cols-2 gap-4"
+            >
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <BarChart3 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    <div>
+                      <h2 className="text-xs font-bold text-slate-900 dark:text-white">
+                        Gateway Traffic by Route (RPM)
+                      </h2>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Click any route bar to isolate its routing &amp; pricing card
+                      </p>
+                    </div>
+                  </div>
+                  {selectedRouteId && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRouteId(null)}
+                      className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    >
+                      Show all ({routes.length})
+                    </button>
+                  )}
+                </div>
+
+                <div className="h-40 w-full">
+                  <ResponsiveContainer
+                    width="100%"
+                    height="100%"
+                    initialDimension={{ width: 420, height: 160 }}
+                  >
+                    <BarChart
+                      data={routeChartData}
+                      margin={{ top: 6, right: 10, left: -16, bottom: 0 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke={ADMIN_GRID_STROKE}
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="name"
+                        tick={ADMIN_AXIS_TICK_SM}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        tick={ADMIN_AXIS_TICK_SM}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        cursor={ADMIN_TOOLTIP_CURSOR}
+                        content={
+                          <AdminChartTooltip
+                            titleFormatter={(_l, items) =>
+                              String(
+                                items[0]?.payload?.fullName ?? items[0]?.payload?.name ?? 'Route'
+                              )
+                            }
+                            valueFormatter={(val) => [
+                              `${Number(val ?? 0).toLocaleString()} RPM`,
+                              'Requests/min',
+                            ]}
+                            footerHint="Click bar to filter route"
+                          />
+                        }
+                      />
+                      <Bar
+                        dataKey="rpm"
+                        name="Requests/min"
+                        radius={[5, 5, 0, 0]}
+                        isAnimationActive={false}
+                        cursor="pointer"
+                        onClick={(entry) => {
+                          const id = (entry?.payload as { id?: string } | undefined)?.id;
+                          if (id) toggleRouteSelection(id);
+                        }}
+                      >
+                        {routeChartData.map((r) => (
+                          <Cell
+                            key={r.id}
+                            fill={r.failover ? '#2563eb' : '#64748b'}
+                            fillOpacity={!selectedRouteId || selectedRouteId === r.id ? 1 : 0.3}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {routeChartData.map((r) => {
+                    const active = selectedRouteId === r.id;
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        data-testid={`gateway-chart-route-${r.id}`}
+                        aria-pressed={active}
+                        onClick={() => toggleRouteSelection(r.id)}
+                        className={`px-2 py-1 rounded-md border text-[10.5px] font-medium font-mono tabular-nums cursor-pointer transition-colors ${
+                          active
+                            ? 'border-blue-600 dark:border-blue-400 bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300'
+                            : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600'
+                        }`}
+                      >
+                        {r.fullName}: {r.rpm} RPM
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              {selectedRouteId && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedRouteId(null)}
-                  className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                >
-                  Show all ({routes.length})
-                </button>
-              )}
-            </div>
 
-            <div className="h-40 w-full">
-              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 160 }}>
-                <BarChart data={routeChartData} margin={{ top: 6, right: 10, left: -16, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    tick={ADMIN_AXIS_TICK_SM}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={ADMIN_AXIS_TICK_SM}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    cursor={ADMIN_TOOLTIP_CURSOR}
-                    content={
-                      <AdminChartTooltip
-                        titleFormatter={(_l, items) =>
-                          String(items[0]?.payload?.fullName ?? items[0]?.payload?.name ?? 'Route')
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <div className="flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <div>
+                    <h2 className="text-xs font-bold text-slate-900 dark:text-white">
+                      Provider &amp; Route Latency (ms)
+                    </h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {providerLatencies.length > 0
+                        ? 'Live gateway probe latency per provider'
+                        : 'Configured route response latency'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="h-40 w-full">
+                  <ResponsiveContainer
+                    width="100%"
+                    height="100%"
+                    initialDimension={{ width: 420, height: 160 }}
+                  >
+                    <BarChart
+                      data={latencyChartData}
+                      margin={{ top: 6, right: 10, left: -12, bottom: 0 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke={ADMIN_GRID_STROKE}
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="name"
+                        tick={ADMIN_AXIS_TICK_SM}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        tick={ADMIN_AXIS_TICK_SM}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        cursor={ADMIN_TOOLTIP_CURSOR}
+                        content={
+                          <AdminChartTooltip
+                            valueFormatter={(val) => [
+                              `${Number(val ?? 0).toLocaleString()} ms`,
+                              'Latency',
+                            ]}
+                          />
                         }
-                        valueFormatter={(val) => [`${Number(val ?? 0).toLocaleString()} RPM`, 'Requests/min']}
-                        footerHint="Click bar to filter route"
                       />
-                    }
-                  />
-                  <Bar
-                    dataKey="rpm"
-                    name="Requests/min"
-                    radius={[5, 5, 0, 0]}
-                    isAnimationActive={false}
-                    cursor="pointer"
-                    onClick={(entry) => {
-                      const id = (entry?.payload as { id?: string } | undefined)?.id;
-                      if (id) toggleRouteSelection(id);
-                    }}
-                  >
-                    {routeChartData.map((r) => (
-                      <Cell
-                        key={r.id}
-                        fill={r.failover ? '#2563eb' : '#64748b'}
-                        fillOpacity={!selectedRouteId || selectedRouteId === r.id ? 1 : 0.3}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {routeChartData.map((r) => {
-                const active = selectedRouteId === r.id;
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    data-testid={`gateway-chart-route-${r.id}`}
-                    aria-pressed={active}
-                    onClick={() => toggleRouteSelection(r.id)}
-                    className={`px-2 py-1 rounded-md border text-[10.5px] font-medium font-mono tabular-nums cursor-pointer transition-colors ${
-                      active
-                        ? 'border-blue-600 dark:border-blue-400 bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300'
-                        : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600'
-                    }`}
-                  >
-                    {r.fullName}: {r.rpm} RPM
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 space-y-3">
-            <div className="flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <div>
-                <h2 className="text-xs font-bold text-slate-900 dark:text-white">
-                  Provider &amp; Route Latency (ms)
-                </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {providerLatencies.length > 0
-                    ? 'Live gateway probe latency per provider'
-                    : 'Configured route response latency'}
-                </p>
+                      <Bar
+                        dataKey="latencyMs"
+                        name="Latency (ms)"
+                        radius={[5, 5, 0, 0]}
+                        isAnimationActive={false}
+                      >
+                        {latencyChartData.map((item) => (
+                          <Cell
+                            key={item.id}
+                            fill={
+                              item.latencyMs > 1200
+                                ? '#e11d48'
+                                : item.latencyMs > 600
+                                  ? '#f59e0b'
+                                  : '#10b981'
+                            }
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
             </div>
-
-            <div className="h-40 w-full">
-              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 160 }}>
-                <BarChart data={latencyChartData} margin={{ top: 6, right: 10, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    tick={ADMIN_AXIS_TICK_SM}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={ADMIN_AXIS_TICK_SM}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    cursor={ADMIN_TOOLTIP_CURSOR}
-                    content={
-                      <AdminChartTooltip
-                        valueFormatter={(val) => [`${Number(val ?? 0).toLocaleString()} ms`, 'Latency']}
-                      />
-                    }
-                  />
-                  <Bar
-                    dataKey="latencyMs"
-                    name="Latency (ms)"
-                    radius={[5, 5, 0, 0]}
-                    isAnimationActive={false}
-                  >
-                    {latencyChartData.map((item) => (
-                      <Cell
-                        key={item.id}
-                        fill={
-                          item.latencyMs > 1200
-                            ? '#e11d48'
-                            : item.latencyMs > 600
-                              ? '#f59e0b'
-                              : '#10b981'
-                        }
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Model Routes List */}
-      <div className="space-y-4">
-        <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <Route className="w-4 h-4 text-blue-600" />
-          {t.activeRoutingPolicies}
-          {selectedRouteId && (
-            <span className="text-xs font-mono font-normal text-slate-500 dark:text-slate-400">
-              · filtered ({visibleRoutes.length})
-            </span>
           )}
-        </h2>
 
-        {routes.length === 0 ? (
-          <div className="p-8 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
-            {t.noGatewayRoutesMsg}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {visibleRoutes.map((route) => {
-              const costIn = Number(route.costPer1MIn) || 0;
-              const costOut = Number(route.costPer1MOut) || 0;
-              const retailPrice = Number(route.customerPricePer1M) || 0;
-              const margin =
-                retailPrice > 0
-                  ? Math.round(((retailPrice - (costIn + costOut) / 2) / retailPrice) * 100)
-                  : 0;
+          {/* Model Routes List */}
+          <div className="space-y-4">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Route className="w-4 h-4 text-blue-600" />
+              {t.activeRoutingPolicies}
+              {selectedRouteId && (
+                <span className="text-xs font-mono font-normal text-slate-500 dark:text-slate-400">
+                  · filtered ({visibleRoutes.length})
+                </span>
+              )}
+            </h2>
 
-              return (
-                <div
-                  key={route.id}
-                  className="p-5 rounded-2xl bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        <Cpu className="w-4 h-4 text-blue-600" />
-                        {route.displayName || route.modelId}
-                      </h3>
-                      <div className="flex items-center gap-2 font-mono text-[10px] text-slate-400 mt-1">
-                        <span>ID: {route.modelId}</span>
-                        <span>·</span>
-                        <span>{route.requestsPerMin} req/min</span>
-                      </div>
-                    </div>
+            {routes.length === 0 ? (
+              <div className="p-8 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
+                {t.noGatewayRoutesMsg}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {visibleRoutes.map((route) => {
+                  // বাংলা মন্তব্য: আগে দাম না থাকলেও `|| 0` বসিয়ে margin = 0% দেখানো হতো,
+                  // আর seed দাম দিয়ে একটা আত্মবিশ্বাসী "+xx%" হাসি-মুখে ছাপা হতো। এই দামগুলো
+                  // কোনো বিলের সাথে মেলানো নয় (src/evals/budget/BUDGET.md), তাই দাম অজানা
+                  // হলে margin অজানা — 0% নয়, আর ভুয়া শতাংশও নয়।
+                  const rawIn = Number(route.costPer1MIn);
+                  const rawOut = Number(route.costPer1MOut);
+                  const rawRetail = Number(route.customerPricePer1M);
+                  const pricesPresent =
+                    Number.isFinite(rawIn) &&
+                    Number.isFinite(rawOut) &&
+                    Number.isFinite(rawRetail) &&
+                    rawRetail > 0;
+                  const costIn = pricesPresent ? rawIn : 0;
+                  const costOut = pricesPresent ? rawOut : 0;
+                  const retailPrice = pricesPresent ? rawRetail : 0;
+                  const margin: number | null = pricesPresent
+                    ? Math.round(((rawRetail - (rawIn + rawOut) / 2) / rawRetail) * 100)
+                    : null;
 
-                    {/* Failover switch */}
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] font-semibold text-slate-400">
-                        {t.autoFailoverLabel}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onToggleFailover(route.id)}
-                        className="cursor-pointer text-slate-400 hover:text-blue-600 transition-colors"
-                      >
-                        {route.autoFailoverActive ? (
-                          <ToggleRight className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-                        ) : (
-                          <ToggleLeft className="w-6 h-6" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Routing Pathway */}
-                  <div className="p-3 bg-slate-50 dark:bg-slate-950/50 rounded-xl border border-slate-100 dark:border-slate-800 text-xs space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-400">{t.primaryEndpointLabel}</span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
-                        {route.primaryProvider}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-400">{t.backupFailoverLabel}</span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
-                        {route.fallbackProvider}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Cost Guard & Margins */}
-                  <div className="grid grid-cols-3 gap-2 text-center text-xs pt-1 border-t border-slate-100 dark:border-slate-800/80">
-                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/40">
-                      <div className="text-[10px] text-slate-400">{t.inOutCostLabel}</div>
-                      <div className="font-mono font-bold text-slate-700 dark:text-slate-300 mt-0.5">
-                        ${costIn}/${costOut}
-                      </div>
-                    </div>
-                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/40">
-                      <div className="text-[10px] text-slate-400">{t.retailRateLabel}</div>
-                      {editingPriceId === route.id ? (
-                        <div className="flex items-center gap-1 mt-0.5">
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={priceDraft}
-                            onChange={(e) => setPriceDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') savePrice(route.id);
-                              if (e.key === 'Escape') setEditingPriceId(null);
-                            }}
-                            className="w-16 px-1.5 py-1 rounded text-xs font-mono text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 border border-blue-400 outline-none focus:ring-1 focus:ring-blue-400"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => savePrice(route.id)}
-                            className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
-                          >
-                            {t.gatewaySavePrice}
-                          </button>
+                  return (
+                    <div
+                      key={route.id}
+                      className="p-5 rounded-2xl bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                            <Cpu className="w-4 h-4 text-blue-600" />
+                            {route.displayName || route.modelId}
+                          </h3>
+                          <div className="flex items-center gap-2 font-mono text-[10px] text-slate-400 mt-1">
+                            <span>ID: {route.modelId}</span>
+                            <span>·</span>
+                            <span>{route.requestsPerMin} req/min</span>
+                          </div>
                         </div>
-                      ) : (
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
-                            ${retailPrice.toFixed(2)}/1M
+
+                        {/* Failover switch */}
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            {t.autoFailoverLabel}
                           </span>
                           <button
                             type="button"
-                            onClick={() => startPriceEdit(route.id, retailPrice)}
-                            className="text-[10px] font-semibold text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                            onClick={() => onToggleFailover(route.id)}
+                            className="cursor-pointer text-slate-400 hover:text-blue-600 transition-colors"
                           >
-                            {t.gatewayEditPrice}
+                            {route.autoFailoverActive ? (
+                              <ToggleRight className="w-6 h-6 text-blue-600 dark:text-blue-400" />
+                            ) : (
+                              <ToggleLeft className="w-6 h-6" />
+                            )}
                           </button>
                         </div>
-                      )}
-                    </div>
-                    <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/40">
-                      <div className="text-[10px] text-slate-400">{t.grossMarginLabel}</div>
-                      <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                        {margin >= 0 ? `+${margin}%` : `${margin}%`}
+                      </div>
+
+                      {/* Routing Pathway */}
+                      <div className="p-3 bg-slate-50 dark:bg-slate-950/50 rounded-xl border border-slate-100 dark:border-slate-800 text-xs space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-400">{t.primaryEndpointLabel}</span>
+                          <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
+                            {route.primaryProvider}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-400">{t.backupFailoverLabel}</span>
+                          <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
+                            {route.fallbackProvider}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Cost Guard & Margins */}
+                      <div className="grid grid-cols-3 gap-2 text-center text-xs pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                        <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/40">
+                          <div className="text-[10px] text-slate-400">{t.inOutCostLabel}</div>
+                          <div className="font-mono font-bold text-slate-700 dark:text-slate-300 mt-0.5">
+                            ${costIn}/${costOut}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/40">
+                          <div className="text-[10px] text-slate-400">{t.retailRateLabel}</div>
+                          {editingPriceId === route.id ? (
+                            <div className="flex items-center gap-1 mt-0.5">
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={priceDraft}
+                                onChange={(e) => setPriceDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') savePrice(route.id);
+                                  if (e.key === 'Escape') setEditingPriceId(null);
+                                }}
+                                className="w-16 px-1.5 py-1 rounded text-xs font-mono text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 border border-blue-400 outline-none focus:ring-1 focus:ring-blue-400"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => savePrice(route.id)}
+                                className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                              >
+                                {t.gatewaySavePrice}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
+                                ${retailPrice.toFixed(2)}/1M
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => startPriceEdit(route.id, retailPrice)}
+                                className="text-[10px] font-semibold text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+                              >
+                                {t.gatewayEditPrice}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/40">
+                          <div className="text-[10px] text-slate-400">{t.grossMarginLabel}</div>
+                          <div
+                            className={`font-mono font-bold mt-0.5 ${
+                              margin === null
+                                ? 'text-slate-400 dark:text-slate-500'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                            title={
+                              margin === null
+                                ? 'price data is seed/illustrative — not verified against a bill'
+                                : undefined
+                            }
+                          >
+                            {margin === null ? '—' : margin >= 0 ? `+${margin}%` : `${margin}%`}
+                          </div>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
-      </div>
-      </>
+        </>
       )}
 
       {subview === 'matrix' && (

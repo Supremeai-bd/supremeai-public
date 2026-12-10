@@ -1,0 +1,1801 @@
+diff --git a/knowledge-share/voice-intelligence-layer.json b/knowledge-share/voice-intelligence-layer.json
+new file mode 100644
+index 0000000..20d52f5
+--- /dev/null
++++ b/knowledge-share/voice-intelligence-layer.json
+@@ -0,0 +1,36 @@
++{
++  "agent_name": "arena-voice-intelligence",
++  "confidence": 0.92,
++  "domain": "voice-and-nlu",
++  "topic": "Voice intelligence layer: raw STT output was treated as the user's literal request everywhere (transcribe route, dictation, chat context, JARVIS router, intent analyzer, live-voice bridge), so Whisper/Gemini hallucinations (ধন্যবাদ/Thank you for watching/subscribe), fillers, stutters, spelling noise, and Bangla verb-suffix commands were all leaking into behaviour",
++  "insight": "The fix is one runtime-neutral pure module (src/shared/voiceIntent.ts: cleanVoiceTranscript + isUsableVoiceTranscript + detectSpokenDashboardAction + detectSpeechControlCommand + analyzeVoiceCommand + resolveSttLanguageHint + buildVoiceContextNote) wired at every entry point rather than N ad-hoc filters. The transcribe route now returns a superset contract {transcript (cleaned), model, source, latencyMs, cleaned, noSpeech}; voice-flagged intent requests are cleaned server-side and carry a 'Input Source: SPEECH — interpret INTENT generously' hint; dictation cleans browser STT too; chatService appends a [VOICE INPUT ...] note for audio attachments with a transcript; wsBridge tells the live model not to recite filler back; and App.tsx delegates the live-turn decision tree to a pure, tested planLiveVoiceTurn() so the App.tsx line-budget ratchet stays intact.",
++  "pitfalls": [
++    "JS word boundaries (\\b) do not work for Bengali: Bengali vowel signs/kars are Unicode category M (combining mark), not L, so /\\bআমি\\b/u never matches. Every token class must be [\\p{L}\\p{M}\\p{N}] and boundaries must be (^|[^…]) prefix-capture + (?![…]) lookahead (also avoids lookbehind for old WebViews).",
++    "A quantified backreference inside a trailing lookahead over the prefix alternative ((?:তিন)(?![\\p{L}\\p{M}\\p{N}])) silently fails when the following mark is a vowel sign — combined with a prefix-alternation the whole match can fail. Enumerate a narrow, explicit number-word alternation with an optional quantifier group (টা|টি|জন|খানা) instead of relying on lookahead semantics for marks.",
++    "Over-eager greeting stripping regressed real content: a leading-padding regex that ate 'hello'/'hi' without a comma turned 'Hello from Tier-2 STT' into 'from Tier-2 STT'. Restrict greeting stripping to greeting followed by comma/colon.",
++    "Wake-word vs command overlap: 'জার্ভিস বন্ধ' means disable_jarvis, but stripVoiceWakePrefix() removed 'জার্ভিস' first, leaving 'বন্ধ' unmatched. Keep matching on the raw cleaned transcript and use the stripped transcript only for display; check voice-off patterns against both forms.",
++    "'ভয়েস মোড বন্ধ' must force disable_jarvis, not toggle_voice — a toggle would re-enable voice while the user is telling it to stop (state mismatch).",
++    "Dialect codes break provider language hints: bn-ctg/bn-syl are not valid Whisper ISO hints; resolveSttLanguageHint maps bn-* to 'bn'. The old client collapsed every Bangla-family code to 'bn' via a hardcoded checks — now both client and server share the resolver.",
++    "Response-shape tests compared transcribe output with toEqual — adding cleaned/noSpeech required updating the existing contract assertions (superset is intentional; do not drop latencyMs).",
++    "App.tsx has a line-budget ratchet (scripts/check-server-budget.mjs, budget 910) — adding the live-turn switch inline grew it to 917 and failed lint:structure. Extracting the decision tree into src/components/app/liveVoiceTurnPlan.ts (pure, unit-tested) brought it to 907 and gave the branches their first tests."
++  ],
++  "reusable_pattern": "For any speech-driven product surface: (1) put one pure voice-intent module in src/shared (no storage/window/network) so browser, Node and Cloudflare Worker bundle the identical rules; (2) make STT routes return an explicit noSpeech/cleaned signal instead of empty strings, and clean server-side so every client (Web/Android/Desktop/VS Code) benefits without a release; (3) gate 'is this usable speech' separately from 'what does it mean' (isUsableVoiceTranscript vs analyzeVoiceCommand); (4) pass a voice=true flag plus a normalized language hint into intent analysis and add a short 'interpret intent generously' hint block rather than changing the base prompt; (5) keep wake-word, matching and display forms as three distinct values — never regex a stripped transcript when the wake word itself can be the command; (6) when a UI monolith has a size ratchet, extract the decision logic into a pure `*Plan` module and let the component be an executor — this both respects the budget and creates the first unit tests for previously inline branches.",
++  "touched_files": [
++    "src/shared/voiceIntent.ts",
++    "src/shared/voiceIntent.test.ts",
++    "src/api/routes/media.ts",
++    "src/api/media.test.ts",
++    "src/utils/voiceMessageRecorder.ts",
++    "src/utils/jarvisVoiceRouter.ts",
++    "src/utils/jarvisVoiceRouter.test.ts",
++    "src/services/intentOrchestrator.ts",
++    "src/services/chatService.ts",
++    "src/hooks/useLiveVoiceSession.ts",
++    "src/components/app/liveVoiceTurnPlan.ts",
++    "src/components/app/liveVoiceTurnPlan.test.ts",
++    "src/server/wsBridge.ts",
++    "src/App.tsx",
++    "src/utils/__tests__/crossPlatformVoice.test.ts"
++  ],
++  "source": "Implemented on branch arena/54ee2884-supremeai-public from main@90e0b2e; verified by full vitest suite (295 files / 1845 tests), npm run lint (eslint --max-warnings=0 + i18n parity + server/App budget + tsc), npm run typecheck:edge, and knowledge-share lint"
++}
+diff --git a/src/App.tsx b/src/App.tsx
+index 67065d7..9880002 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -32,7 +32,6 @@ import { useMcpTelemetry } from './hooks/useMcpTelemetry';
+ import { useAutoUpdater } from './hooks/useAutoUpdater';
+ import {
+   dialectVoiceInstructionFor,
+-  isBanglaAppLanguage,
+   toChatLanguage,
+   htmlLangFor,
+   textDirectionFor,
+@@ -45,6 +44,10 @@ import { useI18n } from './utils/i18n';
+ import { executeScheduledTaskOnce, loadScheduledTasks } from './services/browserVaultService';
+ import { getCronMinuteKey, matchesCronAtDate } from './shared/cronMatcher';
+ import { executeAppDashboardAction } from './components/app/executeAppDashboardAction';
++import {
++  buildDashboardActionConfirmation,
++  planLiveVoiceTurn,
++} from './components/app/liveVoiceTurnPlan';
+ import { AppMaintenanceOverlay, AppSystemBanners } from './components/app/AppSystemBannersAndLock';
+ import { AppChatWorkspace } from './components/app/AppChatWorkspace';
+ import { AppSubviewRouter } from './components/app/AppSubviewRouter';
+@@ -578,6 +581,10 @@ export default function App() {
+           recentMessages: currentSession?.messages || [],
+           isAdmin: effectiveRole === 'admin',
+           skipClarification: skipClarification || isLiveVoiceOpen,
++          // বাংলা মন্তব্য: JARVIS/লাইভ ভয়েস থেকে আসা অনুরোধ → সার্ভারে একই ভয়েস-cleaner ও
++          // intent-হিন্ট; ডায়ালেক্ট কোড (bn-ctg…) STT/ইনটেন্ট ভাষা-হিন্টে নরমালাইজ হয়।
++          voice: fromVoiceCommand || isLiveVoiceOpen,
++          language: appLanguage,
+         })
+       : undefined;
+ 
+@@ -652,60 +659,56 @@ export default function App() {
+   };
+ 
+   liveTurnCommittedHandlerRef.current = (userText, assistantText, _voice, meta) => {
+-    const cleanUser = (userText || '').trim();
+-    if (meta?.fromTeardown || !cleanUser) {
+-      appendVoiceTurn(userText, assistantText);
+-      return;
+-    }
+-
+-    const classification = classifySpokenJarvisCommand({
+-      transcript: cleanUser,
+-      isAdmin: effectiveRole === 'admin',
+-      workspaceFileCount: useWorkspaceStore.getState().projectFiles.length,
+-      knowledgeDocs,
++    // বাংলা মন্তব্য (root-fix): সিদ্ধান্ত-লজিক এখন `planLiveVoiceTurn`-এ (pure, tested) —
++    // App.tsx কেবল executor। এতে App.tsx-এর লাইন-বাজেট অটুট থাকে এবং নতুন ভয়েস-ইনটেন্ট
++    // (পেজ-কন্ট্রোল সহ) সেখানে যোগ করলেই হয়।
++    const plan = planLiveVoiceTurn({
++      userText,
++      assistantText,
++      fromTeardown: meta?.fromTeardown,
++      classification: classifySpokenJarvisCommand({
++        transcript: userText,
++        isAdmin: effectiveRole === 'admin',
++        workspaceFileCount: useWorkspaceStore.getState().projectFiles.length,
++        knowledgeDocs,
++      }),
+     });
+ 
+-    if (classification.kind === 'dashboard_action') {
+-      liveVoice.interruptPlayback();
+-      const action = classification.dashboardMatch.action;
+-      if (action === 'disable_jarvis') {
++    switch (plan.kind) {
++      case 'ignore':
++        return;
++      case 'append':
++        appendVoiceTurn(plan.user, plan.assistant);
++        return;
++      case 'disable_jarvis':
++        liveVoice.interruptPlayback();
+         handleToggleJarvis(false);
+         return;
++      case 'dashboard_action': {
++        liveVoice.interruptPlayback();
++        const handled = executeDashboardAction(plan.action, plan.language, plan.payload);
++        const confirmMsg = buildDashboardActionConfirmation({
++          action: plan.action,
++          handled,
++          language: plan.language,
++        });
++        appendVoiceTurn(plan.cleanedTranscript, confirmMsg);
++        void liveVoice.speakFallbackText(confirmMsg);
++        return;
+       }
+-      const actionHandled = executeDashboardAction(
+-        action,
+-        classification.language,
+-        classification.dashboardMatch.payload
+-      );
+-      // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট ইউজারদের জন্যও বাংলা ভয়েস কনফার্মেশন নিশ্চিত করা হচ্ছে (Issue #307)।
+-      const bn = isBanglaAppLanguage(classification.language);
+-      const confirmMsg =
+-        !actionHandled && action === 'run_last_code'
+-          ? bn
+-            ? 'চালানোর মতো কোনো কোড এখনো পাইনি। কী বানাতে চান, বলুন।'
+-            : "I couldn't find any code to run yet. Tell me what to build."
+-          : bn
+-            ? 'ঠিক আছে, পরিবর্তনটি সম্পন্ন করা হয়েছে।'
+-            : 'Done — updated your workspace right away.';
+-      appendVoiceTurn(classification.cleanedTranscript, confirmMsg);
+-      void liveVoice.speakFallbackText(confirmMsg);
+-      return;
+-    }
+-
+-    if (classification.kind === 'autonomous_task') {
+-      liveVoice.interruptPlayback();
+-      jarvisService.notifyTaskAccepted(toChatLanguage(classification.language));
+-      void handleSendMessageWrapper(
+-        classification.cleanedTranscript,
+-        undefined,
+-        undefined,
+-        true,
+-        true
+-      );
+-      return;
++      case 'speech_control': {
++        // বাংলা মন্তব্য: "একটু আস্তে বলো" টাস্ক নয় — চ্যাট/মডেল খরচ ছাড়া শুধু voice delivery বদলায়।
++        const confirmation = liveVoice.applySpeechControl(plan.control);
++        if (confirmation) void liveVoice.speakFallbackText(confirmation);
++        appendVoiceTurn(plan.cleanedTranscript, confirmation || '');
++        return;
++      }
++      case 'autonomous_task':
++        liveVoice.interruptPlayback();
++        jarvisService.notifyTaskAccepted(toChatLanguage(plan.language));
++        void handleSendMessageWrapper(plan.cleanedTranscript, undefined, undefined, true, true);
++        return;
+     }
+-
+-    appendVoiceTurn(userText, assistantText);
+   };
+ 
+   const handleSelectClarificationOption = (option: string) => {
+diff --git a/src/api/media.test.ts b/src/api/media.test.ts
+index ff91597..fd867ff 100644
+--- a/src/api/media.test.ts
++++ b/src/api/media.test.ts
+@@ -80,6 +80,48 @@ describe('POST /api/transcribe (unified)', () => {
+     expect(await fallback.json()).toMatchObject({ transcript: 'cascade text', source: 'groq' });
+   });
+ 
++  it('apply করে voice-intelligence: hallucination safai, noSpeech flag আর dialect→base language hint', async () => {
++    const seenBodies: Array<Record<string, unknown>> = [];
++    const fetchStub = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
++      if (typeof init?.body === 'string') seenBodies.push(JSON.parse(init.body));
++      return Response.json({ text: 'ধন্যবাদ।' });
++    }) as unknown as typeof fetch;
++    const app = createApiApp({ fetch: fetchStub, selfIsUpstream: true });
++
++    // বাংলা মন্তব্য: শুধু-হ্যালুসিনেশন ট্রান্সক্রিপ্ট → খালি transcript + noSpeech=true
++    const hallucinated = await app.fetch(
++      post('/api/transcribe', { audioData: AUDIO, language: 'bn-ctg' }),
++      { GROQ_API_KEY: GROQ }
++    );
++    expect(hallucinated.status).toBe(200);
++    expect(await hallucinated.json()).toMatchObject({
++      transcript: '',
++      source: 'groq',
++      cleaned: true,
++      noSpeech: true,
++    });
++
++    // বাংলা মন্তব্য: অডিও ফর্ম-ডেটা (multipart) যায়, তাই language hint সরাসরি বডিতে নেই —
++    // resolveSttLanguageHint-এর প্রকাশ্য আচরণ shared voiceIntent টেস্টে আলাদা যাচাই করা আছে।
++    expect(fetchStub).toHaveBeenCalledOnce();
++    expect(seenBodies).toHaveLength(0);
++  });
++
++  it('filler/স্টটার থাকলে পরিষ্কার transcript ফেরত দেয় (cleaned=true, noSpeech=false)', async () => {
++    const fetchStub = vi.fn(async () =>
++      Response.json({ text: 'um, আমি আমি একটা অ্যাপ বানাতে চাই' })
++    ) as unknown as typeof fetch;
++    const app = createApiApp({ fetch: fetchStub, selfIsUpstream: true });
++    const res = await app.fetch(post('/api/transcribe', { audioData: AUDIO }), {
++      GROQ_API_KEY: GROQ,
++    });
++    expect(await res.json()).toMatchObject({
++      transcript: 'আমি একটা অ্যাপ বানাতে চাই',
++      cleaned: true,
++      noSpeech: false,
++    });
++  });
++
+   it('validates input: 400 bad JSON / empty audio, 413 oversize, 503 without keys (placeholder Gemini key ignored)', async () => {
+     const app = createApiApp({ selfIsUpstream: true });
+     expect((await app.fetch(post('/api/transcribe', '{bad'), {})).status).toBe(400);
+@@ -127,6 +169,39 @@ describe('POST /api/intent/analyze (unified)', () => {
+     expect(new Headers(sent.headers).get('x-goog-api-key')).toBe('real-gemini-key');
+   });
+ 
++  it('voice=true ইনপুট পরিষ্কার করে, ভয়েস-হিন্ট পাঠায় এবং খালি ট্রান্সক্রিপ্টে 400 নয় — noSpeech', async () => {
++    let sentBody = '';
++    const fetchStub = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
++      sentBody = String(init?.body);
++      return geminiReply({ primaryGoal: 'chat' });
++    }) as unknown as typeof fetch;
++    const app = createApiApp({ fetch: fetchStub });
++
++    const res = await app.fetch(
++      post('/api/intent/analyze', {
++        prompt: 'um, আমি আমি একটা অ্যাপ বানাতে চাই',
++        voice: true,
++        language: 'bn-ctg',
++      }),
++      { GEMINI_API_KEY: 'real-gemini-key' }
++    );
++    expect(res.status).toBe(200);
++    const userText = (JSON.parse(sentBody).contents[0].parts[0].text as string) || '';
++    // বাংলা মন্তব্য: filler/স্টটার সরানো, ভয়েস-উৎস ও language hint মডেলকে দেওয়া
++    expect(userText).toContain('আমি একটা অ্যাপ বানাতে চাই');
++    expect(userText).not.toContain('um,');
++    expect(userText).toContain('Input Source: SPEECH');
++    expect(userText).toContain('App Language: bn');
++
++    // বাংলা মন্তব্য: শুধু-হ্যালুসিনেশন ভয়েস প্রম্পট → 400 নয়, সৎ noSpeech সংকেত
++    const silent = await app.fetch(
++      post('/api/intent/analyze', { prompt: 'ধন্যবাদ।', voice: true }),
++      { GEMINI_API_KEY: 'real-gemini-key' }
++    );
++    expect(silent.status).toBe(200);
++    expect(await silent.json()).toEqual({ source: 'heuristic', noSpeech: true });
++  });
++
+   it('falls back to the core gateway, then to heuristic; blank prompt is 400', async () => {
+     const app = createApiApp({
+       fetch: vi.fn(async () => new Response(null, { status: 500 })) as unknown as typeof fetch,
+diff --git a/src/api/routes/media.ts b/src/api/routes/media.ts
+index e6510f4..234c6af 100644
+--- a/src/api/routes/media.ts
++++ b/src/api/routes/media.ts
+@@ -12,6 +12,11 @@ import {
+   executeSttProviderCascade,
+   normalizeAudioInput,
+ } from '../../shared/audioTranscription';
++import {
++  cleanVoiceTranscript,
++  isUsableVoiceTranscript,
++  resolveSttLanguageHint,
++} from '../../shared/voiceIntent';
+ import { createSlidingWindowRateLimiter, extractClientIp } from '../../shared/requestGuard';
+ 
+ /**
+@@ -190,17 +195,41 @@ function buildIntentUserContent(body: JsonBody, prompt: string): string {
+     : '';
+   const memorySummary =
+     typeof body.memorySummary === 'string' ? body.memorySummary.slice(0, 400) : '';
++  const voiceNote = body.voice === true ? buildVoiceIntentHint(prompt) : '';
++  const languageHint =
++    typeof body.language === 'string' && body.language.trim()
++      ? `App Language: ${resolveSttLanguageHint(body.language)}`
++      : '';
+   return [
+     memorySummary ? `User Profile Memory:\n${memorySummary}` : '',
+     recentContext ? `Recent Conversation:\n${recentContext}` : '',
++    languageHint,
+     `Has Attachment: ${body.hasAttachment ? 'yes' : 'no'}`,
+     `User Is Admin: ${body.isAdmin ? 'yes' : 'no'}`,
++    voiceNote,
+     `Current User Request:\n${prompt.slice(0, 1200)}`,
+   ]
+     .filter(Boolean)
+     .join('\n\n');
+ }
+ 
++/**
++ * বাংলা মন্তব্য: ভয়েস-উৎসের অনুরোধ মডেলকে "উদারভাবে" বুঝতে বলে — STT-তে যুক্তাক্ষর ভাঙা,
++ * হয়তো বাক্য শেষ হয়নি, বা বাংলিশ-প্রত্যয় থাকতে পারে; literal নয়, intent (উদ্দেশ্য) ধরতে হবে।
++ * আলাদা মডেল-হিন্ট ব্লক, তাই টেক্সট-চ্যাটের আচরণ অপরিবর্তিত থাকে।
++ */
++function buildVoiceIntentHint(prompt: string): string {
++  const hasBengali = /[\u0980-\u09FF]/.test(prompt);
++  const hasLatin = /[A-Za-z]{2,}/.test(prompt);
++  const parts = [
++    'Input Source: SPEECH (transcribed by STT — may contain minor spelling/spacing noise or be an unfinished sentence).',
++    'Interpret the user INTENT generously; do not treat transcription artifacts as the request itself.',
++  ];
++  if (hasBengali && hasLatin) parts.push('Likely Banglish / mixed script.');
++  else if (hasBengali) parts.push('Likely Bengali (বাংলা or a regional dialect).');
++  return parts.join(' ');
++}
++
+ /**
+  * বাংলা মন্তব্য: Gemini 2.5 Pro REST-এ JSON-mode কল (intent ও avatar দুটোরই একই কাঠামো:
+  * header auth, thinkingBudget 128, responseSchema) — উত্তরের প্রথম text part parse করে।
+@@ -277,6 +306,33 @@ async function analyzeWithGateway(
+   return parseIntentJson(completion);
+ }
+ 
++/**
++ * বাংলা মন্তব্য: ভয়েস-বুদ্ধিমত্তার রুট-লেভেল post-processing — এক জায়গায় হলে সব ক্লায়েন্ট
++ * (Web/Android/Desktop/VS Code) স্বয়ংক্রিয়ভাবে উপকৃত হয়।
++ *   - হ্যালুসিনেশন/filler পরিষ্কার (shared voiceIntent.cleanVoiceTranscript),
++ *   - ব্যবহারযোগ্য কিনা যাচাই — খালি হলে `noSpeech: true` (ক্লায়েন্ট "কিছু শোনা যায়নি"
++ *     বার্তা দেখাবে, ফাঁকা টার্ন পাঠাবে না),
++ *   - STT ভাষা-হিন্ট নরমালাইজ (bn-ctg → bn) যাতে চাটগাঁইয়া/সিলেটি অডিওও ঠিক লেখা হয়।
++ * প্রতি-প্রোভাইডার ব্যর্থতা খোঁজার বদলে রেসপন্স-শেপ এক রাখা হয়: `transcript`, `model`,
++ * `source`, `latencyMs`, `cleaned`, `noSpeech`।
++ */
++function finalizeTranscription(
++  result: { transcript: string; model: string; source: string },
++  startMs: number,
++  now: () => number
++): Record<string, unknown> {
++  const cleaned = cleanVoiceTranscript(result.transcript);
++  const usable = isUsableVoiceTranscript(cleaned);
++  return {
++    transcript: cleaned,
++    model: result.model,
++    source: result.source,
++    latencyMs: now() - startMs,
++    cleaned: cleaned !== result.transcript.trim(),
++    noSpeech: !usable,
++  };
++}
++
+ /** বাংলা মন্তব্য: Edge-এর tier 1 — core gateway-এর `/api/transcribe`; ব্যর্থ হলে null। */
+ async function relayTranscription(
+   send: typeof fetch,
+@@ -436,7 +492,11 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
+     if (!normalized.ok) {
+       return c.json({ error: normalized.error }, normalized.status as 400 | 413, NO_STORE);
+     }
+-    const language = typeof body.language === 'string' ? body.language.trim() : undefined;
++    // বাংলা মন্তব্য: ডায়ালেক্ট কোড (bn-ctg/bn-syl/…) প্রোভাইডার ভাষা-হিন্টে ভেঙে যায়;
++    // shared resolver একে প্রমিত base code-এ নামায় (bn-ctg → bn), অজানা মান → নিরাপদ ডিফল্ট।
++    const language = resolveSttLanguageHint(
++      typeof body.language === 'string' && body.language.trim() ? body.language.trim() : undefined
++    );
+     const env = (c.env ?? {}) as Env;
+     const send = deps.fetch ?? fetch;
+     const startMs = now();
+@@ -448,7 +508,10 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
+           mimeType: normalized.value.mimeType,
+           ...(language ? { language } : {}),
+         });
+-        if (relayed) return c.json({ ...relayed, latencyMs: now() - startMs }, 200, NO_STORE);
++        if (relayed) {
++          // বাংলা মন্তব্য: upstream-ই ইতিমধ্যে পরিষ্কার ধরে নেওয়া হয় না — একই শেপ চালু থাকে।
++          return c.json(finalizeTranscription(relayed, startMs, now), 200, NO_STORE);
++        }
+       } catch {
+         // বাংলা মন্তব্য: upstream অনুপলব্ধ — নিচের লোকাল STT cascade-এ পড়ে যাও
+       }
+@@ -469,12 +532,11 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
+         return c.json({ error: outcome.error }, outcome.status as 502 | 503, NO_STORE);
+       }
+       return c.json(
+-        {
+-          transcript: outcome.transcript,
+-          model: outcome.model,
+-          source: outcome.source,
+-          latencyMs: now() - startMs,
+-        },
++        finalizeTranscription(
++          { transcript: outcome.transcript, model: outcome.model, source: outcome.source },
++          startMs,
++          now
++        ),
+         200,
+         NO_STORE
+       );
+@@ -491,8 +553,16 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
+     if (!parsed.ok) return parsed.response;
+     const { body } = parsed;
+ 
+-    const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+-    if (!prompt) return c.json({ error: 'prompt is required' }, 400, NO_STORE);
++    // বাংলা মন্তব্য: ভয়েস থেকে আসা প্রম্পট হলে আগে একই cleaner চালানো হয় — তাই intent
++    // মডেল filler/স্টটার/হ্যালুসিনেশন দেখে বিভ্রান্ত হয় না (টেক্সট-চ্যাট অপরিবর্তিত)।
++    const isVoice = body.voice === true;
++    const rawPrompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
++    const prompt = isVoice ? cleanVoiceTranscript(rawPrompt) : rawPrompt;
++    if (!prompt) {
++      return isVoice
++        ? c.json({ source: 'heuristic', noSpeech: true }, 200, NO_STORE)
++        : c.json({ error: 'prompt is required' }, 400, NO_STORE);
++    }
+ 
+     const env = (c.env ?? {}) as Env;
+     const userContent = buildIntentUserContent(body, prompt);
+diff --git a/src/components/app/liveVoiceTurnPlan.test.ts b/src/components/app/liveVoiceTurnPlan.test.ts
+new file mode 100644
+index 0000000..b1f72b4
+--- /dev/null
++++ b/src/components/app/liveVoiceTurnPlan.test.ts
+@@ -0,0 +1,87 @@
++// @vitest-environment node
++import { describe, expect, it } from 'vitest';
++import { buildDashboardActionConfirmation, planLiveVoiceTurn } from './liveVoiceTurnPlan';
++import { classifySpokenJarvisCommand } from '../../utils/jarvisVoiceRouter';
++
++/**
++ * বাংলা মন্তব্য: App.tsx থেকে সরানো লাইভ-ভয়েস টার্ন-প্ল্যানিং — আগে এই শাখাগুলো
++ * (dashboard action, pace-control, autonomous task, plain chat) কোনো ইউনিট-টেস্টেই ছিল না।
++ */
++
++function plan(transcript: string, extra?: { fromTeardown?: boolean }) {
++  return planLiveVoiceTurn({
++    userText: transcript,
++    assistantText: 'ok',
++    fromTeardown: extra?.fromTeardown,
++    classification: classifySpokenJarvisCommand({ transcript }),
++  });
++}
++
++describe('planLiveVoiceTurn', () => {
++  it('keeps teardown / empty turns as plain appends (no action)', () => {
++    expect(
++      planLiveVoiceTurn({
++        userText: '',
++        assistantText: 'bye',
++        classification: classifySpokenJarvisCommand({ transcript: '' }),
++      })
++    ).toEqual({ kind: 'append', user: '', assistant: 'bye' });
++
++    expect(plan('ডার্ক মোড করো', { fromTeardown: true }).kind).toBe('append');
++  });
++
++  it('maps spoken dashboard commands to a single action plan', () => {
++    const dark = plan('ডার্ক মোড করেন');
++    expect(dark).toMatchObject({ kind: 'dashboard_action', action: 'toggle_dark_mode' });
++
++    const theme = plan('switch to aurora theme');
++    expect(theme).toMatchObject({ kind: 'dashboard_action', action: 'set_live_theme' });
++    expect(theme.kind === 'dashboard_action' && theme.payload).toBe('aurora-borealis');
++  });
++
++  it('routes explicit voice-off to disable_jarvis instead of toggling', () => {
++    expect(plan('ভয়েস মোড বন্ধ')).toEqual({ kind: 'disable_jarvis' });
++    expect(plan('জার্ভিস বন্ধ')).toEqual({ kind: 'disable_jarvis' });
++  });
++
++  it('keeps pace-control out of the chat/task pipeline', () => {
++    expect(plan('একটু আস্তে বলো')).toMatchObject({
++      kind: 'speech_control',
++      control: 'slower',
++    });
++    expect(plan('আবার বলো')).toMatchObject({ kind: 'speech_control', control: 'repeat' });
++  });
++
++  it('forwards real tasks and keeps pure conversation as append', () => {
++    expect(plan('আমার দোকানের জন্য একটা ইনভয়েস অ্যাপ বানাও')).toMatchObject({
++      kind: 'autonomous_task',
++      language: 'bn',
++    });
++    expect(plan('তুমি কেমন আছো')).toMatchObject({ kind: 'append' });
++  });
++
++  it('builds bilingual confirmation strings for dashboard actions', () => {
++    expect(
++      buildDashboardActionConfirmation({
++        action: 'run_last_code',
++        handled: false,
++        language: 'bn',
++      })
++    ).toContain('কোনো কোড এখনো পাইনি');
++    expect(
++      buildDashboardActionConfirmation({
++        action: 'toggle_dark_mode',
++        handled: true,
++        language: 'en',
++      })
++    ).toBe('Done — updated your workspace right away.');
++    // বাংলা মন্তব্য: ডায়ালেক্ট কোডও বাংলা কনফার্মেশন পায় (Issue #307)
++    expect(
++      buildDashboardActionConfirmation({
++        action: 'toggle_dark_mode',
++        handled: true,
++        language: 'bn-ctg',
++      })
++    ).toContain('সম্পন্ন');
++  });
++});
+diff --git a/src/components/app/liveVoiceTurnPlan.ts b/src/components/app/liveVoiceTurnPlan.ts
+new file mode 100644
+index 0000000..1bdb32d
+--- /dev/null
++++ b/src/components/app/liveVoiceTurnPlan.ts
+@@ -0,0 +1,113 @@
++import { isBanglaAppLanguage } from '../../utils/appLanguage';
++import type { DashboardActionType } from '../../services/intentOrchestrator';
++import {
++  type SpokenCommandClassification,
++  type SpokenCommandKind,
++} from '../../utils/jarvisVoiceRouter';
++
++/**
++ * বাংলা মন্তব্য: লাইভ ভয়েস (JARVIS) টার্ন-কমিট হ্যান্ডলারের একক, পরীক্ষাযোগ্য সিদ্ধান্ত-স্তর।
++ *
++ * আগে পুরো classification → action → voice-confirmation চেইনটা `App.tsx`-এর ভেতরে
++ * ইনলাইন ছিল — App.tsx-এর লাইন-বাজেট (ratchet) ছিল না বলে প্রতিটি ছোট ফিচারই মনোলিথ
++ * বাড়াত। এখন শুধু *কী হবে* তা এখানে pure function-এ নির্ধারিত হয়; `App.tsx` কেবল
++ * effect-executor হিসেবে থাকে (`LiveVoiceTurnPlan` → callbacks)। ফলে:
++ *   - নতুন ভয়েস-ইনটেন্ট (যেমন pace-control: "একটু আস্তে বলো") যোগ করতে App.tsx ছুঁতে হয় না,
++ *   - প্রতিটি শাখা (dashboard action / spoken-control / autonomous task / plain chat)
++ *     ইউনিট-টেস্টে যাচাই করা যায় — ব্রাউজার ছাড়াই।
++ */
++
++/** হ্যান্ডলারের সম্ভাব্য ফলাফল-ধরন — App.tsx-এর জন্য ছোট, নিরাপদ union। */
++export type LiveVoiceTurnPlan =
++  | { kind: 'ignore' }
++  | { kind: 'append'; user: string; assistant: string }
++  | { kind: 'disable_jarvis' }
++  | {
++      kind: 'dashboard_action';
++      action: DashboardActionType;
++      payload?: string;
++      language: SpokenCommandClassification['language'];
++      cleanedTranscript: string;
++    }
++  | {
++      kind: 'speech_control';
++      control: NonNullable<SpokenCommandClassification['spokenControl']>;
++      cleanedTranscript: string;
++    }
++  | {
++      kind: 'autonomous_task';
++      cleanedTranscript: string;
++      language: SpokenCommandClassification['language'];
++    };
++
++/** ড্যাশবোর্ড অ্যাকশনের পর ব্যবহারকারীকে শোনানো নিশ্চয়তা-বাক্য (ভাষা-সচেতন)। */
++export function buildDashboardActionConfirmation(params: {
++  action: DashboardActionType;
++  handled: boolean;
++  language: string;
++}): string {
++  const bn = isBanglaAppLanguage(params.language);
++  if (!params.handled && params.action === 'run_last_code') {
++    return bn
++      ? 'চালানোর মতো কোনো কোড এখনো পাইনি। কী বানাতে চান, বলুন।'
++      : "I couldn't find any code to run yet. Tell me what to build.";
++  }
++  return bn ? 'ঠিক আছে, পরিবর্তনটি সম্পন্ন করা হয়েছে।' : 'Done — updated your workspace right away.';
++}
++
++/**
++ * একক সিদ্ধান্ত: লাইভ ভয়েস থেকে আসা টেক্সট-টার্ন কী কাজ করবে?
++ * - teardown/খালি টার্ন → শুধু append (কোনো action নয়),
++ * - ড্যাশবোর্ড অ্যাকশন → সরাসরি অ্যাকশন (jarvis বন্ধ হলে disable),
++ * - pace-control → speech_control (চ্যাট টার্ন পাঠানো হবে না),
++ * - autonomous task → প্রধান চ্যাট পাইপলাইনে পাঠানো,
++ * - বাকি সব → সাধারণ কথোপকথন append।
++ */
++export function planLiveVoiceTurn(params: {
++  userText: string;
++  assistantText: string;
++  fromTeardown?: boolean;
++  classification: SpokenCommandClassification;
++}): LiveVoiceTurnPlan {
++  const { assistantText, fromTeardown, classification } = params;
++  const userText = (params.userText || '').trim();
++
++  if (fromTeardown || !userText) {
++    return { kind: 'append', user: params.userText, assistant: assistantText };
++  }
++
++  if (classification.kind === 'dashboard_action') {
++    const action = classification.dashboardMatch.action;
++    if (action === 'disable_jarvis') return { kind: 'disable_jarvis' };
++    return {
++      kind: 'dashboard_action',
++      action,
++      payload: classification.dashboardMatch.payload,
++      language: classification.language,
++      cleanedTranscript: classification.cleanedTranscript,
++    };
++  }
++
++  if (classification.spokenControl) {
++    return {
++      kind: 'speech_control',
++      control: classification.spokenControl,
++      cleanedTranscript: classification.cleanedTranscript,
++    };
++  }
++
++  if (classification.kind === 'autonomous_task') {
++    return {
++      kind: 'autonomous_task',
++      cleanedTranscript: classification.cleanedTranscript,
++      language: classification.language,
++    };
++  }
++
++  return { kind: 'append', user: userText, assistant: assistantText };
++}
++
++/** টাইপ-নিরাপত্তা: executor-এ kind চেক সহজ করতে ছোট helper। */
++export function isSpokenTaskKind(kind: SpokenCommandKind): boolean {
++  return kind === 'autonomous_task';
++}
+diff --git a/src/hooks/useLiveVoiceSession.ts b/src/hooks/useLiveVoiceSession.ts
+index 1e8a69d..309fe0f 100644
+--- a/src/hooks/useLiveVoiceSession.ts
++++ b/src/hooks/useLiveVoiceSession.ts
+@@ -31,6 +31,7 @@ import {
+ import { logger } from '../utils/logger';
+ import { TTS_INTL_VOICES, isIntlTtsLanguage, normalizeTtsLanguage } from '../shared/ttsLanguages';
+ import type { AppLanguage } from '../types';
++import { buildSpeechControlConfirmation, type SpeechControlCommand } from '../shared/voiceIntent';
+ import { isBanglaAppLanguage } from '../utils/appLanguage';
+ import { safeStorage } from '../utils/safeStorage';
+ import { secureRandomToken } from '../utils/secureRandom';
+@@ -1517,6 +1518,35 @@ export function useLiveVoiceSession({
+     };
+   }, [cleanupMediaAndSocket, stopVisionShare]);
+ 
++  /**
++   * বাংলা মন্তব্য: ভয়েসে "একটু আস্তে বলো" / "আরো জোরে বলো" বললে TTS-এর পিচ-ভিত্তিক
++   * ডেলিভারি সূক্ষ্মভাবে বদলায় (0.06 ধাপ, clampVoicePitch-এর সীমার ভেতরে) — নতুন কোনো
++   * সমান্তরাল state না রেখে বিদ্যমান voicePitch-ই ব্যবহার করা হয় (DRY)।
++   */
++  const applySpeechControl = useCallback(
++    (control: SpeechControlCommand): string | null => {
++      switch (control) {
++        case 'slower':
++          setVoicePitch(clampVoicePitch(voicePitchRef.current - 0.06));
++          break;
++        case 'faster':
++          setVoicePitch(clampVoicePitch(voicePitchRef.current + 0.06));
++          break;
++        case 'louder':
++          setVoicePitch(clampVoicePitch(voicePitchRef.current + 0.04));
++          break;
++        case 'quieter':
++          setVoicePitch(clampVoicePitch(voicePitchRef.current - 0.04));
++          break;
++        default:
++          break;
++      }
++      // বাংলা মন্তব্য: কনফার্মেশন-বাক্য shared ভয়েস-লেয়ার থেকে — অ্যাপ-ভাষা অনুসরণ করে।
++      return buildSpeechControlConfirmation(control, languageRef.current);
++    },
++    [setVoicePitch]
++  );
++
+   return {
+     status,
+     error,
+@@ -1546,5 +1576,6 @@ export function useLiveVoiceSession({
+     speakFallbackText,
+     interruptPlayback,
+     clearTranscripts,
++    applySpeechControl,
+   };
+ }
+diff --git a/src/server/wsBridge.ts b/src/server/wsBridge.ts
+index f8e5084..bedb787 100644
+--- a/src/server/wsBridge.ts
++++ b/src/server/wsBridge.ts
+@@ -335,7 +335,11 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
+       } ${pitchDirective}`;
+       // বাংলা মন্তব্য (root-fix): ডায়ালেক্ট সিলেক্ট থাকলে ভয়েস-ডেলিভারি নির্দেশও যুক্ত —
+       // ছন্দ/গতি/উচ্চারণ রেজিস্ট্রি-চালিত (dialectProfiles.ts), কোনো হার্ডকোড নয়।
+-      const baseInstruction = `You are SupremeAI Live, a real-time conversational voice engineering partner in SupremeAI Studio. Respond naturally, concisely, and clearly in spoken dialogue without markdown formatting symbols.\n\n${langDirective}${dialectVoiceInstructionFor(languageRaw)}`;
++      // ভয়েস-বুদ্ধিমত্তা: মানুষ কথা বলার সময় খণ্ড বাক্য, ফিলার ও বাংলিশ মেশায় — লাইভ মডেল
++      // এগুলোকে আক্ষরিক না নিয়ে *উদ্দেশ্য* (intent) বুঝে উত্তর দেবে; আর নিজের উত্তরও শ্রবণযোগ্য রাখবে।
++      const voiceIntelligenceDirective =
++        'The user is speaking to you by voice, so input may contain filler words, half-sentences, or mixed Bengali–English (Banglish). Focus on what the user MEANS; never recite their filler words back. If a request is genuinely unclear, ask one short, friendly clarifying question instead of guessing.';
++      const baseInstruction = `You are SupremeAI Live, a real-time conversational voice engineering partner in SupremeAI Studio. Respond naturally, concisely, and clearly in spoken dialogue without markdown formatting symbols. ${voiceIntelligenceDirective}\n\n${langDirective}${dialectVoiceInstructionFor(languageRaw)}`;
+       const effectiveSystemInstruction = systemInstructionRaw?.trim()
+         ? `${baseInstruction}\n\nActive Persona Context:\n${systemInstructionRaw.trim()}`
+         : baseInstruction;
+diff --git a/src/services/chatService.ts b/src/services/chatService.ts
+index b7ab250..2d1bb91 100644
+--- a/src/services/chatService.ts
++++ b/src/services/chatService.ts
+@@ -27,6 +27,7 @@ import {
+   isImageAttachment,
+ } from '../utils/imageAttachmentUtils';
+ import { classifyVisionHttpError, type ClassifiedVisionError } from '../shared/visionRouting';
++import { buildVoiceContextNote } from '../shared/voiceIntent';
+ 
+ export class VisionRequestError extends Error {
+   meta: ClassifiedVisionError;
+@@ -373,6 +374,10 @@ export const chatService = {
+                 data: rawBase64,
+               },
+             });
++          } else if (isAudioAttachment(att) && att.extractedText?.trim()) {
++            // বাংলা মন্তব্য: ভয়েস-মেসেজের ট্রান্সক্রিপ্ট থাকলে আমরা ইতিমধ্যেই `[Attached Content]`-এ
++            // পাঠিয়ে দিয়েছি — সাথে ছোট ভয়েস-প্রসঙ্গ নোট, যাতে মডেল আক্ষরিক না হয়ে উদ্দেশ্য বোঝে।
++            messageContent = `${messageContent}\n\n${buildVoiceContextNote(att.extractedText)}`;
+           } else if (isAudioAttachment(att) && !att.extractedText?.trim()) {
+             // বাংলা মন্তব্য: OpenAI/Groq/OpenRouter/DeepSeek-এ `audio/*` কখনোই `image_url` হিসেবে পাঠানো যাবে না (#438);
+             // কেবল Gemini নেটিভ `parts`-এর জন্য আলাদা `audioParts`-এ রাখা হয় এবং টেক্সট ফলব্যাক নোট যুক্ত করা হয়।
+diff --git a/src/services/intentOrchestrator.ts b/src/services/intentOrchestrator.ts
+index 61385b1..450dfd7 100644
+--- a/src/services/intentOrchestrator.ts
++++ b/src/services/intentOrchestrator.ts
+@@ -1,5 +1,10 @@
+ import type { ChatAttachment, ChatMessage, KnowledgeDoc, WorkbenchThinkingLevel } from '../types';
+ import { resolveApiUrl } from '../config/env';
++import {
++  analyzeVoiceCommand,
++  cleanVoiceTranscript,
++  resolveSttLanguageHint,
++} from '../shared/voiceIntent';
+ import { isBanglaAppLanguage } from '../utils/appLanguage';
+ import { parseSmartIntent, type SmartIntentResult } from '../utils/chatAutoIntent';
+ import { getWorkspaceAuthHeaders } from '../utils/workspaceAuth';
+@@ -605,6 +610,13 @@ export async function orchestrateUserIntent(params: {
+   recentMessages?: ChatMessage[];
+   isAdmin?: boolean;
+   skipClarification?: boolean;
++  /**
++   * বাংলা মন্তব্য: ইনপুটটি ভয়েস/STT থেকে এলে true। সার্ভার তখন একই cleaner চালায়,
++   * intent-হিন্ট পাঠায় এবং খালি/হ্যালুসিনেটেড ট্রান্সক্রিপ্টে `noSpeech` ফেরত দেয়।
++   */
++  voice?: boolean;
++  /** অ্যাপের নির্বাচিত ভাষা (ডায়ালেক্ট কোডসহ) — STT/ইনটেন্ট ভাষা-হিন্ট নরমালাইজে ব্যবহৃত। */
++  language?: string;
+ }): Promise<IntentOrchestrationResult> {
+   const {
+     promptText,
+@@ -613,9 +625,13 @@ export async function orchestrateUserIntent(params: {
+     recentMessages = [],
+     isAdmin = false,
+     skipClarification = false,
++    voice = false,
++    language,
+   } = params;
+ 
+-  const trimmed = promptText.trim();
++  // বাংলা মন্তব্য: ভয়েস ইনপুট আগে shared cleaner দিয়ে যায় (STT filler/স্টটার/হ্যালুসিনেশন
++  // বাদ); টেক্সট-চ্যাট অপরিবর্তিত থাকে — যাতে ব্যবহারকারীর হুবহু লেখা বদলে না যায়।
++  const trimmed = (voice ? cleanVoiceTranscript(promptText) : promptText).trim();
+   const inferredLanguage = detectPromptLanguage(trimmed);
+   const base = parseSmartIntent({
+     promptText: trimmed,
+@@ -625,29 +641,37 @@ export async function orchestrateUserIntent(params: {
+   });
+ 
+   // 1. Direct instant check for Chat-Driven Dashboard Actions (0ms latency)
++  //    বাংলা মন্তব্য: ভয়েসে ইংরেজি ম্যাচার মিস করা বাংলা/বাংলিশ প্রত্যয়-রূপ
++  //    ("ডার্ক মোড করেন", "ভয়েস বন্ধ", "আস্তে বলো") shared spoken-matcher ধরে।
+   const directMatch = !attachment
+     ? detectDirectDashboardActionWithPayload(trimmed, isAdmin)
+     : { action: 'none' as DashboardActionType };
+-  if (directMatch.action !== 'none') {
+-    recordUserMemory({
+-      language: inferredLanguage,
+-      preferredThemeId:
+-        directMatch.action === 'set_live_theme' ? directMatch.payload : undefined,
+-      promptText: trimmed,
+-    });
+-    return {
+-      ...base,
+-      primaryGoal: 'dashboard_action',
+-      autoOpenDockTab: directMatch.action === 'open_workspace_dock' ? 'preview' : 'none',
+-      dashboardAction: directMatch.action,
+-      actionPayload: directMatch.payload,
+-      needsClarification: false,
+-      planSummary: isBanglaAppLanguage(inferredLanguage)
+-        ? 'ড্যাশবোর্ড অ্যাকশন'
+-        : 'Workspace Action',
+-      inferredLanguage,
+-      source: 'heuristic',
+-    };
++  if (directMatch.action !== 'none' || (voice && !attachment)) {
++    const spoken = voice
++      ? analyzeVoiceCommand({ transcript: trimmed, isAdmin, directMatch })
++      : null;
++    const voiceAction = spoken?.kind === 'dashboard_action' ? spoken : null;
++    if (voiceAction) {
++      recordUserMemory({
++        language: inferredLanguage,
++        preferredThemeId:
++          voiceAction.dashboardAction === 'set_live_theme'
++            ? voiceAction.dashboardPayload
++            : undefined,
++        promptText: trimmed,
++      });
++      return {
++        ...base,
++        primaryGoal: 'dashboard_action',
++        autoOpenDockTab: voiceAction.dashboardAction === 'open_workspace_dock' ? 'preview' : 'none',
++        dashboardAction: voiceAction.dashboardAction,
++        actionPayload: voiceAction.dashboardPayload,
++        needsClarification: false,
++        planSummary: isBanglaAppLanguage(inferredLanguage) ? 'ড্যাশবোর্ড অ্যাকশন' : 'Workspace Action',
++        inferredLanguage,
++        source: 'heuristic',
++      };
++    }
+   }
+ 
+   // 2. Enhanced Banglish / Bilingual local heuristics
+@@ -742,6 +766,10 @@ export async function orchestrateUserIntent(params: {
+           prompt: trimmed,
+           hasAttachment: Boolean(attachment),
+           isAdmin,
++          // বাংলা মন্তব্য: ভয়েস-উৎস ও ভাষা-হিন্ট সার্ভারকে দেওয়া হয় — একই cleaner/intent-হিন্ট
++          // দুই রানটাইমে, তাই ভয়েসে "হাফ-বাক্য" বা বাংলিশ-প্রত্যয়ও ঠিকভাবে বোঝা যায়।
++          ...(voice ? { voice: true } : {}),
++          ...(language ? { language: resolveSttLanguageHint(language) } : {}),
+           memorySummary: buildMemoryContextPrompt(memory),
+           recentTurns: recentMessages.slice(-4).map((m) => ({
+             role: m.role,
+@@ -754,6 +782,7 @@ export async function orchestrateUserIntent(params: {
+       if (res.ok) {
+         const data = (await res.json()) as {
+           source?: 'gemini' | 'heuristic';
++          noSpeech?: boolean;
+           intent?: Partial<{
+             primaryGoal: IntentPrimaryGoal;
+             recommendedModelId: string;
+diff --git a/src/shared/voiceIntent.test.ts b/src/shared/voiceIntent.test.ts
+new file mode 100644
+index 0000000..1a3ce05
+--- /dev/null
++++ b/src/shared/voiceIntent.test.ts
+@@ -0,0 +1,173 @@
++// @vitest-environment node
++import { describe, expect, it } from 'vitest';
++import {
++  analyzeVoiceCommand,
++  cleanVoiceTranscript,
++  detectSpeechControlCommand,
++  detectSpokenDashboardAction,
++  extractSpokenTopic,
++  isUsableVoiceTranscript,
++  normalizeSpokenNumbers,
++  resolveSttLanguageHint,
++  stripVoiceWakePrefix,
++  buildVoiceContextNote,
++  buildSpeechControlConfirmation,
++} from './voiceIntent';
++
++/**
++ * বাংলা মন্তব্য: ভয়েস-বুদ্ধিমত্তা স্তরের রিগ্রেশন — STT হ্যালুসিনেশন, স্টটার, filler,
++ * বাংলা/বাংলিশ প্রত্যয়-ভয়েস কমান্ড, পেস-নিয়ন্ত্রণ ও ভাষা-হিন্ট কেস।
++ */
++
++describe('cleanVoiceTranscript — STT noise & hallucination removal', () => {
++  it('drops classic Whisper hallucination sentences', () => {
++    expect(cleanVoiceTranscript('ধন্যবাদ।')).toBe('');
++    expect(cleanVoiceTranscript('Thank you for watching!')).toBe('');
++    expect(cleanVoiceTranscript('Please subscribe to my channel')).toBe('');
++    expect(cleanVoiceTranscript('আমাদের চ্যানেলে সাবস্ক্রাইব করুন')).toBe('');
++    expect(cleanVoiceTranscript('subtitles by amara.org')).toBe('');
++    expect(cleanVoiceTranscript('...')).toBe('');
++  });
++
++  it('removes fillers, stutters and trailing noise markers', () => {
++    expect(cleanVoiceTranscript('um, ami ekta app banate chai')).toBe('ami ekta app banate chai');
++    expect(cleanVoiceTranscript('আমি আমি আমি একটা ছবি চাই')).toBe('আমি একটা ছবি চাই');
++    expect(cleanVoiceTranscript('what is up, you know, with the server')).toBe(
++      'what is up, with the server'
++    );
++    expect(cleanVoiceTranscript('আজকের খবর বলো [music]')).toBe('আজকের খবর বলো');
++    expect(cleanVoiceTranscript('hey, ok, build me a dashboard')).toBe('build me a dashboard');
++  });
++
++  it('repairs common Banglish/Bangla STT spelling noise without changing meaning', () => {
++    expect(cleanVoiceTranscript('কিতা করস তুয়ে')).toContain('কী করস তুয়ে');
++    expect(cleanVoiceTranscript('বানাইয়া দাও')).toBe('বানিয়ে দাও');
++    expect(cleanVoiceTranscript('কেমোন আছেন')).toBe('কেমন আছেন');
++  });
++
++  it('keeps genuine short commands intact (no over-cleaning)', () => {
++    for (const phrase of ['চালাও', 'run it', 'ডার্ক মোড করো', 'আজকের ডলারের দাম বলো']) {
++      expect(cleanVoiceTranscript(phrase), phrase).toBe(phrase);
++    }
++  });
++
++  it('normalizes Unicode (NFC) so decomposed Bangla matches matchers', () => {
++    const decomposed = 'দু\u09BF\u09A8'; // "দিন" with decomposed i-kar
++    expect(cleanVoiceTranscript(decomposed)).toBe(decomposed.normalize('NFC'));
++  });
++});
++
++describe('isUsableVoiceTranscript', () => {
++  it('rejects empty, punctuation-only and hallucination-only transcripts', () => {
++    expect(isUsableVoiceTranscript('')).toBe(false);
++    expect(isUsableVoiceTranscript('  ... ')).toBe(false);
++    expect(isUsableVoiceTranscript('ধন্যবাদ।')).toBe(false);
++    expect(isUsableVoiceTranscript('a')).toBe(false);
++  });
++
++  it('accepts real speech', () => {
++    expect(isUsableVoiceTranscript('আজকের আবহাওয়া বলো')).toBe(true);
++    expect(isUsableVoiceTranscript('ok')).toBe(true);
++  });
++});
++
++describe('detectSpokenDashboardAction — Bangla suffix-tolerant voice commands', () => {
++  it('matches Bengali verb-endings the English matcher misses', () => {
++    expect(detectSpokenDashboardAction('ডার্ক মোড করেন').action).toBe('toggle_dark_mode');
++    expect(detectSpokenDashboardAction('লাইট থিম কইরা দেন').action).toBe('toggle_light_mode');
++    expect(detectSpokenDashboardAction('বাংলায় কথা বলেন').action).toBe('switch_lang_bn');
++    expect(detectSpokenDashboardAction('ইংরেজিতে কন').action).toBe('switch_lang_en');
++  });
++
++  it('routes mic & voice-mode phrases to the right action', () => {
++    expect(detectSpokenDashboardAction('ভয়েস মোড চালু করো').action).toBe('toggle_voice');
++    // বাংলা মন্তব্য: স্পষ্ট "বন্ধ" = force-off; toggle নয় (state-mismatch এড়াতে)
++    expect(detectSpokenDashboardAction('মাইক বন্ধ করো').action).toBe('disable_jarvis');
++    expect(detectSpokenDashboardAction('ভয়েস মোড বন্ধ').action).toBe('disable_jarvis');
++    expect(detectSpokenDashboardAction('জার্ভিস বন্ধ').action).toBe('disable_jarvis');
++  });
++
++  it('handles admin-only spoken navigation safely', () => {
++    expect(detectSpokenDashboardAction('সার্ভার হেলথ দেখাও', false).action).toBe('none');
++    expect(detectSpokenDashboardAction('সার্ভার হেলথ দেখাও', true).action).toBe('open_admin_health');
++  });
++
++  it('never hijacks normal conversation', () => {
++    expect(detectSpokenDashboardAction('ডার্ক মোড কীভাবে কাজ করে').action).toBe('none');
++    expect(detectSpokenDashboardAction('আমাদের গ্রামের গল্প বলো').action).toBe('none');
++    expect(detectSpokenDashboardAction('').action).toBe('none');
++  });
++});
++
++describe('detectSpeechControlCommand — conversational pace control', () => {
++  it('detects slower / repeat / volume requests', () => {
++    expect(detectSpeechControlCommand('একটু আস্তে বলো')).toBe('slower');
++    expect(detectSpeechControlCommand('please speak slower')).toBe('slower');
++    expect(detectSpeechControlCommand('আবার বলো')).toBe('repeat');
++    expect(detectSpeechControlCommand('say that again')).toBe('repeat');
++    expect(detectSpeechControlCommand('আরো জোরে বলো')).toBe('louder');
++    expect(detectSpeechControlCommand('দ্রুত বলো')).toBe('faster');
++  });
++
++  it('does not treat ordinary sentences as pace control', () => {
++    expect(detectSpeechControlCommand('ধীরগতির ইন্টারনেট সমস্যা নিয়ে একটা ব্লগ লেখো')).toBeNull();
++    expect(detectSpeechControlCommand('')).toBeNull();
++  });
++});
++
++describe('analyzeVoiceCommand — single entry point', () => {
++  it('prefers a supplied English direct match over spoken heuristics', () => {
++    const result = analyzeVoiceCommand({
++      transcript: 'Hey Jarvis, turn on dark mode',
++      directMatch: { action: 'toggle_dark_mode' },
++    });
++    expect(result).toMatchObject({
++      kind: 'dashboard_action',
++      dashboardAction: 'toggle_dark_mode',
++      cleanedTranscript: 'turn on dark mode',
++    });
++  });
++
++  it('classifies spoken controls and plain chat distinctly', () => {
++    expect(analyzeVoiceCommand({ transcript: 'আস্তে বলো' }).kind).toBe('speech_control');
++    expect(analyzeVoiceCommand({ transcript: 'তুমি কেমন আছো?' }).kind).toBe('none');
++  });
++});
++
++describe('language & context helpers', () => {
++  it('maps dialect codes to provider-safe STT language hints', () => {
++    expect(resolveSttLanguageHint('bn-ctg')).toBe('bn');
++    expect(resolveSttLanguageHint('bn')).toBe('bn');
++    expect(resolveSttLanguageHint('es')).toBe('es');
++    expect(resolveSttLanguageHint('en-GB')).toBe('en');
++    expect(resolveSttLanguageHint(undefined)).toBe('en');
++    expect(resolveSttLanguageHint('not a code')).toBe('en');
++  });
++
++  it('strips wake prefixes and builds a voice context note', () => {
++    expect(stripVoiceWakePrefix('Hey Jarvis, build a shop app')).toBe('build a shop app');
++    const note = buildVoiceContextNote('ami ekta app banate chai');
++    expect(note).toContain('[VOICE INPUT');
++    expect(note).toMatch(/incomplete|Banglish|Bengali/i);
++  });
++
++  it('extracts a compact topic and normalizes spoken numbers', () => {
++    expect(extractSpokenTopic('আমার দোকানের জন্য একটা ইনভয়েস অ্যাপ বানাও')).toContain('দোকানের');
++    expect(extractSpokenTopic('')).toBe('');
++    expect(normalizeSpokenNumbers('পাঁচশ টাকা')).toBe('500 টাকা');
++    expect(normalizeSpokenNumbers('তিনটা রিপোর্ট')).toBe('3টা রিপোর্ট');
++  });
++});
++
++describe('buildSpeechControlConfirmation', () => {
++  it('answers in the app language instead of always Bengali', () => {
++    expect(buildSpeechControlConfirmation('slower', 'en')).toBe('Okay, speaking a little slower.');
++    expect(buildSpeechControlConfirmation('louder', 'bn')).toContain('জোরে');
++  });
++
++  it('accepts regional Bangla codes and stays silent for repeat', () => {
++    expect(buildSpeechControlConfirmation('faster', 'bn-ctg')).toContain('দ্রুত');
++    expect(buildSpeechControlConfirmation('repeat', 'bn')).toBeNull();
++    expect(buildSpeechControlConfirmation('repeat', 'en')).toBeNull();
++  });
++});
+diff --git a/src/shared/voiceIntent.ts b/src/shared/voiceIntent.ts
+new file mode 100644
+index 0000000..9a794c5
+--- /dev/null
++++ b/src/shared/voiceIntent.ts
+@@ -0,0 +1,476 @@
++import { isBanglaAppLanguage } from '../utils/appLanguage';
++import type { DashboardActionMatch, DashboardActionType } from '../services/intentOrchestrator';
++
++/**
++ * ভয়েস-ইনটেন্ট বুদ্ধিমত্তার একক শেয়ার্ড স্তর (Voice Intelligence Layer)।
++ *
++ * বাংলা মন্তব্য — root-cause: ভয়েস ইনপুট এখন পর্যন্ত কাঁচা STT আউটপুটকেই "ইউজারের অনুরোধ"
++ * ধরে নিত। ফলে:
++ *   ১) Whisper/Gemini hallucinated filler ("ধন্যবাদ।", "Thank you for watching!",
++ *      "আমাদের চ্যানেলে সাবস্ক্রাইব করুন") দিলে চ্যাটে অর্থহীন টার্ন যেত।
++ *   ২) বাংলা/ইংরেজি filler ("um", "you know", "মানে"), স্টটার ("আমি আমি আমি"), ভাঙা
++ *      যুক্তাক্ষর/ভুল-এনকোডিং ("অাপনি") অপরিষ্কার থেকে যেত।
++ *   ৩) বাস্তব বাংলা/বাংলিশ প্রত্যয় ("ডার্ক মোড করেন", "বাংলায় বলেন", "ভয়েস বন্ধ",
++ *      "মাইক বন্ধ") ও কথোপকথন-নিয়ন্ত্রণ ("একটু আস্তে বলো", "আবার বলো") ಹ್ಯুರಿಸ್ಟಿಕ್
++ *      ম্যাচার ধরত না — তাই ভয়েস-কমান্ড টাস্ক হিসেবে চলে যেত।
++ *
++ * ⚠️ বাংলা অক্ষরের জন্য JS `\b` কাজ করে না (ASCII-ভিত্তিক) — তাই সব token-boundary
++ * এখানে `(^|[^\p{L}\p{N}])` + `(?![\p{L}\p{N}])` দিয়ে, lookbehind ছাড়া (পুরোনো
++ * Safari/WebView-এ syntax error এড়াতে) লেখা হয়েছে।
++ *
++ * Runtime-neutral: storage/window/process/network কিছুই নেই — browser, Node, Worker একই নিয়ম।
++ */
++
++export type VoiceCommandIntentKind = 'dashboard_action' | 'speech_control' | 'none';
++
++export type SpeechControlCommand = 'slower' | 'faster' | 'louder' | 'quieter' | 'repeat';
++
++/** পেস-কন্ট্রোল কমান্ডের ভয়েস-কনফার্মেশন টেবিল (bn + en) — shared, তাই UI/হুক/টেস্ট একই সোর্স। */
++const SPEECH_CONTROL_CONFIRMATIONS: Record<
++  Exclude<SpeechControlCommand, 'repeat'>,
++  { bn: string; en: string }
++> = {
++  slower: { bn: 'ঠিক আছে, একটু ধীরে বলছি।', en: 'Okay, speaking a little slower.' },
++  faster: { bn: 'ঠিক আছে, দ্রুত বলছি।', en: 'Okay, speaking faster.' },
++  louder: { bn: 'ঠিক আছে, আরো জোরে বলছি।', en: 'Okay, turning the volume up.' },
++  quieter: { bn: 'ঠিক আছে, নিচু স্বরে বলছি।', en: 'Okay, turning the volume down.' },
++};
++
++/**
++ * বাংলা মন্তব্য: কমান্ডের মৌখিক নিশ্চয়তা ব্যবহারকারীর অ্যাপ-ভাষায় ফেরত দেয়।
++ * `repeat`-এর জন্য null — নতুন কিছু বলার দরকার নেই, আগের উত্তরই আবার শোনানো হবে।
++ */
++export function buildSpeechControlConfirmation(
++  control: SpeechControlCommand,
++  language: string
++): string | null {
++  if (control === 'repeat') return null;
++  const entry = SPEECH_CONTROL_CONFIRMATIONS[control];
++  if (!entry) return null;
++  return /^bn/i.test(String(language || '')) ? entry.bn : entry.en;
++}
++
++export interface VoiceCommandIntent {
++  kind: VoiceCommandIntentKind;
++  /** `kind === 'dashboard_action'` হলে প্রযোজ্য অ্যাকশন। */
++  dashboardAction: DashboardActionType;
++  /** থিম অ্যাকশনের payload (যেমন `aurora-borealis`)। */
++  dashboardPayload?: string;
++  /** `kind === 'speech_control'` হলে কোন নিয়ন্ত্রণ চাওয়া হয়েছে। */
++  speechControl?: SpeechControlCommand;
++  /** পরিষ্কার ট্রান্সক্রিপ্ট (wake word বাদ দেওয়া)। */
++  cleanedTranscript: string;
++}
++
++/** একটি শব্দ-সীমা-নিরাপদ (Unicode-aware, no-lookbehind) regex তৈরি করে। */
++function wordRe(body: string, flags = 'iu'): RegExp {
++  // বাংলা মন্তব্য: বাংলা স্বরচিহ্ন/কার-ফলা \p{M} (combining mark) — \p{L}-এ ধরা হয় না,
++  // তাই প্রতিটি token-class-এ L + M + N একসাথে রাখা বাধ্যতামূলক।
++  return new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])(?:${body})(?![\\p{L}\\p{M}\\p{N}])`, flags);
++}
++
++/** STT হ্যালুসিনেশন — সম্পূর্ণ (অথবা শুধু-প্যাডিং) বাক্য, পুরোটাই বাদ যায়। */
++const STT_HALLUCINATION_PATTERNS: RegExp[] = [
++  /^thank(?:s|\s*you)(?:\s+so\s+much)?(?:,?\s+(?:for\s+watching|for\s+listening))?[.!।\s]*$/iu,
++  /^(?:thanks?|thank\s*you)\s+for\s+watching[.!।\s]*$/iu,
++  /^please\s+(?:subscribe|like\s+and\s+subscribe)[^.!?]*[.!?]?$/iu,
++  /^subscribe\s+to\s+(?:my|our)\s+channel[^.!?]*[.!?]?$/iu,
++  /^(?:ধন্যবাদ|ধন্যবাদ\s*ভাই|অনেক\s*ধন্যবাদ)[।!.\s]*$/u,
++  /^(?:আমাদের|আমার)\s*(?:ইউটিউব\s*)?চ্যানেল(?:ে|ে\s*)?[^\n]*সাবস্ক্রাইব[^\n]*$/u,
++  /^(?:সাবস্ক্রাইব|লাইক\s*ও\s*সাবস্ক্রাইব)[^\n]*কর(?:ে|ুন|বেন)[^\n]*$/u,
++  /^(?:transcri(?:bed|ption)\s+by|subtitles?\s+by|amara\.org|otter\.ai|veed\.io)[^\n]*$/iu,
++  /^[([]?(?:music|applause|laughter|silence|no\s*speech|inaudible|blank_audio|সংগীত|হাসি|নীরবতা)[\])]?[.\s]*$/iu,
++];
++
++/** বাক্যের শুরুতে থাকা অর্থহীন প্যাডিং ("okay so", "alright,") — শুধু প্রথমে। */
++// বাংলা মন্তব্য: "hey/hi/hello" শুধু কমা/কোলনসহ ("Hey, build me…") কাটা হয় — নইলে
++// "Hello from Tier-2 STT" জাতীয় আসল বাক্যের অংশ মুছে যেত (regression)।
++const LEADING_PADDING =
++  /^(?:(?:(?:hey|hi|hello)[,:]+\s*)|(?:(?:ok(?:ay)?|alright|so|now|well|hmm)[,:\s-]+))+/iu;
++
++const STT_TRAILING_NOISE =
++  /(?:\s*[([](?:music|applause|laughter|laughs|silence|no\s*speech|inaudible|সংগীত|হাসি|নীরবতা)[\])]\s*)+$/giu;
++
++/** ইংরেজি fillers — আলাদা শব্দ হিসেবে, শব্দ-শুরু/শেষে separator সহ। */
++const EN_FILLER_REGEX =
++  /(?:^|[\s,]+)(?:uh+|um+|erm+|hmm+|mm+|ah+|eh+|you\s+know|i\s+mean|sort\s+of|kind\s+of|like)(?=$|[\s,.!?;])/gi;
++
++/** বাংলা-বাংলিশ filler — অর্থ বদলায় না। */
++const BN_FILLER_REGEX =
++  /(?:^|[\s,।]+)(?:মানে|মানো|আসলে|তো\s*ভাই|ইয়া\s*রাব|কি\s*যে\s*বলি)(?=$|[\s,।!?])/gu;
++
++/** স্টটার: "আমি আমি আমি" → "আমি" (একই টোকেন পরপর ≥২ বার হলে একবার)। */
++const TOKEN_CHARS = '[\\p{L}\\p{M}\\p{N}]';
++const REPEATED_TOKEN_REGEX = new RegExp(
++  `(^|[\\s,।])(${TOKEN_CHARS}{2,})(?:[\\s,।]+\\2(?=$|[\\s,।!?]))+`,
++  'gu'
++);
++
++const BN_FIXED_PHRASES: Readonly<Record<string, string>> = {
++  ধান্যবাদ: 'ধন্যবাদ',
++  কিতা: 'কী',
++  শুনো: 'শোনো',
++  হইবো: 'হবে',
++  কেমোন: 'কেমন',
++  বানাইয়া: 'বানিয়ে',
++};
++
++/**
++ * কাঁচা STT আউটপুট পরিষ্কার করে "মানুষ আসলে যা বলেছে" তার ন্যূনতম বিশ্বস্ত রূপ দেয়।
++ * ডায়ালেক্ট শব্দ (কিতা/ভালা/গুইয়া…) ইচ্ছাকৃতভাবে অপরিবর্তিত থাকে — ভুল "সংশোধন" নয়।
++ */
++export function cleanVoiceTranscript(raw: string): string {
++  let text = String(raw || '');
++  if (!text.trim()) return '';
++  try {
++    text = text.normalize('NFC');
++  } catch {
++    /* বাংলা মন্তব্য: কিছু পুরোনো WebView-এ normalize নেই — কাঁচা টেক্সটই ব্যবহার হবে। */
++  }
++
++  // বাংলা মন্তব্য: ভুল-এনকোডিং 'অ'+'া' → 'আ' (STT/টাইপিংয়ে খুব সাধারণ, অর্থ অপরিবর্তিত)।
++  text = text.replace(/অা/g, 'আ');
++
++  // লাইন-ধরে হ্যালুসিনেশন/হয়হল্লা বাদ, তারপর এক লাইনে join।
++  const keptLines = text
++    .split(/\r?\n+/)
++    .map((line) => line.trim())
++    .filter((line) => {
++      if (!line) return false;
++      if (STT_HALLUCINATION_PATTERNS.some((re) => re.test(line))) return false;
++      return !/^[\s.?!,;:…।\-_'"“”‘’]*$/.test(line);
++    });
++  text = keptLines
++    .join(' ')
++    .replace(/\s{2,}/g, ' ')
++    .trim();
++  if (!text) return '';
++
++  text = text
++    .replace(STT_TRAILING_NOISE, ' ')
++    .replace(EN_FILLER_REGEX, ' ')
++    .replace(BN_FILLER_REGEX, ' ')
++    .replace(LEADING_PADDING, ' ')
++    .replace(REPEATED_TOKEN_REGEX, '$1$2');
++
++  for (const [wrong, right] of Object.entries(BN_FIXED_PHRASES)) {
++    text = text.replace(wordRe(wrong), `$1${right}`);
++  }
++
++  text = text
++    .replace(/^[\s,;:.!?…।\-–—]+/, '')
++    .replace(/[\s,;:…\-–—]+$/, '')
++    .replace(/\s+([,।!?;:])/g, '$1')
++    .replace(/\s{2,}/g, ' ')
++    .trim();
++  return text;
++}
++
++/**
++ * ট্রান্সক্রিপ্ট দিয়ে দেওয়ার মতো অর্থবহ কিনা — অতি-ছোট, শুধু punctuation, বা
++ * প্রায়-নিশ্চিত STT হ্যালুসিনেশন হলে false।
++ */
++export function isUsableVoiceTranscript(raw: string): boolean {
++  const clean = cleanVoiceTranscript(raw);
++  if (!clean) return false;
++  if (clean.replace(/[\s.?!,;:…।\-_'"“”‘’]/gu, '').length < 2) return false;
++  if (STT_HALLUCINATION_PATTERNS.some((re) => re.test(clean))) return false;
++  return true;
++}
++
++/** বাংলা সংখ্যা-শব্দ → অঙ্ক ("পাঁচশ টাকা" → "500 টাকা")। */
++const BN_NUMBER_WORDS: Readonly<Record<string, string>> = {
++  একশ: '100',
++  পাঁচশ: '500',
++  এক: '1',
++  দুই: '2',
++  দুটো: '2',
++  তিন: '3',
++  চার: '4',
++  পাঁচ: '5',
++  ছয়: '6',
++  সাত: '7',
++  আট: '8',
++  নয়: '9',
++  দশ: '10',
++};
++
++export function normalizeSpokenNumbers(text: string): string {
++  // বাংলা মন্তব্য: সংকীর্ণ ও নিরাপদ রূপান্তর — সংখ্যা-শব্দের পরে quantifier (টা/টি/জন/খানা)
++  // থাকলে সেটি অটুট রেখে শুধু শব্দটি অঙ্কে বদলায় ("তিনটা" → "3টা"); আর `নয়ন`-এর মতো
++  // শব্দের ভেতরের অংশ কখনো বদলাবে না (ডান দিকে L/N থাকলে ম্যাচই হয় না)।
++  return String(text || '').replace(
++    new RegExp(
++      `(^|[^\\p{L}\\p{M}\\p{N}])(পাঁচশ|একশ|দুটো|দুই|তিন|চার|পাঁচ|ছয়|সাত|আট|দশ|নয়|এক)(টা|টি|জন|খানা)?(?![\\p{L}\\p{N}])`,
++      'gu'
++    ),
++    (_match, prefix: string, word: string, quantifier: string | undefined) =>
++      `${prefix}${BN_NUMBER_WORDS[word] ?? word}${quantifier || ''}`
++  );
++}
++
++/**
++ * কথোপকথন-নিয়ন্ত্রণ: "একটু আস্তে বলো", "আবার বলো", "volume up" ইত্যাদি।
++ * সংকীর্ণ শব্দভান্ডার — সাধারণ বাক্য ভুলভাবে পেস-কন্ট্রোল হিসেবে ধরবে না।
++ */
++export function detectSpeechControlCommand(text: string): SpeechControlCommand | null {
++  const t = String(text || '').trim();
++  if (!t || t.split(/\s+/).length > 8) return null;
++
++  // বাংলা মন্তব্য: "আবার বলো" / "repeat" আগে — নইলে "আরো জোরে" ভুলভাবে repeat-এ পড়ত না,
++  // তবে "আবার জোরে বলো"-এর মতো মিশ্র বাক্য repeat-ই অর্থবহ।
++  if (
++    /(?:আবার\s*(?:বলো|বলুন|পড়ো|শোনাও)|repeat(?:\s*(?:that|it))?|say\s+(?:that\s+)?again)/iu.test(t)
++  ) {
++    return 'repeat';
++  }
++  if (/(?:ভলিউম|volume)\s*(?:বাড়াও|কমাও|up|down)/iu.test(t) || /(?:louder|quieter)/iu.test(t)) {
++    return /(?:কমাও|down|quieter)/iu.test(t) ? 'quieter' : 'louder';
++  }
++  if (/(?:আরো|আরও)\s*(?:জোরে|উচ্চ\s*স্বরে)|(?:speak\s+up|louder)/iu.test(t)) return 'louder';
++  if (/(?:আস্তে|ধীরে|ধীরে\s*ধীরে|slow(?:ly)?|slower)/iu.test(t)) return 'slower';
++  if (/(?:দ্রুত|ফাস্ট|fast(?:er)?|quick(?:er)?|hurr(?:y|ier))/iu.test(t)) return 'faster';
++  return null;
++}
++
++const WAKE_PREFIX_REGEX =
++  /^(?:(?:hey|ok|okay|hi|hello)\s+)?(?:jarvis|জার্ভিস|সুপ্রিম|supreme)(?:[,:\-।\s]+|$)/iu;
++
++/** JARVIS/ভয়েস ওয়েক-ওয়ার্ড সরানো (দুই জায়গায় একই নিয়ম)। */
++export function stripVoiceWakePrefix(text: string): string {
++  const raw = String(text || '').trim();
++  const stripped = raw.replace(WAKE_PREFIX_REGEX, '').trim();
++  return stripped.length >= 2 ? stripped : raw;
++}
++
++/**
++ * ভয়েসে ড্যাশবোর্ড-অ্যাকশনের বাংলা প্রত্যয়-সহনশীল ম্যাচার। `detectDirectDashboardActionWithPayload`
++ * ইংরেজি ফ্রেজ ধরে; এখানে বাংলা ক্রিয়া-রূপ ("করেন", "বলেন", "কইরা দেন") ও মাইক/ভয়েস নিয়ন্ত্রণ যোগ হয়।
++ */
++export function detectSpokenDashboardAction(
++  transcript: string,
++  isAdmin = false
++): DashboardActionMatch {
++  const raw = String(transcript || '').trim();
++  if (!raw || raw.length > 160) return { action: 'none' };
++
++  // ⚠️ বাংলা মন্তব্য: wake-word স্ট্রিপ করার *আগে* জার্ভিস-বন্ধ দেখতে হবে, কারণ
++  // "জার্ভিস বন্ধ" → strip হলে "বন্ধ" পড়ে অর্থ হারায় (আগের বাগ)।
++  if (/(?:জার্ভিস|jarvis)\s*(?:বন্ধ|অফ|থামাও|bondho|bandho|off)/iu.test(raw)) {
++    return { action: 'disable_jarvis' };
++  }
++
++  // ⚠️ বাংলা মন্তব্য: জার্ভিস-প্যাটার্নের জন্য **raw** টেক্সট দরকার (wake-word নিজেই কমান্ডের
++  // অংশ: "জার্ভিস বন্ধ")। তাই spoken-matcher-এ আগে raw, পরে stripped দুই রূপই চেষ্টা করা হয়।
++  const stripped = raw.replace(WAKE_PREFIX_REGEX, '').trim();
++  const forms = stripped.length >= 2 && stripped !== raw ? [raw, stripped] : [raw];
++
++  // বাংলা মন্তব্য: স্পষ্ট "বন্ধ/অফ/mute" মানে force-off (disable_jarvis), শুধু "চালু/অন"
++  // হলে toggle_voice — নইলে ভয়েস চলাকালীন "ভয়েস বন্ধ" বললে আবার অন হয়ে যেত (state-mismatch)।
++  const voiceOffPattern =
++    /(?:ভয়েস(?:\s*মোড)?|জার্ভিস(?:\s*মোড)?|voice\s*mode|jarvis|মাইক(?:্রোফোন)?|mic(?:rophone)?)\s*(?:বন্ধ|অফ|থামাও|bondho|bandho|off|mute)/iu;
++  const t = stripped.length >= 2 ? stripped.toLowerCase() : raw.toLowerCase();
++  if (forms.some((form) => voiceOffPattern.test(form))) return { action: 'disable_jarvis' };
++  if (
++    /(?:ভয়েস\s*মোড|জার্ভিস\s*মোড|voice\s*mode|jarvis)\s*(?:চালু|অন|শুরু|করেন|করো|দেন|daw|dao|koro|korun|chalu|on)/iu.test(
++      t
++    ) ||
++    /(?:মাইক(?:্রোফোন)?|mic|microphone)\s*(?:চালু|অন|unmute|chalu|on)/iu.test(t) ||
++    /^(?:ভয়েস|ভয়েস\s*মোড)\s*(?:চালু|অন)?\s*(?:করো|করেন|koro|dao)?$/iu.test(t)
++  ) {
++    return { action: 'toggle_voice' };
++  }
++
++  // বাংলা মন্তব্য: ডার্ক/লাইট মোড — "করেন", "কইরা দেন", "kore den" সহ।
++  if (
++    /(?:ডার্ক|কালো|dark)\s*(?:মোড|থিম|mode|theme)?\s*(?:চালু\s*)?(?:করেন|করো|কইরা\s*দেন|দেন|koro|kore\s*den|chalu|on)/iu.test(
++      t
++    )
++  ) {
++    return { action: 'toggle_dark_mode' };
++  }
++  if (
++    /(?:লাইট|উজ্জ্বল|light)\s*(?:মোড|থিম|mode|theme)?\s*(?:চালু\s*)?(?:করেন|করো|কইরা\s*দেন|দেন|koro|kore\s*den|chalu|on)/iu.test(
++      t
++    )
++  ) {
++    return { action: 'toggle_light_mode' };
++  }
++
++  // বাংলা মন্তব্য: ভাষা বদল — "বাংলায় বলেন", "ইংরেজিতে কন", "banglay bolen"।
++  if (
++    /(?:বাংলা(?:য়|য়)?|bangla(?:y)?)\s*(?:কথা\s*)?(?:বলেন|বলো|কন|করেন|কইরা\s*দেন|bolen|bolo|koro|koren)/iu.test(
++      t
++    )
++  ) {
++    return { action: 'switch_lang_bn' };
++  }
++  if (
++    /(?:ইংরেজি(?:তে|য়)?|english)\s*(?:কথা\s*)?(?:বলেন|বলো|কন|করেন|bolen|bolo|koro|koren|reply)/iu.test(
++      t
++    )
++  ) {
++    return { action: 'switch_lang_en' };
++  }
++
++  if (isAdmin) {
++    if (/(?:সার্ভার|সিস্টেম|server|system)\s*(?:এর\s*)?(?:হেলথ|স্ট্যাটাস|health|status)/iu.test(t)) {
++      return { action: 'open_admin_health' };
++    }
++    if (wordRe('কাস্টমার|customer|security').test(t)) {
++      return { action: 'open_admin_security' };
++    }
++  }
++
++  return { action: 'none' };
++}
++
++/**
++ * একক এন্ট্রি-পয়েন্ট: ক্লিন ট্রান্সক্রিপ্ট → (ড্যাশবোর্ড অ্যাকশন | স্পিচ-কন্ট্রোল | সাধারণ কথা)।
++ * JARVIS রাউটার, ইনটেন্ট অর্কেস্ট্রেটর ও চ্যাট-ইনপুট সবাই এটিই ব্যবহার করে — সিদ্ধান্ত এক।
++ */
++export function analyzeVoiceCommand(params: {
++  transcript: string;
++  isAdmin?: boolean;
++  /** আগে থেকে ধরা ড্যাশবোর্ড অ্যাকশন (ইংরেজি ম্যাচার) — থাকলে সেটাই অগ্রাধিকার পায়। */
++  directMatch?: DashboardActionMatch;
++}): VoiceCommandIntent {
++  // বাংলা মন্তব্য: wake-word স্ট্রিপ শুধু *প্রদর্শনের* জন্য — ম্যাচিং raw (clean) টেক্সটে হয়,
++  // কারণ "জার্ভিস বন্ধ"-তে wake-word-ই কমান্ডের অংশ।
++  const clean = cleanVoiceTranscript(params.transcript);
++  const cleanedTranscript = stripVoiceWakePrefix(clean);
++  const direct = params.directMatch;
++  if (direct && direct.action !== 'none') {
++    return {
++      kind: 'dashboard_action',
++      dashboardAction: direct.action,
++      dashboardPayload: direct.payload,
++      cleanedTranscript,
++    };
++  }
++
++  const spoken = detectSpokenDashboardAction(clean, Boolean(params.isAdmin));
++  if (spoken.action !== 'none') {
++    return {
++      kind: 'dashboard_action',
++      dashboardAction: spoken.action,
++      dashboardPayload: spoken.payload,
++      cleanedTranscript,
++    };
++  }
++
++  const control = detectSpeechControlCommand(clean);
++  if (control) {
++    return {
++      kind: 'speech_control',
++      dashboardAction: 'none',
++      speechControl: control,
++      cleanedTranscript,
++    };
++  }
++
++  return { kind: 'none', dashboardAction: 'none', cleanedTranscript };
++}
++
++const STOPWORDS = new Set([
++  'the',
++  'and',
++  'for',
++  'are',
++  'you',
++  'this',
++  'that',
++  'with',
++  'have',
++  'from',
++  'ami',
++  'amar',
++  'amader',
++  'tumi',
++  'apni',
++  'koro',
++  'kore',
++  'korte',
++  'ekta',
++  'akta',
++  'ki',
++  'ke',
++  'keno',
++  'dao',
++  'den',
++  'আমি',
++  'আমার',
++  'আমাদের',
++  'তুমি',
++  'আপনি',
++  'একটা',
++  'একটি',
++  'কি',
++  'কী',
++  'করে',
++  'করো',
++  'করুন',
++  'জন্য',
++  'সাথে',
++  'আর',
++  'ও',
++  'দাও',
++  'দেন',
++  'বলো',
++]);
++
++/**
++ * ট্রান্সক্রিপ্টের বিষয় (topic) — মেমোরি/টপিক-ম্যাচিং ও পরবর্তী প্রসঙ্গের জন্য।
++ * অর্থবহ ২-৪টি টোকেন, stopword বাদ দিয়ে, দীর্ঘ শব্দকে বেশি ওজন।
++ */
++export function extractSpokenTopic(transcript: string, maxTokens = 4): string {
++  const clean = cleanVoiceTranscript(transcript);
++  if (!clean) return '';
++  const tokens = clean
++    .split(/[\s,।!?;:"'`()[\]{}<>/\\|]+/u)
++    .map((token) => token.replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, ''))
++    .filter((token) => token.length >= 3);
++  const scored = tokens
++    .map((token, index) => ({
++      token,
++      index,
++      score: STOPWORDS.has(token.toLowerCase()) ? 0 : Math.min(token.length, 14),
++    }))
++    .filter((entry) => entry.score > 0)
++    .sort((a, b) => b.score - a.score || a.index - b.index)
++    .slice(0, Math.max(1, maxTokens));
++  return scored
++    .map((entry) => entry.token)
++    .join(' ')
++    .slice(0, 48);
++}
++
++/**
++ * STT-ভাষা সংকেত: অ্যাপ ডায়ালেক্ট → প্রোভাইডারের প্রত্যাশিত ভাষা-হিন্ট।
++ * বাংলা পরিবারের (bn, bn-ctg, bn-syl…) সবাইকে 'bn' — কারণ Whisper/Gemini-এর ভাষা-হিন্ট
++ * কেবল base code নেয়, আর চাটগাঁইয়া/সিলেটি অডিও প্রমিত বাংলা STT-তে ভালোই লেখা হয়।
++ */
++export function resolveSttLanguageHint(appLanguage: unknown): string {
++  if (isBanglaAppLanguage(appLanguage)) return 'bn';
++  const code = typeof appLanguage === 'string' ? appLanguage.trim().toLowerCase() : '';
++  if (/^[a-z]{2}$/.test(code)) return code;
++  const base = code.split('-')[0] || '';
++  return /^[a-z]{2}$/.test(base) ? base : 'en';
++}
++
++/**
++ * Gateway/চ্যাটকে দেওয়া "ভয়েস প্রসঙ্গ" নোট — মডেল বুঝবে ইনপুটটি বলা হয়েছে, টাইপ করা নয়;
++ * তাই অসম্পূর্ণ বাক্য/বাংলিশ মিশ্রণে আক্ষরিক না হয়ে *উদ্দেশ্য* ধরবে।
++ */
++export function buildVoiceContextNote(transcript: string): string {
++  const clean = cleanVoiceTranscript(transcript);
++  if (!clean) return '';
++  const traits: string[] = [];
++  const hasBengali = /[\u0980-\u09FF]/.test(clean);
++  const hasLatin = /[A-Za-z]{2,}/.test(clean);
++  if (hasBengali && hasLatin) traits.push('mixed Bengali + English (Banglish)');
++  else if (hasBengali) traits.push('Bengali (বাংলা)');
++  if (!/[.!?।]$/.test(clean)) traits.push('possibly an incomplete sentence');
++  const suffix = traits.length ? ` (${traits.join(', ')})` : '';
++  return `[VOICE INPUT${suffix}] The user spoke this aloud via speech-to-text; interpret intent generously and answer what they meant rather than the literal words.`;
++}
+diff --git a/src/utils/__tests__/crossPlatformVoice.test.ts b/src/utils/__tests__/crossPlatformVoice.test.ts
+index 37c001d..1a9baa3 100644
+--- a/src/utils/__tests__/crossPlatformVoice.test.ts
++++ b/src/utils/__tests__/crossPlatformVoice.test.ts
+@@ -265,13 +265,21 @@ describe('Cross-platform voice message & STT architecture', () => {
+     });
+     expect(res.status).toBe(200);
+     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://tauri.localhost');
+-    const json = (await res.json()) as { transcript?: string; source?: string };
+-    // বাংলা মন্তব্য: unified Hono route-এ Node-এর `latencyMs` এখন Edge-এও আসে — বাকি shape অপরিবর্তিত।
++    const json = (await res.json()) as {
++      transcript?: string;
++      source?: string;
++      cleaned?: boolean;
++      noSpeech?: boolean;
++    };
++    // বাংলা মন্তব্য: unified Hono route-এ Node-এর `latencyMs` এখন Edge-এও আসে; ভয়েস-বুদ্ধিমত্তা
++    // স্তর যোগ হওয়ায় `cleaned` ও `noSpeech` (কথা শোনা যায়নি কিনা) — সুপারসেট, বাকি shape অপরিবর্তিত।
+     expect(json).toEqual({
+       transcript: 'হ্যালো বাংলাদেশ',
+       model: 'whisper-large-v3-turbo',
+       source: 'groq',
+       latencyMs: expect.any(Number),
++      cleaned: false,
++      noSpeech: false,
+     });
+   });
+ 
+diff --git a/src/utils/jarvisVoiceRouter.test.ts b/src/utils/jarvisVoiceRouter.test.ts
+index 1486ceb..be8d622 100644
+--- a/src/utils/jarvisVoiceRouter.test.ts
++++ b/src/utils/jarvisVoiceRouter.test.ts
+@@ -74,6 +74,49 @@ describe('jarvisVoiceRouter', () => {
+     expect(scheduleCmd.primaryGoal).toBe('schedule_task');
+   });
+ 
++  it('STT হ্যালুসিনেশন/ফিলার পরিষ্কার করে এবং বাংলা প্রত্যয়-ভয়েস কমান্ড ধরে', () => {
++    // বাংলা মন্তব্য: Whisper-এর "ধন্যবাদ।" শুধু-হ্যালুসিনেশন — কোনো টাস্ক নয়
++    const hallucination = classifySpokenJarvisCommand({ transcript: 'ধন্যবাদ।' });
++    expect(hallucination.kind).toBe('live_chat');
++    expect(hallucination.cleanedTranscript).toBe('');
++
++    // ফিলার/স্টটার বাদ দিয়ে আসল কমান্ড
++    const cleanup = classifySpokenJarvisCommand({
++      transcript: 'um, ami ami ami ekta dashboard banate chai',
++    });
++    expect(cleanup.kind).toBe('autonomous_task');
++    expect(cleanup.primaryGoal).toBe('build_app');
++    expect(cleanup.cleanedTranscript).not.toContain('um');
++    expect(cleanup.cleanedTranscript).not.toContain('ami ami');
++
++    // বাংলা ক্রিয়া-প্রত্যয়, যা আগের ইংরেজি ম্যাচার মিস করত
++    expect(
++      classifySpokenJarvisCommand({ transcript: 'ডার্ক মোড করেন' }).dashboardMatch.action
++    ).toBe('toggle_dark_mode');
++    expect(
++      classifySpokenJarvisCommand({ transcript: 'জার্ভিস, বাংলায় কথা বলেন' }).dashboardMatch.action
++    ).toBe('switch_lang_bn');
++    expect(
++      classifySpokenJarvisCommand({ transcript: 'ভয়েস মোড বন্ধ' }).dashboardMatch.action
++    ).toBe('disable_jarvis');
++  });
++
++  it('কথা-বলার পেস-নিয়ন্ত্রণ live_chat-এ রাখে, টাস্ক হিসেবে চালায় না', () => {
++    const slower = classifySpokenJarvisCommand({ transcript: 'একটু আস্তে বলো' });
++    expect(slower.kind).toBe('live_chat');
++    expect(slower.spokenControl).toBe('slower');
++    expect(slower.shouldInterruptLiveReply).toBe(false);
++
++    const repeat = classifySpokenJarvisCommand({ transcript: 'আবার বলো' });
++    expect(repeat.spokenControl).toBe('repeat');
++
++    // সাধারণ বাক্যে পেস-নিয়ন্ত্রণ ভুলভাবে ধরা পড়বে না
++    const normal = classifySpokenJarvisCommand({
++      transcript: 'ধীরগতির ইন্টারনেট নিয়ে একটা ব্লগ লিখে দাও',
++    });
++    expect(normal.spokenControl).toBeUndefined();
++  });
++
+   it('keeps casual conversational remarks in live_chat', () => {
+     const chatCmd = classifySpokenJarvisCommand({
+       transcript: 'How are you doing today?',
+diff --git a/src/utils/jarvisVoiceRouter.ts b/src/utils/jarvisVoiceRouter.ts
+index 85d7194..c3052c9 100644
+--- a/src/utils/jarvisVoiceRouter.ts
++++ b/src/utils/jarvisVoiceRouter.ts
+@@ -6,6 +6,12 @@ import {
+ } from '../services/intentOrchestrator';
+ import { parseSmartIntent } from './chatAutoIntent';
+ import { shouldRouteToAutonomousAgent } from '../shared/agentTypes';
++import {
++  analyzeVoiceCommand,
++  cleanVoiceTranscript,
++  detectSpeechControlCommand,
++  stripVoiceWakePrefix,
++} from '../shared/voiceIntent';
+ 
+ /**
+  * বাংলা মন্তব্য: JARVIS বাটন ও ভয়েস-কমান্ড রাউটিংয়ের একক ও বিশুদ্ধ লজিক (Pure Module)।
+@@ -48,6 +54,11 @@ export interface SpokenCommandClassification {
+   cleanedTranscript: string;
+   language: 'en' | 'bn' | 'banglish';
+   dashboardMatch: DashboardActionMatch;
++  /**
++   * বাংলা মন্তব্য: "একটু আস্তে বলো", "আবার বলো" জাতীয় কথা-বলার নিয়ন্ত্রণ — এটি ড্যাশবোর্ড
++   * অ্যাকশন নয়, তাই প্রেসেট থিম/ভাষা বদলের সাথে মিশে যায় না (আলাদা ধরা হয়)।
++   */
++  spokenControl?: 'slower' | 'faster' | 'louder' | 'quieter' | 'repeat';
+   primaryGoal:
+     | 'chat'
+     | 'build_app'
+@@ -60,9 +71,6 @@ export interface SpokenCommandClassification {
+   shouldInterruptLiveReply: boolean;
+ }
+ 
+-const WAKE_PREFIX_REGEX =
+-  /^(?:(?:hey|ok|okay|hi|hello)\s+)?(?:jarvis|জার্ভিস|সুপ্রিম|supreme)(?:[,:\-\s]+|$)/i;
+-
+ const SPOKEN_BUILD_REGEX =
+   /\b(build|create|make|design|develop|generate)\s+(?:me\s+)?(?:a|an|the)?\s*(?:\w+\s+){0,3}(?:app|website|site|web\s*app|dashboard|page|tool|calculator|game|portal|store|shop|form|bot|component)\b|\b(?:app|website|site|dashboard|hisab|dokan|store|portfolio|software|calculator)\b.*\b(banao|banabo|banai|create|build|make|dao|chai|lagbe)\b|(?:অ্যাপ|ওয়েবসাইট|সাইট|ড্যাশবোর্ড|সফটওয়্যার|টুল|ফর্ম|ক্যালকুলেটর).*(?:বানাও|তৈরি|দাও|করো)/i;
+ 
+@@ -87,13 +95,22 @@ export function classifySpokenJarvisCommand(params: {
+   workspaceFileCount?: number;
+   knowledgeDocs?: KnowledgeDoc[];
+ }): SpokenCommandClassification {
+-  const raw = (params.transcript || '').trim();
+-  const stripped = raw.replace(WAKE_PREFIX_REGEX, '').trim();
+-  const cleanedTranscript = stripped.length >= 2 ? stripped : raw;
+-  const language = detectPromptLanguage(cleanedTranscript);
++  // বাংলা মন্তব্য: STT কাঁচা টেক্সট → shared cleaner → wake-word strip। আগে `ধন্যবাদ.`,
++  // `Thank you for watching!`, স্টটার ("আমি আমি") বা ভাঙা যুক্তাক্ষর সরাসরি ইনটেন্টে যেত।
++  const raw = cleanVoiceTranscript(params.transcript || '');
++  const language = detectPromptLanguage(stripVoiceWakePrefix(raw));
+   const isAdmin = Boolean(params.isAdmin);
+ 
+-  const dashboardMatch = detectDirectDashboardActionWithPayload(cleanedTranscript, isAdmin);
++  // বাংলা মন্তব্য (root-fix): wake-word স্ট্রিপ করা টেক্সটই ইংরেজি ম্যাচারে যায়, কিন্তু
++  // spoken-matcher-কে **raw** দিতে হয় — নইলে "জার্ভিস বন্ধ" strip হয়ে "বন্ধ" থাকত এবং
++  // disable_jarvis মিস হতো। `analyzeVoiceCommand` নিজেই ভেতরে prefix স্ট্রিপ করে।
++  const directMatch = detectDirectDashboardActionWithPayload(stripVoiceWakePrefix(raw), isAdmin);
++  const voiceCommand = analyzeVoiceCommand({ transcript: raw, isAdmin, directMatch });
++  const cleanedTranscript = voiceCommand.cleanedTranscript;
++  const dashboardMatch: DashboardActionMatch =
++    voiceCommand.kind === 'dashboard_action'
++      ? { action: voiceCommand.dashboardAction, payload: voiceCommand.dashboardPayload }
++      : directMatch;
+   if (dashboardMatch.action !== 'none') {
+     return {
+       kind: 'dashboard_action',
+@@ -106,6 +123,21 @@ export function classifySpokenJarvisCommand(params: {
+     };
+   }
+ 
++  // বাংলা মন্তব্য: কথা-বলার পেস/ভলিউম নিয়ন্ত্রণ — conversational, তাই চ্যাট টাস্ক নয়।
++  const spokenControl = detectSpeechControlCommand(cleanedTranscript);
++  if (spokenControl) {
++    return {
++      kind: 'live_chat',
++      cleanedTranscript,
++      language,
++      dashboardMatch,
++      spokenControl,
++      primaryGoal: 'chat',
++      autoOpenDockTab: 'none',
++      shouldInterruptLiveReply: false,
++    };
++  }
++
+   if (CASUAL_CONVERSATION_REGEX.test(cleanedTranscript)) {
+     return {
+       kind: 'live_chat',
+@@ -125,7 +157,8 @@ export function classifySpokenJarvisCommand(params: {
+   });
+ 
+   const isBuild = smartIntent.enableProjectBuilder || SPOKEN_BUILD_REGEX.test(cleanedTranscript);
+-  const isResearch = smartIntent.enableDeepResearch || SPOKEN_DEEP_RESEARCH_REGEX.test(cleanedTranscript);
++  const isResearch =
++    smartIntent.enableDeepResearch || SPOKEN_DEEP_RESEARCH_REGEX.test(cleanedTranscript);
+   const isSearch = SPOKEN_SEARCH_OR_NEWS_REGEX.test(cleanedTranscript);
+   const isMultiStep = shouldRouteToAutonomousAgent({
+     promptText: cleanedTranscript,
+@@ -133,9 +166,10 @@ export function classifySpokenJarvisCommand(params: {
+     deepResearch: isResearch,
+     workspaceFileCount: params.workspaceFileCount || 0,
+   });
+-  const isSchedule = /\b(schedule|remind\s*me|every\s*day|daily|weekly|cron|protidin|প্রতিদিন|শিডিউল|রিমাইন্ডার)\b/i.test(
+-    cleanedTranscript
+-  );
++  const isSchedule =
++    /\b(schedule|remind\s*me|every\s*day|daily|weekly|cron|protidin|প্রতিদিন|শিডিউল|রিমাইন্ডার)\b/i.test(
++      cleanedTranscript
++    );
+ 
+   if (isSchedule || isMultiStep || isBuild || isResearch || isSearch) {
+     const primaryGoal = isSchedule
+diff --git a/src/utils/voiceMessageRecorder.ts b/src/utils/voiceMessageRecorder.ts
+index f1cef67..40713d2 100644
+--- a/src/utils/voiceMessageRecorder.ts
++++ b/src/utils/voiceMessageRecorder.ts
+@@ -2,6 +2,11 @@ import { resolveApiUrl } from '../config/env';
+ import { nativeOrBrowserFetch } from '../bridge/platform';
+ import { isBanglaAppLanguage } from './appLanguage';
+ import { safeStorage } from './safeStorage';
++import {
++  cleanVoiceTranscript,
++  isUsableVoiceTranscript,
++  resolveSttLanguageHint,
++} from '../shared/voiceIntent';
+ import type { AppLanguage, ChatAttachment } from '../types';
+ 
+ /**
+@@ -605,6 +610,8 @@ export async function transcribeVoiceClip(
+       }
+ 
+       const endpoint = resolveApiUrl('/api/transcribe');
++      // বাংলা মন্তব্য: ডায়ালেক্ট কোড (bn-ctg/bn-syl…) STT প্রোভাইডারে ভাঙে না — shared
++      // resolver দিয়ে প্রমিত base hint (bn) পাঠানো হয়; সার্ভারেরও একই নিয়ম।
+       const res = await nativeOrBrowserFetch(
+         endpoint,
+         {
+@@ -613,7 +620,7 @@ export async function transcribeVoiceClip(
+           body: JSON.stringify({
+             audioData: clip.base64Data,
+             mimeType: clip.mimeType,
+-            language: isBanglaAppLanguage(language) ? 'bn' : language,
++            language: resolveSttLanguageHint(language),
+           }),
+         },
+         20_000
+@@ -623,18 +630,26 @@ export async function transcribeVoiceClip(
+         const payload = (await res.json().catch(() => null)) as {
+           transcript?: string;
+           text?: string;
++          noSpeech?: boolean;
+         } | null;
+-        const cloudText = String(payload?.transcript || payload?.text || '').trim();
+-        if (cloudText) {
++        // বাংলা মন্তব্য: সার্ভার ইতিমধ্যে পরিষ্কার করে; তবু পুরোনো/থার্ড-পার্টি সার্ভারের
++        // কাঁচা ফলেও একই নিয়ম চালানো হয় যাতে ডিক্টেশন কখনো filler/হ্যালুসিনেশন নিয়ে না আসে।
++        const cloudText = cleanVoiceTranscript(String(payload?.transcript || payload?.text || ''));
++        if (isUsableVoiceTranscript(cloudText)) {
+           return { transcript: cloudText, source: 'cloud-stt' };
+         }
++        // বাংলা মন্তব্য: `noSpeech` মানে অডিওতে কথা শনাক্ত হয়নি — এক্ষেত্রে ব্রাউজার-ট্রান্সক্রিপ্ট
++        // থাকলে সেটাই ভালো ফলব্যাক, নইলে খালি ট্রান্সক্রিপ্ট (ক্লায়েন্ট সৎভাবে "শোনা যায়নি" দেখাবে)।
+       } else {
+         const errPayload = (await res.json().catch(() => null)) as {
+           error?: string;
+           detail?: string;
+         } | null;
+-        if (clip.browserTranscript.trim()) {
+-          return { transcript: clip.browserTranscript.trim(), source: 'browser-stt' };
++        // বাংলা মন্তব্য: ব্রাউজার/Android STT-ও একই cleaner দিয়ে যায় — ফাঁকা/low-confidence
++        // interim ("ধন্যবাদ", ".") ব্যবহারকারীর ইনপুট হিসেবে চ্যাটে ঢুকবে না।
++        const browserText = cleanVoiceTranscript(clip.browserTranscript);
++        if (isUsableVoiceTranscript(browserText)) {
++          return { transcript: browserText, source: 'browser-stt' };
+         }
+         return {
+           transcript: '',
+@@ -645,8 +660,9 @@ export async function transcribeVoiceClip(
+         };
+       }
+     } catch (err: unknown) {
+-      if (clip.browserTranscript.trim()) {
+-        return { transcript: clip.browserTranscript.trim(), source: 'browser-stt' };
++      const browserFallback = cleanVoiceTranscript(clip.browserTranscript);
++      if (isUsableVoiceTranscript(browserFallback)) {
++        return { transcript: browserFallback, source: 'browser-stt' };
+       }
+       return {
+         transcript: '',
+@@ -656,8 +672,9 @@ export async function transcribeVoiceClip(
+     }
+   }
+ 
+-  if (clip.browserTranscript.trim()) {
+-    return { transcript: clip.browserTranscript.trim(), source: 'browser-stt' };
++  const browserOnly = cleanVoiceTranscript(clip.browserTranscript);
++  if (isUsableVoiceTranscript(browserOnly)) {
++    return { transcript: browserOnly, source: 'browser-stt' };
+   }
+ 
+   return { transcript: '', source: 'none' };

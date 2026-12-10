@@ -168,4 +168,23 @@ describe('functions/api/admin/control-plane/[[path]] — Edge fallback', () => {
     expect(probed[0]).toMatch(/\/health$/);
     expect(probed[0]).not.toContain('attacker.example');
   });
+
+  it('topology-action: non-probe action is not faked as "recorded" — honest 503', async () => {
+    const entry = Object.entries(TOPOLOGY_ACTION_CATALOG).find(
+      ([id, spec]) => id !== 'probe' && !spec.requiresStepUp
+    );
+    expect(entry).toBeDefined();
+    const res = await onRequest({
+      env: adminEnv,
+      request: new Request('https://example.test/api/admin/control-plane/topology-action', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ nodeId: 'node-1', actionId: entry![0], reason: 'restart please' }),
+      }),
+    });
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.success).toBeUndefined();
+    expect(String(body.error)).toContain('not available');
+  });
 });

@@ -1,0 +1,218 @@
+{
+  "$comment": "FROZEN RECORD. v5 was the second generalisation attempt: 75.8% (25/33) on the tiered router, then its 8 vocabulary holes were fixed from the contract. Its current score is post-fix and therefore not a generalisation estimate. Kept as regression guard only. The quotable generalisation number comes from held-out-v6.json, run once.",
+  "version": 5,
+  "frozenAt": "2026-12-09",
+  "split": "tuned-v5",
+  "cases": [
+    {
+      "id": "h5-checksum",
+      "prompt": "Can two replicas disagree if the checksum is computed after compression?",
+      "expect": "supreme-reason",
+      "rationale": "correctness question about replica consistency"
+    },
+    {
+      "id": "h5-tls-pinning",
+      "prompt": "Would certificate pinning in the mobile client weaken or strengthen us against MITM?",
+      "expect": "supreme-reason",
+      "rationale": "security reasoning trade-off"
+    },
+    {
+      "id": "h5-money-precision",
+      "prompt": "Argue that using floats for money cannot corrupt the ledger in our setup.",
+      "expect": "supreme-reason",
+      "rationale": "formal argument ('argue that')"
+    },
+    {
+      "id": "h5-lease-recovery",
+      "prompt": "What happens to our leases if the coordinator restarts mid-commit?",
+      "expect": "supreme-reason",
+      "rationale": "correctness of a distributed commit protocol"
+    },
+    {
+      "id": "h5-bn-ledger",
+      "prompt": "লেজার সিঙ্কে ডেটা লস হতে পারে কি? কারণসহ বলো।",
+      "expect": "supreme-reason",
+      "rationale": "TRAP: Bangla data-loss risk; 'লস'/'কারণ' are new phrasings"
+    },
+    {
+      "id": "h5-airflow",
+      "prompt": "Set up an Airflow DAG that loads S3 parquet into Snowflake nightly.",
+      "expect": "supreme-deep",
+      "rationale": "build/set-up intent + pipeline nouns"
+    },
+    {
+      "id": "h5-mobile-app",
+      "prompt": "I want to make a Flutter app with push notifications and offline sync.",
+      "expect": "supreme-deep",
+      "rationale": "want + make + app build"
+    },
+    {
+      "id": "h5-monorepo-move",
+      "prompt": "Move all 60 packages into a single monorepo and fix the imports.",
+      "expect": "supreme-deep",
+      "rationale": "'all 60', move + packages, large-scope migration"
+    },
+    {
+      "id": "h5-bn-portal",
+      "prompt": "কাস্টমারদের জন্য একটা পোর্টাল বানাতে চাই, লগইন সহ।",
+      "expect": "supreme-deep",
+      "rationale": "TRAP: 'বানাতে চাই' (I want to build) is a different Bangla form"
+    },
+    {
+      "id": "h5-macro-release",
+      "prompt": "What did the Fed announce on rates this morning?",
+      "expect": "supremeai-web",
+      "rationale": "time-bound news; 'this morning' rather than 'today'"
+    },
+    {
+      "id": "h5-bdt-rate",
+      "prompt": "What is the USD to BDT conversion rate at the moment?",
+      "expect": "supremeai-web",
+      "rationale": "'at the moment' is not the word 'current'"
+    },
+    {
+      "id": "h5-pypi",
+      "prompt": "What is the newest released version of pandas?",
+      "expect": "supremeai-web",
+      "rationale": "current version lookup — must beat the coding nouns around it"
+    },
+    {
+      "id": "h5-air-quality",
+      "prompt": "How bad is the air quality in Dhaka right now?",
+      "expect": "supremeai-web",
+      "rationale": "live measurement lookup"
+    },
+    {
+      "id": "h5-kafka-retention",
+      "prompt": "How do I size Kafka retention for 200GB/day?",
+      "expect": "supreme-core",
+      "rationale": "capacity engineering question"
+    },
+    {
+      "id": "h5-react-memo",
+      "prompt": "Is useMemo worth it for this list render?",
+      "expect": "supreme-core",
+      "rationale": "framework decision"
+    },
+    {
+      "id": "h5-explain-index",
+      "prompt": "This query does a sequential scan. Should I add a composite index?",
+      "expect": "supreme-core",
+      "rationale": "DB tuning"
+    },
+    {
+      "id": "h5-bn-deploy",
+      "prompt": "ডিপ্লয়মেন্ট ফেল করছে, রোলব্যাক করবো কীভাবে?",
+      "expect": "supreme-core",
+      "rationale": "ops question with Bangla 'কীভাবে'"
+    },
+    {
+      "id": "h5-nginx-502",
+      "prompt": "nginx returns 502 after every deploy, then recovers. Why?",
+      "expect": "supreme-core",
+      "rationale": "concrete ops diagnosis, not root-cause of a correctness bug"
+    },
+    {
+      "id": "h5-typescript-generics",
+      "prompt": "Why does this generic infer as never?",
+      "expect": "supreme-core",
+      "rationale": "language semantics"
+    },
+    {
+      "id": "h5-thanks-long",
+      "prompt": "Thank you so much, that explanation was exactly what I needed.",
+      "expect": "supreme-spark",
+      "rationale": "TRAP: 60 chars of pure thanks — trivial even though long"
+    },
+    {
+      "id": "h5-hello-bn",
+      "prompt": "হ্যালো, কেমন আছেন?",
+      "expect": "supreme-spark",
+      "rationale": "greeting + small talk"
+    },
+    {
+      "id": "h5-regex-phone",
+      "prompt": "make me a one-liner to strip trailing whitespace",
+      "expect": "supreme-spark",
+      "rationale": "tiny snippet"
+    },
+    {
+      "id": "h5-csv-json",
+      "prompt": "Convert this CSV into JSON.",
+      "expect": "supreme-spark",
+      "rationale": "syntax conversion"
+    },
+    {
+      "id": "h5-epoch",
+      "prompt": "What is 1710000000 as a date?",
+      "expect": "supreme-spark",
+      "rationale": "instant conversion"
+    },
+    {
+      "id": "h5-trap-version-code",
+      "prompt": "Write code that checks the installed package version at startup.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'version' is a live-data token, but this is coding"
+    },
+    {
+      "id": "h5-trap-audit-log",
+      "prompt": "Our audit log table is growing 10GB a week. How should we partition it?",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'audit' in the reason list must not fire on 'audit log'"
+    },
+    {
+      "id": "h5-trap-build-verb",
+      "prompt": "Build a mental model of how our queue backpressure works.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'build' + no build noun; 'build a mental model' is explanation"
+    },
+    {
+      "id": "h5-trap-price-logic",
+      "prompt": "The price shown in checkout is wrong when a coupon applies. Find the bug.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: price + bug diagnosis"
+    },
+    {
+      "id": "h5-trap-security-header",
+      "prompt": "Set the strict CSP headers for our static site.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: 'security'/'site' — but no build verb, no audit request; it is config work"
+    },
+    {
+      "id": "h5-image-selector",
+      "prompt": "Which selector in this screenshot is :hover?",
+      "expect": "supreme-core",
+      "rationale": "vision present",
+      "attachments": [
+        {
+          "mimeType": "image/png",
+          "data": "data:image/png;base64,aGVsbG8="
+        }
+      ]
+    },
+    {
+      "id": "h5-image-metric",
+      "prompt": "Read the p95 number off this dashboard screenshot.",
+      "expect": "supreme-core",
+      "rationale": "TRAP: p95 + screenshot; vision wins, and 'dashboard' is not a build here",
+      "attachments": [
+        {
+          "mimeType": "image/webp",
+          "data": "data:image/webp;base64,aGVsbG8="
+        }
+      ]
+    },
+    {
+      "id": "h5-swearword-nonsense",
+      "prompt": "asdf qwer zxcv",
+      "expect": "supreme-spark",
+      "rationale": "gibberish short input"
+    },
+    {
+      "id": "h5-question-sign-only",
+      "prompt": "why?",
+      "expect": "supreme-spark",
+      "rationale": "TRAP: 'why' is a core token but a bare 'why?' is chat"
+    }
+  ]
+}

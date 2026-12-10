@@ -59,7 +59,8 @@ export interface ProviderLatency {
   displayName: string;
   avgLatencyMs: number;
   p95LatencyMs: number;
-  successRate: number;
+  /** বাংলা মন্তব্য: মাপা সফলতার হার; নমুনা না থাকলে `null` — "100%" দাবি নয়। */
+  successRate: number | null;
   sampleCount: number;
   status: HealthStatus;
   provenance: Provenance;
@@ -92,7 +93,13 @@ export function buildMeasuredLatency(snapshot: LlmLatencySnapshot, updatedAt: st
   const gatewaySamples = Math.max(0, traffic?.totalRequests ?? 0);
   const gatewayAvgLatency = Math.max(0, Math.round(traffic?.avgLatencyMs ?? 0));
   const gatewayErrorPct = Math.min(100, Math.max(0, traffic?.errorRatePercent ?? 0));
-  const gatewaySuccessRate = gatewaySamples > 0 ? Number((100 - gatewayErrorPct).toFixed(2)) : 100;
+  /**
+   * বাংলা মন্তব্য: **একটা নমুনাও না থাকলে "100% success" দাবি করা হয় না।**
+   * আগে `gatewaySamples > 0 ? … : 100` — অর্থাৎ কোনো ডেটা না থাকলেই dashboard-এ
+   * নিখুঁত ১০০% দেখাত। এখন নমুনা না থাকলে `successRate: null` (অজানা), আর
+   * `provenance: 'unmeasured'` — UI-ও "0 samples" দেখায়।
+   */
+  const gatewaySuccessRate = gatewaySamples > 0 ? Number((100 - gatewayErrorPct).toFixed(2)) : null;
   const gatewayHealth: HealthStatus =
     gatewayErrorPct >= 25
       ? 'unhealthy'
@@ -124,8 +131,19 @@ export function buildMeasuredLatency(snapshot: LlmLatencySnapshot, updatedAt: st
           ? 'degraded'
           : 'healthy';
     const sampleCount = Math.max(0, Math.floor(p.sampleCount ?? (avg > 0 ? 1 : 0)));
+    /**
+     * বাংলা মন্তব্য: আগে `status === 'unhealthy' ? 0 : 100` — অর্থাৎ একটা health probe
+     * পাস করলেই "100% success rate"। probe মানে *এখন endpoint সাড়া দিচ্ছে*, শতকরা
+     * সফলতার হিসাব নয়। নমুনা না থাকলে অজানা (`null`) রিপোর্ট করা হয়।
+     */
     const successRate =
-      typeof p.successRate === 'number' ? p.successRate : status === 'unhealthy' ? 0 : 100;
+      typeof p.successRate === 'number'
+        ? p.successRate
+        : sampleCount > 0
+          ? status === 'unhealthy'
+            ? 0
+            : 100
+          : null;
     list.push({
       provider: p.provider,
       displayName: snapshot.displayNames[p.provider] || p.displayName,
@@ -192,7 +210,9 @@ function probeRow(
     displayName,
     avgLatencyMs: result.latencyMs,
     p95LatencyMs: result.latencyMs,
-    successRate: result.status === 'offline' ? 0 : 100,
+    // বাংলা মন্তব্য: একটাই probe = একই নমুনা। একে "100% success rate" বলা যায় না,
+    // তাই শুধু offline হলে 0 (মাপা), নইলে অজানা।
+    successRate: result.status === 'offline' ? 0 : null,
     sampleCount: 1,
     status,
     provenance: 'live-probe',
@@ -216,12 +236,24 @@ async function buildProbedLatency(c: ApiContext, deps: ApiDeps): Promise<Latency
   return toBody(gateway.status === 'online' ? 'healthy' : 'degraded', updatedAt, [
     probeRow('supremeai', 'SupremeAI Federation Gateway', gateway, updatedAt),
     probeRow('mcp-tower', 'SupremeAI MCP Tower', tower, updatedAt),
-    probeRow(
-      'edge-proxy',
-      'Cloudflare Pages Edge Runtime',
-      { status: 'online', latencyMs: edgeElapsedMs, httpStatus: 200 },
-      updatedAt
-    ),
+    /**
+     * বাংলা মন্তব্য: **এই row-টা কোনো probe নয় — এটা "আমরা নিজেরাই উত্তর দিচ্ছি" তার
+     * পরিমাপ।** আগে `status:'online', httpStatus:200, successRate:100` বসানো হতো, অর্থাৎ
+     * যে runtime এখন handler চালাচ্ছে তাকেই "১০০% সফল, HTTP 200" বলে রিপোর্ট করা হতো।
+     * এখন latency/uptime মাপা হয়, কিন্তু success rate ও httpStatus দেওয়া হয় না
+     * (`null`/undefined) — কারণ সেখানে কোনো upstream request-ই হয়নি।
+     */
+    {
+      provider: 'edge-proxy',
+      displayName: 'Cloudflare Pages Edge Runtime',
+      avgLatencyMs: edgeElapsedMs,
+      p95LatencyMs: edgeElapsedMs,
+      successRate: null,
+      sampleCount: 0,
+      status: 'healthy',
+      provenance: 'unmeasured',
+      updatedAt,
+    },
   ]);
 }
 

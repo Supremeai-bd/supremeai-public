@@ -4,8 +4,12 @@ import {
   buildGeminiPartsFromMessage,
   buildGeminiGenerateConfig,
   resolveUpstreamGeminiModel,
+  isUnmappedBrandEngine,
+  buildRouteProvenance,
+  resolveBrandEngineProfile,
   buildOpenAiVisionMessages,
   collectGroundingSourcesAndUsage,
+  extractGeminiUsageForLedger,
   countImagesInMessages,
   extractSdkErrorMetadata,
   messageHasActualImage,
@@ -56,6 +60,43 @@ describe('geminiVision helpers', () => {
     expect(parts.filter((p) => p.inlineData)).toHaveLength(1);
     expect(parts.some((p) => p.text?.includes('[ATTACHED FILE: notes.txt]'))).toBe(true);
     expect(buildGeminiPartsFromMessage(undefined)).toEqual([{ text: '' }]);
+  });
+
+  /**
+   * বাংলা মন্তব্য (root-fix): ক্লায়েন্টে মাপা পিক্সেল-তথ্য (visualFacts) সার্ভারে text part
+   * হিসেবে পৌঁছায় — আগে ছবির রঙ/উজ্জ্বলতা/ধরন কিছুই মডেল দেখত না, শুধু "লেখা পড়ো" প্রম্পট।
+   */
+  it('passes measured pixel facts to both Gemini and OpenAI-style vision payloads', () => {
+    const facts =
+      '[MEASURED IMAGE FACTS — computed from actual pixels of "sky.png"; use as ground truth, do not re-guess]\n- likely kind: photo\n- dominant palette: #102040 (91%)';
+    const msg: IncomingChatMessage = {
+      role: 'user',
+      content: 'Describe this',
+      attachments: [{ data: PNG, mimeType: 'image/png', name: 'sky.png', visualFacts: facts }],
+    };
+
+    const geminiParts = buildGeminiPartsFromMessage(msg);
+    expect(geminiParts.some((p) => p.text?.includes('MEASURED IMAGE FACTS'))).toBe(true);
+    expect(geminiParts.some((p) => p.text?.includes('#102040'))).toBe(true);
+    expect(geminiParts.some((p) => p.inlineData?.mimeType === 'image/png')).toBe(true);
+
+    const openAiMsgs = buildOpenAiVisionMessages([msg], 'system');
+    const userMsg = openAiMsgs.find((m) => m.role === 'user');
+    const textPart = Array.isArray(userMsg?.content)
+      ? userMsg.content.find((p) => p.type === 'text')?.text
+      : userMsg?.content;
+    expect(String(textPart)).toContain('MEASURED IMAGE FACTS');
+    expect(String(textPart)).toContain('#102040');
+  });
+
+  it('never invents pixel facts for images that have none', () => {
+    const msg: IncomingChatMessage = {
+      role: 'user',
+      content: 'what is here',
+      attachments: [{ data: PNG, mimeType: 'image/png', name: 'plain.png' }],
+    };
+    const parts = buildGeminiPartsFromMessage(msg);
+    expect(parts.some((p) => p.text?.includes('MEASURED IMAGE FACTS'))).toBe(false);
   });
 
   it('counts each distinct image once per message', () => {
@@ -116,6 +157,15 @@ describe('geminiVision helpers', () => {
     expect(collectGroundingSourcesAndUsage(null, sources, usage)).toBe(usage);
   });
 
+  it('keeps unknown raw Gemini usage counters distinct from explicit zero for the ledger', () => {
+    expect(extractGeminiUsageForLedger({ promptTokenCount: 0, candidatesTokenCount: 9 })).toEqual({
+      promptTokens: 0,
+      candidateTokens: 9,
+    });
+    expect(extractGeminiUsageForLedger({ promptTokenCount: 4 })).toEqual({ promptTokens: 4 });
+    expect(extractGeminiUsageForLedger(null)).toBeNull();
+  });
+
   it('reads status and retry-after from SDK, fetch-style and plain errors', () => {
     const withHeaders = Object.assign(new Error('rate limited'), {
       status: 429,
@@ -143,6 +193,49 @@ describe('geminiVision helpers', () => {
       ])
     ).toBe('supreme-core');
     expect(resolveServerAutoModel('auto', [{ role: 'user', content: 'hi' }])).toBe('supreme-spark');
+  });
+});
+
+/**
+ * বাংলা মন্তব্য: **G2 রিগ্রেশন টেস্ট।** আগে `resolveUpstreamGeminiModel` দুটো argument-ই
+ * ignore করে সবসময় 'gemini-2.5-pro' দিত — অর্থাৎ ৬টি আলাদা brand (Ultra-Fast → Deep)
+ * আসলে একই engine-এ যেত, আর UI-তে ভুল `servedModel` দেখাত। এই টেস্টগুলো ঠিক সেটাই
+ * ধরে রাখে: brand আলাদা হলে engine-ও আলাদা, আর ম্যাপিং না থাকলে fail closed।
+ */
+describe('G2 — brand → engine mapping is real, not a constant (#capability-audit)', () => {
+  it('different brands resolve to different engines (the old constant bug)', () => {
+    const spark = resolveUpstreamGeminiModel('supreme-spark');
+    const core = resolveUpstreamGeminiModel('supreme-core');
+    expect(spark).toBe('gemini-2.5-flash');
+    expect(core).toBe('gemini-2.5-pro');
+    // ★ মূল বাগ: আগে এই দুটো কখনো আলাদা হতো না
+    expect(spark).not.toBe(core);
+  });
+
+  it('fails closed for an unknown brand instead of silently using pro', () => {
+    const engine = resolveUpstreamGeminiModel('totally-made-up-model');
+    expect(isUnmappedBrandEngine(engine)).toBe(true);
+    expect(engine).not.toBe('gemini-2.5-pro');
+  });
+
+  it('reports truthful provenance: servedModel is the engine, requestedBrand is the brand', () => {
+    const prov = buildRouteProvenance('supreme-spark');
+    expect(prov.servedModel).toBe('gemini-2.5-flash');
+    expect(prov.requestedBrand).toBe('supreme-spark');
+    expect(prov.engine).toBe('gemini-2.5-flash');
+    // ★ আগে servedModel-এ brand-এর নাম যেত, engine ভিন্ন হলেও
+    expect(prov.servedModel).not.toBe('supreme-spark');
+  });
+
+  it('declares capability profiles that routing can consult', () => {
+    const spark = resolveBrandEngineProfile('supreme-spark');
+    const deep = resolveBrandEngineProfile('supreme-deep');
+    expect(spark?.capabilities.defaultThinkingBudget).toBe(0);
+    expect(deep?.capabilities.defaultThinkingBudget).toBeGreaterThan(0);
+    expect(deep?.capabilities.contextTokens).toBeGreaterThanOrEqual(
+      spark?.capabilities.contextTokens ?? 0
+    );
+    expect(resolveBrandEngineProfile('nope')).toBeNull();
   });
 });
 

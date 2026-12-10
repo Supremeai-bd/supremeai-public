@@ -197,4 +197,97 @@ describe('src/server/routes/projects — auth gates, owner scoping & GitHub toke
     expect(bad.buildStatus).toBe('unknown');
     expect(ghSpy).not.toHaveBeenCalled();
   });
+
+  /**
+   * বাংলা মন্তব্য (root-fix): "Add GitHub Project"-এ আগে নাম/শাখা/ভাষা/বর্ণনা হাতে লিখতে
+   * হতো, আর language ডিফল্ট ছিল "TypeScript" (Python রিপোতেও ভুল)। এখন শুধু URL দিলেই
+   * এই endpoint সব এনে দেয় — ব্যবহারকারীর কোনো ইনপুট ছাড়া।
+   */
+  it('derives repo metadata (name, branch, language, description) from a URL alone', async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/languages')) {
+        return new Response(JSON.stringify({ Python: 9000, Shell: 1000 }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          name: 'shop',
+          full_name: 'acme/shop',
+          description: 'E-commerce backend',
+          default_branch: 'develop',
+          language: 'Python',
+          stargazers_count: 12,
+          owner: { login: 'acme' },
+        }),
+        { status: 200 }
+      );
+    }) as unknown as typeof fetch;
+
+    const res = await realFetch(
+      `${baseUrl}/api/v1/projects/repo-metadata?repoUrl=${encodeURIComponent('https://github.com/acme/shop')}`,
+      { headers: { 'x-test-user': 'alice@example.com' } }
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      metadata: { name: string; defaultBranch: string; language: string; description: string };
+      languageShares: Array<{ language: string; percent: number }>;
+      notice: string;
+    };
+    expect(data.metadata.name).toBe('shop');
+    expect(data.metadata.defaultBranch).toBe('develop');
+    expect(data.metadata.language).toBe('Python');
+    expect(data.metadata.description).toBe('E-commerce backend');
+    expect(data.languageShares[0].language).toBe('Python');
+    expect(data.notice).toContain('Python');
+  });
+
+  it('never blocks the form when GitHub is unreachable (URL-based fallback)', async () => {
+    globalThis.fetch = vi.fn(async () => {
+      throw new Error('network down');
+    }) as unknown as typeof fetch;
+
+    const res = await realFetch(
+      `${baseUrl}/api/v1/projects/repo-metadata?repoUrl=${encodeURIComponent('git@github.com:acme/legacy.git')}`,
+      { headers: { 'x-test-user': 'alice@example.com' } }
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      metadata: { name: string; defaultBranch: string; language: string; fromGitHub: boolean };
+      notice: string;
+    };
+    expect(data.metadata.name).toBe('legacy');
+    expect(data.metadata.defaultBranch).toBe('main');
+    expect(data.metadata.fromGitHub).toBe(false);
+    // ★ কোনো বানানো "TypeScript" নেই
+    expect(data.metadata.language).toBe('');
+  });
+
+  it('rejects invalid repo URLs and unauthenticated callers', async () => {
+    const unauth = await realFetch(
+      `${baseUrl}/api/v1/projects/repo-metadata?repoUrl=${encodeURIComponent('https://github.com/o/r')}`
+    );
+    expect(unauth.status).toBe(401);
+
+    const badUrl = await realFetch(
+      `${baseUrl}/api/v1/projects/repo-metadata?repoUrl=${encodeURIComponent('https://gitlab.com/o/r')}`,
+      { headers: { 'x-test-user': 'alice@example.com' } }
+    );
+    expect(badUrl.status).toBe(400);
+  });
+
+  it('creates a project from repoUrl alone (name derived, no fabricated language)', async () => {
+    const res = await realFetch(`${baseUrl}/api/v1/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': 'alice@example.com' },
+      body: JSON.stringify({ repoUrl: 'https://github.com/acme/cool-app' }),
+    });
+    expect(res.status).toBe(201);
+    const data = (await res.json()) as {
+      project: { name: string; language: string; repoUrl: string };
+    };
+    expect(data.project.name).toBe('cool-app');
+    expect(data.project.repoUrl).toBe('https://github.com/acme/cool-app');
+    // বাংলা মন্তব্য: ভাষা অনিশ্চিত হলে খালি — "TypeScript" জোর করে বসানো হয় না
+    expect(data.project.language).toBe('');
+  });
 });

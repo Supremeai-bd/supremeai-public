@@ -32,7 +32,6 @@ import { useMcpTelemetry } from './hooks/useMcpTelemetry';
 import { useAutoUpdater } from './hooks/useAutoUpdater';
 import {
   dialectVoiceInstructionFor,
-  isBanglaAppLanguage,
   toChatLanguage,
   htmlLangFor,
   textDirectionFor,
@@ -45,6 +44,10 @@ import { useI18n } from './utils/i18n';
 import { executeScheduledTaskOnce, loadScheduledTasks } from './services/browserVaultService';
 import { getCronMinuteKey, matchesCronAtDate } from './shared/cronMatcher';
 import { executeAppDashboardAction } from './components/app/executeAppDashboardAction';
+import {
+  buildDashboardActionConfirmation,
+  planLiveVoiceTurn,
+} from './components/app/liveVoiceTurnPlan';
 import { AppMaintenanceOverlay, AppSystemBanners } from './components/app/AppSystemBannersAndLock';
 import { AppChatWorkspace } from './components/app/AppChatWorkspace';
 import { AppSubviewRouter } from './components/app/AppSubviewRouter';
@@ -578,6 +581,10 @@ export default function App() {
           recentMessages: currentSession?.messages || [],
           isAdmin: effectiveRole === 'admin',
           skipClarification: skipClarification || isLiveVoiceOpen,
+          // বাংলা মন্তব্য: JARVIS/লাইভ ভয়েস থেকে আসা অনুরোধ → সার্ভারে একই ভয়েস-cleaner ও
+          // intent-হিন্ট; ডায়ালেক্ট কোড (bn-ctg…) STT/ইনটেন্ট ভাষা-হিন্টে নরমালাইজ হয়।
+          voice: fromVoiceCommand || isLiveVoiceOpen,
+          language: appLanguage,
         })
       : undefined;
 
@@ -652,60 +659,56 @@ export default function App() {
   };
 
   liveTurnCommittedHandlerRef.current = (userText, assistantText, _voice, meta) => {
-    const cleanUser = (userText || '').trim();
-    if (meta?.fromTeardown || !cleanUser) {
-      appendVoiceTurn(userText, assistantText);
-      return;
-    }
-
-    const classification = classifySpokenJarvisCommand({
-      transcript: cleanUser,
-      isAdmin: effectiveRole === 'admin',
-      workspaceFileCount: useWorkspaceStore.getState().projectFiles.length,
-      knowledgeDocs,
+    // বাংলা মন্তব্য (root-fix): সিদ্ধান্ত-লজিক এখন `planLiveVoiceTurn`-এ (pure, tested) —
+    // App.tsx কেবল executor। এতে App.tsx-এর লাইন-বাজেট অটুট থাকে এবং নতুন ভয়েস-ইনটেন্ট
+    // (পেজ-কন্ট্রোল সহ) সেখানে যোগ করলেই হয়।
+    const plan = planLiveVoiceTurn({
+      userText,
+      assistantText,
+      fromTeardown: meta?.fromTeardown,
+      classification: classifySpokenJarvisCommand({
+        transcript: userText,
+        isAdmin: effectiveRole === 'admin',
+        workspaceFileCount: useWorkspaceStore.getState().projectFiles.length,
+        knowledgeDocs,
+      }),
     });
 
-    if (classification.kind === 'dashboard_action') {
-      liveVoice.interruptPlayback();
-      const action = classification.dashboardMatch.action;
-      if (action === 'disable_jarvis') {
+    switch (plan.kind) {
+      case 'ignore':
+        return;
+      case 'append':
+        appendVoiceTurn(plan.user, plan.assistant);
+        return;
+      case 'disable_jarvis':
+        liveVoice.interruptPlayback();
         handleToggleJarvis(false);
         return;
+      case 'dashboard_action': {
+        liveVoice.interruptPlayback();
+        const handled = executeDashboardAction(plan.action, plan.language, plan.payload);
+        const confirmMsg = buildDashboardActionConfirmation({
+          action: plan.action,
+          handled,
+          language: plan.language,
+        });
+        appendVoiceTurn(plan.cleanedTranscript, confirmMsg);
+        void liveVoice.speakFallbackText(confirmMsg);
+        return;
       }
-      const actionHandled = executeDashboardAction(
-        action,
-        classification.language,
-        classification.dashboardMatch.payload
-      );
-      // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট ইউজারদের জন্যও বাংলা ভয়েস কনফার্মেশন নিশ্চিত করা হচ্ছে (Issue #307)।
-      const bn = isBanglaAppLanguage(classification.language);
-      const confirmMsg =
-        !actionHandled && action === 'run_last_code'
-          ? bn
-            ? 'চালানোর মতো কোনো কোড এখনো পাইনি। কী বানাতে চান, বলুন।'
-            : "I couldn't find any code to run yet. Tell me what to build."
-          : bn
-            ? 'ঠিক আছে, পরিবর্তনটি সম্পন্ন করা হয়েছে।'
-            : 'Done — updated your workspace right away.';
-      appendVoiceTurn(classification.cleanedTranscript, confirmMsg);
-      void liveVoice.speakFallbackText(confirmMsg);
-      return;
+      case 'speech_control': {
+        // বাংলা মন্তব্য: "একটু আস্তে বলো" টাস্ক নয় — চ্যাট/মডেল খরচ ছাড়া শুধু voice delivery বদলায়।
+        const confirmation = liveVoice.applySpeechControl(plan.control);
+        if (confirmation) void liveVoice.speakFallbackText(confirmation);
+        appendVoiceTurn(plan.cleanedTranscript, confirmation || '');
+        return;
+      }
+      case 'autonomous_task':
+        liveVoice.interruptPlayback();
+        jarvisService.notifyTaskAccepted(toChatLanguage(plan.language));
+        void handleSendMessageWrapper(plan.cleanedTranscript, undefined, undefined, true, true);
+        return;
     }
-
-    if (classification.kind === 'autonomous_task') {
-      liveVoice.interruptPlayback();
-      jarvisService.notifyTaskAccepted(toChatLanguage(classification.language));
-      void handleSendMessageWrapper(
-        classification.cleanedTranscript,
-        undefined,
-        undefined,
-        true,
-        true
-      );
-      return;
-    }
-
-    appendVoiceTurn(userText, assistantText);
   };
 
   const handleSelectClarificationOption = (option: string) => {

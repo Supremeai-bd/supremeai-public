@@ -31,6 +31,7 @@ import {
 import { logger } from '../utils/logger';
 import { TTS_INTL_VOICES, isIntlTtsLanguage, normalizeTtsLanguage } from '../shared/ttsLanguages';
 import type { AppLanguage } from '../types';
+import { buildSpeechControlConfirmation, type SpeechControlCommand } from '../shared/voiceIntent';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { safeStorage } from '../utils/safeStorage';
 import { secureRandomToken } from '../utils/secureRandom';
@@ -1517,6 +1518,35 @@ export function useLiveVoiceSession({
     };
   }, [cleanupMediaAndSocket, stopVisionShare]);
 
+  /**
+   * বাংলা মন্তব্য: ভয়েসে "একটু আস্তে বলো" / "আরো জোরে বলো" বললে TTS-এর পিচ-ভিত্তিক
+   * ডেলিভারি সূক্ষ্মভাবে বদলায় (0.06 ধাপ, clampVoicePitch-এর সীমার ভেতরে) — নতুন কোনো
+   * সমান্তরাল state না রেখে বিদ্যমান voicePitch-ই ব্যবহার করা হয় (DRY)।
+   */
+  const applySpeechControl = useCallback(
+    (control: SpeechControlCommand): string | null => {
+      switch (control) {
+        case 'slower':
+          setVoicePitch(clampVoicePitch(voicePitchRef.current - 0.06));
+          break;
+        case 'faster':
+          setVoicePitch(clampVoicePitch(voicePitchRef.current + 0.06));
+          break;
+        case 'louder':
+          setVoicePitch(clampVoicePitch(voicePitchRef.current + 0.04));
+          break;
+        case 'quieter':
+          setVoicePitch(clampVoicePitch(voicePitchRef.current - 0.04));
+          break;
+        default:
+          break;
+      }
+      // বাংলা মন্তব্য: কনফার্মেশন-বাক্য shared ভয়েস-লেয়ার থেকে — অ্যাপ-ভাষা অনুসরণ করে।
+      return buildSpeechControlConfirmation(control, languageRef.current);
+    },
+    [setVoicePitch]
+  );
+
   return {
     status,
     error,
@@ -1546,5 +1576,6 @@ export function useLiveVoiceSession({
     speakFallbackText,
     interruptPlayback,
     clearTranscripts,
+    applySpeechControl,
   };
 }

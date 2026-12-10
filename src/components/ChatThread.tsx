@@ -33,6 +33,8 @@ import {
   extractTextFromImages,
   type OcrProgressUpdate,
 } from '../utils/browserOcr';
+import { analyzeImagesForChat } from '../utils/imageVisualAnalysis';
+import { buildVisionAnalysisPrompt, type ImageAnalysisResult } from '../shared/imageAnalysis';
 import { toChatLanguage } from '../utils/appLanguage';
 
 interface ChatThreadProps {
@@ -80,6 +82,11 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
   const [ocrEmptyNotice, setOcrEmptyNotice] = useState(false);
   const [ocrErrorMsg, setOcrErrorMsg] = useState<string | null>(null);
   const [ocrCopied, setOcrCopied] = useState(false);
+  // বাংলা মন্তব্য: OCR ব্যর্থ হলেও ছবির *আসল* বিশ্লেষণ দেখানোর জন্য (root-fix) —
+  // আগে একমাত্র ফলব্যাক ছিল Tesseract OCR, লেখা না থাকলে শুধু "কোনো লেখা নেই" দেখাত।
+  const [visualRunning, setVisualRunning] = useState(false);
+  const [visualAnalysis, setVisualAnalysis] = useState<ImageAnalysisResult | null>(null);
+  const [visualErrorMsg, setVisualErrorMsg] = useState<string | null>(null);
 
   const streamingAgentSteps = useChatStore((s) => s.streamingAgentSteps);
   const streamingRouteMeta = useChatStore((s) => s.streamingRouteMeta);
@@ -307,6 +314,9 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
       setOcrEmptyNotice(false);
       setOcrErrorMsg(null);
       setOcrCopied(false);
+      setVisualRunning(false);
+      setVisualAnalysis(null);
+      setVisualErrorMsg(null);
     }
   }, [error, messages.length]);
 
@@ -340,6 +350,41 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
     } finally {
       setOcrRunning(false);
     }
+  };
+
+  const handleRunVisualAnalysis = async () => {
+    if (visualRunning || lastUserImages.length === 0) return;
+    setVisualRunning(true);
+    setVisualErrorMsg(null);
+    try {
+      const { result } = await analyzeImagesForChat({
+        attachments: lastUserImages,
+        language: toChatLanguage(lang),
+      });
+      if (!result || result.pixelCount === 0) {
+        setVisualAnalysis(null);
+        setVisualErrorMsg(t.visionVisualUnavailable);
+      } else {
+        setVisualAnalysis(result);
+      }
+    } catch (err: unknown) {
+      setVisualErrorMsg(err instanceof Error ? err.message : t.visionVisualUnavailable);
+    } finally {
+      setVisualRunning(false);
+    }
+  };
+
+  const handleSendVisualAnalysis = () => {
+    if (!visualAnalysis) return;
+    clearInferenceError();
+    // বাংলা মন্তব্য: মাপা ফলাফলটাই (summary + sceneType) যায় — বানানো sceneType নয়।
+    onSendPrompt(
+      buildVisionAnalysisPrompt({
+        userQuestion: lastUserMsg?.content,
+        visual: visualAnalysis,
+        language: toChatLanguage(lang),
+      })
+    );
   };
 
   const handleCopyOcrText = () => {
@@ -456,8 +501,15 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
                         className="text-[10px] font-medium chat-theme-text-muted tabular-nums"
                       >
                         · {streamingPoolLabel}
+                        {/* বাংলা মন্তব্য: servedModel এখন আসল engine (আগে brand-এর নাম ছিল)।
+                            brand আলাদা হলে সেটাও দেখাই যাতে "কোন model উত্তর দিল" সৎ থাকে। */}
                         {streamingRouteMeta?.servedModel
-                          ? ` (${streamingRouteMeta.servedModel})`
+                          ? ` (${streamingRouteMeta.servedModel}${
+                              streamingRouteMeta.requestedBrand &&
+                              streamingRouteMeta.requestedBrand !== streamingRouteMeta.servedModel
+                                ? ` ← ${streamingRouteMeta.requestedBrand}`
+                                : ''
+                            })`
                           : ''}
                         {typeof streamingRouteMeta?.firstTokenMs === 'number'
                           ? ` · ${streamingRouteMeta.firstTokenMs}ms`
@@ -586,6 +638,25 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
                 {showVisionOcrFallback && (
                   <div className="pt-2.5 border-t border-rose-500/25 space-y-2.5">
                     <div className="flex flex-wrap items-center gap-2">
+                      {/* বাংলা মন্তব্য (root-fix): আগে এখানে শুধু OCR বাটন ছিল — লেখা-নেই
+                          এমন ছবিতে ডেড-এন্ড। এখন প্রথম (ও প্রাথমিক) অপশন আসল দৃশ্য-বিশ্লেষণ
+                          (পিক্সেল থেকে, API কী ছাড়াই); OCR দ্বিতীয়, লেখা-কেন্দ্রিক ছবির জন্য। */}
+                      <button
+                        type="button"
+                        data-testid="run-visual-analysis-btn"
+                        disabled={visualRunning}
+                        onClick={handleRunVisualAnalysis}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-medium text-xs transition-colors cursor-pointer shadow-xs"
+                      >
+                        {visualRunning ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {visualRunning ? t.visionVisualRunning : t.visionVisualActionBtn}
+                        </span>
+                      </button>
                       <button
                         type="button"
                         data-testid="run-browser-ocr-btn"
@@ -608,6 +679,31 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
                         </span>
                       </button>
                     </div>
+
+                    {visualErrorMsg && (
+                      <p className="text-[11px] text-rose-700 dark:text-rose-300">
+                        {visualErrorMsg}
+                      </p>
+                    )}
+
+                    {visualAnalysis && (
+                      <div className="space-y-2" data-testid="visual-analysis-result">
+                        <p className="text-[11px] px-2.5 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-900 dark:text-indigo-200 whitespace-pre-wrap">
+                          {visualAnalysis.summary}
+                        </p>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            data-testid="send-visual-analysis-btn"
+                            onClick={handleSendVisualAnalysis}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium cursor-pointer transition-colors shadow-xs"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>{t.visionVisualSendBtn}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {ocrEmptyNotice && (
                       <p

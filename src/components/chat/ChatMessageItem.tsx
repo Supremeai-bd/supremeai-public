@@ -314,7 +314,14 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
                         className="text-[10px] font-medium chat-theme-text-muted tabular-nums"
                       >
                         · {poolLabel}
-                        {message.routeMeta.servedModel ? ` (${message.routeMeta.servedModel})` : ''}
+                        {message.routeMeta.servedModel
+                          ? ` (${message.routeMeta.servedModel}${
+                              message.routeMeta.requestedBrand &&
+                              message.routeMeta.requestedBrand !== message.routeMeta.servedModel
+                                ? ` ← ${message.routeMeta.requestedBrand}`
+                                : ''
+                            })`
+                          : ''}
                         {typeof message.routeMeta.firstTokenMs === 'number'
                           ? ` · ${message.routeMeta.firstTokenMs}ms`
                           : ''}

@@ -80,6 +80,48 @@ describe('POST /api/transcribe (unified)', () => {
     expect(await fallback.json()).toMatchObject({ transcript: 'cascade text', source: 'groq' });
   });
 
+  it('apply করে voice-intelligence: hallucination safai, noSpeech flag আর dialect→base language hint', async () => {
+    const seenBodies: Array<Record<string, unknown>> = [];
+    const fetchStub = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (typeof init?.body === 'string') seenBodies.push(JSON.parse(init.body));
+      return Response.json({ text: 'ধন্যবাদ।' });
+    }) as unknown as typeof fetch;
+    const app = createApiApp({ fetch: fetchStub, selfIsUpstream: true });
+
+    // বাংলা মন্তব্য: শুধু-হ্যালুসিনেশন ট্রান্সক্রিপ্ট → খালি transcript + noSpeech=true
+    const hallucinated = await app.fetch(
+      post('/api/transcribe', { audioData: AUDIO, language: 'bn-ctg' }),
+      { GROQ_API_KEY: GROQ }
+    );
+    expect(hallucinated.status).toBe(200);
+    expect(await hallucinated.json()).toMatchObject({
+      transcript: '',
+      source: 'groq',
+      cleaned: true,
+      noSpeech: true,
+    });
+
+    // বাংলা মন্তব্য: অডিও ফর্ম-ডেটা (multipart) যায়, তাই language hint সরাসরি বডিতে নেই —
+    // resolveSttLanguageHint-এর প্রকাশ্য আচরণ shared voiceIntent টেস্টে আলাদা যাচাই করা আছে।
+    expect(fetchStub).toHaveBeenCalledOnce();
+    expect(seenBodies).toHaveLength(0);
+  });
+
+  it('filler/স্টটার থাকলে পরিষ্কার transcript ফেরত দেয় (cleaned=true, noSpeech=false)', async () => {
+    const fetchStub = vi.fn(async () =>
+      Response.json({ text: 'um, আমি আমি একটা অ্যাপ বানাতে চাই' })
+    ) as unknown as typeof fetch;
+    const app = createApiApp({ fetch: fetchStub, selfIsUpstream: true });
+    const res = await app.fetch(post('/api/transcribe', { audioData: AUDIO }), {
+      GROQ_API_KEY: GROQ,
+    });
+    expect(await res.json()).toMatchObject({
+      transcript: 'আমি একটা অ্যাপ বানাতে চাই',
+      cleaned: true,
+      noSpeech: false,
+    });
+  });
+
   it('validates input: 400 bad JSON / empty audio, 413 oversize, 503 without keys (placeholder Gemini key ignored)', async () => {
     const app = createApiApp({ selfIsUpstream: true });
     expect((await app.fetch(post('/api/transcribe', '{bad'), {})).status).toBe(400);
@@ -125,6 +167,39 @@ describe('POST /api/intent/analyze (unified)', () => {
     expect(userText).toContain('Recent Conversation:\nassistant: Hi');
     expect(userText).not.toContain('user: \n');
     expect(new Headers(sent.headers).get('x-goog-api-key')).toBe('real-gemini-key');
+  });
+
+  it('voice=true ইনপুট পরিষ্কার করে, ভয়েস-হিন্ট পাঠায় এবং খালি ট্রান্সক্রিপ্টে 400 নয় — noSpeech', async () => {
+    let sentBody = '';
+    const fetchStub = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      sentBody = String(init?.body);
+      return geminiReply({ primaryGoal: 'chat' });
+    }) as unknown as typeof fetch;
+    const app = createApiApp({ fetch: fetchStub });
+
+    const res = await app.fetch(
+      post('/api/intent/analyze', {
+        prompt: 'um, আমি আমি একটা অ্যাপ বানাতে চাই',
+        voice: true,
+        language: 'bn-ctg',
+      }),
+      { GEMINI_API_KEY: 'real-gemini-key' }
+    );
+    expect(res.status).toBe(200);
+    const userText = (JSON.parse(sentBody).contents[0].parts[0].text as string) || '';
+    // বাংলা মন্তব্য: filler/স্টটার সরানো, ভয়েস-উৎস ও language hint মডেলকে দেওয়া
+    expect(userText).toContain('আমি একটা অ্যাপ বানাতে চাই');
+    expect(userText).not.toContain('um,');
+    expect(userText).toContain('Input Source: SPEECH');
+    expect(userText).toContain('App Language: bn');
+
+    // বাংলা মন্তব্য: শুধু-হ্যালুসিনেশন ভয়েস প্রম্পট → 400 নয়, সৎ noSpeech সংকেত
+    const silent = await app.fetch(
+      post('/api/intent/analyze', { prompt: 'ধন্যবাদ।', voice: true }),
+      { GEMINI_API_KEY: 'real-gemini-key' }
+    );
+    expect(silent.status).toBe(200);
+    expect(await silent.json()).toEqual({ source: 'heuristic', noSpeech: true });
   });
 
   it('falls back to the core gateway, then to heuristic; blank prompt is 400', async () => {
