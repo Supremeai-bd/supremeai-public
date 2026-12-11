@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Request } from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signSessionToken } from '../../shared/serverSecurity';
+import { routeRateLimit } from '../routeRateLimit';
 import { makeIdentityManager, makeUser, requestJson, withServer } from './authTenantMatrixHarness';
 
 /**
@@ -91,7 +92,7 @@ describe('auth and authorization boundary matrix (#923)', () => {
 
     await withServer(
       (app) => {
-        app.get('/private', identity.requireAuthMiddleware, (req, res) => {
+        app.get('/private', routeRateLimit(100), identity.requireAuthMiddleware, (req, res) => {
           const auth = (
             req as Request & {
               authIdentity?: { email: string; userId?: string; isAdmin: boolean };
@@ -99,10 +100,15 @@ describe('auth and authorization boundary matrix (#923)', () => {
           ).authIdentity;
           res.json({ email: auth?.email, userId: auth?.userId, isAdmin: auth?.isAdmin });
         });
-        app.post('/admin/mutate', identity.requireAdminMiddleware, (req, res) => {
-          sideEffects.push(String(req.body?.change || 'unspecified'));
-          res.json({ ok: true, actor: 'verified-admin' });
-        });
+        app.post(
+          '/admin/mutate',
+          routeRateLimit(100),
+          identity.requireAdminMiddleware,
+          (req, res) => {
+            sideEffects.push(String(req.body?.change || 'unspecified'));
+            res.json({ ok: true, actor: 'verified-admin' });
+          }
+        );
       },
       async (baseUrl) => {
         const anonymous = await requestJson(`${baseUrl}/private`, {
@@ -204,7 +210,9 @@ describe('auth and authorization boundary matrix (#923)', () => {
 
     await withServer(
       (app) => {
-        app.get('/private', identity.requireAuthMiddleware, (_req, res) => res.json({ ok: true }));
+        app.get('/private', routeRateLimit(100), identity.requireAuthMiddleware, (_req, res) =>
+          res.json({ ok: true })
+        );
       },
       async (baseUrl) => {
         const rejected = await requestJson(`${baseUrl}/private`, { token: wrongIssuerAudienceJwt });
