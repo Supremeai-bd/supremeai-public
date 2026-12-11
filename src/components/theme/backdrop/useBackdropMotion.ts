@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LiveThemeId } from '../../../data/themePresets';
 
+function updateWavePath(
+  path: SVGPathElement | null,
+  mouse: { nx: number; ny: number },
+  pressed = false
+) {
+  if (!path) return;
+  const qx = 300 + (mouse.nx - 0.5) * 40;
+  const qy = pressed ? '108' : (160 - (24 + (mouse.ny - 0.5) * 36)).toFixed(1);
+  path.setAttribute('d', `M 0 160 Q ${qx.toFixed(1)} ${qy}, 600 160 T 1200 160`);
+}
+
 // বাংলা মন্তব্য: visibility, pointer RAF ও keyboard timer-এর একক lifecycle।
 export function useBackdropMotion(
   liveTheme: LiveThemeId,
@@ -50,14 +61,7 @@ export function useBackdropMotion(
             el.style.setProperty('--parallax-x', `${px}px`);
             el.style.setProperty('--parallax-y', `${py}px`);
           }
-          if (wavePathRef.current) {
-            const qx = 300 + (mouseRef.current.nx - 0.5) * 40;
-            const qy = 160 - (24 + (mouseRef.current.ny - 0.5) * 36);
-            wavePathRef.current.setAttribute(
-              'd',
-              `M 0 160 Q ${qx.toFixed(1)} ${qy.toFixed(1)}, 600 160 T 1200 160`
-            );
-          }
+          updateWavePath(wavePathRef.current, mouseRef.current);
         });
       }
     };
@@ -77,24 +81,11 @@ export function useBackdropMotion(
         (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter')
       ) {
         setKeyPulse((p) => p + 1);
-        if (wavePathRef.current) {
-          const qx = 300 + (mouseRef.current.nx - 0.5) * 40;
-          wavePathRef.current.setAttribute(
-            'd',
-            `M 0 160 Q ${qx.toFixed(1)} 108, 600 160 T 1200 160`
-          );
-        }
+        updateWavePath(wavePathRef.current, mouseRef.current, true);
         clearTimeout(timer);
         timer = setTimeout(() => {
           setKeyPulse(0);
-          if (wavePathRef.current) {
-            const qx = 300 + (mouseRef.current.nx - 0.5) * 40;
-            const qy = 160 - (24 + (mouseRef.current.ny - 0.5) * 36);
-            wavePathRef.current.setAttribute(
-              'd',
-              `M 0 160 Q ${qx.toFixed(1)} ${qy.toFixed(1)}, 600 160 T 1200 160`
-            );
-          }
+          updateWavePath(wavePathRef.current, mouseRef.current);
         }, 280);
       }
     };
