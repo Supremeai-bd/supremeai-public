@@ -70,11 +70,18 @@ def update_rank_one(repo: str, *, gh: Gh = gh_json, dry_run: bool = False) -> st
             if re.fullmatch(r"queue:rank-\d+", label):
                 gh(["api", "--method", "DELETE", f"{issue}/labels/{quote(label, safe='')}"], None)
         return "marked-conflict"
-    if pr.get("mergeable") != "MERGEABLE" or pr.get("mergeStateStatus") != "BEHIND":
-        return "not-behind-or-unknown"
     head = pr.get("headRefOid")
     if not isinstance(head, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", head):
         raise ValueError("Missing expected head SHA")
+    # বাংলা মন্তব্য: main push-এর পর পরই mergeStateStatus প্রায়ই BLOCKED/UNKNOWN থাকে —
+    # supremeai-এর মতো compare/{head}...main (ahead_by > 0) দিয়ে আসল behind অবস্থা যাচাই করি।
+    is_behind = pr.get("mergeable") == "MERGEABLE" and pr.get("mergeStateStatus") == "BEHIND"
+    if not is_behind and pr.get("mergeStateStatus") != "CLEAN":
+        compare = gh(["api", f"repos/{repo}/compare/{head}...main"], None)
+        ahead_by = compare.get("ahead_by", 0) if isinstance(compare, dict) else 0
+        is_behind = isinstance(ahead_by, int) and ahead_by > 0
+    if not is_behind:
+        return "not-behind-or-unknown"
     if dry_run:
         return "would-update"
     # বাংলা মন্তব্য: REST পুরোনো gh-তেও চলে; head বদলে গেলে GitHub write প্রত্যাখ্যান করবে।
