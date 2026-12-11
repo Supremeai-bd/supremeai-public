@@ -1,12 +1,7 @@
 {
   "version": 1,
   "human": {
-    "priority": [
-      "P0-critical",
-      "P1-high",
-      "P2-medium",
-      "P3-low"
-    ],
+    "priority": ["P0-critical", "P1-high", "P2-medium", "P3-low"],
     "area": [
       "area:ci",
       "area:backend",
@@ -17,13 +12,7 @@
       "area:architecture",
       "area:mcp"
     ],
-    "type": [
-      "type:epic",
-      "type:bug",
-      "type:feature",
-      "type:maintenance",
-      "type:docs"
-    ]
+    "type": ["type:epic", "type:bug", "type:feature", "type:maintenance", "type:docs"]
   },
   "aliases": {
     "bug": "type:bug",
@@ -57,10 +46,5 @@
     "^risk:(?:patch|minor|major|low|medium|high|critical|unknown)$"
   ],
   "canonical_color": "d4c5f9",
-  "protected_labels": [
-    "type:ledger",
-    "type:platform-alert",
-    "status:claimed",
-    "status:in-progress"
-  ]
+  "protected_labels": ["type:ledger", "type:platform-alert", "status:claimed", "status:in-progress"]
 }
