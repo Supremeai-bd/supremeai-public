@@ -82,7 +82,7 @@ describe('seam contract matrix â€” public Pages relay agrees with config/ed
   });
 
   it('strips x-turnstile-token before upstream on every proxied request (#787 strip doctrine â€” matrix stripped class)', () => {
-    // Given: à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ-à¦ªà¦¾à¦ à¦¾à¦¨à§‹ à¦Ÿà¦¾à¦°à§à¦¨à¦¸à§à¦Ÿà¦¾à¦‡à¦² à¦Ÿà§‹à¦•à§‡à¦¨ (à¦à¦œ à¦ªà¦¡à¦¼à§‡; enforceAuthCaptcha à¦¯à¦¾à¦šà¦¾à¦‡ à¦•à¦°à§‡)
+    // Given: à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ-à¦ªà¦¾à¦ à¦¾à¦¨à§‹ à¦Ÿà¦¾à¦°à§à¦¨à¦¸à§à¦Ÿà¦¾à¦‡à¦² à¦Ÿà§‹à¦•à§‡à¦¨ (à¦à¦œ à¦ªà¦¡à¦¼à§‡; enforceAuthCaptcha à¦¯à¦¾à¦šà¦¾à¦‡ à¦•à¦°à§‡)
     const out = buildUpstreamForwardHeaders(
       new Request(INCOMING, {
         headers: { 'x-turnstile-token': 'cf-token-raw', authorization: 'Bearer t', cookie: 'c=1' },
