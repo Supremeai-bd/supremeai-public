@@ -1088,7 +1088,7 @@ jobs:
           fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version-file: .github/python-version
       # বাংলা মন্তব্য: queued patch credential ছাড়া skip হলে job সবুজ দেখাবে না।
       - name: Check queued sync prerequisites
         env:
