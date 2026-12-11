@@ -6,13 +6,17 @@
   "pitfalls": [
     "একই guard factory ভুলভাবে নতুন rate-limit budget বানাতে পারে।",
     "প্রতি request-এ resource router বানালে fallback state হারায়; module-global করলে instance-এর মধ্যে leak হয়।",
-    "বড় file move-এ facade রেখে দিলে rename detection নাও হতে পারে; PR diff আগে মাপতে হবে।"
+    "বড় file move-এ facade রেখে দিলে rename detection নাও হতে পারে; PR diff আগে মাপতে হবে।",
+    "Resource আলাদা করার সময় একই mutable array-এর live count getter দিন; array replacement হলে captured initial count stale হয়।"
   ],
   "reusable_pattern": "Pre-split golden → resource-owned state → shared existing guards → AST parity → auth/rate/isolation tests → measured atomic diff।",
   "touched_files": [
     "src/api/routes/adminDbGovernance.ts",
-    "src/api/routes/adminDbGovernance/contract.test.ts"
+    "src/api/routes/adminDbGovernance/contract.test.ts",
+    "src/api/routes/adminDbGovernance/learning.ts",
+    "src/api/routes/adminDbGovernance/evolution.ts",
+    "src/api/routes/adminDbGovernance/package.test.ts"
   ],
-  "source": "https://github.com/Supremeai-bd/supremeai-public/issues/949",
+  "source": "https://github.com/Supremeai-bd/supremeai-public/issues/913",
   "confidence": 0.95
 }
