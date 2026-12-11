@@ -116,6 +116,62 @@ it('shares the configured area rate budget across resource groups', async () => 
   expect(rest.mock.calls).toHaveLength(before);
 });
 
+it('applies the auth gate to all 26 endpoints without touching data or audit', async () => {
+  const rest = vi.fn(async () => null);
+  const audit = vi.fn();
+  const auth = vi.fn(async () => Response.json({ error: 'denied' }, { status: 403 }));
+  const app = createAdminDbGovernanceRoutes({
+    supabaseRestRequest: rest,
+    recordAudit: audit,
+    authenticate: auth,
+  });
+  for (const [method, path, body] of cases) {
+    const response = await app.request(`/api/admin/governance/${path}`, {
+      method,
+      ...(body
+        ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : {}),
+    });
+    expect(response.status, `${method} ${path}`).toBe(403);
+  }
+  expect(auth).toHaveBeenCalledTimes(26);
+  expect(rest).not.toHaveBeenCalled();
+  expect(audit).not.toHaveBeenCalled();
+});
+
+it('keeps fallback state across requests but isolates each composed router instance', async () => {
+  const a = createAdminDbGovernanceRoutes({ supabaseRestRequest: async () => null });
+  const b = createAdminDbGovernanceRoutes({ supabaseRestRequest: async () => null });
+  const request = (app: typeof a, path: string, method = 'GET', body?: Record<string, unknown>) =>
+    app.request(`/api/admin/governance/${path}`, {
+      method,
+      ...(body
+        ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : {}),
+    });
+  expect((await request(a, 'decisions/1/promote', 'POST')).status).toBe(200);
+  const aEvolution = await (await request(a, 'evolution')).json();
+  const bEvolution = await (await request(b, 'evolution')).json();
+  expect(aEvolution.overview.verified_memories_count).toBe(1);
+  expect(bEvolution.overview.verified_memories_count).toBe(0);
+
+  expect(
+    (await request(a, 'tenants/tenant_default', 'PATCH', { max_tools_per_min: 180 })).status
+  ).toBe(200);
+  expect((await (await request(a, 'tenants')).json()).tenants[0].max_tools_per_min).toBe(180);
+  expect((await (await request(b, 'tenants')).json()).tenants[0].max_tools_per_min).toBe(120);
+
+  expect((await request(a, 'feature-flags/isolated', 'PUT', { enabled: true })).status).toBe(200);
+  const aFlags = (await (await request(a, 'feature-flags')).json()).flags;
+  const bFlags = (await (await request(b, 'feature-flags')).json()).flags;
+  expect(aFlags.some((flag: { feature_name: string }) => flag.feature_name === 'isolated')).toBe(
+    true
+  );
+  expect(bFlags.some((flag: { feature_name: string }) => flag.feature_name === 'isolated')).toBe(
+    false
+  );
+});
+
 it('preserves all 26 method/path registrations and their order', () => {
   const app = createAdminDbGovernanceRoutes({ supabaseRestRequest: async () => null });
   expect(app.routes.map(({ method, path }) => `${method} ${path}`)).toEqual([
