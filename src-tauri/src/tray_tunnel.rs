@@ -258,6 +258,13 @@ fn relay_endpoint_url() -> String {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn browser_proxy_check_endpoint(relay_endpoint: &str) -> Option<String> {
+    relay_endpoint
+        .strip_suffix("/api/workspace/home-relay")
+        .map(|origin| format!("{origin}/api/workspace/browser-proxy"))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn spawn_home_relay_worker(app: AppHandle) {
     std::thread::spawn(move || {
         let Ok(http_client) = reqwest::Client::builder()
@@ -459,12 +466,19 @@ async fn poll_and_execute_once(
         .and_then(Value::as_str)
         .map(str::to_string);
 
+    let reputation_check = browser_proxy_check_endpoint(endpoint).map(|endpoint| {
+        crate::BrowserReputationCheck {
+            endpoint,
+            bearer: token.to_string(),
+        }
+    });
     let completion_body = match crate::execute_local_browser_fetch(
         target_url,
         method,
         cookie,
         content_type,
         body,
+        reputation_check,
     )
     .await
     {

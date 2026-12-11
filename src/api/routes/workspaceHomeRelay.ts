@@ -35,6 +35,7 @@ import {
   resolveUpstreamOrigin,
   verifyUpstreamSession,
 } from '../../../functions/_lib/edgeHelpers';
+import { checkKnownThreatSafe, isKnownThreatUrlSafe } from '../../shared/urlThreatFeed';
 
 const DEFAULT_SUPABASE_URL = 'https://xtvkltzmberxekoamala.supabase.co';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -70,7 +71,8 @@ function sleep(ms: number): Promise<void> {
 
 export async function onRequest(
   context: PagesContext,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  threatChecker: (url: string | URL) => Promise<boolean> = checkKnownThreatSafe
 ): Promise<Response> {
   const { request, env = {} } = context;
   if (request.method === 'OPTIONS') {
@@ -323,6 +325,18 @@ export async function onRequest(
     if (isRestrictedEdgeHost(parsedUrl.hostname)) {
       return jsonEdgeResponse(
         { error: 'Private and loopback hosts are blocked.' },
+        403,
+        request,
+        undefined,
+        env
+      );
+    }
+    if (await isKnownThreatUrlSafe(parsedUrl, threatChecker)) {
+      return jsonEdgeResponse(
+        {
+          error: 'The requested URL is listed in a malware or phishing threat feed.',
+          code: 'known_threat_url',
+        },
         403,
         request,
         undefined,
