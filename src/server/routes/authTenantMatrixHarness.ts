@@ -1,4 +1,4 @@
-import http from 'node:http';
+import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import {
@@ -77,13 +77,14 @@ export async function withServer(
   const app = express();
   app.use(express.json());
   setup(app);
-  const server = http.createServer(app);
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address() as AddressInfo;
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
   try {
+    const address = server.address() as AddressInfo;
     await run(`http://127.0.0.1:${address.port}`);
   } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    server.close();
+    await once(server, 'close');
   }
 }
 

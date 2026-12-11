@@ -61,9 +61,9 @@ Tracked migrations indicate these distinct postures:
 
 ## Verification record
 
-- Tested base SHA: `90e0b2e24a657634fd987fccfdef27d8f0a91d81` (current branch HEAD before this PR commit). Fetched `origin/main` is `c8230641e024c4982479f8cf50ad2445cdfae3da`, 26 commits ahead with the tested base as merge base. The route, auth, sync, workspace, and migration source paths exercised by the matrix match current `origin/main`; the shared harness, matrix tests, and this document are the PR additions.
+- Tested base SHA: `90e0b2e24a657634fd987fccfdef27d8f0a91d81` (the PR's merge base with current `main`, before the PR additions). Fetched `origin/main` is `c8230641e024c4982479f8cf50ad2445cdfae3da`, 26 commits ahead. The route, auth, sync, workspace, and migration source paths exercised by the matrix match current `origin/main`; the shared harness, matrix tests, and this document are the PR additions.
 - Environment: Node `v22.22.3`, npm `10.9.8`, Vitest `4.1.12`; synthetic HMAC identities, ephemeral loopback servers, temporary directories, a mocked GitHub response, and a mocked gateway rejection. `npm ci --ignore-scripts --no-audit --no-fund` succeeded with `EBADENGINE` warnings because some Firebase packages require Node `>=24.12.0`; the recorded checks passed on Node 22. No live Supabase/database/provider use.
-- Sandbox-reported UTC window for the current consolidated Vitest run: `2026-12-11T02:23:07Z`–`2026-12-11T02:23:26Z` (Vitest start `02:23:08`, duration 18.13s). Arena session date metadata says `2026-12-09`; the sandbox clock differed, so both are disclosed rather than silently normalized.
+- Sandbox-reported UTC window for the current consolidated Vitest run: `2026-12-11T02:25:13Z`–`2026-12-11T02:25:31Z` (Vitest start `02:25:13`, duration 17.54s). Arena session date metadata says `2026-12-09`; the sandbox clock differed, so both are disclosed rather than silently normalized.
 - Focused command, **22 files / 100 tests passed**:
 
 ```sh
