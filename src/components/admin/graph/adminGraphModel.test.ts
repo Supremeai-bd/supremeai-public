@@ -1,7 +1,18 @@
 // বাংলা মন্তব্য: ৪-লেভেল অ্যাডমিন গ্রাফ ডেটা ও লাল ইন্টারকানেকশন ইঞ্জিনের ইউনিট টেস্ট।
 
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildAdminGraphView } from './adminGraphModel';
+import {
+  avgLatency,
+  computeStats,
+  connStatusToNode,
+  filterLogsByKeywords,
+  mapAdminLog,
+  normalizeStatusText,
+  resolveConnectionProbes,
+  worstNodeStatus,
+} from './graphModel/shared';
 import type { AdminGraphDataInput } from './adminGraphTypes';
 
 function makeBaseInput(overrides: Partial<AdminGraphDataInput> = {}): AdminGraphDataInput {
@@ -9,12 +20,42 @@ function makeBaseInput(overrides: Partial<AdminGraphDataInput> = {}): AdminGraph
     summary: {
       overall: 'ok',
       areas: [
-        { id: 'services', label: 'Services', status: 'ok', headline: 'All healthy', targetTab: 'mcp-tower' },
-        { id: 'ai', label: 'AI Providers', status: 'ok', headline: 'Healthy', targetTab: 'provider-keys' },
-        { id: 'agents', label: 'Agents', status: 'ok', headline: 'Active', targetTab: 'agent-swarm' },
+        {
+          id: 'services',
+          label: 'Services',
+          status: 'ok',
+          headline: 'All healthy',
+          targetTab: 'mcp-tower',
+        },
+        {
+          id: 'ai',
+          label: 'AI Providers',
+          status: 'ok',
+          headline: 'Healthy',
+          targetTab: 'provider-keys',
+        },
+        {
+          id: 'agents',
+          label: 'Agents',
+          status: 'ok',
+          headline: 'Active',
+          targetTab: 'agent-swarm',
+        },
         { id: 'users', label: 'Users', status: 'ok', headline: 'Active', targetTab: 'customers' },
-        { id: 'security', label: 'Security', status: 'ok', headline: 'Clean', targetTab: 'security' },
-        { id: 'deploy', label: 'Deploy', status: 'ok', headline: 'Live', targetTab: 'github-pipeline' },
+        {
+          id: 'security',
+          label: 'Security',
+          status: 'ok',
+          headline: 'Clean',
+          targetTab: 'security',
+        },
+        {
+          id: 'deploy',
+          label: 'Deploy',
+          status: 'ok',
+          headline: 'Live',
+          targetTab: 'github-pipeline',
+        },
       ],
       issues: [],
       issuesBySection: {},
@@ -188,7 +229,11 @@ function makeBaseInput(overrides: Partial<AdminGraphDataInput> = {}): AdminGraph
       workflowUrl: '',
     },
     alertsData: { channels: [], events: [] },
-    platformConfig: { maintenanceMode: false, allowNewSignups: true, featureFlags: { graph: true } },
+    platformConfig: {
+      maintenanceMode: false,
+      allowNewSignups: true,
+      featureFlags: { graph: true },
+    },
     lastRefreshedAt: Date.now(),
     dataSourceKind: 'live',
     ...overrides,
@@ -343,10 +388,7 @@ describe('buildAdminGraphView (4-Level Swimlane Graph Engine)', () => {
   });
 
   it('renders an honest empty-state leaf node when a Level-3 collection has 0 live records', () => {
-    const l3 = buildAdminGraphView(
-      ['grp-users', 'l2-customers'],
-      makeBaseInput({ customers: [] })
-    );
+    const l3 = buildAdminGraphView(['grp-users', 'l2-customers'], makeBaseInput({ customers: [] }));
     expect(l3.level).toBe(3);
     const emptyNode = l3.nodes.find((n) => n.id === 'leaf-empty-l2-customers');
     expect(emptyNode).toBeTruthy();
@@ -384,3 +426,156 @@ describe('buildAdminGraphView (4-Level Swimlane Graph Engine)', () => {
   });
 });
 
+// বাংলা মন্তব্য: extraction-এর আগে সব reachable drill-path-এর output একসঙ্গে ধরা; পরে update নয়।
+describe('pre-extraction graph contracts', () => {
+  it.each(['live', 'empty', 'degraded', 'missing-probes'] as const)(
+    '%s preserves every reachable view and does not mutate its input',
+    (scenario) => {
+      const input = makeBaseInput();
+      input.lastRefreshedAt = 1_797_000_000_000;
+      input.summary.lastRefreshedAt = input.lastRefreshedAt;
+      if (scenario === 'empty') {
+        Object.assign(input, {
+          unifiedLogs: [],
+          mcpServices: [],
+          customers: [],
+          gatewayRoutes: [],
+          swarmWorkers: [],
+          queueJobs: [],
+          securityEvents: [],
+          blockedIps: [],
+          auditRecords: [],
+          schemaTables: [],
+          providers: [],
+          deployments: [],
+          incidents: [],
+          connections: [],
+        });
+      }
+      if (scenario === 'degraded') {
+        input.providers = input.providers.map((provider) => ({ ...provider, status: 'unhealthy' }));
+        input.connections = input.connections?.map((connection) => ({
+          ...connection,
+          status: 'error',
+        }));
+        input.deployments = input.deployments.map((deployment) => ({
+          ...deployment,
+          status: 'failure',
+        }));
+      }
+      if (scenario === 'missing-probes') input.connections = undefined;
+      const before = JSON.stringify(input);
+      const root = buildAdminGraphView([], input);
+      const views = [root];
+      for (const group of root.nodes) {
+        const level2 = buildAdminGraphView([group.id], input);
+        views.push(level2);
+        for (const node of level2.nodes.filter(
+          (item) => !item.isExternalBridge && item.canDrillDown
+        )) {
+          views.push(buildAdminGraphView([group.id, node.id], input));
+        }
+      }
+      views.push(buildAdminGraphView(['missing-group'], input));
+      views.push(buildAdminGraphView([root.nodes[0].id, 'missing-subgroup'], input));
+      expect(JSON.stringify(input)).toBe(before);
+      expect({
+        views: views.length,
+        digest: createHash('sha256').update(JSON.stringify(views)).digest('hex'),
+      }).toMatchSnapshot();
+    }
+  );
+});
+
+// বাংলা মন্তব্য: নতুন shared boundary-র edge cases; একই implementation সব level ব্যবহার করে।
+describe('shared graph helpers', () => {
+  it('keeps severity precedence, labels and unverified connection semantics', () => {
+    expect(worstNodeStatus(['unknown', 'healthy', 'warning', 'error'])).toBe('error');
+    expect(worstNodeStatus(['healthy', 'warning'])).toBe('warning');
+    expect(worstNodeStatus(['unknown', 'healthy'])).toBe('healthy');
+    expect(worstNodeStatus([])).toBe('unknown');
+    expect(
+      ['error', 'warning', 'healthy', 'unknown'].map((status) =>
+        normalizeStatusText(status as Parameters<typeof normalizeStatusText>[0])
+      )
+    ).toEqual(['Critical', 'Degraded', 'Healthy', 'Unverified']);
+    expect(connStatusToNode(undefined)).toBe('unknown');
+    expect(connStatusToNode({ status: 'missing' })).toBe('warning');
+    expect(connStatusToNode({ status: 'connected' })).toBe('healthy');
+    expect(connStatusToNode({ status: 'error' })).toBe('error');
+  });
+  it('averages only finite positive latency samples with the original rounding', () => {
+    expect(avgLatency([null, undefined, NaN, Infinity, -10, 0])).toBeNull();
+    expect(avgLatency([100, 101, 102, null, 0])).toBe(101);
+    expect(avgLatency([100, 101])).toBe(101);
+  });
+  it('maps and filters logs case-insensitively without leaking unrelated fallback logs', () => {
+    const input = makeBaseInput();
+    const before = JSON.stringify(input.unifiedLogs);
+    expect(filterLogsByKeywords(input.unifiedLogs, ['SUPABASE'], 1).map((log) => log.id)).toEqual([
+      'log-2',
+    ]);
+    expect(filterLogsByKeywords(input.unifiedLogs, ['missing'])).toEqual([]);
+    expect(filterLogsByKeywords(input.unifiedLogs, ['supabase'], 0)).toEqual([]);
+    expect(
+      mapAdminLog({ ...input.unifiedLogs[0], ts: 0, level: 'warn', provider: '' })
+    ).toMatchObject({
+      timestamp: 'live',
+      level: 'warning',
+      source: input.unifiedLogs[0].source,
+    });
+    expect(JSON.stringify(input.unifiedLogs)).toBe(before);
+  });
+  it('resolves case-insensitive probes and leaves absent probes unknown', () => {
+    const input = makeBaseInput();
+    input.connections = input.connections?.map((connection) => ({
+      ...connection,
+      id: connection.id.toUpperCase(),
+    }));
+    expect(resolveConnectionProbes(input).connSupabase?.id).toBe('SUPABASE');
+    input.connections = undefined;
+    expect(
+      Object.values(resolveConnectionProbes(input)).every((connection) => connection === undefined)
+    ).toBe(true);
+  });
+  it('excludes external bridge nodes from totals but retains edge health counts', () => {
+    const view = buildAdminGraphView([], makeBaseInput());
+    const extra = {
+      ...view.nodes[0],
+      id: 'external',
+      isExternalBridge: true,
+      status: 'error' as const,
+    };
+    const stats = computeStats(
+      [...view.nodes, extra],
+      [
+        { ...view.edges[0], health: 'error' },
+        { ...view.edges[1], health: 'warning' },
+      ]
+    );
+    expect(stats.totalNodes).toBe(view.nodes.length);
+    expect(stats.errorNodes).toBe(view.stats.errorNodes);
+    expect(stats.brokenEdges).toBe(1);
+    expect(stats.warningEdges).toBe(1);
+  });
+  it('keeps overview cardinality and bounded work for a large live collection', () => {
+    const input = makeBaseInput();
+    input.mcpServices = Array.from({ length: 5000 }, (_, index) => ({
+      ...input.mcpServices[0],
+      id: `mcp-${index}`,
+    }));
+    input.customers = Array.from({ length: 5000 }, (_, index) => ({
+      ...input.customers[0],
+      id: `customer-${index}`,
+    }));
+    const started = performance.now();
+    for (let index = 0; index < 5; index++) {
+      const view = buildAdminGraphView([], input);
+      expect(view.nodes).toHaveLength(8);
+      expect(view.edges).toHaveLength(12);
+    }
+    // বাংলা মন্তব্য: এটি generous runaway-work smoke, microbenchmark বা production SLO নয়।
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(input.mcpServices).toHaveLength(5000);
+  });
+});

@@ -1,3 +1,9 @@
+import {
+  STORAGE_KEY,
+  RUN_SETTINGS_STORAGE_KEY,
+  persistSessionsSafely,
+  loadSavedRunSettings,
+} from './chatStore/persistence';
 import { create } from 'zustand';
 import {
   AgentExecutionStep,
@@ -56,7 +62,6 @@ import {
   type IntentOrchestrationResult,
 } from '../services/intentOrchestrator';
 import { getTranslation } from '../utils/i18n';
-import { DEFAULT_WORKBENCH_RUN_SETTINGS } from '../utils/workbenchUtils';
 import {
   buildAutoRepairPrompt,
   runSandboxVerificationStep,
@@ -79,8 +84,6 @@ import {
   getMessageAttachments,
   isImageAttachment,
   normalizeAttachmentPayload,
-  pruneSessionsForStorage,
-  stripBulkyAudioAttachmentsForStorage,
 } from '../utils/imageAttachmentUtils';
 import { logger } from '../utils/logger';
 import { executeAutonomousTask } from '../services/agentExecutionService';
@@ -105,19 +108,6 @@ import {
 } from '../services/userMemoryService';
 import { safeStorage } from '../utils/safeStorage';
 
-const STORAGE_KEY = 'supremeai_studio_sessions_v1';
-const RUN_SETTINGS_STORAGE_KEY = 'supremeai_workbench_run_settings_v1';
-
-function persistSessionsSafely(sessions: ChatSession[]): void {
-  // বাংলা মন্তব্য: বেস৬৪ অডিও ব্লব localStorage-এর ৫MB কোটা পূর্ণ করা এড়াতে স্টোরেজে লেখার আগে ছাঁটা হয় (#438),
-  // তবে ইন-মেমরি Zustand সেশনে প্লেব্যাকের জন্য অক্ষুণ্ণ থাকে।
-  const compactSessions = stripBulkyAudioAttachmentsForStorage(sessions);
-  if (!safeStorage.setItem(STORAGE_KEY, JSON.stringify(compactSessions))) {
-    const pruned = pruneSessionsForStorage(compactSessions);
-    safeStorage.setItem(STORAGE_KEY, JSON.stringify(pruned));
-  }
-}
-
 // বাংলা মন্তব্য (root-fix): আগের গাইডে ২ নম্বর ধাপ ছিল "Transcribe visible text ... before
 // interpreting" — অর্থাৎ OCR-প্রথম। ফলে লেখা-কম ছবি/চার্টে মডেল দৃশ্য বর্ণনা বাদ দিত।
 // এখন: দৃশ্য → গঠন/লেআউট → রঙ/আলো → *তারপর* লেখা; লেখা না থাকলেও বিশ্লেষণ চলবে।
@@ -131,20 +121,6 @@ The user has attached one or more images for analysis:
 4. If the user already supplied pixel measurements or OCR text, treat them as measured facts: use them, and correct them only against what is visibly certain.
 5. Never fabricate or guess details that are blurry, occluded, or cropped out — state clearly what cannot be verified from the image.
 6. Answer the user's question directly with clean, structured formatting in their preferred language (without generating unrelated boilerplate code projects unless explicitly requested).`;
-
-function loadSavedRunSettings(): WorkbenchRunSettings {
-  try {
-    const raw = safeStorage.getItem(RUN_SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_WORKBENCH_RUN_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<WorkbenchRunSettings>;
-    return {
-      ...DEFAULT_WORKBENCH_RUN_SETTINGS,
-      ...parsed,
-    };
-  } catch {
-    return DEFAULT_WORKBENCH_RUN_SETTINGS;
-  }
-}
 
 interface ChatState {
   sessions: ChatSession[];
