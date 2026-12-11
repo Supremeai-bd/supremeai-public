@@ -15,6 +15,39 @@ fi
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$REPO_ROOT"
 
+# বাংলা মন্তব্য: ১) ফিচার ব্রাঞ্চেও দুর্ঘটনাবশত force-push (non-fast-forward) আটকানো (explicit ALLOW_FORCE_PUSH=1 ছাড়া),
+# এবং ২) origin/main..HEAD == 0 হলে (reset-পরবর্তী খালি/উল্টো পুশ) fail-closed ব্লক।
+ZERO_SHA="0000000000000000000000000000000000000000"
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ -z "${local_ref:-}" ] && continue
+    [ "$local_sha" = "$ZERO_SHA" ] && continue
+
+    if [ "$remote_sha" != "$ZERO_SHA" ] && git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+        if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+            if [ "$remote_ref" = "refs/heads/main" ] || [ "$remote_ref" = "refs/heads/master" ]; then
+                echo "BLOCKED: Non-fast-forward (force) push to protected branch '$remote_ref' is forbidden." >&2
+                exit 1
+            fi
+            if [ "${ALLOW_FORCE_PUSH:-0}" != "1" ]; then
+                echo "BLOCKED: Non-fast-forward (force) push to '$remote_ref' is blocked to prevent overwriting/reverting work." >&2
+                echo "Use 'gh pr update-branch' to sync with main, or pass ALLOW_FORCE_PUSH=1 if a deliberate rebase push is required." >&2
+                exit 1
+            fi
+        fi
+    fi
+
+    if [ "$remote_ref" != "refs/heads/main" ] && [ "$remote_ref" != "refs/heads/master" ]; then
+        if git rev-parse --verify origin/main >/dev/null 2>&1; then
+            AHEAD_COUNT="$(git rev-list --count "origin/main..$local_sha" 2>/dev/null || echo 1)"
+            if [ "$AHEAD_COUNT" = "0" ]; then
+                echo "BLOCKED: '$local_ref' has 0 commits ahead of origin/main (did you run git reset?)." >&2
+                echo "Refusing empty/reverted push." >&2
+                exit 1
+            fi
+        fi
+    fi
+done
+
 # P0.4 (#346): Opt-in auto-rebase onto origin/main (default OFF so shared agent branches are never rewritten unexpectedly).
 if [ "${SUPREMEAI_AUTOREBASE:-0}" = "1" ]; then
     echo "[pre-push] SUPREMEAI_AUTOREBASE=1: fetching and rebasing onto origin/main..."
