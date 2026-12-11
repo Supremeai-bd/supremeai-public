@@ -1,4 +1,6 @@
 version: 2
+# বাংলা মন্তব্য: specialized group patterns-এর SSOT scripts/ci/dependency_risk_policy.json।
+# patterns আপডেট: python3 scripts/ci/build_risk_regex.py --write (অন্য সেটিং অপরিবর্তিত)।
 # =============================================================================
 # SupremeAI Studio — Dependabot strategy
 #
