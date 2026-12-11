@@ -557,18 +557,21 @@ export function extractTextFromMessageContent(content: unknown): string {
   return '';
 }
 
+function hasImageUrlContent(msg: MaybeMessage): boolean {
+  const content = msg?.content;
+  return (
+    Array.isArray(content) &&
+    content.some((part) => part?.type === 'image_url' && typeof part.image_url?.url === 'string')
+  );
+}
+
 export function messageHasVisionOrAttachment(msg: MaybeMessage): boolean {
   if (!msg) return false;
   if (msg.attachment && msg.attachment.data) return true;
   if (Array.isArray(msg.attachments) && msg.attachments.some((a) => Boolean(a?.data))) {
     return true;
   }
-  if (
-    Array.isArray(msg.content) &&
-    msg.content.some((p) => p?.type === 'image_url' && typeof p?.image_url?.url === 'string')
-  ) {
-    return true;
-  }
+  if (hasImageUrlContent(msg)) return true;
   if (Array.isArray(msg.parts) && msg.parts.some((p) => Boolean(p?.inlineData?.data))) {
     return true;
   }
@@ -589,12 +592,7 @@ export function messageHasActualImage(msg: MaybeMessage): boolean {
   if (Array.isArray(msg.attachments) && msg.attachments.some((a) => isImg(a))) {
     return true;
   }
-  if (
-    Array.isArray(msg.content) &&
-    msg.content.some((p) => p?.type === 'image_url' && typeof p?.image_url?.url === 'string')
-  ) {
-    return true;
-  }
+  if (hasImageUrlContent(msg)) return true;
   if (
     Array.isArray(msg.parts) &&
     msg.parts.some(

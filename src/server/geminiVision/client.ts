@@ -192,6 +192,33 @@ export async function executeFreeVisionCascade(params: {
       parts: buildGeminiPartsFromMessage(m),
     }));
   const openAiMessages = buildOpenAiVisionMessages(messages, combinedSystem);
+  const recordCandidateAttempt = (attempt: {
+    attemptIndex: number;
+    servedEngine: string;
+    usage?: UsageTokenCounts | null;
+    firstTokenMs?: number | null;
+    totalMs: number;
+    outcome: string;
+  }) => {
+    void recordUsage(
+      usageSink,
+      buildUsageRecord({
+        requestId,
+        attemptIndex: attempt.attemptIndex,
+        attemptKind: 'vision_candidate',
+        userId,
+        conversationId,
+        tier,
+        requestedBrand: resolvedModel,
+        servedEngine: attempt.servedEngine,
+        usage: attempt.usage,
+        firstTokenMs: attempt.firstTokenMs,
+        totalMs: attempt.totalMs,
+        outcome: attempt.outcome,
+      }),
+      { onSinkError: (err) => console.warn('[usage-ledger] vision write failed', err) }
+    );
+  };
 
   for (const candidate of candidates) {
     if (visionCooldownRegistry.isCoolingDown(candidate.id)) {
@@ -220,22 +247,14 @@ export async function executeFreeVisionCascade(params: {
           tuning,
           candidate.model
         );
-        const streamRes = await clientAi.models.generateContentStream({
-          model: candidate.model,
-          contents,
-          config: streamConfig,
-        });
-        const sourcesMap = new Map<string, { title: string; uri: string }>();
-        let latestUsage: {
-          promptTokens: number;
-          candidateTokens: number;
-          totalTokens: number;
-          thoughtTokens?: number;
-        } | null = null;
+        const streamRequest = { model: candidate.model, contents, config: streamConfig };
+        const streamRes = await clientAi.models.generateContentStream(streamRequest);
+        const groundingSourcesByUri = new Map<string, { title: string; uri: string }>();
+        let latestUsage: VisionTokenUsage | null = null;
         let firstTokenMs: number | undefined;
 
         for await (const chunk of streamRes) {
-          latestUsage = collectGroundingSourcesAndUsage(chunk, sourcesMap, latestUsage);
+          latestUsage = collectGroundingSourcesAndUsage(chunk, groundingSourcesByUri, latestUsage);
           const chunkUsage = extractGeminiUsageForLedger(chunk.usageMetadata);
           if (chunkUsage) latestUsageForLedger = { ...(latestUsageForLedger || {}), ...chunkUsage };
           const textChunk = chunk.text || '';
@@ -260,7 +279,7 @@ export async function executeFreeVisionCascade(params: {
         if (emittedChunk) {
           const clientDisconnected = res.writableEnded || res.destroyed;
           if (!clientDisconnected) {
-            const groundingSources = Array.from(sourcesMap.values());
+            const groundingSources = Array.from(groundingSourcesByUri.values());
             res.write(
               `data: ${JSON.stringify({
                 ...(groundingSources.length > 0 ? { groundingSources } : {}),
@@ -278,24 +297,14 @@ export async function executeFreeVisionCascade(params: {
             res.write('data: [DONE]\n\n');
             res.end();
           }
-          void recordUsage(
-            usageSink,
-            buildUsageRecord({
-              requestId,
-              attemptIndex,
-              attemptKind: 'vision_candidate',
-              userId,
-              conversationId,
-              tier,
-              requestedBrand: resolvedModel,
-              servedEngine: candidate.model,
-              usage: latestUsageForLedger,
-              firstTokenMs: firstTokenMs ?? null,
-              totalMs: Math.max(0, Date.now() - startedAt),
-              outcome: clientDisconnected ? 'error:client_disconnected' : 'ok',
-            }),
-            { onSinkError: (err) => console.warn('[usage-ledger] vision write failed', err) }
-          );
+          recordCandidateAttempt({
+            attemptIndex,
+            servedEngine: candidate.model,
+            usage: latestUsageForLedger,
+            firstTokenMs: firstTokenMs ?? null,
+            totalMs: Math.max(0, Date.now() - startedAt),
+            outcome: clientDisconnected ? 'error:client_disconnected' : 'ok',
+          });
           return;
         }
         if (!emittedChunk) {
@@ -321,23 +330,13 @@ export async function executeFreeVisionCascade(params: {
           imageCount,
         });
         lastError = classified;
-        void recordUsage(
-          usageSink,
-          buildUsageRecord({
-            requestId,
-            attemptIndex,
-            attemptKind: 'vision_candidate',
-            userId,
-            conversationId,
-            tier,
-            requestedBrand: resolvedModel,
-            servedEngine: candidate.model,
-            usage: latestUsageForLedger,
-            totalMs: Math.max(0, Date.now() - startedAt),
-            outcome: `error:${classified.category}`,
-          }),
-          { onSinkError: (sinkErr) => console.warn('[usage-ledger] vision write failed', sinkErr) }
-        );
+        recordCandidateAttempt({
+          attemptIndex,
+          servedEngine: candidate.model,
+          usage: latestUsageForLedger,
+          totalMs: Math.max(0, Date.now() - startedAt),
+          outcome: `error:${classified.category}`,
+        });
         if (emittedChunk && !res.writableEnded) {
           res.write(
             `data: ${JSON.stringify({
@@ -423,24 +422,14 @@ export async function executeFreeVisionCascade(params: {
         res.write('data: [DONE]\n\n');
         res.end();
       }
-      void recordUsage(
-        usageSink,
-        buildUsageRecord({
-          requestId,
-          attemptIndex,
-          attemptKind: 'vision_candidate',
-          userId,
-          conversationId,
-          tier,
-          requestedBrand: resolvedModel,
-          servedEngine: candidate.model,
-          usage: openAiResult.usageForLedger ?? null,
-          firstTokenMs: null,
-          totalMs: Math.max(0, Date.now() - startedAt),
-          outcome: 'ok',
-        }),
-        { onSinkError: (err) => console.warn('[usage-ledger] vision write failed', err) }
-      );
+      recordCandidateAttempt({
+        attemptIndex,
+        servedEngine: candidate.model,
+        usage: openAiResult.usageForLedger ?? null,
+        firstTokenMs: null,
+        totalMs: Math.max(0, Date.now() - startedAt),
+        outcome: 'ok',
+      });
       return;
     }
 
@@ -455,22 +444,12 @@ export async function executeFreeVisionCascade(params: {
         imageCount,
       });
       lastError = openAiResult.classified;
-      void recordUsage(
-        usageSink,
-        buildUsageRecord({
-          requestId,
-          attemptIndex,
-          attemptKind: 'vision_candidate',
-          userId,
-          conversationId,
-          tier,
-          requestedBrand: resolvedModel,
-          servedEngine: candidate.model,
-          totalMs: Math.max(0, Date.now() - startedAt),
-          outcome: `error:${openAiResult.classified.category}`,
-        }),
-        { onSinkError: (err) => console.warn('[usage-ledger] vision write failed', err) }
-      );
+      recordCandidateAttempt({
+        attemptIndex,
+        servedEngine: candidate.model,
+        totalMs: Math.max(0, Date.now() - startedAt),
+        outcome: `error:${openAiResult.classified.category}`,
+      });
     }
   }
 
