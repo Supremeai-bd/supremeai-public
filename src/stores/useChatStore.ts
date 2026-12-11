@@ -1,3 +1,5 @@
+import { createPreferenceActions } from './chatStore/preferences';
+import type { ChatState } from './chatStore/types';
 import {
   STORAGE_KEY,
   RUN_SETTINGS_STORAGE_KEY,
@@ -13,8 +15,6 @@ import {
   ChatSession,
   GroundingSource,
   KnowledgeDoc,
-  ModelDetail,
-  RolePersona,
   TokenUsageSummary,
   WorkbenchRunSettings,
 } from '../types';
@@ -23,7 +23,6 @@ import { pickAutoRole } from '../utils/autoRole';
 import { SUPREMEAI_MODELS, normalizeConcreteModelId } from '../data/models';
 import { mergeSyncedSessions } from '../sync/realtimeSync';
 import { chatService, VisionRequestError } from '../services/chatService';
-import type { ClassifiedVisionError } from '../shared/visionRouting';
 import { conversationService } from '../services/conversationService';
 import { researchService } from '../services/researchService';
 import { useAuthStore } from './useAuthStore';
@@ -88,11 +87,7 @@ import {
 import { logger } from '../utils/logger';
 import { executeAutonomousTask } from '../services/agentExecutionService';
 import { jarvisService } from '../services/jarvisService';
-import {
-  shouldRouteToAutonomousAgent,
-  type AgentToolAction,
-  type PendingTaskApproval,
-} from '../shared/agentTypes';
+import { shouldRouteToAutonomousAgent, type AgentToolAction } from '../shared/agentTypes';
 import { isAutoModelRoutingActive } from '../utils/modelRouting';
 import {
   dialectInstructionFor,
@@ -121,74 +116,6 @@ The user has attached one or more images for analysis:
 4. If the user already supplied pixel measurements or OCR text, treat them as measured facts: use them, and correct them only against what is visibly certain.
 5. Never fabricate or guess details that are blurry, occluded, or cropped out — state clearly what cannot be verified from the image.
 6. Answer the user's question directly with clean, structured formatting in their preferred language (without generating unrelated boilerplate code projects unless explicitly requested).`;
-
-interface ChatState {
-  sessions: ChatSession[];
-  activeSessionId: string;
-  activeModel: ModelDetail;
-  activeRole: RolePersona;
-  customInstruction: string;
-  runSettings: WorkbenchRunSettings;
-  isStreaming: boolean;
-  streamingContent: string;
-  streamingAgentSteps: AgentExecutionStep[];
-  streamingGroundingSources: GroundingSource[];
-  streamingTokenUsage: TokenUsageSummary | null;
-  streamingRouteMeta: ChatRouteMeta | null;
-  lastPlanSummary: string | null;
-  pendingTaskApproval: PendingTaskApproval | null;
-  inferenceError: string | null;
-  inferenceErrorMeta: ClassifiedVisionError | null;
-  generatingTitleIds: string[];
-  remotePinnedSessionIds: string[];
-  isPromptModalOpen: boolean;
-
-  // Session Management Actions
-  selectSession: (id: string) => Promise<void> | void;
-  deleteSession: (id: string) => void;
-  renameSession: (id: string, newTitle: string) => void;
-  togglePinSession: (id: string) => void;
-  createNewSession: () => void;
-  branchSession: (sourceSessionId?: string, upToMessageId?: string) => string;
-  clearCurrentThread: () => void;
-  exportThread: (format: 'markdown' | 'text' | 'json') => void;
-  syncRemoteSessions: () => Promise<void>;
-  applyRemoteSyncedSessions: (remoteSessions: ChatSession[]) => void;
-  applyRemoteChatPrefs: (prefs: {
-    selectedModelId?: string;
-    autoModelRouting?: boolean;
-    activeRoleId?: string;
-    customInstruction?: string;
-    runSettings?: Partial<WorkbenchRunSettings>;
-    pinnedSessionIds?: string[];
-  }) => void;
-  resetAccountSessions: () => void;
-
-  // Model & Role Actions
-  selectModel: (model: ModelDetail) => void;
-  setCustomInstruction: (instruction: string) => void;
-  updateRunSettings: (patch: Partial<WorkbenchRunSettings>) => void;
-  setIsPromptModalOpen: (open: boolean) => void;
-
-  // Inference Actions
-  sendMessage: (
-    text: string,
-    attachment?: ChatAttachment,
-    groundingDocs?: KnowledgeDoc[],
-    deepResearch?: boolean,
-    extraAttachments?: ChatAttachment[],
-    precomputedIntent?: IntentOrchestrationResult
-  ) => Promise<void>;
-  regenerateMessage: (assistantMessageId: string) => Promise<void>;
-  continueMessage: (assistantMessageId: string) => Promise<void>;
-  editAndResendMessage: (userMessageId: string, newText: string) => Promise<void>;
-  appendVoiceTurn: (userText: string, assistantText: string, voiceName?: string) => void;
-  stopStreaming: () => void;
-  clearInferenceError: () => void;
-  approvePendingTask: () => Promise<void>;
-  dismissPendingTask: () => void;
-  clearPendingTaskApproval: () => void;
-}
 
 export const useChatStore = create<ChatState>((set, get) => {
   let abortController: AbortController | null = null;
@@ -676,36 +603,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       toast.success('Thread Exported', `Downloaded as ${filename}`);
     },
 
-    selectModel: (model: ModelDetail) => {
-      set({ activeModel: model });
-      const currentDefault = useCustomerStore.getState().userSettings.defaultModel;
-      if (currentDefault !== model.id) {
-        useCustomerStore.getState().updateSettings({ defaultModel: model.id });
-      }
-      scheduleChatPrefsSync();
-      toast.info('Model Switched', `Active model set to ${model.name}`);
-    },
-
-    setCustomInstruction: (instruction: string) => {
-      set({ customInstruction: instruction });
-      scheduleChatPrefsSync();
-    },
-    updateRunSettings: (patch: Partial<WorkbenchRunSettings>) => {
-      set((state) => {
-        const next: WorkbenchRunSettings = { ...state.runSettings, ...patch };
-        if (next.responseMimeType === 'application/json') {
-          next.enableSearchGrounding = false;
-        }
-        try {
-          safeStorage.setItem(RUN_SETTINGS_STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // Ignore quota errors
-        }
-        return { runSettings: next };
-      });
-      scheduleChatPrefsSync();
-    },
-    setIsPromptModalOpen: (open: boolean) => set({ isPromptModalOpen: open }),
+    ...createPreferenceActions(set, scheduleChatPrefsSync),
     clearInferenceError: () => set({ inferenceError: null, inferenceErrorMeta: null }),
     clearPendingTaskApproval: () => set({ pendingTaskApproval: null }),
 
