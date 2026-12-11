@@ -135,6 +135,78 @@ describe('WorkspaceSourceEditor real CodeMirror integration', () => {
   });
 });
 
+describe('WorkspaceSourceEditor direction boundary (#942)', () => {
+  let originalLang: string | null;
+  let originalDir: string | null;
+  beforeEach(() => {
+    originalLang = document.documentElement.getAttribute('lang');
+    originalDir = document.documentElement.getAttribute('dir');
+    document.documentElement.lang = 'ar';
+    document.documentElement.dir = 'rtl';
+  });
+  afterEach(() => {
+    for (const [key, value] of [
+      ['lang', originalLang],
+      ['dir', originalDir],
+    ] as const) {
+      if (value === null) document.documentElement.removeAttribute(key);
+      else document.documentElement.setAttribute(key, value);
+    }
+  });
+
+  it.each(['light', 'dark'] as const)(
+    'isolates %s source and gutters from the RTL UI',
+    (scheme) => {
+      render(<WorkspaceSourceEditor {...defaults} colorScheme={scheme} />);
+      const view = editor();
+      // বাংলা মন্তব্য: jsdom direction inheritance মাপে না; browser smoke-এ computed direction যাচাই।
+      const boundary = view.dom.closest('[dir]');
+      expect(boundary).not.toBe(document.documentElement);
+      expect(boundary).toHaveAttribute('dir', 'ltr');
+      expect(view.contentDOM.closest('[dir]')).toBe(boundary);
+      expect(view.dom.querySelector('.cm-gutters')!.closest('[dir]')).toBe(boundary);
+      expect(document.documentElement).toHaveAttribute('lang', 'ar');
+      expect(document.documentElement).toHaveAttribute('dir', 'rtl');
+      expect(view.state.doc.toString()).toBe(defaults.value);
+    }
+  );
+
+  it('keeps mixed-script edits, selection, undo and save through live locale/theme changes', () => {
+    const value = 'const label = "مرحبا বাংলা"; // تعليق';
+    const { rerender } = render(
+      <WorkspaceSourceEditor {...defaults} value={value} colorScheme="light" />
+    );
+    const view = editor();
+    act(() => view.dispatch({ changes: { from: value.length, insert: '\n// বাংলা العربية' } }));
+    const edited = view.state.doc.toString();
+    const selection = view.state.selection;
+    expect(defaults.onChange).toHaveBeenLastCalledWith(edited);
+
+    for (const [lang, dir] of [
+      ['bn', 'ltr'],
+      ['ar', 'rtl'],
+    ] as const) {
+      document.documentElement.lang = lang;
+      document.documentElement.dir = dir;
+      rerender(<WorkspaceSourceEditor {...defaults} value={edited} colorScheme="dark" />);
+      expect(editor()).toBe(view);
+      expect(view.state.doc.toString()).toBe(edited);
+      expect(view.state.selection.eq(selection)).toBe(true);
+      expect(view.dom.closest('[dir]')).toHaveAttribute('dir', 'ltr');
+      expect(document.documentElement.dir).toBe(dir);
+    }
+    expect(defaults.onChange).toHaveBeenCalledOnce();
+    act(() => view.focus());
+    fireEvent.keyDown(view.contentDOM, { key: 's', ctrlKey: true });
+    expect(defaults.onSave).toHaveBeenCalledOnce();
+    act(() => {
+      undo(view);
+    });
+    expect(view.state.doc.toString()).toBe(value);
+    expect(defaults.onChange).toHaveBeenLastCalledWith(value);
+  });
+});
+
 // বাংলা মন্তব্য (#512): editor আর hardcoded dark নয় — app scheme অনুসরণ, remount ছাড়া (undo/doc অক্ষত)।
 describe('WorkspaceSourceEditor light/dark theme', () => {
   it('follows the app scheme live without recreating the editor', () => {
