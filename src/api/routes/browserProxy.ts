@@ -74,7 +74,7 @@ export interface BrowserProxyDeps {
   checkTarget?: (parsed: URL, isLocalRelative: boolean) => Promise<ProxyTargetCheck>;
   /** post-redirect SSRF — Node: `isRestrictedProxyTarget`। */
   checkRedirectTarget?: (finalUrl: URL) => ProxyTargetCheck;
-  /** URLhaus/OpenPhish-এর normalized exact URL/host lookup; feed outage হলে fail-open। */
+  /** URLhaus/OpenPhish/PhishTank-এর normalized exact URL/host lookup; feed outage হলে fail-open। */
   isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
   /** upstream fetch — Node: `safeFetchWithRedirectCheck` (+signal, isLocalRelative)। */
   fetchUpstream?: (

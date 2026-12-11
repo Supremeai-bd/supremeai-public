@@ -41,6 +41,13 @@ export type ExpressGuard = (
   next: NextFunction
 ) => void | Promise<void>;
 type ExpressEmailResolver = (req: ExpressRequest) => Promise<string | null>;
+export type SafeFetchWithRedirectCheck = (
+  initialUrl: string | URL,
+  init?: RequestInit,
+  isLocalRelative?: boolean,
+  maxRedirects?: number,
+  beforeRequest?: (target: URL) => Promise<void>
+) => Promise<globalThis.Response>;
 
 /**
  * `requireAuthMiddleware` (Bearer / X-SupremeAI-Key → verifyBearerIdentity) চালানো
@@ -195,13 +202,7 @@ function createInMemoryVaultStore(): BrowserVaultStore {
  */
 export function createNodeBrowserProxyDeps(opts: {
   PORT: number;
-  safeFetchWithRedirectCheck: (
-    initialUrl: string | URL,
-    init?: RequestInit,
-    isLocalRelative?: boolean,
-    maxRedirects?: number,
-    beforeRequest?: (target: URL) => Promise<void>
-  ) => Promise<globalThis.Response>;
+  safeFetchWithRedirectCheck: SafeFetchWithRedirectCheck;
   /**
    * W3.5 auth-fix: `mountApiOnExpress` (server.ts L161) Express workspace guard
    * (L522)-এর **আগে** register হয় → guard কখনো চলে না (mount আগে match করে,
@@ -260,13 +261,7 @@ interface NodeScheduleStoreInstall {
   dataDir?: string;
   resolveAuthenticatedEmail: ExpressEmailResolver;
   isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
-  safeFetchWithRedirectCheck: (
-    initialUrl: string | URL,
-    init?: RequestInit,
-    isLocalRelative?: boolean,
-    maxRedirects?: number,
-    beforeRequest?: (target: URL) => Promise<void>
-  ) => Promise<globalThis.Response>;
+  safeFetchWithRedirectCheck: SafeFetchWithRedirectCheck;
 }
 
 /**
@@ -569,13 +564,7 @@ export interface WorkspaceNodeInstall {
   /** W2 browser-proxy + browser-schedules (late-bound getters — প্রতি request-এ পড়া হয়)। */
   PORT: number;
   APP_VERSION: string;
-  safeFetchWithRedirectCheck: (
-    initialUrl: string | URL,
-    init?: RequestInit,
-    isLocalRelative?: boolean,
-    maxRedirects?: number,
-    beforeRequest?: (target: URL) => Promise<void>
-  ) => Promise<globalThis.Response>;
+  safeFetchWithRedirectCheck: SafeFetchWithRedirectCheck;
 }
 
 /**

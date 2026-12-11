@@ -26,14 +26,16 @@ import { promisify } from 'util';
 import type { ApiContext } from '../api/app';
 import type { WorkspaceTerminalDeps } from '../api/routes/workspaceTerminal';
 import { isProtectedWorkspaceFile } from '../shared/serverSecurity';
-import { adaptExpressGuard, getGuardedAuthIdentity, type ExpressGuard } from './workspaceNodeDeps';
+import {
+  adaptExpressGuard,
+  getGuardedAuthIdentity,
+  type ExpressGuard,
+  type SafeFetchWithRedirectCheck,
+} from './workspaceNodeDeps';
 import { safeFetchWithRedirectCheck as defaultSafeFetchWithRedirectCheck } from './httpGuards';
 import { runShellBuiltins } from '../shared/honoWorkspaceCommon';
-import {
-  assertNotKnownThreatUrl,
-  checkKnownThreatSafe,
-  KnownThreatUrlError,
-} from '../shared/urlThreatFeed';
+import { getKnownThreatUrlCommandFailure } from '../shared/workspaceTerminalErrors';
+import { assertNotKnownThreatUrl, checkKnownThreatSafe } from '../shared/urlThreatFeed';
 
 const execFileAsync = promisify(execFile);
 
@@ -68,13 +70,7 @@ export interface NodeWorkspaceTerminalOptions {
   /** test override — default: workspace guard-এর WeakMap-captured identity। */
   resolveIdentity?: (request: Request) => TerminalAuthIdentity | null;
   /** বাংলা মন্তব্য: Node terminal-এর `ping`-এ DNS-aware fetch; raw fetch fallback নেই। */
-  safeFetchWithRedirectCheck?: (
-    initialUrl: string | URL,
-    init?: RequestInit,
-    isLocalRelative?: boolean,
-    maxRedirects?: number,
-    beforeRequest?: (target: URL) => Promise<void>
-  ) => Promise<Response>;
+  safeFetchWithRedirectCheck?: SafeFetchWithRedirectCheck;
   isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
 }
 
@@ -171,9 +167,8 @@ async function runShellCommand(
         stdout: `HTTP ${response.status} ${response.statusText} · ${Date.now() - startedAt}ms · ${target.origin}`,
       });
     } catch (err: unknown) {
-      if (err instanceof KnownThreatUrlError) {
-        return json({ exitCode: 1, stderr: err.message, code: err.code }, 403);
-      }
+      const threatFailure = getKnownThreatUrlCommandFailure(err);
+      if (threatFailure) return json(threatFailure.body, threatFailure.status);
       return json({ exitCode: 1, stderr: 'ping: target could not be safely reached.' });
     }
   }

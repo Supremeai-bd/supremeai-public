@@ -6,7 +6,10 @@
 import dns from 'node:dns/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBrowserProxyRoutes } from './routes/browserProxy';
-import { createNodeBrowserProxyDeps } from '../server/workspaceNodeDeps';
+import {
+  createNodeBrowserProxyDeps,
+  type SafeFetchWithRedirectCheck,
+} from '../server/workspaceNodeDeps';
 
 const PORT = 3777;
 const BASE = `http://127.0.0.1:${PORT}/api/workspace/browser-proxy`;
@@ -27,13 +30,7 @@ const invokeProxy = async (
     query?: Record<string, string>;
     headers?: Record<string, string>;
     isKnownThreatUrl?: (url: URL) => Promise<boolean>;
-    safeFetchWithRedirectCheck?: (
-      initialUrl: string | URL,
-      init?: RequestInit,
-      isLocalRelative?: boolean,
-      maxRedirects?: number,
-      beforeRequest?: (target: URL) => Promise<void>
-    ) => Promise<Response>;
+    safeFetchWithRedirectCheck?: SafeFetchWithRedirectCheck;
   } = {}
 ) => {
   const method = opts.method ?? 'POST';
@@ -55,6 +52,15 @@ const invokeProxy = async (
   });
   return app.request(url, init);
 };
+
+function createThreatRedirectFetcher() {
+  return vi.fn<SafeFetchWithRedirectCheck>(
+    async (_url, _init, _isLocalRelative, _maxRedirects, beforeRequest) => {
+      await beforeRequest?.(new URL('https://bad.example.test/landing'));
+      return new Response('should not fetch', { status: 200 });
+    }
+  );
+}
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -104,18 +110,7 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
 
   it('checks threat-feed membership on every Node proxy redirect before fetching it', async () => {
     const threatChecker = vi.fn(async (target: URL) => target.hostname === 'bad.example.test');
-    const safeFetchWithRedirectCheck = vi.fn(
-      async (
-        _url: string | URL,
-        _init: RequestInit | undefined,
-        _isLocalRelative: boolean | undefined,
-        _maxRedirects: number | undefined,
-        beforeRequest?: (target: URL) => Promise<void>
-      ) => {
-        await beforeRequest?.(new URL('https://bad.example.test/landing'));
-        return new Response('should not fetch', { status: 200 });
-      }
-    );
+    const safeFetchWithRedirectCheck = createThreatRedirectFetcher();
 
     const res = await invokeProxy(
       { url: 'https://start.example.test/' },
@@ -131,18 +126,7 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
 
   it('checks external redirects out of a local-relative proxy path', async () => {
     const threatChecker = vi.fn(async (target: URL) => target.hostname === 'bad.example.test');
-    const safeFetchWithRedirectCheck = vi.fn(
-      async (
-        _url: string | URL,
-        _init: RequestInit | undefined,
-        _isLocalRelative: boolean | undefined,
-        _maxRedirects: number | undefined,
-        beforeRequest?: (target: URL) => Promise<void>
-      ) => {
-        await beforeRequest?.(new URL('https://bad.example.test/landing'));
-        return new Response('should not fetch', { status: 200 });
-      }
-    );
+    const safeFetchWithRedirectCheck = createThreatRedirectFetcher();
 
     const res = await invokeProxy(
       { url: '/api/health' },

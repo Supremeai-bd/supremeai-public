@@ -145,7 +145,7 @@ export interface BrowserSchedulesDeps {
   store?: ScheduleStore;
   /** targetUrl validation — Edge default: `isRestrictedEdgeHost`; Node: `isRestrictedProxyTarget`। */
   validateTargetUrl?: (rawUrl: string) => { valid: boolean; reason?: string };
-  /** URLhaus/OpenPhish-এর normalized exact URL/host lookup; feed outage হলে fail-open। */
+  /** URLhaus/OpenPhish/PhishTank-এর normalized exact URL/host lookup; feed outage হলে fail-open। */
   isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
 }
 

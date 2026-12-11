@@ -36,6 +36,7 @@ import {
   safeEdgeFetch,
 } from '../../../functions/_lib/edgeHelpers';
 import { allowMethods, runShellBuiltins } from '../../shared/honoWorkspaceCommon';
+import { getKnownThreatUrlCommandFailure } from '../../shared/workspaceTerminalErrors';
 import {
   assertNotKnownThreatUrl,
   checkKnownThreatSafe,
@@ -59,7 +60,7 @@ export interface WorkspaceTerminalDeps {
   authenticate?: (c: ApiContext) => Promise<Response | null>;
   /** command executor — Node: sandboxed host shell (fs/exec + সিকিউরিটি গার্ড)। */
   runShellCommand?: (c: ApiContext, rawCommand: string) => Promise<Response>;
-  /** URLhaus/OpenPhish-এর normalized exact URL/host lookup; feed outage হলে fail-open। */
+  /** URLhaus/OpenPhish/PhishTank-এর normalized exact URL/host lookup; feed outage হলে fail-open। */
   isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
   /** file walk (Node only) — অনুপস্থিত হলে 404 (Edge)। */
   listWorkspaceFiles?: () => Response;
@@ -189,9 +190,8 @@ async function defaultEdgeRunShellCommand(
         stdout: `HTTP ${res.status} ${res.statusText} · ${latencyMs}ms · ${rawTarget}`,
       });
     } catch (err: unknown) {
-      if (err instanceof KnownThreatUrlError) {
-        return json({ exitCode: 1, stderr: err.message, code: err.code }, 403);
-      }
+      const threatFailure = getKnownThreatUrlCommandFailure(err);
+      if (threatFailure) return json(threatFailure.body, threatFailure.status);
       return json({
         exitCode: 1,
         stderr: err instanceof Error ? err.message : 'Edge ping failed',

@@ -3,6 +3,7 @@ import {
   DEFAULT_MCP_TOWER_ORIGIN as CANONICAL_MCP_TOWER_ORIGIN,
 } from '../../src/config/platformEndpoints';
 import { isPrivateOrReservedIpLiteral } from '../../src/shared/ipClassifier';
+import { stripSensitiveHeadersOnCrossOriginRedirect } from '../../src/shared/redirectRequestHeaders';
 
 export { isPrivateOrReservedIpLiteral };
 
@@ -522,41 +523,6 @@ export async function fetchWithTimeout(
   } finally {
     clearTimeout(timer);
   }
-}
-
-const SENSITIVE_REDIRECT_HEADERS = new Set([
-  'cookie',
-  'authorization',
-  'x-supremeai-key',
-  'x-vault-cookie',
-  'origin',
-  'referer',
-  'proxy-authorization',
-  'x-api-key',
-  'x-admin-token',
-  'x-admin-stepup-token',
-]);
-
-/**
- * Audit 2026-11-24 (item 1.2): when a redirect crosses origins, session
- * credentials must NOT follow. Vault cookies, bearer tokens, and any
- * token-ish header are stripped before re-fetching the new origin.
- */
-function stripSensitiveHeadersOnCrossOriginRedirect(
-  init: RequestInit,
-  fromOrigin: string,
-  toOrigin: string
-): RequestInit {
-  if (!init.headers || fromOrigin === toOrigin) return init;
-  const source =
-    init.headers instanceof Headers ? init.headers : new Headers(init.headers as HeadersInit);
-  const cleaned = new Headers();
-  source.forEach((value, key) => {
-    const lower = key.toLowerCase();
-    if (SENSITIVE_REDIRECT_HEADERS.has(lower) || lower.includes('token')) return;
-    cleaned.set(key, value);
-  });
-  return { ...init, headers: cleaned };
 }
 
 export async function safeEdgeFetch(

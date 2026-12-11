@@ -14,22 +14,16 @@ import {
   type ScheduleStore,
   type StoredSchedule,
 } from './routes/browserSchedules';
-import { createNodeBrowserSchedulesDeps } from '../server/workspaceNodeDeps';
+import {
+  createNodeBrowserSchedulesDeps,
+  type SafeFetchWithRedirectCheck,
+} from '../server/workspaceNodeDeps';
 
 describe('workspace/browserSchedules routes — auth, ownership, SSRF & run-stage guards', () => {
   let tmpDir = '';
   let srv: http.Server;
   let url = '';
-  const fetchMock =
-    vi.fn<
-      (
-        initialUrl: string | URL,
-        init?: RequestInit,
-        isLocalRelative?: boolean,
-        maxRedirects?: number,
-        beforeRequest?: (target: URL) => Promise<void>
-      ) => Promise<globalThis.Response>
-    >();
+  const fetchMock = vi.fn<SafeFetchWithRedirectCheck>();
   const threatChecker = vi.fn(async (target: string | URL) => {
     return new URL(target).hostname === 'bad.example.test';
   });

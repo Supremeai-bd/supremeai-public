@@ -6,6 +6,7 @@
  *  - createRateLimiter: per-IP sliding-window rate limiter
  */
 import type { NextFunction, Request, Response } from 'express';
+import { stripSensitiveHeadersOnCrossOriginRedirect } from '../shared/redirectRequestHeaders';
 import { resolveAndCheckProxyTarget } from '../shared/serverSecurity';
 
 // বাংলা মন্তব্য (#620): forwarded-header evidence কেবল নিজের ভেতরের (loopback/private)
@@ -56,38 +57,6 @@ export const isHttpsRequest = (req: Request): boolean => {
   if (forwardedProtoIsHttps(req.header('forwarded'))) return true;
   return false;
 };
-
-const SENSITIVE_REDIRECT_HEADERS = new Set([
-  'authorization',
-  'cookie',
-  'cookie2',
-  'origin',
-  'referer',
-  'proxy-authorization',
-  'x-supremeai-key',
-  'x-supremeai-webhook-secret',
-  'x-vault-cookie',
-  'x-api-key',
-  'x-admin-token',
-  'x-admin-stepup-token',
-]);
-
-/** বাংলা মন্তব্য: ভিন্ন origin-এ session credential ও token-জাতীয় header পাঠানো হয় না। */
-function stripSensitiveHeadersOnCrossOriginRedirect(
-  init: RequestInit,
-  fromOrigin: string,
-  toOrigin: string
-): RequestInit {
-  if (!init.headers || fromOrigin === toOrigin) return init;
-  const source = new Headers(init.headers);
-  const cleaned = new Headers();
-  source.forEach((value, key) => {
-    const lower = key.toLowerCase();
-    if (SENSITIVE_REDIRECT_HEADERS.has(lower) || lower.includes('token')) return;
-    cleaned.set(key, value);
-  });
-  return { ...init, headers: cleaned };
-}
 
 // SSRF-hardened outbound fetch helper: validates hostname + resolved DNS IPs on initial request and every redirect hop
 export const safeFetchWithRedirectCheck = async (
