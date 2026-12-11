@@ -6,6 +6,7 @@
  *  - createRateLimiter: per-IP sliding-window rate limiter
  */
 import type { NextFunction, Request, Response } from 'express';
+import { stripSensitiveHeadersOnCrossOriginRedirect } from '../shared/redirectRequestHeaders';
 import { resolveAndCheckProxyTarget } from '../shared/serverSecurity';
 
 // বাংলা মন্তব্য (#620): forwarded-header evidence কেবল নিজের ভেতরের (loopback/private)
@@ -38,7 +39,9 @@ const firstHeaderToken = (value: string | undefined): string =>
 
 // Forwarded header-এর প্রথম element-এ proto=https কিনা (exact, substring নয়)।
 const forwardedProtoIsHttps = (value: string | undefined): boolean => {
-  const firstElement = String(value || '').split(',')[0].toLowerCase();
+  const firstElement = String(value || '')
+    .split(',')[0]
+    .toLowerCase();
   return /(?:^|;)\s*proto=https\s*(?:;|$)/.test(firstElement.trim());
 };
 
@@ -60,7 +63,8 @@ export const safeFetchWithRedirectCheck = async (
   initialUrl: string | URL,
   init: RequestInit = {},
   isLocalRelative = false,
-  maxRedirects = 5
+  maxRedirects = 5,
+  beforeRequest?: (target: URL) => Promise<void>
 ): Promise<globalThis.Response> => {
   let currentUrl = typeof initialUrl === 'string' ? new URL(initialUrl) : initialUrl;
   let currentLocal = isLocalRelative;
@@ -71,6 +75,7 @@ export const safeFetchWithRedirectCheck = async (
     if (check.restricted) {
       throw new Error(check.reason || 'Blocked outbound request to restricted or private target.');
     }
+    await beforeRequest?.(currentUrl);
 
     const response = await fetch(currentUrl.toString(), currentInit);
     if (
@@ -85,9 +90,15 @@ export const safeFetchWithRedirectCheck = async (
       if (hop === maxRedirects) {
         throw new Error('Too many redirects from upstream target.');
       }
+      const previousOrigin = currentUrl.origin;
       const nextUrl = new URL(location, currentUrl);
+      currentInit = stripSensitiveHeadersOnCrossOriginRedirect(
+        currentInit,
+        previousOrigin,
+        nextUrl.origin
+      );
       currentLocal =
-        currentLocal && nextUrl.origin === currentUrl.origin && nextUrl.pathname.startsWith('/');
+        currentLocal && nextUrl.origin === previousOrigin && nextUrl.pathname.startsWith('/');
       currentUrl = nextUrl;
       if (
         response.status === 303 ||

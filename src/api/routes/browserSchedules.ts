@@ -51,6 +51,11 @@ import {
 } from '../../shared/scheduleExecution';
 import { isRestrictedProxyTarget } from '../../shared/serverSecurity';
 import {
+  assertNotKnownThreatUrl,
+  checkKnownThreatSafe,
+  KnownThreatUrlError,
+} from '../../shared/urlThreatFeed';
+import {
   allowMethods,
   loadCorePreferences,
   nonGuestBearerIdentity,
@@ -140,6 +145,8 @@ export interface BrowserSchedulesDeps {
   store?: ScheduleStore;
   /** targetUrl validation — Edge default: `isRestrictedEdgeHost`; Node: `isRestrictedProxyTarget`। */
   validateTargetUrl?: (rawUrl: string) => { valid: boolean; reason?: string };
+  /** URLhaus/OpenPhish/PhishTank-এর normalized exact URL/host lookup; feed outage হলে fail-open। */
+  isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
 }
 
 /** Edge default validation — host classification (Edge DNS resolve করতে পারে না)। */
@@ -177,7 +184,10 @@ export function nodeValidateTargetUrl(rawUrl: string): { valid: boolean; reason?
 }
 
 /** Edge default store — core `/api/v1/user/preferences` read-modify-write relay + probe + AI। */
-function createEdgeScheduleStore(c: ApiContext): ScheduleStore {
+function createEdgeScheduleStore(
+  c: ApiContext,
+  isKnownThreatUrl: (url: string | URL) => Promise<boolean>
+): ScheduleStore {
   const env = (c.env ?? {}) as Record<string, string | undefined>;
   const origin = resolveUpstreamOrigin(env);
 
@@ -350,7 +360,13 @@ function createEdgeScheduleStore(c: ApiContext): ScheduleStore {
       if (targetUrl && defaultEdgeValidateTargetUrl(targetUrl).valid) {
         const started = Date.now();
         try {
-          const probe = await safeEdgeFetch(targetUrl, { method: 'GET' }, 7000);
+          const probe = await safeEdgeFetch(
+            targetUrl,
+            { method: 'GET' },
+            7000,
+            5,
+            (redirectTarget) => assertNotKnownThreatUrl(redirectTarget, false, isKnownThreatUrl)
+          );
           const latencyMs = Date.now() - started;
           const rawBody = await probe.text().catch(() => '');
           const pageTitle = extractHtmlTitle(rawBody, String(target.domain || 'web'));
@@ -476,7 +492,9 @@ export function createBrowserSchedulesRoutes(deps: BrowserSchedulesDeps = {}): H
   const app = new Hono<ApiEnv>();
   const resolveOwner = deps.resolveScheduleOwner ?? nonGuestBearerIdentity;
   const validateTargetUrl = deps.validateTargetUrl ?? defaultEdgeValidateTargetUrl;
-  const storeOf = (c: ApiContext): ScheduleStore => deps.store ?? createEdgeScheduleStore(c);
+  const threatChecker = deps.isKnownThreatUrl ?? checkKnownThreatSafe;
+  const storeOf = (c: ApiContext): ScheduleStore =>
+    deps.store ?? createEdgeScheduleStore(c, threatChecker);
 
   const mapListError = (c: ApiContext, listed: ScheduleListResult): Response =>
     c.json(
@@ -516,6 +534,28 @@ export function createBrowserSchedulesRoutes(deps: BrowserSchedulesDeps = {}): H
       return c.json({ error: 'Schedule not found.' }, 404, NO_STORE);
     }
     const requestedTargetUrl = String(body.targetUrl || record.targetUrl || '').trim();
+    if (requestedTargetUrl) {
+      const targetCheck = validateTargetUrl(requestedTargetUrl);
+      if (!targetCheck.valid) {
+        return c.json(
+          {
+            error:
+              targetCheck.reason ||
+              'Schedule target URL points to a restricted or invalid address.',
+          },
+          400,
+          NO_STORE
+        );
+      }
+      try {
+        await assertNotKnownThreatUrl(new URL(requestedTargetUrl), false, threatChecker);
+      } catch (error) {
+        if (error instanceof KnownThreatUrlError) {
+          return c.json({ error: error.message, code: error.code }, 403, NO_STORE);
+        }
+        throw error;
+      }
+    }
     const outcome = await store.run(owner, listed.schedules, record, requestedTargetUrl);
     if (!outcome.persisted) {
       const status =
@@ -620,6 +660,14 @@ export function createBrowserSchedulesRoutes(deps: BrowserSchedulesDeps = {}): H
           400,
           NO_STORE
         );
+      }
+      try {
+        await assertNotKnownThreatUrl(new URL(rawTargetUrl), false, threatChecker);
+      } catch (error) {
+        if (error instanceof KnownThreatUrlError) {
+          return c.json({ error: error.message, code: error.code }, 403, NO_STORE);
+        }
+        throw error;
       }
       const now = new Date().toISOString();
       const id =

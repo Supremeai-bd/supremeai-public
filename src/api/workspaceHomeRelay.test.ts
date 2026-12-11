@@ -195,6 +195,32 @@ describe('/api/workspace/home-relay', () => {
     expect(res.status).toBe(400);
   });
 
+  it('blocks a feed-listed Home-IP URL before creating a relay job', async () => {
+    stubSessionUser('threat-relay-user-token');
+    const sbFetch = vi.fn();
+    const res = await onRequest(
+      {
+        env: { SUPABASE_SERVICE_ROLE_KEY: 'svc-role-key' },
+        request: new Request('https://example.test/api/workspace/home-relay', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer threat-relay-user-token',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            action: 'enqueue_and_wait',
+            url: 'https://phish.example.test/login',
+          }),
+        }),
+      },
+      sbFetch as unknown as typeof fetch,
+      async () => true
+    );
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({ code: 'known_threat_url' });
+    expect(sbFetch).not.toHaveBeenCalled();
+  });
+
   it('enqueue_and_wait: nodes json reject → catch-arrow → 503 home_node_offline', async () => {
     stubSessionUser('enq-user-token');
     const sbFetch = vi.fn(async (input: RequestInfo | URL) => {

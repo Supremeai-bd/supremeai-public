@@ -6,7 +6,10 @@
 import dns from 'node:dns/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBrowserProxyRoutes } from './routes/browserProxy';
-import { createNodeBrowserProxyDeps } from '../server/workspaceNodeDeps';
+import {
+  createNodeBrowserProxyDeps,
+  type SafeFetchWithRedirectCheck,
+} from '../server/workspaceNodeDeps';
 
 const PORT = 3777;
 const BASE = `http://127.0.0.1:${PORT}/api/workspace/browser-proxy`;
@@ -22,7 +25,13 @@ const passThroughGuard = (_req: unknown, _res: unknown, next: (err?: unknown) =>
 
 const invokeProxy = async (
   body: Record<string, unknown>,
-  opts: { method?: string; query?: Record<string, string>; headers?: Record<string, string> } = {}
+  opts: {
+    method?: string;
+    query?: Record<string, string>;
+    headers?: Record<string, string>;
+    isKnownThreatUrl?: (url: URL) => Promise<boolean>;
+    safeFetchWithRedirectCheck?: SafeFetchWithRedirectCheck;
+  } = {}
 ) => {
   const method = opts.method ?? 'POST';
   const url = new URL(BASE);
@@ -33,15 +42,25 @@ const invokeProxy = async (
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
-  const app = createBrowserProxyRoutes(
-    createNodeBrowserProxyDeps({
+  const app = createBrowserProxyRoutes({
+    ...createNodeBrowserProxyDeps({
       PORT,
-      safeFetchWithRedirectCheck: fetchMock,
+      safeFetchWithRedirectCheck: opts.safeFetchWithRedirectCheck ?? fetchMock,
       requireAuthMiddleware: passThroughGuard,
-    })
-  );
+    }),
+    isKnownThreatUrl: opts.isKnownThreatUrl ?? (async () => false),
+  });
   return app.request(url, init);
 };
+
+function createThreatRedirectFetcher() {
+  return vi.fn<SafeFetchWithRedirectCheck>(
+    async (_url, _init, _isLocalRelative, _maxRedirects, beforeRequest) => {
+      await beforeRequest?.(new URL('https://bad.example.test/landing'));
+      return new Response('should not fetch', { status: 200 });
+    }
+  );
+}
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -67,6 +86,85 @@ describe('POST/GET /api/workspace/browser-proxy — real SSRF guard & header con
     const malformed = await invokeProxy({ url: 'http://[invalid' });
     expect(malformed.status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('blocks a feed-listed target before making an upstream request', async () => {
+    const res = await invokeProxy(
+      { url: 'https://bad.example.test/login' },
+      { isKnownThreatUrl: async () => true }
+    );
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({ code: 'known_threat_url' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('supports a check-only request without fetching the target page', async () => {
+    const res = await invokeProxy({ url: 'https://safe.example.test/', mode: 'check' });
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      ok: true,
+      url: 'https://safe.example.test/',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('checks threat-feed membership on every Node proxy redirect before fetching it', async () => {
+    const threatChecker = vi.fn(async (target: URL) => target.hostname === 'bad.example.test');
+    const safeFetchWithRedirectCheck = createThreatRedirectFetcher();
+
+    const res = await invokeProxy(
+      { url: 'https://start.example.test/' },
+      { isKnownThreatUrl: threatChecker, safeFetchWithRedirectCheck }
+    );
+
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({ code: 'known_threat_url' });
+    expect(safeFetchWithRedirectCheck).toHaveBeenCalledOnce();
+    expect(threatChecker).toHaveBeenCalledWith(new URL('https://bad.example.test/landing'));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('checks external redirects out of a local-relative proxy path', async () => {
+    const threatChecker = vi.fn(async (target: URL) => target.hostname === 'bad.example.test');
+    const safeFetchWithRedirectCheck = createThreatRedirectFetcher();
+
+    const res = await invokeProxy(
+      { url: '/api/health' },
+      { isKnownThreatUrl: threatChecker, safeFetchWithRedirectCheck }
+    );
+
+    expect(safeFetchWithRedirectCheck).toHaveBeenCalledOnce();
+    expect(safeFetchWithRedirectCheck.mock.calls[0]?.[2]).toBe(true);
+    expect(safeFetchWithRedirectCheck.mock.calls[0]?.[4]).toBeTypeOf('function');
+    expect(threatChecker).toHaveBeenCalledWith(new URL('https://bad.example.test/landing'));
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({ code: 'known_threat_url' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('checks every Edge proxy redirect before fetching the next target', async () => {
+    const threatChecker = vi.fn(async (target: URL) => target.hostname === 'bad.example.test');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: 'https://bad.example.test/landing' },
+      })
+    );
+    const app = createBrowserProxyRoutes({
+      authenticate: async () => null,
+      isKnownThreatUrl: threatChecker,
+    });
+
+    const res = await app.request(BASE, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://start.example.test/' }),
+    });
+
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({ code: 'known_threat_url' });
+    expect(threatChecker).toHaveBeenCalledWith(new URL('https://bad.example.test/landing'));
+    expect(fetchSpy).toHaveBeenCalledOnce();
   });
 
   it('blocks loopback, private, IPv6, and cloud-metadata targets using the real SSRF guard', async () => {

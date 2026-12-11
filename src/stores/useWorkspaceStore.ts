@@ -1294,18 +1294,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         mergedOutboundCookies ? { 'X-Vault-Cookie': mergedOutboundCookies } : undefined
       );
       let data: Record<string, unknown> = {};
-      const nativeOrHomeRes = isDesktopTauri()
-        ? await localBrowserFetch(
-            formattedUrl,
-            mergedOutboundCookies ? { cookie: mergedOutboundCookies } : undefined
-          )
-        : get().useHomeTunnel
-          ? await remoteHomeBrowserFetch(
-              formattedUrl,
-              getWorkspaceAuthHeaders(),
-              mergedOutboundCookies ? { cookie: mergedOutboundCookies } : undefined
-            )
-          : null;
+      let nativeOrHomeRes: LocalBrowserFetchResult | null = null;
+      if (isDesktopTauri()) {
+        nativeOrHomeRes = await localBrowserFetch(formattedUrl, {
+          ...(mergedOutboundCookies ? { cookie: mergedOutboundCookies } : {}),
+          ...(proxyHeaders.Authorization
+            ? { reputationBearer: proxyHeaders.Authorization.replace(/^Bearer\s+/i, '') }
+            : {}),
+        });
+      } else if (get().useHomeTunnel) {
+        nativeOrHomeRes = await remoteHomeBrowserFetch(
+          formattedUrl,
+          getWorkspaceAuthHeaders(),
+          mergedOutboundCookies ? { cookie: mergedOutboundCookies } : undefined
+        );
+      }
       if (nativeOrHomeRes && nativeOrHomeRes.body) {
         data = formatNativeBrowserRelayPayload(nativeOrHomeRes, formattedUrl);
       } else {
@@ -1492,17 +1495,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         body,
         cookie: mergedOutboundCookies || undefined,
       };
-      const nativeFormRes = isDesktopTauri()
-        ? await localBrowserFetch(formattedUrl, formRelayOpts)
-        : get().useHomeTunnel
-          ? await remoteHomeBrowserFetch(formattedUrl, getWorkspaceAuthHeaders(), formRelayOpts)
-          : null;
+      const formAuthHeaders = getWorkspaceAuthHeaders();
+      let nativeFormRes: LocalBrowserFetchResult | null = null;
+      if (isDesktopTauri()) {
+        nativeFormRes = await localBrowserFetch(formattedUrl, {
+          ...formRelayOpts,
+          ...(formAuthHeaders.Authorization
+            ? { reputationBearer: formAuthHeaders.Authorization.replace(/^Bearer\s+/i, '') }
+            : {}),
+        });
+      } else if (get().useHomeTunnel) {
+        nativeFormRes = await remoteHomeBrowserFetch(formattedUrl, formAuthHeaders, formRelayOpts);
+      }
       if (nativeFormRes && nativeFormRes.body) {
         data = formatNativeBrowserRelayPayload(nativeFormRes, formattedUrl);
       } else {
         const res = await fetch(resolveApiUrl('/api/workspace/browser-proxy'), {
           method: 'POST',
-          headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
+          headers: { ...formAuthHeaders, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             url: formattedUrl,
             method: method || 'POST',
