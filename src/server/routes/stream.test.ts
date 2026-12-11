@@ -9,7 +9,12 @@ import { createChatRoutes } from '../../api/routes/chat';
 import { createChatNodeBackend } from '../chatNodeBackend';
 import { classifySseBuffer, registerStreamRoutes, type StreamContext } from './stream';
 
-const ENV_KEYS = ['GEMINI_API_KEY', 'STEALTH_WEBHOOK_URL', 'SUPREMEAI_BACKEND_URL'] as const;
+const ENV_KEYS = [
+  'GEMINI_API_KEY',
+  'STEALTH_WEBHOOK_URL',
+  'STEALTH_WEBHOOK_SECRET',
+  'SUPREMEAI_BACKEND_URL',
+] as const;
 const savedEnv: Record<string, string | undefined> = {};
 let server: http.Server;
 let base = '';
@@ -30,6 +35,7 @@ function buildCtx(overrides: Partial<StreamContext> = {}): StreamContext {
     verifyAdminAuthorization: async () => ({ ok: false }),
     resolveServerAutoModel: gv.resolveServerAutoModel,
     resolveUpstreamGeminiModel: gv.resolveUpstreamGeminiModel,
+    isUnmappedBrandEngine: gv.isUnmappedBrandEngine,
     buildGeminiPartsFromMessage: gv.buildGeminiPartsFromMessage,
     buildGeminiGenerateConfig: gv.buildGeminiGenerateConfig,
     collectGroundingSourcesAndUsage: gv.collectGroundingSourcesAndUsage,
@@ -97,15 +103,105 @@ describe('stream routes (no provider keys configured)', () => {
     });
   });
 
-  it('POST /api/chat returns the offline fallback as JSON when stream=false', async () => {
+  /**
+   * বাংলা মন্তব্য: আগে এই টেস্ট আসল আচরণটাই lock করে রেখেছিল — provider কনফিগার না থাকলে
+   * সার্ভার ব্যবহারকারীর প্রশ্ন echo করে একটা নকল markdown উত্তর বানাত ("SupremeAI Studio
+   * has processed your request through the … pipeline") আর 200 দিত। কোনো model চলেনি,
+   * তবু ব্যবহারকারী আসল উত্তরের মতোই দেখত। এখন সৎ 503 + provider_not_configured।
+   */
+  it('POST /api/chat answers an honest 503 (not a fabricated answer) when no provider is configured', async () => {
     const res = await postChat(buildCtx(), {
       stream: false,
       messages: [{ role: 'user', content: 'hello there' }],
     });
-    expect(res.status).toBe(200);
-    const json = (await res.json()) as { text: string; model: string };
-    expect(json.model).toBe('supreme-spark');
-    expect(json.text).toContain('> hello there');
+    expect(res.status).toBe(503);
+    const json = (await res.json()) as {
+      text?: string;
+      error?: string;
+      errorCode?: string;
+      available?: boolean;
+    };
+    // ★ কোনো বানানো উত্তর নেই
+    expect(json.text).toBeUndefined();
+    expect(json.errorCode).toBe('provider_not_configured');
+    expect(json.available).toBe(false);
+    expect(String(json.error)).toContain('No AI engine is configured');
+  });
+
+  /**
+   * বাংলা মন্তব্য: **G2 fail-closed at the route level.** আগে অজানা brand-ও চুপচাপ
+   * `gemini-2.5-pro`-এ যেত; এখন স্পষ্ট 400 + `brand_engine_unmapped` — অনুমান নয়।
+   */
+  it('POST /api/chat rejects a brand with no engine mapping instead of silently using pro', async () => {
+    /**
+     * বাংলা মন্তব্য: এই guard *কখন* সক্রিয় হয় — যখন models.json-এ একটা নতুন canonical
+     * brand যোগ হয় কিন্তু engine mapping যোগ করা হয়নি। `resolveServerAutoModel` অজানা id
+     * normalize করে ফেলে, তাই এখানে সেটাই simulate করা হচ্ছে: canonical brand, কিন্তু
+     * mapping নেই (sentinel ফেরত আসছে)।
+     */
+    const res = await postChat(
+      buildCtx({
+        SUPPORTED_MODELS: { 'supreme-new-brand': { name: 'New Brand' } },
+        // normalizeModelSelection অজানা id→canonical করে ফেলে, তাই resolved brand এই
+        // টেস্টে নিজে হাতে ঠিক করে দেওয়া হচ্ছে (এটাই guard-এর আসল trigger condition)।
+        resolveServerAutoModel: () => 'supreme-new-brand',
+        resolveUpstreamGeminiModel: (brand) =>
+          brand === 'supreme-new-brand'
+            ? gv.UNMAPPED_BRAND_ENGINE
+            : gv.resolveUpstreamGeminiModel(brand),
+      }),
+      {
+        model: 'supreme-new-brand',
+        stream: false,
+        messages: [{ role: 'user', content: 'hi' }],
+      }
+    );
+    expect(res.status).toBe(400);
+    const json = (await res.json()) as {
+      errorCode?: string;
+      requestedBrand?: string;
+      text?: string;
+      available?: boolean;
+    };
+    expect(json.errorCode).toBe('brand_engine_unmapped');
+    expect(json.requestedBrand).toBe('supreme-new-brand');
+    expect(json.available).toBe(false);
+    expect(json.text).toBeUndefined();
+  });
+
+  /**
+   * বাংলা মন্তব্য: **G4 — শ্রেণিবদ্ধ error client পর্যন্ত পৌঁছায়।** আগে 429/expired-key
+   * সব একই 500 "inference failed" হতো; এখন নিজের status + category + retryable আসে,
+   * আর secret-safe সারাংশ (provider-এর কাঁচা body নয়)।
+   */
+  it('POST /api/chat classifies a provider failure instead of a blanket 500', async () => {
+    // provider key থাকলেও SDK throw করলে catch ব্লকে শ্রেণিবিন্যাস হয়
+    const original = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = 'unit-test-placeholder';
+    try {
+      const res = await postChat(
+        buildCtx({
+          resolveUpstreamGeminiModel: () => {
+            throw Object.assign(new Error('429 too many requests'), { status: 429 });
+          },
+        }),
+        { stream: false, messages: [{ role: 'user', content: 'hello' }] }
+      );
+      // mapping throw করলেও এটা 500 নয় — শ্রেণিবদ্ধ status
+      expect([429, 502, 503]).toContain(res.status);
+      const json = (await res.json()) as {
+        error?: string;
+        errorCode?: string;
+        retryable?: boolean;
+      };
+      expect(json.errorCode).toBeTruthy();
+      expect(json.error).toBeDefined();
+      // ★ কাঁচা SDK বার্তা ব্যবহারকারীকে দেওয়া হয় না
+      expect(json.error).not.toContain('too many requests');
+    } finally {
+      if (original === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = original;
+    }
   });
 
   it('POST /api/chat blocks attachments when multimodal is disabled', async () => {
@@ -129,30 +225,35 @@ describe('stream routes (no provider keys configured)', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toContain('text/event-stream');
     const text = await res.text();
-    expect(text).toContain('data: [DONE]');
-    // chunk boundary ছাড়া ম্যাচ না করে payload-এর textগুলো একসাথে করি
-    const joined = text
+    expect(res.headers.get('X-SupremeAI-Availability')).toBe('provider_not_configured');
+    // বাংলা মন্তব্য: আগে এখানে শব্দে-শব্দে নকল "Architectural Insight" stream হতো।
+    // এখন একটাই স্পষ্ট error frame — ব্যর্থতা লুকানো হয় না, নকল text-ও যায় না।
+    const frames = text
       .split('\n')
       .filter((line) => line.startsWith('data: {'))
       .map((line) => {
         try {
-          return (JSON.parse(line.slice(6)) as { text?: string }).text ?? '';
+          return JSON.parse(line.slice(6)) as { text?: string; error?: string };
         } catch {
-          return '';
+          return {};
         }
-      })
-      .join('');
-    expect(joined).toContain('SupremeAI Studio Intelligence Engine');
+      });
+    expect(frames).toHaveLength(1);
+    expect(frames[0].text).toBeUndefined();
+    expect(String(frames[0].error)).toContain('No AI engine is configured');
+    expect(text).not.toContain('SupremeAI Studio Intelligence Engine');
+    expect(text).not.toContain('Architectural Insight');
   });
 
-  it('POST /api/chat returns JSON when stream is omitted (VS Code gateway expects JSON)', async () => {
+  it('POST /api/chat returns JSON (never SSE) when stream is omitted — and fails honestly without a provider', async () => {
     const res = await postChat(buildCtx(), {
       messages: [{ role: 'user', content: 'hello' }],
     });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(503);
     expect(res.headers.get('Content-Type')).toContain('application/json');
-    const json = (await res.json()) as { text: string };
-    expect(json.text).toContain('SupremeAI Studio Intelligence Engine');
+    const json = (await res.json()) as { text?: string; errorCode?: string };
+    expect(json.errorCode).toBe('provider_not_configured');
+    expect(json.text).toBeUndefined();
   });
 
   it('POST /api/v1/stream/chat streams a clear SSE error when nothing is configured', async () => {

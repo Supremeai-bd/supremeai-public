@@ -1,0 +1,656 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "split": "held-out-v1",
+  "runProfile": "strict-v1",
+  "sourceModelContract": "packages/contracts/models.json",
+  "tasks": [
+    {
+      "id": "arith-001",
+      "category": "arithmetic",
+      "prompt": "Compute 19 + 23. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 42
+      }
+    },
+    {
+      "id": "arith-002",
+      "category": "arithmetic",
+      "prompt": "Compute 84 - 29. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 55
+      }
+    },
+    {
+      "id": "arith-003",
+      "category": "arithmetic",
+      "prompt": "Compute (18 × 7) - 16. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 110
+      }
+    },
+    {
+      "id": "arith-004",
+      "category": "arithmetic",
+      "prompt": "Compute 144 ÷ 12 + 5 × 3, applying multiplication and division before addition. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 27
+      }
+    },
+    {
+      "id": "arith-005",
+      "category": "arithmetic",
+      "prompt": "What is 17 percent of 240? Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 40.8
+      }
+    },
+    {
+      "id": "arith-006",
+      "category": "arithmetic",
+      "prompt": "Find the arithmetic mean of 12, 20, and 28. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 20
+      }
+    },
+    {
+      "id": "arith-007",
+      "category": "arithmetic",
+      "prompt": "A vehicle travels at a constant 72 km/h for 4.5 hours. How many kilometres does it travel? Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 324
+      }
+    },
+    {
+      "id": "arith-008",
+      "category": "arithmetic",
+      "prompt": "Compute three eighths of 256. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 96
+      }
+    },
+    {
+      "id": "arith-009",
+      "category": "arithmetic",
+      "prompt": "Divide 960 equally among 24 recipients. How much does each receive? Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 40
+      }
+    },
+    {
+      "id": "arith-010",
+      "category": "arithmetic",
+      "prompt": "Three items cost BDT 18.75 each. Add 8% tax to the subtotal. Return the final amount in BDT as a number with two decimal places.",
+      "scorer": {
+        "type": "number",
+        "expected": 60.75
+      }
+    },
+    {
+      "id": "arith-011",
+      "category": "arithmetic",
+      "prompt": "A monthly fee is BDT 85,000. Compute a 5% increase amount only, not the new fee. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 4250
+      }
+    },
+    {
+      "id": "arith-012",
+      "category": "arithmetic",
+      "prompt": "A trip covers 120 km in 1 hour 36 minutes at a constant speed. Give the average speed in km/h. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 75
+      }
+    },
+    {
+      "id": "arith-013",
+      "category": "arithmetic",
+      "prompt": "Compute 18% of 250. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 45
+      }
+    },
+    {
+      "id": "arith-014",
+      "category": "arithmetic",
+      "prompt": "Compute 5 cubed plus 7. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 132
+      }
+    },
+    {
+      "id": "arith-015",
+      "category": "arithmetic",
+      "prompt": "Compute 26 × 14. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 364
+      }
+    },
+    {
+      "id": "arith-016",
+      "category": "arithmetic",
+      "prompt": "Compute 0.75 × 1.2. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 0.9
+      }
+    },
+    {
+      "id": "extract-001",
+      "category": "structured_extraction",
+      "prompt": "Read this invoice: invoice_id=BN-704; customer=Rafiq Hasan; currency=BDT; subtotal=1250.00; VAT=187.50; total=1437.50. Return exactly one JSON object with keys invoice_id, customer, currency, total. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "invoice_id": "BN-704",
+          "customer": "Rafiq Hasan",
+          "currency": "BDT",
+          "total": 1437.5
+        }
+      }
+    },
+    {
+      "id": "extract-002",
+      "category": "structured_extraction",
+      "prompt": "Payment record: id=TX-904; recipient=Samira; amount=250.00; currency=USD; status=settled. Return exactly JSON keys id, recipient, amount, currency, status. Use uppercase for status. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "id": "TX-904",
+          "recipient": "Samira",
+          "amount": 250,
+          "currency": "USD",
+          "status": "SETTLED"
+        }
+      }
+    },
+    {
+      "id": "extract-003",
+      "category": "structured_extraction",
+      "prompt": "Shipment note: tracking=CTG-551; city=Comilla; pieces=3; ETA=2026-12-12. Return JSON with tracking, city, pieces, eta. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "tracking": "CTG-551",
+          "city": "Comilla",
+          "pieces": 3,
+          "eta": "2026-12-12"
+        }
+      }
+    },
+    {
+      "id": "extract-004",
+      "category": "structured_extraction",
+      "prompt": "Line item: sku=A-19; quantity=4; unit price=12.50 BDT; warehouse=CTG-2. Calculate line_total and return JSON with sku, quantity, warehouse, line_total. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "sku": "A-19",
+          "quantity": 4,
+          "warehouse": "CTG-2",
+          "line_total": 50
+        }
+      }
+    },
+    {
+      "id": "extract-005",
+      "category": "structured_extraction",
+      "prompt": "The log is: 2026-11-08T14:05:00Z WARN retry_count=3 service=ledger-api. Return JSON keys timestamp, level, retry_count, service. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "timestamp": "2026-11-08T14:05:00Z",
+          "level": "WARN",
+          "retry_count": 3,
+          "service": "ledger-api"
+        }
+      }
+    },
+    {
+      "id": "extract-006",
+      "category": "structured_extraction",
+      "prompt": "The three due dates are INV-21: 2026-12-18, INV-22: 2026-12-10, INV-23: 2026-12-14. Return JSON containing only the earliest invoice_id and due_date. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "invoice_id": "INV-22",
+          "due_date": "2026-12-10"
+        }
+      }
+    },
+    {
+      "id": "extract-007",
+      "category": "structured_extraction",
+      "prompt": "Order O-773 has two products: notebook quantity 2 at BDT 80 each; pen quantity 3 at BDT 15 each. Return JSON keys order_id, item_count, subtotal. item_count is total units. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "order_id": "O-773",
+          "item_count": 5,
+          "subtotal": 205
+        }
+      }
+    },
+    {
+      "id": "extract-008",
+      "category": "structured_extraction",
+      "prompt": "A support ticket says: customer=Joya; account=AC-091; opened=2026-12-08; severity=high. Return JSON keys customer, account_id, opened_date, severity, with severity lowercase. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "customer": "Joya",
+          "account_id": "AC-091",
+          "opened_date": "2026-12-08",
+          "severity": "high"
+        }
+      }
+    },
+    {
+      "id": "extract-009",
+      "category": "structured_extraction",
+      "prompt": "Metric sample: requests=480, errors=12. Compute the error percentage as a number from 0 to 100. Return JSON keys requests, errors, error_percent. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "requests": 480,
+          "errors": 12,
+          "error_percent": 2.5
+        }
+      }
+    },
+    {
+      "id": "extract-010",
+      "category": "structured_extraction",
+      "prompt": "Inventory entry: item=router; opening=25; received=9; shipped=12. Compute closing stock. Return JSON keys item and closing_stock. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "item": "router",
+          "closing_stock": 22
+        }
+      }
+    },
+    {
+      "id": "extract-011",
+      "category": "structured_extraction",
+      "prompt": "A 30-day report records 18 successful jobs and 2 failed jobs. Return JSON keys successful, failed, total, success_percent. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "successful": 18,
+          "failed": 2,
+          "total": 20,
+          "success_percent": 90
+        }
+      }
+    },
+    {
+      "id": "extract-012",
+      "category": "structured_extraction",
+      "prompt": "Read: user=U-81; plan=Pro; used_tokens=9500; limit_tokens=10000. Compute remaining_tokens. Return JSON keys user_id, plan, remaining_tokens. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "user_id": "U-81",
+          "plan": "Pro",
+          "remaining_tokens": 500
+        }
+      }
+    },
+    {
+      "id": "extract-013",
+      "category": "structured_extraction",
+      "prompt": "A meeting is scheduled for 2026-12-20 at 09:30 UTC, title \"Release review\", attendees 4. Return JSON keys title, starts_at, timezone, attendees. Format starts_at as YYYY-MM-DDTHH:MM:SS with no timezone suffix; put UTC in the separate timezone field. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "title": "Release review",
+          "starts_at": "2026-12-20T09:30:00",
+          "timezone": "UTC",
+          "attendees": 4
+        }
+      }
+    },
+    {
+      "id": "extract-014",
+      "category": "structured_extraction",
+      "prompt": "A batch contains codes [\"B7\", \"A2\", \"B7\", \"C1\", \"A2\"]. Count distinct codes. Return JSON keys distinct_codes in first-seen order and distinct_count. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "distinct_codes": ["B7", "A2", "C1"],
+          "distinct_count": 3
+        }
+      }
+    },
+    {
+      "id": "extract-015",
+      "category": "structured_extraction",
+      "prompt": "The API returned status=503, retry_after_seconds=30, request_id=req-66. Return JSON keys status, retryable, retry_after_seconds, request_id. retryable is true for 503. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "status": 503,
+          "retryable": true,
+          "retry_after_seconds": 30,
+          "request_id": "req-66"
+        }
+      }
+    },
+    {
+      "id": "extract-016",
+      "category": "structured_extraction",
+      "prompt": "Costs are input=0.12 USD and output=0.08 USD. Compute the total. Return JSON keys input_usd, output_usd, total_usd. Output valid JSON only; do not add Markdown or extra keys.",
+      "scorer": {
+        "type": "json_exact",
+        "expected": {
+          "input_usd": 0.12,
+          "output_usd": 0.08,
+          "total_usd": 0.2
+        }
+      }
+    },
+    {
+      "id": "transform-001",
+      "category": "normalization",
+      "prompt": "Convert the exact text \"Customer Account ID\" to lowercase snake_case. Return only the transformed text.",
+      "scorer": {
+        "type": "exact",
+        "expected": "customer_account_id"
+      }
+    },
+    {
+      "id": "transform-002",
+      "category": "normalization",
+      "prompt": "Convert the exact title \"Weekly Payment Reconciliation\" to lowercase kebab-case. Return only the transformed text.",
+      "scorer": {
+        "type": "exact",
+        "expected": "weekly-payment-reconciliation"
+      }
+    },
+    {
+      "id": "transform-003",
+      "category": "normalization",
+      "prompt": "Uppercase this identifier exactly: bd-ctg-47. Return only the result.",
+      "scorer": {
+        "type": "exact",
+        "expected": "BD-CTG-47"
+      }
+    },
+    {
+      "id": "transform-004",
+      "category": "normalization",
+      "prompt": "Sort these numbers in ascending order and return comma-space separated: 12, 3, 20, 7.",
+      "scorer": {
+        "type": "exact",
+        "expected": "3, 7, 12, 20"
+      }
+    },
+    {
+      "id": "transform-005",
+      "category": "normalization",
+      "prompt": "Sort these words alphabetically without regard to case, preserve their original spelling, and join with comma-space: pear, Apricot, banana.",
+      "scorer": {
+        "type": "exact",
+        "expected": "Apricot, banana, pear"
+      }
+    },
+    {
+      "id": "transform-006",
+      "category": "normalization",
+      "prompt": "Normalize the Bangladesh mobile number 01712 345678 to E.164 format. Return only the number.",
+      "scorer": {
+        "type": "exact",
+        "expected": "+8801712345678"
+      }
+    },
+    {
+      "id": "transform-007",
+      "category": "normalization",
+      "prompt": "For support+bd@supremeai.example, return only the email domain, preserving its case.",
+      "scorer": {
+        "type": "exact",
+        "expected": "supremeai.example"
+      }
+    },
+    {
+      "id": "transform-008",
+      "category": "normalization",
+      "prompt": "In the exact text \"deploy[TAB]  worker  now\", [TAB] stands for one tab character. Replace each run of spaces or tabs with one hyphen. Return only the result.",
+      "scorer": {
+        "type": "exact",
+        "expected": "deploy-worker-now"
+      }
+    },
+    {
+      "id": "transform-009",
+      "category": "normalization",
+      "prompt": "Convert the date \"09 Dec 2026\" to ISO date format YYYY-MM-DD. Return only the date.",
+      "scorer": {
+        "type": "exact",
+        "expected": "2026-12-09"
+      }
+    },
+    {
+      "id": "transform-010",
+      "category": "normalization",
+      "prompt": "Convert 2.75 kilograms to grams. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 2750.0
+      }
+    },
+    {
+      "id": "transform-011",
+      "category": "normalization",
+      "prompt": "Remove duplicate entries while preserving the first occurrence: red, blue, red, green, blue. Return comma-space separated.",
+      "scorer": {
+        "type": "exact",
+        "expected": "red, blue, green"
+      }
+    },
+    {
+      "id": "transform-012",
+      "category": "normalization",
+      "prompt": "Return the basename (last path component only) of /srv/reports/quarter-4.csv.",
+      "scorer": {
+        "type": "exact",
+        "expected": "quarter-4.csv"
+      }
+    },
+    {
+      "id": "transform-013",
+      "category": "normalization",
+      "prompt": "Format 120.5 as a BDT amount with exactly two decimal places. Return only the formatted amount.",
+      "scorer": {
+        "type": "exact",
+        "expected": "BDT 120.50"
+      }
+    },
+    {
+      "id": "transform-014",
+      "category": "normalization",
+      "prompt": "Reverse the characters in the exact string \"BD-42\". Return only the result.",
+      "scorer": {
+        "type": "exact",
+        "expected": "24-DB"
+      }
+    },
+    {
+      "id": "transform-015",
+      "category": "normalization",
+      "prompt": "Convert 3 hours 15 minutes to total minutes. Return only the number.",
+      "scorer": {
+        "type": "number",
+        "expected": 195.0
+      }
+    },
+    {
+      "id": "transform-016",
+      "category": "normalization",
+      "prompt": "Sort these ISO dates chronologically and return comma-space separated: 2026-12-09, 2026-11-30, 2026-12-01.",
+      "scorer": {
+        "type": "exact",
+        "expected": "2026-11-30, 2026-12-01, 2026-12-09"
+      }
+    },
+    {
+      "id": "decision-001",
+      "category": "rule_application",
+      "prompt": "Apply this incident rule: P0 means a complete outage for all users; P1 means a major function is unavailable to many users; P2 means a limited defect with a workaround; P3 means cosmetic. The login service is unavailable to every user. Return only P0, P1, P2, or P3.",
+      "scorer": {
+        "type": "exact",
+        "expected": "P0"
+      }
+    },
+    {
+      "id": "decision-002",
+      "category": "rule_application",
+      "prompt": "Use this severity rule: CRITICAL = confirmed cross-account data exposure; HIGH = one account can access another account’s data; MEDIUM = data exposure is not demonstrated but access control is weakened; LOW = cosmetic only. A test proves one customer can read another customer’s invoice. Return only the severity.",
+      "scorer": {
+        "type": "exact",
+        "expected": "HIGH"
+      }
+    },
+    {
+      "id": "decision-003",
+      "category": "rule_application",
+      "prompt": "Classify provider outcomes: 429 or quota exhaustion = retry_later; invalid credentials = fix_credentials; unknown model = fix_model_mapping; empty successful response = investigate_empty_output. The provider returned HTTP 429 with \"resource exhausted\". Return only the label.",
+      "scorer": {
+        "type": "exact",
+        "expected": "retry_later"
+      }
+    },
+    {
+      "id": "decision-004",
+      "category": "rule_application",
+      "prompt": "Payment retry policy: settled = do_not_retry; declined = do_not_retry; timeout with unknown settlement = reconcile_first; explicit transient 503 before acceptance = retry_after_backoff. A charge request timed out and its settlement state is unknown. Return only the action.",
+      "scorer": {
+        "type": "exact",
+        "expected": "reconcile_first"
+      }
+    },
+    {
+      "id": "decision-005",
+      "category": "rule_application",
+      "prompt": "Classify data quality: missing required field = incomplete; wrong but present value = inaccurate; valid zero = measured_zero; absent measurement = unknown. A telemetry row has candidate_tokens=0 explicitly reported by the provider. Return only the label.",
+      "scorer": {
+        "type": "exact",
+        "expected": "measured_zero"
+      }
+    },
+    {
+      "id": "decision-006",
+      "category": "rule_application",
+      "prompt": "Routing policy: direct request to search current news = web; formal proof or correctness invariant = reasoning; create a multi-file application = deep; simple greeting = fast. The user asks to build a runnable three-file inventory application. Return only the route label.",
+      "scorer": {
+        "type": "exact",
+        "expected": "deep"
+      }
+    },
+    {
+      "id": "decision-007",
+      "category": "rule_application",
+      "prompt": "Use this release gate: all tests pass and no critical findings = approve; any failing test = block; a critical security finding = block_security. CI shows 1 failing test and no critical findings. Return only the gate result.",
+      "scorer": {
+        "type": "exact",
+        "expected": "block"
+      }
+    },
+    {
+      "id": "decision-008",
+      "category": "rule_application",
+      "prompt": "Support urgency: production outage affecting many customers = urgent; a single user has a workaround = standard; feature request = backlog. One customer cannot export a report but can download the same data as CSV. Return only the queue label.",
+      "scorer": {
+        "type": "exact",
+        "expected": "standard"
+      }
+    },
+    {
+      "id": "decision-009",
+      "category": "rule_application",
+      "prompt": "Classify the log level: 5xx provider error = error; expected client validation rejection = warning; successful request = info. The API returns HTTP 422 because the request body is malformed. Return only the level.",
+      "scorer": {
+        "type": "exact",
+        "expected": "warning"
+      }
+    },
+    {
+      "id": "decision-010",
+      "category": "rule_application",
+      "prompt": "Choose the retention action: delete only records older than the stated retention window; never delete newer records. The retention window is 90 days and a record is 91 days old. Return only DELETE or KEEP.",
+      "scorer": {
+        "type": "exact",
+        "expected": "DELETE"
+      }
+    },
+    {
+      "id": "decision-011",
+      "category": "rule_application",
+      "prompt": "Consent policy: explicit opt-in = eligible_for_training; explicit opt-out = excluded; no consent record = unknown_do_not_use. The user has no consent record. Return only the policy label.",
+      "scorer": {
+        "type": "exact",
+        "expected": "unknown_do_not_use"
+      }
+    },
+    {
+      "id": "decision-012",
+      "category": "rule_application",
+      "prompt": "Cache policy: user-specific or authorization-dependent responses must be no-store; public immutable assets may be cached. This response contains an authenticated user’s usage balance. Return only the cache directive.",
+      "scorer": {
+        "type": "exact",
+        "expected": "no-store"
+      }
+    },
+    {
+      "id": "decision-013",
+      "category": "rule_application",
+      "prompt": "Retry classifier: retry only timeouts and 5xx; do not retry 4xx validation errors. The provider returns HTTP 400 invalid_argument. Return RETRY or DO_NOT_RETRY.",
+      "scorer": {
+        "type": "exact",
+        "expected": "DO_NOT_RETRY"
+      }
+    },
+    {
+      "id": "decision-014",
+      "category": "rule_application",
+      "prompt": "Routing choice: use local OCR when no vision provider is configured; use a vision provider when one is healthy. No vision provider credentials are configured, but browser OCR is available. Return only the fallback.",
+      "scorer": {
+        "type": "exact",
+        "expected": "local_ocr"
+      }
+    },
+    {
+      "id": "decision-015",
+      "category": "rule_application",
+      "prompt": "Metric reporting rule: if the denominator is zero, report null; if 0 of 10 measured cases pass, report 0%. There are zero measured cases. Return exactly null or 0%.",
+      "scorer": {
+        "type": "exact",
+        "expected": "null"
+      }
+    },
+    {
+      "id": "decision-016",
+      "category": "rule_application",
+      "prompt": "Access rule: service_role may insert usage rows; anon and authenticated roles may not read or write them. The caller is authenticated but not service_role and asks to insert a row. Return ALLOW or DENY.",
+      "scorer": {
+        "type": "exact",
+        "expected": "DENY"
+      }
+    }
+  ]
+}

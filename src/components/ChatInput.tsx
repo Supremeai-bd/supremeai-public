@@ -335,9 +335,13 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         .toLowerCase()
         .startsWith('image/')
     );
+    // বাংলা মন্তব্য (root-fix): আগে ভিশন-ফ্ল্যাগ বন্ধ থাকলে ছবি আপলোডই আটকে যেত — ফলাফল
+    // ছিল "শুধু OCR" বা কিছুই না। এখন পিক্সেল-বিশ্লেষণ (রঙ/উজ্জ্বলতা/লেআউট/ধরন) পুরোপুরি
+    // লোকাল ও কী-মুক্ত, তাই ছবি গ্রহণ করা হয় — শুধু ব্যবহারকারীকে জানানো হয় যে সীমিত।
+    // মডেল-ভিশন বন্ধ থাকলে ছবির বিস্তারিত দৃশ্য-বর্ণনা মডেল দেবে না, কিন্তু মাপা তথ্য ও
+    // লোকাল বিশ্লেষণ পাওয়া যাবে (unlimited OCR/vision key থাকা লাগবে না)।
     if (hasRawImages && !isVisionEnabled && currentRole !== 'admin') {
-      setAttachmentError(t.attachmentDisabledError);
-      return;
+      setAttachmentError(t.attachmentVisionLimitedNotice);
     }
     if (attachments.length >= MAX_CHAT_ATTACHMENTS) {
       setAttachmentError(t.attachmentMaxLimitError);

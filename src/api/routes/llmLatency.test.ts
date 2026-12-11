@@ -15,7 +15,7 @@ interface Row {
   status: string;
   provenance: string;
   sampleCount: number;
-  successRate: number;
+  successRate: number | null;
   avgLatencyMs: number;
   httpStatus?: number;
 }
@@ -46,7 +46,17 @@ describe('/api/llm-gateway/latency — Edge probe mode (no snapshot injected)', 
     const body = (await res.json()) as Body;
     expect(body.gatewayStatus).toBe('healthy');
     expect(Object.keys(body.providers).sort()).toEqual(['edge-proxy', 'mcp-tower', 'supremeai']);
+    /**
+     * বাংলা মন্তব্য: `edge-proxy` row আর জাল "live-probe" নয় — সে কোনো upstream request
+     * করে না, তাই `provenance: 'unmeasured'` + `sampleCount: 0` (আগে ১ ও live-probe ছিল,
+     * অর্থাৎ নিজেকেই মাপা upstream বলে দেখাত)।
+     */
     for (const row of body.list) {
+      if (row.provider === 'edge-proxy') {
+        expect(row.provenance).toBe('unmeasured');
+        expect(row.sampleCount).toBe(0);
+        continue;
+      }
       expect(row.provenance).toBe('live-probe');
       expect(row.sampleCount).toBe(1);
     }
@@ -94,6 +104,13 @@ describe('/api/llm-gateway/latency — Node measured mode (snapshot injected)', 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(body.providers.supremeai).toMatchObject({ sampleCount: 0, provenance: 'unmeasured' });
     expect(body.providers.openai).toMatchObject({ provenance: 'unmeasured', sampleCount: 0 });
+    /**
+     * বাংলা মন্তব্য: **নমুনা ছাড়া "100% success" নয়।** আগে gatewaySamples = 0 হলে
+     * successRate = 100 রিপোর্ট হতো — শূন্য ডেটায় নিখুঁত স্কোর। এখন অজানা = null।
+     */
+    expect(body.providers.supremeai.successRate).toBeNull();
+    expect(body.providers.supremeai.successRate).not.toBe(100);
+    expect(body.providers.openai.successRate).toBeNull();
     // ২৫০ms-এর বেশি → degraded, মাপা মান আছে → live-probe
     expect(body.providers.groq).toMatchObject({ status: 'degraded', provenance: 'live-probe' });
   });

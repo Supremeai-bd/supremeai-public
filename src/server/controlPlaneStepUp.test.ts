@@ -83,7 +83,8 @@ describe('controlPlaneRouter hardened step-up & topology probe guards', () => {
       expect(verifyJson.success).toBe(true);
       expect(verifyJson.session.token.startsWith('st1.')).toBe(true);
 
-      // 3. Guarded live mutation succeeds with verified X-Admin-StepUp-Token
+      // 3. Verified X-Admin-StepUp-Token passes the gate. বাংলা মন্তব্য: এই harness-এ memory
+      //    store কনফিগ নেই, তাই gate পার হওয়ার পর সৎ 503 (কিছু মোছা হয়নি) — আগে জাল 200 ছিল।
       const authedRes = await fetch(`${base}/api/admin/control-plane/memory/wipe`, {
         method: 'POST',
         headers: {
@@ -96,7 +97,13 @@ describe('controlPlaneRouter hardened step-up & topology probe guards', () => {
           idempotencyKey: 'idem_valid_67890',
         }),
       });
-      expect(authedRes.status).toBe(200);
+      expect(authedRes.status).toBe(503);
+      const authedJson = (await authedRes.json()) as {
+        requiresStepUp?: boolean;
+        success?: boolean;
+      };
+      expect(authedJson.requiresStepUp).toBeUndefined();
+      expect(authedJson.success).toBeUndefined();
     } finally {
       server.close();
     }

@@ -1,0 +1,36 @@
+{
+  "agent_name": "arena-voice-intelligence",
+  "confidence": 0.92,
+  "domain": "voice-and-nlu",
+  "topic": "Voice intelligence layer: raw STT output was treated as the user's literal request everywhere (transcribe route, dictation, chat context, JARVIS router, intent analyzer, live-voice bridge), so Whisper/Gemini hallucinations (ধন্যবাদ/Thank you for watching/subscribe), fillers, stutters, spelling noise, and Bangla verb-suffix commands were all leaking into behaviour",
+  "insight": "The fix is one runtime-neutral pure module (src/shared/voiceIntent.ts: cleanVoiceTranscript + isUsableVoiceTranscript + detectSpokenDashboardAction + detectSpeechControlCommand + analyzeVoiceCommand + resolveSttLanguageHint + buildVoiceContextNote) wired at every entry point rather than N ad-hoc filters. The transcribe route now returns a superset contract {transcript (cleaned), model, source, latencyMs, cleaned, noSpeech}; voice-flagged intent requests are cleaned server-side and carry a 'Input Source: SPEECH — interpret INTENT generously' hint; dictation cleans browser STT too; chatService appends a [VOICE INPUT ...] note for audio attachments with a transcript; wsBridge tells the live model not to recite filler back; and App.tsx delegates the live-turn decision tree to a pure, tested planLiveVoiceTurn() so the App.tsx line-budget ratchet stays intact.",
+  "pitfalls": [
+    "JS word boundaries (\\b) do not work for Bengali: Bengali vowel signs/kars are Unicode category M (combining mark), not L, so /\\bআমি\\b/u never matches. Every token class must be [\\p{L}\\p{M}\\p{N}] and boundaries must be (^|[^…]) prefix-capture + (?![…]) lookahead (also avoids lookbehind for old WebViews).",
+    "A quantified backreference inside a trailing lookahead over the prefix alternative ((?:তিন)(?![\\p{L}\\p{M}\\p{N}])) silently fails when the following mark is a vowel sign — combined with a prefix-alternation the whole match can fail. Enumerate a narrow, explicit number-word alternation with an optional quantifier group (টা|টি|জন|খানা) instead of relying on lookahead semantics for marks.",
+    "Over-eager greeting stripping regressed real content: a leading-padding regex that ate 'hello'/'hi' without a comma turned 'Hello from Tier-2 STT' into 'from Tier-2 STT'. Restrict greeting stripping to greeting followed by comma/colon.",
+    "Wake-word vs command overlap: 'জার্ভিস বন্ধ' means disable_jarvis, but stripVoiceWakePrefix() removed 'জার্ভিস' first, leaving 'বন্ধ' unmatched. Keep matching on the raw cleaned transcript and use the stripped transcript only for display; check voice-off patterns against both forms.",
+    "'ভয়েস মোড বন্ধ' must force disable_jarvis, not toggle_voice — a toggle would re-enable voice while the user is telling it to stop (state mismatch).",
+    "Dialect codes break provider language hints: bn-ctg/bn-syl are not valid Whisper ISO hints; resolveSttLanguageHint maps bn-* to 'bn'. The old client collapsed every Bangla-family code to 'bn' via a hardcoded checks — now both client and server share the resolver.",
+    "Response-shape tests compared transcribe output with toEqual — adding cleaned/noSpeech required updating the existing contract assertions (superset is intentional; do not drop latencyMs).",
+    "App.tsx has a line-budget ratchet (scripts/check-server-budget.mjs, budget 910) — adding the live-turn switch inline grew it to 917 and failed lint:structure. Extracting the decision tree into src/components/app/liveVoiceTurnPlan.ts (pure, unit-tested) brought it to 907 and gave the branches their first tests."
+  ],
+  "reusable_pattern": "For any speech-driven product surface: (1) put one pure voice-intent module in src/shared (no storage/window/network) so browser, Node and Cloudflare Worker bundle the identical rules; (2) make STT routes return an explicit noSpeech/cleaned signal instead of empty strings, and clean server-side so every client (Web/Android/Desktop/VS Code) benefits without a release; (3) gate 'is this usable speech' separately from 'what does it mean' (isUsableVoiceTranscript vs analyzeVoiceCommand); (4) pass a voice=true flag plus a normalized language hint into intent analysis and add a short 'interpret intent generously' hint block rather than changing the base prompt; (5) keep wake-word, matching and display forms as three distinct values — never regex a stripped transcript when the wake word itself can be the command; (6) when a UI monolith has a size ratchet, extract the decision logic into a pure `*Plan` module and let the component be an executor — this both respects the budget and creates the first unit tests for previously inline branches.",
+  "touched_files": [
+    "src/shared/voiceIntent.ts",
+    "src/shared/voiceIntent.test.ts",
+    "src/api/routes/media.ts",
+    "src/api/media.test.ts",
+    "src/utils/voiceMessageRecorder.ts",
+    "src/utils/jarvisVoiceRouter.ts",
+    "src/utils/jarvisVoiceRouter.test.ts",
+    "src/services/intentOrchestrator.ts",
+    "src/services/chatService.ts",
+    "src/hooks/useLiveVoiceSession.ts",
+    "src/components/app/liveVoiceTurnPlan.ts",
+    "src/components/app/liveVoiceTurnPlan.test.ts",
+    "src/server/wsBridge.ts",
+    "src/App.tsx",
+    "src/utils/__tests__/crossPlatformVoice.test.ts"
+  ],
+  "source": "Implemented on branch arena/54ee2884-supremeai-public from main@90e0b2e; verified by full vitest suite (295 files / 1845 tests), npm run lint (eslint --max-warnings=0 + i18n parity + server/App budget + tsc), npm run typecheck:edge, and knowledge-share lint"
+}

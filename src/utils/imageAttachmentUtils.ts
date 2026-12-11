@@ -1,8 +1,5 @@
 import type { ChatAttachment, ChatMessage, ChatSession } from '../types';
-import {
-  extractDocumentTextFromFile,
-  trimExtractedTextForStorage,
-} from './documentTextExtractor';
+import { extractDocumentTextFromFile, trimExtractedTextForStorage } from './documentTextExtractor';
 
 export const MAX_CHAT_ATTACHMENTS = 4;
 export const MAX_RAW_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB pre-compression limit
@@ -110,7 +107,26 @@ function estimateDataUrlBytes(dataUrl: string): number {
   return Math.floor(base64.length * 0.75);
 }
 
-export async function optimizeImageFile(file: File): Promise<ChatAttachment> {
+/**
+ * বাংলা মন্তব্য (root-fix): ছবির পিক্সেল-তথ্য **আপলোডের সময়ই** মাপা হয়, কারণ তখন ছবি
+ * ইতিমধ্যেই ডিকোড হয়ে canvas-এ এসেছে (warm path)। মেসেজ পাঠানোর সময় এই কাজ করলে প্রতিটি
+ * ইমেজ-টার্নে ১–৩ সেকেন্ডের দেরি আর ডিকোড-স্টলের ঝুঁকি তৈরি হতো।
+ * ব্যর্থ হলে `undefined` — বিশ্লেষণ বাদ পড়ে, আপলোড কখনো ভাঙে না।
+ */
+async function attachVisualFacts(attachment: ChatAttachment): Promise<ChatAttachment> {
+  if (!isImageAttachment(attachment) || !attachment.data) return attachment;
+  try {
+    const { analyzeImageAttachment, formatMeasuredImageFacts } =
+      await import('./imageVisualAnalysis');
+    const result = await analyzeImageAttachment(attachment);
+    if (!result || result.pixelCount === 0) return attachment;
+    return { ...attachment, visualFacts: formatMeasuredImageFacts(result, attachment.name) };
+  } catch {
+    return attachment;
+  }
+}
+
+async function optimizeImageFileInner(file: File): Promise<ChatAttachment> {
   if (file.size > MAX_RAW_IMAGE_BYTES) {
     throw new Error(`Image "${file.name}" exceeds the 20 MB maximum size limit.`);
   }
@@ -222,6 +238,12 @@ export async function optimizeImageFile(file: File): Promise<ChatAttachment> {
       data: rawDataUrl,
     };
   }
+}
+
+/** optimizeImageFile + মাপা পিক্সেল-তথ্য (visualFacts) একসাথে। */
+export async function optimizeImageFile(file: File): Promise<ChatAttachment> {
+  const optimized = await optimizeImageFileInner(file);
+  return attachVisualFacts(optimized);
 }
 
 export async function processSelectedFiles(

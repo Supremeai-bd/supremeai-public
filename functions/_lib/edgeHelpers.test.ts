@@ -12,6 +12,7 @@ import {
   mintOrExtractAuthHeaders,
   relayUuidSessionViaEdgeGateway,
   resolveUnifiedApiKey,
+  safeEdgeFetch,
   resolveUpstreamOrigin,
   verifyUpstreamSession,
 } from './edgeHelpers';
@@ -380,5 +381,30 @@ describe('callMcpTowerRpc session caching & hibernate auto-reinit (#364)', () =>
       'sess-1',
       'sess-2',
     ]);
+  });
+});
+
+describe('safeEdgeFetch pre-request hook', () => {
+  it('checks every redirect target and stops before fetching a blocked hop', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: 'https://bad.example.test/landing' },
+      })
+    );
+    const beforeRequest = vi.fn(async (target: URL) => {
+      if (target.hostname === 'bad.example.test') throw new Error('known threat blocked');
+    });
+
+    try {
+      await expect(
+        safeEdgeFetch('https://start.example.test/', {}, 1000, 5, beforeRequest)
+      ).rejects.toThrow('known threat blocked');
+      expect(beforeRequest).toHaveBeenNthCalledWith(1, new URL('https://start.example.test/'));
+      expect(beforeRequest).toHaveBeenNthCalledWith(2, new URL('https://bad.example.test/landing'));
+      expect(fetchSpy).toHaveBeenCalledOnce();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

@@ -48,6 +48,8 @@ export const EN_DICT = {
   attachmentDropHint: 'Drop images or files here to analyze',
   attachmentMaxLimitError: 'Maximum 4 attachments allowed per message.',
   attachmentDisabledError: 'Image & file attachments are currently disabled.',
+  attachmentVisionLimitedNotice:
+    'Model vision is off — the image will still be analyzed locally (colors, brightness, layout, type).',
   attachmentProcessing: 'Optimizing image...',
   visionModeLabel: 'Vision Mode',
   visionModeInspectingHint: 'AI will inspect uploaded image(s) directly',
@@ -326,6 +328,11 @@ export const EN_DICT = {
   repoUrlLabel: 'GitHub Repository URL *',
   defaultBranchLabel: 'Default Branch',
   primaryLanguageLabel: 'Primary Language',
+  repoUrlHint:
+    'Paste any GitHub repo link — name, default branch, language and description are fetched automatically.',
+  repoMetadataRefresh: 'Re-fetch repository details from GitHub',
+  repoAdvancedOptions: 'Advanced options (optional)',
+  repoAddOneFieldHint: 'Only the repository link is needed.',
   descriptionLabel: 'Description',
   saveProjectBtn: 'Save Project',
   forkRepositoryBtn: 'Fork Repository',
@@ -992,6 +999,10 @@ export const EN_DICT = {
   visionOcrSendToTextAi: 'Send Extracted Text to Free Text AI',
   visionOcrPreviewLabel: 'Extracted OCR Text (Inspect & Edit before sending)',
   visionOcrDismiss: 'Dismiss',
+  visionVisualActionBtn: 'Analyze Image Content (No API Key)',
+  visionVisualRunning: 'Analyzing pixels...',
+  visionVisualUnavailable: 'Image pixels could not be read on this device.',
+  visionVisualSendBtn: 'Send Analysis to AI',
   // Live Data Fabric (Federation auto-sync)
   syncTier1Title: 'Tier 1: Core & Mission-Critical',
   syncTier1Desc:

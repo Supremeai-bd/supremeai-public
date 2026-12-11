@@ -332,11 +332,16 @@ describe('Unified CodeQL workflow ownership', () => {
       );
     });
     expect(owners).toEqual(['unified-pipeline.yml']);
-    const codeql = section('  codeql:', '  build-web:');
-    expect(codeql).toContain('github/codeql-action/init@v4');
-    expect(codeql).toContain('github/codeql-action/analyze@v4');
-    expect(codeql).toContain('queries: security-extended');
+    const codeqlActionRef = '819595899d1cfe1cc8699600736abce75d59edb3';
+    const codeql = section('  codeql:', '  codeql-rust:');
+    const rustCodeql = section('  codeql-rust:', '  rust-dependency-audit:');
+    for (const analysis of [codeql, rustCodeql]) {
+      expect(analysis).toContain(`github/codeql-action/init@${codeqlActionRef}`);
+      expect(analysis).toContain(`github/codeql-action/analyze@${codeqlActionRef}`);
+      expect(analysis).toContain('queries: security-extended');
+    }
     expect(codeql).toContain("name: 'Analyze (javascript-typescript)'");
+    expect(rustCodeql).toContain("name: 'Analyze (rust)'");
   });
 
   it('keeps PR, main-push, scheduled and manual scans but excludes non-main pushes', () => {

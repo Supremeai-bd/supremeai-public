@@ -116,7 +116,14 @@ export const ControlCenterMemoryGraphView: React.FC = () => {
           toast.info('Dry-Run Preview', res.message || 'Validated quarantine wipe.');
         } else {
           await loadMemoryAndGraph();
-          toast.success('Quarantine Purged', `Removed ${res.removed ?? 0} quarantined record(s).`);
+          // বাংলা মন্তব্য: সার্ভার সৎভাবে সংখ্যা না জানলে (PostgREST Content-Range নেই) সেটি
+          // `removed` ছাড়া আসে — আগে `?? 0` দেখিয়ে "Removed 0" মিথ্যা দাবি করত।
+          toast.success(
+            'Quarantine Purged',
+            typeof res.removed === 'number'
+              ? `Removed ${res.removed} quarantined record(s).`
+              : 'Quarantined records were purged; the exact count was not reported by the store.'
+          );
         }
       },
     });

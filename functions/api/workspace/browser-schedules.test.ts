@@ -39,7 +39,20 @@ describe('manual browser schedule run', () => {
       expect(result).toMatchObject({ success: persisted, persisted, status: 'ok' });
       if (persisted) expect(result.schedule.lastRunStatus).toBe('ok');
       else expect(result).not.toHaveProperty('schedule');
-      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      const scheduleFetches = fetchSpy.mock.calls
+        .map(([input]) => String(input))
+        .filter(
+          (url) =>
+            url === 'https://example.com/probe' ||
+            url === 'https://backend.example.test/api/v1/user/preferences'
+        );
+      expect(scheduleFetches).toHaveLength(3);
+      expect(scheduleFetches.filter((url) => url === 'https://example.com/probe')).toHaveLength(1);
+      expect(
+        scheduleFetches.filter(
+          (url) => url === 'https://backend.example.test/api/v1/user/preferences'
+        )
+      ).toHaveLength(2);
     }
   );
 });

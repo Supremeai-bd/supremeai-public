@@ -151,7 +151,13 @@ export function createAdminProvidersRoutes(
           status: probeStatus,
           latencyMs: measuredLatency,
           avgLatencyMs: measuredLatency,
-          p95LatencyMs: measuredLatency > 0 ? Math.round(measuredLatency * 1.45) : 0,
+          /**
+           * বাংলা মন্তব্য: **p95 বানানো হয় না।** p95 একটা *পরিমাপ করা percentile* — একবার
+           * probe করে সেটা জানা যায় না। আগে `avg × 1.45` লেখা হতো, অর্থাৎ dashboard-এ
+           * একটা সংখ্যা দেখাত যা কোনো ডেটা থেকে আসেনি। এখন একটাই নমুনা থাকলে p95 = সেই
+           * নমুনা (একই মান, ভুয়া নয়) — আর বেশি নমুনা জমলে percentile হিসাব হবে।
+           */
+          p95LatencyMs: measuredLatency > 0 ? measuredLatency : 0,
           priority: nextPriority,
           lastChecked: lastCheckedLabel,
           rateLimitTpm: String(rateLimitTpm || '2,000,000 TPM').trim(),
@@ -233,7 +239,9 @@ export function createAdminProvidersRoutes(
         target.avgLatencyMs = Math.round(
           (target.avgLatencyMs || measuredLatency) * 0.7 + measuredLatency * 0.3
         );
-        target.p95LatencyMs = Math.round(target.avgLatencyMs * 1.55);
+        // বাংলা মন্তব্য: আগে `avg × 1.55` — কোনো ডেটা ছাড়া বানানো percentile। এখন এই
+        // probe-এর সত্যিকারের মানটাই রাখা হয়; একাধিক নমুনা থাকলে সেখান থেকেই হিসাব।
+        target.p95LatencyMs = measuredLatency > 0 ? measuredLatency : 0;
         target.lastChecked = `${new Date().toLocaleTimeString()} (${probeStatus.toUpperCase()})`;
         target.maskedKey = d.maskServerSecret(activeKey);
 
@@ -283,7 +291,8 @@ export function createAdminProvidersRoutes(
           target.avgLatencyMs = Math.round(
             (target.avgLatencyMs || target.latencyMs) * 0.65 + target.latencyMs * 0.35
           );
-          target.p95LatencyMs = Math.round(target.avgLatencyMs * 1.5);
+          // বাংলা মন্তব্য: বানানো p95 সরানো হলো — যা মাপা হয়েছে সেটাই রিপোর্ট হয়।
+          target.p95LatencyMs = target.latencyMs > 0 ? target.latencyMs : 0;
           target.lastChecked = `${new Date().toLocaleTimeString()} (${target.status.toUpperCase()})`;
           if (target.status === 'healthy') healthyCount += 1;
         }

@@ -285,6 +285,101 @@ pub(crate) struct LocalBrowserFetchResult {
     pub(crate) captured_cookie_header: String,
 }
 
+#[derive(Clone)]
+pub(crate) struct BrowserReputationCheck {
+    pub(crate) endpoint: String,
+    pub(crate) bearer: String,
+}
+
+fn browser_reputation_check_endpoint() -> Option<String> {
+    let raw = std::env::var("SUPREMEAI_STUDIO_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "https://supremeai-studio.pages.dev".to_string());
+    let mut endpoint = reqwest::Url::parse(raw.trim()).ok()?;
+    if endpoint.username() != ""
+        || endpoint.password().is_some()
+        || endpoint.query().is_some()
+        || endpoint.fragment().is_some()
+    {
+        return None;
+    }
+    let host = endpoint.host_str()?.to_ascii_lowercase();
+    let local_http = endpoint.scheme() == "http"
+        && (host == "localhost" || host == "127.0.0.1" || host == "[::1]");
+    if endpoint.scheme() != "https" && !local_http {
+        return None;
+    }
+    endpoint.set_path("/api/workspace/browser-proxy");
+    Some(endpoint.to_string())
+}
+
+fn apply_local_redirect_policy(
+    status: u16,
+    previous_url: &reqwest::Url,
+    next_url: &reqwest::Url,
+    method: &mut reqwest::Method,
+    cookie: &mut Option<String>,
+    content_type: &mut Option<String>,
+    body: &mut Option<String>,
+) {
+    if previous_url.origin() != next_url.origin() {
+        // বাংলা মন্তব্য: cross-origin 307/308-এ method/body থাকতে পারে।
+        // native fetcher origin বদলালে cookie ও payload মুছে দেয়,
+        // যাতে redirect-এ ফর্ম ডেটা না ফাঁসে।
+        *cookie = None;
+        *content_type = None;
+        *body = None;
+        if *method != reqwest::Method::GET && *method != reqwest::Method::HEAD {
+            *method = reqwest::Method::GET;
+        }
+    } else if status == 303
+        || ((status == 301 || status == 302) && *method == reqwest::Method::POST)
+    {
+        *method = reqwest::Method::GET;
+        *body = None;
+        *content_type = None;
+    }
+}
+
+async fn check_local_browser_url_reputation(
+    check: Option<&BrowserReputationCheck>,
+    target: &reqwest::Url,
+) -> Result<(), String> {
+    let Some(check) = check else {
+        return Ok(());
+    };
+    // বাংলা মন্তব্য: reputation endpoint ব্যর্থ হলে fail-open;
+    // শুধু typed threat-match এলে fetch থামে।
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(4))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    {
+        Ok(client) => client,
+        Err(_) => return Ok(()),
+    };
+    let response = client
+        .post(&check.endpoint)
+        .bearer_auth(&check.bearer)
+        .json(&json!({ "url": target.as_str(), "mode": "check" }))
+        .send()
+        .await;
+    let Ok(response) = response else {
+        return Ok(());
+    };
+    if response.status() != reqwest::StatusCode::FORBIDDEN {
+        return Ok(());
+    }
+    let payload = response.json::<Value>().await.unwrap_or(Value::Null);
+    if payload.get("code").and_then(Value::as_str) == Some("known_threat_url") {
+        return Err(
+            "The requested URL is listed in a malware or phishing threat feed.".to_string(),
+        );
+    }
+    Ok(())
+}
+
 // বাংলা মন্তব্য: IPv4, CGNAT, মাল্টিকাস্ট এবং IPv4-mapped IPv6-সহ সমস্ত প্রাইভেট/রিজার্ভড লোকাল নেটওয়ার্ক আইপি শনাক্তকরণ (#377)
 fn is_private_or_reserved_ip(ip: &std::net::IpAddr) -> bool {
     match ip {
@@ -402,6 +497,7 @@ pub(crate) async fn execute_local_browser_fetch(
     cookie: Option<String>,
     content_type: Option<String>,
     body: Option<String>,
+    reputation_check: Option<BrowserReputationCheck>,
 ) -> Result<LocalBrowserFetchResult, String> {
     let mut current_url = reqwest::Url::parse(url.trim()).map_err(|_| "Invalid URL.".to_string())?;
     let mut current_method = match method
@@ -431,6 +527,7 @@ pub(crate) async fn execute_local_browser_fetch(
 
     for hop in 0..=max_hops {
         let (pinned_host, pinned_addrs) = resolve_and_pin_public_addrs(&current_url).await?;
+        check_local_browser_url_reputation(reputation_check.as_ref(), &current_url).await?;
         let mut builder = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none());
@@ -484,14 +581,15 @@ pub(crate) async fn execute_local_browser_fetch(
             let next_url = current_url
                 .join(loc_str.trim())
                 .map_err(|_| "Invalid redirect target URL.".to_string())?;
-            if next_url.origin() != current_url.origin() {
-                current_cookie = None;
-            }
-            if code == 303 || ((code == 301 || code == 302) && current_method == reqwest::Method::POST) {
-                current_method = reqwest::Method::GET;
-                current_body = None;
-                current_content_type = None;
-            }
+            apply_local_redirect_policy(
+                code,
+                &current_url,
+                &next_url,
+                &mut current_method,
+                &mut current_cookie,
+                &mut current_content_type,
+                &mut current_body,
+            );
             current_url = next_url;
             continue;
         }
@@ -548,8 +646,18 @@ async fn local_browser_fetch(
     cookie: Option<String>,
     content_type: Option<String>,
     body: Option<String>,
+    reputation_bearer: Option<String>,
 ) -> Result<LocalBrowserFetchResult, String> {
-    execute_local_browser_fetch(url, method, cookie, content_type, body).await
+    let reputation_check = reputation_bearer
+        .map(|token| token.trim().to_string())
+        .filter(|token| !token.is_empty() && token.len() <= 8192)
+        .and_then(|bearer| {
+            browser_reputation_check_endpoint().map(|endpoint| BrowserReputationCheck {
+                endpoint,
+                bearer,
+            })
+        });
+    execute_local_browser_fetch(url, method, cookie, content_type, body, reputation_check).await
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -625,7 +733,10 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_private_or_local_url_host, is_private_or_reserved_ip, model_id, process_sse_line};
+    use super::{
+        apply_local_redirect_policy, is_private_or_local_url_host, is_private_or_reserved_ip,
+        model_id, process_sse_line,
+    };
 
     #[test]
     fn model_selection_is_allowlisted() {
@@ -648,6 +759,69 @@ mod tests {
         assert!(is_private_or_local_url_host(&lan_host));
         let ok_url = reqwest::Url::parse("https://example.com/docs").unwrap();
         assert!(!is_private_or_local_url_host(&ok_url));
+    }
+
+    #[test]
+    fn cross_origin_307_and_308_drop_credentials_and_request_body() {
+        for status in [307, 308] {
+            let previous = reqwest::Url::parse("https://forms.example.test/submit").unwrap();
+            let next = reqwest::Url::parse("https://collector.example.test/receive").unwrap();
+            let mut method = reqwest::Method::POST;
+            let mut cookie = Some("sid=secret".to_string());
+            let mut content_type = Some("application/x-www-form-urlencoded".to_string());
+            let mut body = Some("password=secret".to_string());
+
+            apply_local_redirect_policy(
+                status,
+                &previous,
+                &next,
+                &mut method,
+                &mut cookie,
+                &mut content_type,
+                &mut body,
+            );
+
+            assert_eq!(method, reqwest::Method::GET);
+            assert!(cookie.is_none());
+            assert!(content_type.is_none());
+            assert!(body.is_none());
+        }
+    }
+
+    #[test]
+    fn same_origin_307_preserves_post_body_and_303_converts_to_get() {
+        let previous = reqwest::Url::parse("https://forms.example.test/submit").unwrap();
+        let same_origin = reqwest::Url::parse("https://forms.example.test/next").unwrap();
+        let mut method = reqwest::Method::POST;
+        let mut cookie = Some("sid=secret".to_string());
+        let mut content_type = Some("application/json".to_string());
+        let mut body = Some("{\"ok\":true}".to_string());
+
+        apply_local_redirect_policy(
+            307,
+            &previous,
+            &same_origin,
+            &mut method,
+            &mut cookie,
+            &mut content_type,
+            &mut body,
+        );
+        assert_eq!(method, reqwest::Method::POST);
+        assert_eq!(cookie.as_deref(), Some("sid=secret"));
+        assert_eq!(body.as_deref(), Some("{\"ok\":true}"));
+
+        apply_local_redirect_policy(
+            303,
+            &previous,
+            &same_origin,
+            &mut method,
+            &mut cookie,
+            &mut content_type,
+            &mut body,
+        );
+        assert_eq!(method, reqwest::Method::GET);
+        assert!(content_type.is_none());
+        assert!(body.is_none());
     }
 
     #[test]

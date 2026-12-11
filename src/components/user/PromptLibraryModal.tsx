@@ -25,6 +25,31 @@ interface PromptLibraryModalProps {
 
 export const CUSTOM_PROMPTS_KEY = 'supremeai_custom_prompts';
 
+const PROMPT_CATEGORIES = new Set<PromptTemplateItem['category']>([
+  'code',
+  'architecture',
+  'security',
+  'review',
+  'general',
+  'writing',
+  'research',
+]);
+
+// বাংলা মন্তব্য: localStorage-এর array item-ও untrusted; render-এ title/description/tags সরাসরি পড়ি।
+export function isPromptTemplateItem(item: unknown): item is PromptTemplateItem {
+  if (typeof item !== 'object' || item === null || Array.isArray(item)) return false;
+  const candidate = item as Partial<PromptTemplateItem>;
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.title === 'string' &&
+    PROMPT_CATEGORIES.has(candidate.category as PromptTemplateItem['category']) &&
+    typeof candidate.description === 'string' &&
+    typeof candidate.template === 'string' &&
+    Array.isArray(candidate.tags) &&
+    candidate.tags.every((tag: unknown) => typeof tag === 'string')
+  );
+}
+
 // বাংলা: আগে `catch { // fallback }` নষ্ট JSON নীরবে গিলে ফেলত, আর non-array মান (যেমন `{}`)
 // `.filter`-এ modal ক্র্যাশ করাত। এখন দুটোই কিউরেটেড স্টার্টার টেমপ্লেটে ফেরে এবং log হয়।
 export function loadSavedTemplates(): PromptTemplateItem[] {
@@ -32,8 +57,17 @@ export function loadSavedTemplates(): PromptTemplateItem[] {
   if (!saved) return INITIAL_PROMPT_TEMPLATES as PromptTemplateItem[];
   try {
     const parsed: unknown = JSON.parse(saved);
-    if (Array.isArray(parsed)) return parsed as PromptTemplateItem[];
-    logger.warn('PromptLibraryModal: saved prompts are not a list; using starter templates');
+    if (Array.isArray(parsed)) {
+      const valid = parsed.filter(isPromptTemplateItem);
+      if (valid.length === parsed.length) return valid;
+      logger.warn('PromptLibraryModal: dropped malformed saved prompts; keeping valid entries', {
+        dropped: parsed.length - valid.length,
+        kept: valid.length,
+      });
+      if (valid.length > 0) return valid;
+    } else {
+      logger.warn('PromptLibraryModal: saved prompts are not a list; using starter templates');
+    }
   } catch (error) {
     logger.warn('PromptLibraryModal: saved prompts are corrupt; using starter templates', error);
   }

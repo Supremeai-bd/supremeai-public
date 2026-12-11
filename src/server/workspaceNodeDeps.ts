@@ -16,6 +16,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { BrowserProxyDeps } from '../api/routes/browserProxy';
+import type { BrowserLiveDeps } from '../api/routes/browserLive';
 import {
   nodeValidateTargetUrl,
   type BrowserSchedulesDeps,
@@ -32,6 +33,7 @@ import {
   type ScheduleRunStage,
 } from '../shared/scheduleExecution';
 import { isRestrictedProxyTarget, resolveAndCheckProxyTarget } from '../shared/serverSecurity';
+import { assertNotKnownThreatUrl, checkKnownThreatSafe } from '../shared/urlThreatFeed';
 
 export type ExpressGuard = (
   req: ExpressRequest,
@@ -39,6 +41,13 @@ export type ExpressGuard = (
   next: NextFunction
 ) => void | Promise<void>;
 type ExpressEmailResolver = (req: ExpressRequest) => Promise<string | null>;
+export type SafeFetchWithRedirectCheck = (
+  initialUrl: string | URL,
+  init?: RequestInit,
+  isLocalRelative?: boolean,
+  maxRedirects?: number,
+  beforeRequest?: (target: URL) => Promise<void>
+) => Promise<globalThis.Response>;
 
 /**
  * `requireAuthMiddleware` (Bearer / X-SupremeAI-Key → verifyBearerIdentity) চালানো
@@ -193,12 +202,7 @@ function createInMemoryVaultStore(): BrowserVaultStore {
  */
 export function createNodeBrowserProxyDeps(opts: {
   PORT: number;
-  safeFetchWithRedirectCheck: (
-    initialUrl: string | URL,
-    init?: RequestInit,
-    isLocalRelative?: boolean,
-    maxRedirects?: number
-  ) => Promise<globalThis.Response>;
+  safeFetchWithRedirectCheck: SafeFetchWithRedirectCheck;
   /**
    * W3.5 auth-fix: `mountApiOnExpress` (server.ts L161) Express workspace guard
    * (L522)-এর **আগে** register হয় → guard কখনো চলে না (mount আগে match করে,
@@ -218,7 +222,10 @@ export function createNodeBrowserProxyDeps(opts: {
       const check = isRestrictedProxyTargetForRedirect(finalUrl);
       return check;
     },
-    fetchUpstream: (url, init, o) => opts.safeFetchWithRedirectCheck(url, init, o.isLocalRelative),
+    fetchUpstream: (url, init, o) =>
+      opts.safeFetchWithRedirectCheck(url, init, o.isLocalRelative, 5, (target) =>
+        o.beforeRequest(target, o.isLocalRelative && target.origin === url.origin)
+      ),
     localBaseOrigin: () => `http://127.0.0.1:${opts.PORT}`,
     parentOriginOf: (request) => {
       const origin = (request.headers.get('Origin') || '').trim();
@@ -253,12 +260,8 @@ interface NodeScheduleStoreInstall {
   /** Optional override for persisted schedule directory (defaults to `.studio-data`)। */
   dataDir?: string;
   resolveAuthenticatedEmail: ExpressEmailResolver;
-  safeFetchWithRedirectCheck: (
-    initialUrl: string | URL,
-    init?: RequestInit,
-    isLocalRelative?: boolean,
-    maxRedirects?: number
-  ) => Promise<globalThis.Response>;
+  isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
+  safeFetchWithRedirectCheck: SafeFetchWithRedirectCheck;
 }
 
 /**
@@ -271,6 +274,7 @@ export function createNodeBrowserSchedulesDeps(
 ): BrowserSchedulesDeps & {
   startCron: () => void;
 } {
+  const threatChecker = install.isKnownThreatUrl ?? checkKnownThreatSafe;
   const studioDataDir = install.dataDir ?? path.join(process.cwd(), '.studio-data');
   const schedulePersistFile = path.join(studioDataDir, 'browser-schedules.json');
   const scheduleStore = new Map<string, StoredSchedule>();
@@ -400,7 +404,9 @@ export function createNodeBrowserSchedulesDeps(
           },
           signal: AbortSignal.timeout(8000),
         },
-        false
+        false,
+        5,
+        (target) => assertNotKnownThreatUrl(target, false, threatChecker)
       );
       const latencyMs = Date.now() - started;
       const rawBody = await resp.text().catch(() => '');
@@ -523,6 +529,7 @@ export function createNodeBrowserSchedulesDeps(
 
   return {
     store,
+    isKnownThreatUrl: threatChecker,
     resolveScheduleOwner: async (request) => {
       const raw = await install.resolveAuthenticatedEmail({
         headers: Object.fromEntries(request.headers.entries()),
@@ -557,12 +564,7 @@ export interface WorkspaceNodeInstall {
   /** W2 browser-proxy + browser-schedules (late-bound getters — প্রতি request-এ পড়া হয়)। */
   PORT: number;
   APP_VERSION: string;
-  safeFetchWithRedirectCheck: (
-    initialUrl: string | URL,
-    init?: RequestInit,
-    isLocalRelative?: boolean,
-    maxRedirects?: number
-  ) => Promise<globalThis.Response>;
+  safeFetchWithRedirectCheck: SafeFetchWithRedirectCheck;
 }
 
 /**
@@ -595,6 +597,9 @@ export function installWorkspaceNodeDeps(install: WorkspaceNodeInstall): void {
   });
   const { startCron, ...schedulesPublic } = schedulesDeps;
   Object.assign(nodeBrowserSchedulesDeps, schedulesPublic);
+  Object.assign(nodeBrowserLiveDeps, {
+    checkTarget: (target: URL) => resolveAndCheckProxyTarget(target, false),
+  });
   startCron();
 }
 
@@ -609,3 +614,6 @@ export const nodeBrowserProxyDeps: BrowserProxyDeps = {};
 
 /** `mountApiOnExpress`-এর default browser-schedules deps (late binding — একই pattern)। */
 export const nodeBrowserSchedulesDeps: BrowserSchedulesDeps = {};
+
+/** `mountApiOnExpress`-এর default live-browser deps (late-bound configuration). */
+export const nodeBrowserLiveDeps: BrowserLiveDeps = {};

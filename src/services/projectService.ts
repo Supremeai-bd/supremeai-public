@@ -7,6 +7,12 @@ import {
   createForkedProjectPayload,
   parseGitHubRepoSlug,
 } from '../utils/projectRepoUtils';
+import {
+  describeAutoFilledRepo,
+  normalizeRepoMetadata,
+  type RepoLanguageShare,
+  type RepoMetadata,
+} from '../shared/githubRepoMetadata';
 
 interface CreateProjectResponse {
   project?: UserProject;
@@ -43,6 +49,51 @@ export const projectService = {
     throw new Error('Unexpected /api/v1/projects response from server');
   },
 
+  /**
+   * বাংলা মন্তব্য: রিপো URL → স্বয়ংক্রিয় metadata (নাম, শাখা, ভাষা+শতাংশ, বর্ণনা, stars)।
+   * UI-তে ফর্ম আর হাতে ভরতে হয় না। নেটওয়ার্ক ব্যর্থ হলেও URL-ভিত্তিক অনুমান ফেরত দেয়
+   * (`fromGitHub:false`) — ফর্ম কখনো ব্লক হয় না।
+   */
+  async fetchRepoMetadata(
+    repoUrl: string,
+    githubToken?: string
+  ): Promise<{ metadata: RepoMetadata; languageShares: RepoLanguageShare[]; notice: string }> {
+    const fallback = normalizeRepoMetadata({ repoUrl });
+    if (env.isMockEnabled) {
+      return {
+        metadata: fallback,
+        languageShares: [],
+        notice: describeAutoFilledRepo(fallback),
+      };
+    }
+    try {
+      const headers: Record<string, string> = {};
+      if (githubToken && githubToken.trim()) headers['x-github-token'] = githubToken.trim();
+      const res = await apiClient.get<{
+        metadata?: RepoMetadata;
+        languageShares?: RepoLanguageShare[];
+        notice?: string;
+      }>(`/api/v1/projects/repo-metadata?repoUrl=${encodeURIComponent(repoUrl)}`, {
+        headers,
+        timeoutMs: 7000,
+      });
+      if (res?.metadata) {
+        return {
+          metadata: res.metadata,
+          languageShares: Array.isArray(res.languageShares) ? res.languageShares : [],
+          notice: res.notice || describeAutoFilledRepo(res.metadata),
+        };
+      }
+    } catch {
+      // বাংলা মন্তব্য: নেটওয়ার্ক/token সমস্যা — fallback-ই যথেষ্ট, ব্যবহারকারীকে ব্লক করি না
+    }
+    return {
+      metadata: fallback,
+      languageShares: [],
+      notice: describeAutoFilledRepo(fallback),
+    };
+  },
+
   async createProject(
     project: Omit<UserProject, 'id' | 'lastSynced' | 'stars' | 'aiReviewStatus'>
   ): Promise<UserProject> {
@@ -65,6 +116,7 @@ export const projectService = {
       repoUrl: project.repoUrl,
       branch: project.branch,
       language: project.language,
+      ...(project.languageShares ? { languageShares: project.languageShares } : {}),
       ...(project.buildStatus ? { buildStatus: project.buildStatus } : {}),
       ...(project.buildUrl ? { buildUrl: project.buildUrl } : {}),
       ...(project.forkedFrom ? { forkedFrom: project.forkedFrom } : {}),

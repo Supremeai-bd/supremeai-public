@@ -194,4 +194,66 @@ describe('src/api/routes/adminDbGovernance — Live Supabase Governance Suite', 
     );
     expect(unsafeRes.status).toBe(400);
   });
+
+  /**
+   * বাংলা মন্তব্য: **prune "সফল" বলে দেখানো বন্ধ।** আগে Supabase RPC fail করলে exception
+   * গিলে `success: true, deletedCount: 0` আর "Simulated prune" audit ফেরত যেত, অর্থাৎ
+   * ব্যবহারকারী ভাবত retention purge সত্যিই হয়েছে। এখন কিছু না মুছলে সৎ 502/503, আর
+   * audit-ও লেখা হয় না।
+   */
+  it('never reports a successful retention prune when the store rejected it', async () => {
+    // (ক) store আছে কিন্তু RPC fail
+    mockRestRequest.mockRejectedValue(new Error('rpc boom'));
+    const { app, audits } = buildApp();
+    const failed = await app.request('/api/admin/governance/storage/prune', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: 'evolution_logs', retentionDays: 7 }),
+    });
+    expect(failed.status).toBe(502);
+    const failedJson = (await failed.json()) as { success: boolean; deletedCount?: number };
+    expect(failedJson.success).toBe(false);
+    expect(failedJson.deletedCount).toBeUndefined();
+    expect(audits.filter((a) => a.action === 'DB_RETENTION_PRUNE')).toHaveLength(0);
+
+    // (খ) কোনো store-ই কনফিগার নেই (null) → 503, সাফল্য নয়
+    mockRestRequest.mockReset();
+    mockRestRequest.mockResolvedValue(null);
+    const unconfigured = await app.request('/api/admin/governance/storage/prune', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: 'evolution_logs', retentionDays: 7 }),
+    });
+    expect(unconfigured.status).toBe(503);
+    expect(((await unconfigured.json()) as { success: boolean }).success).toBe(false);
+  });
+});
+
+describe('retention prune honesty about missing tables', () => {
+  it('flags learning_data / ai_memory as having no defined table', async () => {
+    // বাংলা মন্তব্য: এই দুই target-এর টেবিল কোনো মাইগ্রেশনে নেই — তাই API-কে
+    // "সব পরিষ্কার" ভাব দিতে পারবে না। evolution_logs আছে, তাই সেটা tablePresent:true।
+    for (const [target, present] of [
+      ['evolution_logs', true],
+      ['learning_data', false],
+      ['ai_memory', false],
+    ] as const) {
+      mockRestRequest.mockResolvedValue(0);
+      const { app } = buildApp();
+      const res = await app.request('/api/admin/governance/storage/prune', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target, retentionDays: 7 }),
+      });
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as {
+        success: boolean;
+        tablePresent?: boolean;
+        note?: string;
+      };
+      expect(json.success).toBe(true);
+      expect(json.tablePresent).toBe(present);
+      if (!present) expect(json.note).toMatch(/no table defined/i);
+    }
+  });
 });

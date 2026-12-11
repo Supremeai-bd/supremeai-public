@@ -109,9 +109,13 @@ export const ProviderRadar: React.FC = () => {
                         },
                         {
                           label: 'Success Rate',
+                          // বাংলা মন্তব্য: `Number(null)` = 0, তাই null-কে সোজা ফরম্যাট করা
+                          // হলে "0.0%" দেখাত — মিথ্যা দাবি। অজানা থাকলে সেটাই বলা হয়।
                           value: isUnmeasured
                             ? '0 samples'
-                            : `${Number(p.successRate).toFixed(1)}%`,
+                            : typeof p.successRate === 'number'
+                              ? `${p.successRate.toFixed(1)}%`
+                              : 'Not measured',
                           color: dotHex,
                         },
                       ]}
@@ -152,7 +156,10 @@ export const ProviderRadar: React.FC = () => {
                       <>
                         Success:{' '}
                         <span className="text-slate-900 dark:text-white font-semibold">
-                          {Number(p.successRate).toFixed(1)}%
+                          {/* বাংলা মন্তব্য: অজানা success rate "0.0%" হিসেবে দেখানো হয় না */}
+                          {typeof p.successRate === 'number'
+                            ? `${p.successRate.toFixed(1)}%`
+                            : 'not measured'}
                         </span>
                       </>
                     )}

@@ -1,0 +1,57 @@
+import type { ScrimIntensity } from '../../../data/themePresets';
+
+// বাংলা মন্তব্য: renderer থেকে আলাদা স্থির scene data; কোনো DOM বা store dependency নেই।
+export const STAR_POSITIONS = [
+  { top: '8%', left: '14%', size: 2, delay: 0 },
+  { top: '12%', left: '34%', size: 1.5, delay: 1.2 },
+  { top: '6%', left: '58%', size: 2.5, delay: 0.6 },
+  { top: '16%', left: '76%', size: 1.5, delay: 1.9 },
+  { top: '10%', left: '89%', size: 2, delay: 0.4 },
+  { top: '22%', left: '22%', size: 1.5, delay: 2.3 },
+  { top: '19%', left: '47%', size: 2, delay: 1.5 },
+  { top: '25%', left: '66%', size: 1.5, delay: 0.8 },
+  { top: '14%', left: '93%', size: 1.5, delay: 2.8 },
+  { top: '28%', left: '8%', size: 2, delay: 1.1 },
+];
+
+export const MATRIX_GLYPHS =
+  '01アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲンABCDEF0123456789#$%';
+
+export const MATRIX_PALETTES = {
+  'neon-emerald': {
+    darkPrimary: '34, 255, 136',
+    darkSecondary: '255, 42, 212',
+    lightPrimary: '4, 120, 87',
+    lightSecondary: '192, 38, 211',
+    darkFade: 'rgba(2, 10, 7, 0.14)',
+    lightFade: 'rgba(232, 252, 243, 0.22)',
+  },
+  'cyber-cyan': {
+    darkPrimary: '0, 240, 255',
+    darkSecondary: '168, 85, 247',
+    lightPrimary: '2, 132, 199',
+    lightSecondary: '124, 58, 237',
+    darkFade: 'rgba(4, 10, 22, 0.14)',
+    lightFade: 'rgba(232, 246, 255, 0.22)',
+  },
+  'synth-amber': {
+    darkPrimary: '251, 191, 36',
+    darkSecondary: '244, 63, 94',
+    lightPrimary: '194, 65, 12',
+    lightSecondary: '225, 29, 72',
+    darkFade: 'rgba(18, 7, 10, 0.14)',
+    lightFade: 'rgba(255, 245, 235, 0.22)',
+  },
+} as const;
+
+export const AURORA_PALETTES = {
+  'polar-emerald': ['16, 185, 129', '6, 182, 212', '139, 92, 246'],
+  'cosmic-violet': ['168, 85, 247', '99, 102, 241', '236, 72, 153'],
+  'solar-crimson': ['244, 63, 94', '245, 158, 11', '20, 184, 166'],
+} as const;
+
+export const SCRIM_OPACITY_MAP: Record<ScrimIntensity, number> = {
+  subtle: 0.42,
+  balanced: 0.72,
+  focus: 0.94,
+};

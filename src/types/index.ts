@@ -28,6 +28,12 @@ export interface ChatAttachment {
   data: string; // base64 or URL
   /** বাংলা মন্তব্য: PDF, DOCX, XLSX, CSV বা ZIP ফাইল থেকে ক্লায়েন্টে এক্সট্রাক্ট করা স্ট্রাকচার্ড টেক্সট/টেবিল */
   extractedText?: string;
+  /**
+   * বাংলা মন্তব্য: আপলোডের সময়ই ছবির পিক্সেল থেকে মাপা তথ্য (রঙ/উজ্জ্বলতা/কনট্রাস্ট/
+   * প্রান্ত-ঘনত্ব/সম্ভাব্য ধরন)। এখানে রাখার কারণ — ওই মুহূর্তে ছবি ইতিমধ্যেই ডিকোড করা
+   * (canvas warm), তাই মেসেজ পাঠানোর পথে কোনো অতিরিক্ত ডিকোড/দেরি লাগে না।
+   */
+  visualFacts?: string;
 }
 
 export interface BrowserNavigationMetadata {
@@ -69,6 +75,9 @@ export interface ChatRouteMeta {
   engine?: string;
   badge?: string;
   servedModel?: string;
+  /** বাংলা মন্তব্য: ব্যবহারকারী যে brand বেছে নিয়েছিল — `servedModel` এখন আসল engine,
+   *  তাই "Spark বেছেছিলাম, flash চলল" কথাটা UI সৎভাবে দেখাতে পারে। */
+  requestedBrand?: string;
   firstTokenMs?: number;
   thinkingLevel?: WorkbenchThinkingLevel;
   reasoningEffort?: 'low' | 'medium' | 'high';
@@ -158,6 +167,8 @@ export interface UserProject {
   branch: string;
   description: string;
   language: string;
+  /** বাংলা মন্তব্য: GitHub থেকে পাওয়া ভাষার শতাংশ (TypeScript 92%, CSS 8%) — শুধু নাম নয়। */
+  languageShares?: Array<{ language: string; percent: number }>;
   stars: number;
   lastSynced: number;
   aiReviewStatus: 'idle' | 'reviewed' | 'pending';
@@ -275,7 +286,8 @@ export interface GatewayProviderLatency {
   displayName: string;
   avgLatencyMs: number;
   p95LatencyMs: number;
-  successRate: number;
+  /** বাংলা মন্তব্য: মাপা সফলতার হার; কোনো নমুনা নেই = `null` (100% দাবি নয়)। */
+  successRate: number | null;
   sampleCount: number;
   provenance?: string;
   status: 'healthy' | 'degraded' | 'unhealthy';

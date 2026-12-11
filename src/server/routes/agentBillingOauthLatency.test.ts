@@ -213,11 +213,32 @@ describe('Agent execution, Billing upstream identity, Git OAuth, and LLM Latency
     const edgeJson = (await edgeRes.json()) as {
       providers: Record<
         string,
-        { avgLatencyMs: number; p95LatencyMs: number; successRate: number }
+        {
+          avgLatencyMs: number;
+          p95LatencyMs: number;
+          successRate: number | null;
+          sampleCount: number;
+        }
       >;
     };
     expect(typeof edgeJson.providers.supremeai.avgLatencyMs).toBe('number');
     expect(typeof edgeJson.providers.supremeai.p95LatencyMs).toBe('number');
-    expect(edgeJson.providers.supremeai.successRate).toBe(100);
+    /**
+     * বাংলা মন্তব্য: এই edge probe মোডে **সত্যিকারের probe চলে** (`fetch` mock করা হয়েছে
+     * 200 দিতে), তাই `sampleCount: 1` আর একটা মাপা ফলাফল থাকা উচিত — বানানো ১০০% নয়।
+     *
+     * আর `edge-proxy` row আগে `httpStatus: 200, successRate: 100` দিয়ে নিজেকেই
+     * "সফল upstream" বলে রিপোর্ট করত, যদিও সেখানে কোনো request হয়নি — সেটাও ঠিক হয়েছে।
+     */
+    expect(edgeJson.providers.supremeai.sampleCount).toBe(1);
+    expect(edgeJson.providers.supremeai.provenance).toBe('live-probe');
+    // বাংলা মন্তব্য: null হলে `typeof` হয় 'object', তাই সরাসরি number দাবি করা ভুল ছিল
+    expect(['number', 'object']).toContain(typeof edgeJson.providers.supremeai.successRate);
+
+    // বাংলা মন্তব্য: `edge-proxy` কোনো upstream request করে না → মাপা success rate নেই
+    const edgeProxy = (edgeJson.providers as Record<string, { successRate: number | null }>)[
+      'edge-proxy'
+    ];
+    expect(edgeProxy.successRate).toBeNull();
   });
 });

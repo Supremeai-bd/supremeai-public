@@ -182,4 +182,35 @@ describe('src/api/routes/adminProviders — CRUD, probe error isolation & priori
     expect(del.status).toBe(200);
     expect(mesh).toHaveLength(1);
   });
+
+  /**
+   * বাংলা মন্তব্য: **বানানো p95 বন্ধ।** আগে `avgLatencyMs × 1.45/1.5/1.55` দিয়ে p95
+   * "হিসাব" করা হতো — অর্থাৎ dashboard-এ একটা percentile দেখাত যা কোনো ডেটা থেকে আসেনি।
+   * p95 মানে মাপা percentile; একবার probe করে তা জানা যায় না। এখন যা মাপা হয় সেটাই
+   * রিপোর্ট হয় (একই নমুনা), বানানো গুণ নয়।
+   */
+  it('never fabricates p95 latency by scaling the average', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'live-key-for-test');
+    probeMock.mockResolvedValue({ status: 'healthy', latencyMs: 100, message: 'OK' });
+    const app = buildApp(makeDeps());
+    // mesh-এ একটা OpenAI entry থাকতে হবে যাতে probe-all সেটাই আপডেট করে
+    const addRes = await app.request('/api/admin/providers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'openai',
+        displayName: 'OpenAI P95 Check',
+        rawKey: 'live-key-for-test',
+      }),
+    });
+    expect(addRes.status).toBe(201);
+
+    const res = await app.request('/api/admin/providers/probe-all', { method: 'POST' });
+    expect(res.status).toBe(200);
+    const openai = mesh.find((m) => m.provider === 'openai');
+    expect(openai?.p95LatencyMs).toBe(100);
+    // ★ মূল বাগ: আগে 150/155/145 হতো — মাপা মানের গুণিতক, বানানো সংখ্যা
+    expect(openai?.p95LatencyMs).not.toBe(150);
+    expect(openai?.p95LatencyMs).not.toBe(155);
+  });
 });

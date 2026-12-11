@@ -1,0 +1,110 @@
+name: Security Scan (Trivy + OSV-Scanner)
+
+# বাংলা মন্তব্য (#844/#1989): public repo-তে dependency-CVE, secret ও Dockerfile
+# scan আলাদা lightweight path-filtered workflow-তে চলে — unified-pipeline fast-gate
+# roster-এ অতিরিক্ত job যোগ নয়। Rust-এর Cargo.lock audit বিদ্যমান rust-dependency-audit
+# job-এ থাকে; এখানে Trivy fs/repo ও OSV lockfile coverage যোগ হয়।
+# Trivy কেবল HIGH/CRITICAL-এ block করে; full scan schedule/dispatch-এ চলে।
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/package-lock.json'
+      - '**/npm-shrinkwrap.json'
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - '**/Dockerfile'
+      - '**/Dockerfile.*'
+      - '.env*'
+      - '.patches/**'
+      - '.github/workflows/security-scan.yml'
+  schedule:
+    - cron: '0 21 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trivy:
+    name: Trivy (dependencies, misconfiguration, and secrets)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout full history for repository secret scanning
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Trivy filesystem scan — block HIGH/CRITICAL findings
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          format: table
+          cache: true
+      - name: Trivy repository scan — git-history secrets
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: repo
+          scan-ref: .
+          scanners: secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          format: table
+          cache: true
+
+  osv-pr:
+    name: OSV-Scanner (PR — new vulnerabilities only)
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    with:
+      upload-sarif: false
+      fail-on-vuln: true
+
+  osv-full:
+    name: OSV-Scanner (scheduled/manual full scan)
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    with:
+      upload-sarif: true
+      fail-on-vuln: true
+
+  warning-summary:
+    name: Summarize Workflow Warnings
+    if: always()
+    continue-on-error: true
+    needs: [trivy, osv-pr, osv-full]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Summarize source run annotations and log indicators
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/ci/workflow_annotation_summary.py
