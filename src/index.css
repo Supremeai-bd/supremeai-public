@@ -7,9 +7,20 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* বাংলা মন্তব্য: একই local binary, শুধু বাংলা glyph; ASCII space/digit-এর monospace metrics বদলাবে না। */
+@font-face {
+  font-family: 'Noto Sans Bengali Code';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/noto-sans-bengali/files/noto-sans-bengali-bengali-400-normal.woff2')
+    format('woff2');
+  unicode-range: U+0980-09FF;
+}
+
 @theme {
   --font-sans: 'Plus Jakarta Sans', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-mono: 'JetBrains Mono', 'Noto Sans Bengali Code', monospace;
 }
 
 :root {
