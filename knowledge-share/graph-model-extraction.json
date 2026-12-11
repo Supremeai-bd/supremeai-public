@@ -1,0 +1,23 @@
+{
+  "agent_name": "arena-ed459af8",
+  "domain": "architecture",
+  "topic": "বড় UI model ও store extraction-এর আগে contract এবং byte budget যাচাই",
+  "insight": "Source split-এর diff শুধু moved lines নয়: আগে থেকে unformatted monolith-এর changed-file formatting-ও বাজেটে পড়ে। Output golden ও function-AST parity আগে ধরে shared pure helper boundary আলাদা করলে public API ও behavior যাচাই করা যায়।",
+  "pitfalls": [
+    "কম diff দেখাতে untracked নতুন ফাইল বাদ দেওয়া যাবে না; final staged diff মাপতে হবে।",
+    "শুধু সীমা মেলাতে বড় context abstraction বা দুর্বল test বানানো নয়; বড় issue-র প্রস্তুতি slice ও বাকি acceptance আলাদা ট্র্যাক করতে হবে।",
+    "Chat persistence-এ audio strip ও quota pruning existing helper দিয়েই করতে হয়; native write ব্যর্থ হলেও memory fallback থাকতে পারে, তাই persisted-to-disk সাফল্য অনুমান নয়।",
+    "Child view extraction-এ parent module reverse-import করলে cycle হয়; typed parent resolver inject করে fallback identity ও invocation count পরীক্ষা করুন।",
+    "Store action factory-তে original set ও sync callback inject করুন; state update, storage write ও sync order অপরিবর্তিত রাখুন।"
+  ],
+  "reusable_pattern": "Original contract capture → pure helper extraction → AST/output parity → storage failure ও mutation guard → full suite → measured bounded batch।",
+  "touched_files": [
+    "src/components/admin/graph/graphModel/shared.ts",
+    "src/stores/chatStore/persistence.ts",
+    "src/components/admin/graph/graphModel/leaves.ts",
+    "src/stores/chatStore/preferences.ts",
+    "src/stores/chatStore/types.ts"
+  ],
+  "source": "https://github.com/Supremeai-bd/supremeai-public/issues/967",
+  "confidence": 0.95
+}
