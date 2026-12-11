@@ -15,7 +15,7 @@ export function createSlotRoutes(
       ['POST', '/api/admin/governance/agent-leases/:slotId/release'],
       ['PATCH', '/api/admin/governance/client-slots/:slotId'],
     ],
-    run: async (c, d, { resolveActor, audit, path, method, body, actorOf }) => {
+    run: async (c, d, { audit, path, method, body, actorOf }) => {
       // =========================================================================
       // 3. Live Agent Slot Leases & Client Slots (Lease Gate Control)
       // =========================================================================
