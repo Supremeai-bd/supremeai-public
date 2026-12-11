@@ -154,6 +154,12 @@ it('keeps fallback state across requests but isolates each composed router insta
   const bEvolution = await (await request(b, 'evolution')).json();
   expect(aEvolution.overview.verified_memories_count).toBe(1);
   expect(bEvolution.overview.verified_memories_count).toBe(0);
+  expect(aEvolution.overview.pending_decisions_count).toBe(0);
+  expect(bEvolution.overview.pending_decisions_count).toBe(1);
+  expect((await request(a, 'verified-memories/1', 'DELETE')).status).toBe(200);
+  expect((await (await request(a, 'evolution')).json()).overview.verified_memories_count).toBe(0);
+  expect((await request(b, 'decisions/1/reject', 'POST')).status).toBe(200);
+  expect((await (await request(b, 'evolution')).json()).overview.pending_decisions_count).toBe(0);
 
   expect(
     (await request(a, 'tenants/tenant_default', 'PATCH', { max_tools_per_min: 180 })).status
