@@ -4,7 +4,7 @@
  *
  * WHY
  *   Capability audit-এ দেখা গেল `packages/contracts/models.json` হাতে লেখা, আর
- *   আসল routing truth থাকে `src/server/geminiVision.ts`-এর `DEFAULT_BRAND_ENGINES`-এ।
+ *   আসল routing truth থাকে `src/server/geminiVision/promptBuilder.ts`-এর `DEFAULT_BRAND_ENGINES`-এ।
  *   ফলে কেউ একটা brand যোগ/বাদ দিলে বা capability দাবি বদলালে দুটো আলাদা হয়ে যেতে
  *   পারে — UI তখন এমন capability দেখাবে যা routing জানে না (অথবা উল্টো)।
  *
@@ -23,7 +23,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const asJson = process.argv.includes('--json');
 
 const contract = JSON.parse(readFileSync(join(root, 'packages/contracts/models.json'), 'utf8'));
-const routingSrc = readFileSync(join(root, 'src/server/geminiVision.ts'), 'utf8');
+const routingFile = 'src/server/geminiVision/promptBuilder.ts';
+const routingSrc = readFileSync(join(root, routingFile), 'utf8');
 
 /**
  * বাংলা মন্তব্য: টাইপ-স্ট্রিপ না করে টেক্সট থেকেই brand → engine পড়া হচ্ছে — এই স্ক্রিপ্ট
@@ -44,7 +45,7 @@ const problems = [];
 
 if (brandEngines.size === 0) {
   problems.push(
-    'src/server/geminiVision.ts-এ কোনো brand→engine entry পাওয়া যায়নি — ' +
+    `${routingFile}-এ কোনো brand→engine entry পাওয়া যায়নি — ` +
       'DEFAULT_BRAND_ENGINES টেবিলের ফরম্যাট বদলালে এই guard আপডেট করতে হবে।'
   );
 }
