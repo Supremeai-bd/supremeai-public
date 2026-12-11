@@ -77,10 +77,17 @@ class MockImage {
 
 const sessions = [{ session_id: 'session-1', label: 'Research', url: 'https://example.test/' }];
 
-async function connectSelectedSession(): Promise<MockWebSocket> {
-  fireEvent.change(await screen.findByRole('combobox', { name: 'Browser session' }), {
-    target: { value: 'session-1' },
+async function selectLoadedSession(): Promise<void> {
+  const sessionSelect = await screen.findByRole('combobox', { name: 'Browser session' });
+  // বাংলা মন্তব্য: combobox আগে render হলেও API থেকে session option পরে আসতে পারে।
+  await screen.findByRole('option', {
+    name: `${sessions[0].label} · ${sessions[0].session_id.slice(0, 12)}`,
   });
+  fireEvent.change(sessionSelect, { target: { value: sessions[0].session_id } });
+}
+
+async function connectSelectedSession(): Promise<MockWebSocket> {
+  await selectLoadedSession();
   fireEvent.click(screen.getByTestId('live-browser-take-control'));
   await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
   const socket = MockWebSocket.instances[0];
@@ -169,6 +176,27 @@ describe('shouldPreferLiveBrowser', () => {
 });
 
 describe('LiveBrowserPanel', () => {
+  it('waits for the selected session option before starting a connection', async () => {
+    let resolveSessions!: (loadedSessions: typeof sessions) => void;
+    vi.mocked(listLiveBrowserSessions).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSessions = resolve;
+        })
+    );
+    render(<LiveBrowserPanel />);
+    const connecting = connectSelectedSession();
+
+    await waitFor(() => expect(listLiveBrowserSessions).toHaveBeenCalledOnce());
+    expect(setLiveBrowserControl).not.toHaveBeenCalled();
+    expect(MockWebSocket.instances).toHaveLength(0);
+
+    await act(async () => resolveSessions(sessions));
+    const socket = await connecting;
+    expect(setLiveBrowserControl).toHaveBeenCalledWith('human');
+    await handBackControl(socket);
+  });
+
   it('pauses AI before opening its owner-signed WebSocket and hands control back safely', async () => {
     render(<LiveBrowserPanel initialUrl="https://example.test/" />);
     const socket = await connectSelectedSession();
@@ -198,9 +226,7 @@ describe('LiveBrowserPanel', () => {
       expires_at: 123,
     });
     render(<LiveBrowserPanel />);
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Browser session' }), {
-      target: { value: 'session-1' },
-    });
+    await selectLoadedSession();
     fireEvent.click(screen.getByTestId('live-browser-take-control'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/unsafe WebSocket URL/);
@@ -215,9 +241,7 @@ describe('LiveBrowserPanel', () => {
       () => new Promise((resolve) => (resolveToken = resolve))
     );
     const { unmount } = render(<LiveBrowserPanel />);
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Browser session' }), {
-      target: { value: 'session-1' },
-    });
+    await selectLoadedSession();
     fireEvent.click(screen.getByTestId('live-browser-take-control'));
     await waitFor(() => expect(issueLiveBrowserToken).toHaveBeenCalledWith('session-1'));
 
