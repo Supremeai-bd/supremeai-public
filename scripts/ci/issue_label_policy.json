@@ -45,14 +45,16 @@
     "type:platform-alert",
     "type:blocker",
     "type:discovery",
-    "vulnerability"
+    "vulnerability",
+    "dependencies",
+    "needs-human-review"
   ],
   "system_patterns": [
     "^(?:queue|hold|branch|bridge|gate|approved-by|pr-gate|template|handoff|discovered-by|claim):[A-Za-z0-9][A-Za-z0-9_.:-]*$",
     "^status:(?:unclaimed|claimed|in-progress)$",
     "^group:[A-Za-z0-9][A-Za-z0-9_.-]*$",
     "^seq:[1-9][0-9]*$",
-    "^risk:(?:patch|minor|major|low|medium|high|critical)$"
+    "^risk:(?:patch|minor|major|low|medium|high|critical|unknown)$"
   ],
   "canonical_color": "d4c5f9",
   "protected_labels": [
