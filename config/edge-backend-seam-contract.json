@@ -1,0 +1,66 @@
+{
+  "contract_version": 1,
+  "title": "SupremeAI edge <-> backend seam contract (header allow/deny matrix)",
+  "issue": "1872",
+  "doctrine": "One matrix, asserted on BOTH sides: edge tests assert what is SENT (buildUpstreamForwardHeaders), gateway tests assert what is CONSUMED (auth_verification). A hop change turns exactly one of them red.",
+  "hops": {
+    "browser_to_edge": {
+      "read_by_edge": [
+        "cf-connecting-ip",
+        "x-forwarded-for",
+        "origin",
+        "cookie",
+        "authorization",
+        "x-supremeai-key",
+        "x-admin-token",
+        "x-turnstile-token",
+        "content-type",
+        "x-request-id"
+      ],
+      "notes": "Turnstile verification happens at the edge (isCaptchaProtectedAuthRoute); the token still crosses upstream per forward_allowlist below."
+    },
+    "edge_to_gateway": {
+      "forward_allowlist": [
+        "accept",
+        "accept-language",
+        "authorization",
+        "cache-control",
+        "content-type",
+        "cookie",
+        "last-event-id",
+        "user-agent",
+        "x-admin-token",
+        "x-request-id",
+        "x-supremeai-key"
+      ],
+      "stripped_before_upstream": [
+        "x-turnstile-token (read by enforceAuthCaptcha then deleted unconditionally — #787 strip doctrine; edge-verified only, never crosses upstream)"
+      ],
+      "deny": [
+        "host",
+        "cf-connecting-ip",
+        "x-evil-header"
+      ],
+      "stamps": {
+        "x-forwarded-for": "cf-connecting-ip if present else first hop of x-forwarded-for; never client-claimed chains beyond hop 1",
+        "x-forwarded-host": "incoming request host (spoof-proof: not a client-claimable header)",
+        "x-forwarded-proto": "incoming request protocol"
+      }
+    }
+  },
+  "gateway_consumes": {
+    "auth_primary": "x-supremeai-key",
+    "auth_bearer": "authorization (Bearer <token>)",
+    "auth_precedence": "x-supremeai-key wins over Authorization Bearer",
+    "client_ip": "cf-connecting-ip if present else LAST hop of x-forwarded-for (gateway/main.py and gateway/service/auth_verification.py doctrine agree)",
+    "guest_session": "cookie (supremeai_guest)",
+    "admin_surfaces": "x-admin-token",
+    "edge_only_ignored_upstream": ["x-turnstile-token (verified at edge; gateway does not re-check)"]
+  },
+  "flows": [
+    "login+turnstile",
+    "refresh-cookie",
+    "admin-token",
+    "sse-chat"
+  ]
+}

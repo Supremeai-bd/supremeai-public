@@ -112,7 +112,9 @@ if (
     !runtimeSpec.endpoints ||
     !Array.isArray(runtimeSpec.poolProviders))
 ) {
-  errors.push('studio-runtime-spec.json must define `schemaVersion`, `endpoints`, and `poolProviders`.');
+  errors.push(
+    'studio-runtime-spec.json must define `schemaVersion`, `endpoints`, and `poolProviders`.'
+  );
 }
 try {
   execFileSync(process.execPath, [join(root, 'scripts/generate-contracts.mjs'), '--check'], {
@@ -120,9 +122,7 @@ try {
   });
 } catch (err) {
   errors.push(
-    `Generated Studio contract drift detected: ${
-      err instanceof Error ? err.message : String(err)
-    }`
+    `Generated Studio contract drift detected: ${err instanceof Error ? err.message : String(err)}`
   );
 }
 
@@ -179,7 +179,11 @@ if (!pyLauncher) {
     );
     execFileSync(
       pyLauncher.cmd,
-      [...pyLauncher.prefixArgs, join(root, 'examples/webhook-verification/verify.py'), '--self-test'],
+      [
+        ...pyLauncher.prefixArgs,
+        join(root, 'examples/webhook-verification/verify.py'),
+        '--self-test',
+      ],
       { stdio: 'pipe', encoding: 'utf8' }
     );
   } catch (err) {
@@ -197,8 +201,7 @@ if (!pyLauncher) {
 
 // 6. Optional Cross-Repo `api-schemas/` parity check when private sibling checkout is present
 const privateSchemasDir =
-  process.env.PRIVATE_API_SCHEMAS_DIR ||
-  join(root, '../supremeai/api-schemas');
+  process.env.PRIVATE_API_SCHEMAS_DIR || join(root, '../supremeai/api-schemas');
 
 let checkedPrivateCount = 0;
 if (existsSync(privateSchemasDir)) {
@@ -220,6 +223,66 @@ if (existsSync(privateSchemasDir)) {
   }
 }
 
+// 7. Edge <-> backend seam contract (#810): presence + shape + cross-repo parity + relay source-guard
+// বাংলা মন্তব্য: প্রাইভেট `config/edge-backend-seam-contract.json`-এর পাবলিক মিরর এখানেই পিন করা —
+// "one matrix, asserted on BOTH sides" doctrine (#1872) পাবলিক পাশেও অনুশীলিত হয়।
+const seamContractPath = join(root, 'config/edge-backend-seam-contract.json');
+const seamContract = readJson(seamContractPath, 'config/edge-backend-seam-contract.json');
+if (seamContract) {
+  const seamEdge = seamContract.hops?.edge_to_gateway;
+  const matrixAllow = seamEdge?.forward_allowlist;
+  const matrixDeny = seamEdge?.deny;
+  if (!Array.isArray(matrixAllow) || matrixAllow.length === 0 || !Array.isArray(matrixDeny)) {
+    errors.push(
+      'edge-backend-seam-contract.json must define hops.edge_to_gateway.forward_allowlist (non-empty array) and .deny array.'
+    );
+  } else {
+    const relayPath = join(root, 'functions/_lib/edgeHelpers.ts');
+    const relaySrc = existsSync(relayPath) ? readFileSync(relayPath, 'utf8') : '';
+    const allowlistMatch = relaySrc.match(
+      /const SEAM_UPSTREAM_ALLOWLIST = \[([\s\S]*?)\] as const;/
+    );
+    if (!allowlistMatch) {
+      errors.push(
+        'Public relay seam guard: functions/_lib/edgeHelpers.ts is missing `const SEAM_UPSTREAM_ALLOWLIST = [...] as const` — the relay must be matrix-driven (see config/edge-backend-seam-contract.json).'
+      );
+    } else {
+      const relayAllow = [...allowlistMatch[1].matchAll(/'([^']+)'/g)]
+        .map((m) => m[1].toLowerCase())
+        .sort();
+      const expectedAllow = matrixAllow.map((s) => String(s).toLowerCase()).sort();
+      if (JSON.stringify(relayAllow) !== JSON.stringify(expectedAllow)) {
+        errors.push(
+          `Public relay seam drift: SEAM_UPSTREAM_ALLOWLIST [${relayAllow}] != matrix forward_allowlist [${expectedAllow}] — update the contract and the relay together.`
+        );
+      }
+      if (!relaySrc.includes('cf-connecting-ip') || !relaySrc.includes('X-Forwarded-For')) {
+        errors.push(
+          'Public relay seam guard: buildUpstreamForwardHeaders must stamp X-Forwarded-For from cf-connecting-ip/first-hop (matrix stamps doctrine).'
+        );
+      }
+    }
+  }
+}
+
+// 7b. প্রাইভেট sibling উপস্থিত থাকলে seam-কন্ট্রাক্টের 1:1 parity
+const privateSeamContractPath =
+  process.env.PRIVATE_EDGE_SEAM_CONTRACT ||
+  join(root, '../supremeai/config/edge-backend-seam-contract.json');
+let seamParityChecked = false;
+if (seamContract && existsSync(privateSeamContractPath)) {
+  const privSeam = readJson(
+    privateSeamContractPath,
+    '../supremeai/config/edge-backend-seam-contract.json'
+  );
+  if (privSeam && JSON.stringify(privSeam) !== JSON.stringify(seamContract)) {
+    errors.push(
+      'Edge seam contract drift: config/edge-backend-seam-contract.json differs from the private sibling — copy the private file byte-for-byte.'
+    );
+  }
+  seamParityChecked = true;
+}
+
 if (errors.length > 0) {
   console.error('❌ Cross-Repo Contract & Schema Verification FAILED:');
   for (const e of errors) console.error(`  - ${e}`);
@@ -229,5 +292,7 @@ if (errors.length > 0) {
 console.log(
   `✅ Cross-Repo Contracts Verified (4 canonical JSON contracts + inbox-adapter.ts + VSIX 1:1 parity${
     checkedPrivateCount > 0 ? ` + ${checkedPrivateCount} private api-schemas` : ''
+  } + edge-seam matrix guard (#810)${
+    seamParityChecked ? ' + seam-contract private-sibling 1:1 parity' : ''
   })`
 );
