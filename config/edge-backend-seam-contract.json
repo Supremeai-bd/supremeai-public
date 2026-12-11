@@ -36,11 +36,7 @@
       "stripped_before_upstream": [
         "x-turnstile-token (read by enforceAuthCaptcha then deleted unconditionally — #787 strip doctrine; edge-verified only, never crosses upstream)"
       ],
-      "deny": [
-        "host",
-        "cf-connecting-ip",
-        "x-evil-header"
-      ],
+      "deny": ["host", "cf-connecting-ip", "x-evil-header"],
       "stamps": {
         "x-forwarded-for": "cf-connecting-ip if present else first hop of x-forwarded-for; never client-claimed chains beyond hop 1",
         "x-forwarded-host": "incoming request host (spoof-proof: not a client-claimable header)",
@@ -55,12 +51,9 @@
     "client_ip": "cf-connecting-ip if present else LAST hop of x-forwarded-for (gateway/main.py and gateway/service/auth_verification.py doctrine agree)",
     "guest_session": "cookie (supremeai_guest)",
     "admin_surfaces": "x-admin-token",
-    "edge_only_ignored_upstream": ["x-turnstile-token (verified at edge; gateway does not re-check)"]
+    "edge_only_ignored_upstream": [
+      "x-turnstile-token (verified at edge; gateway does not re-check)"
+    ]
   },
-  "flows": [
-    "login+turnstile",
-    "refresh-cookie",
-    "admin-token",
-    "sse-chat"
-  ]
+  "flows": ["login+turnstile", "refresh-cookie", "admin-token", "sse-chat"]
 }
