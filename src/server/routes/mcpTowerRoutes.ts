@@ -45,10 +45,10 @@ export interface McpTowerRoutesContext {
     action: string,
     resource: string,
     details: string,
-    req?: Request,
+    req?: Request
   ) => unknown;
   verifyAdminAuthorization: (
-    req: Request,
+    req: Request
   ) => Promise<{ ok: true; email: string } | { ok: false; status: number; error: string }>;
 }
 
@@ -204,13 +204,18 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
     }
   );
 
-  // POST /api/mcp-tower/reboot-all - Active cluster recovery sweep
-  app.post('/api/mcp-tower/reboot-all', mcpRateLimit, async (req: Request, res: Response) => {
+  const requireAdmin = async (req: Request, res: Response): Promise<boolean> => {
     const adminAuth = await verifyAdminAuthorization(req);
     if (!adminAuth.ok) {
       res.status(adminAuth.status).json({ error: adminAuth.error });
-      return;
+      return false;
     }
+    return true;
+  };
+
+  // POST /api/mcp-tower/reboot-all - Active cluster recovery sweep
+  app.post('/api/mcp-tower/reboot-all', mcpRateLimit, async (req: Request, res: Response) => {
+    if (!(await requireAdmin(req, res))) return;
 
     const liveServices = await getLiveMcpTowerServices(true);
     const renderApiKey = process.env.RENDER_API_KEY?.trim();
@@ -265,7 +270,12 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
   });
 
   // POST /api/mcp-tower/probe - Force an immediate live health check probe
-  app.post('/api/mcp-tower/probe', mcpRateLimit, async (_req: Request, res: Response) => {
+  // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯ (#2093): /reboot à¦“ /reboot-all-à¦à¦° à¦®à¦¤à§‹à¦‡ probe à¦…à§à¦¯à¦¾à¦¡à¦®à¦¿à¦¨-à¦¶à§à¦°à§‡à¦£à¦¿à¦° à¦…à§à¦¯à¦¾à¦•à¦¶à¦¨ â€”
+  // force=true à¦•à§à¦¯à¦¾à¦¶-à¦¬à¦¾à¦‡à¦ªà¦¾à¦¸ à¦¸à§‹à¦¯à¦¼à§‡à¦ª à¦ªà§à¦°à¦¤à¦¿ à¦•à¦²à§‡ à§ª+ à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦® à¦«à§‡à¦š à¦šà¦¾à¦²à¦¾à¦¯à¦¼, à¦¤à¦¾à¦‡ à¦…à¦¥à¦¹à§€à¦¨ à¦°à¦¾à¦–à¦¾
+  // à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦®-à¦²à§‹à¦¡-à¦…à§à¦¯à¦¾à¦®à¦ªà§à¦²à¦¿à¦«à¦¾à¦¯à¦¼à¦¾à¦° à¦›à¦¿à¦²à¥¤ UI adminService.probeMcpCluster() apiClient
+  // (Authorization bearer)-à¦¦à¦¿à¦¯à¦¼à§‡ à¦•à¦² à¦•à¦°à§‡, à¦¤à¦¾à¦‡ à¦à¦‡ à¦—à¦¾à¦°à§à¦¡ à¦¸à§à¦Ÿà§à¦¡à¦¿à¦“ à¦­à¦¾à¦™à§‡ à¦¨à¦¾à¥¤
+  app.post('/api/mcp-tower/probe', mcpRateLimit, async (req: Request, res: Response) => {
+    if (!(await requireAdmin(req, res))) return;
     const liveServices = await getLiveMcpTowerServices(true);
     res.json({
       success: true,
@@ -291,31 +301,81 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
   });
 
   // GET /api/mcp-tower/stream - Live Server-Sent Events (SSE) using real MCP Tower & HTTP probes
+  // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯ (#2093): UI à¦ªà§à¦²à§‡à¦‡à¦¨ EventSource à¦¬à§à¦¯à¦¬à¦¹à¦¾à¦° à¦•à¦°à§‡ (à¦•à¦¾à¦¸à§à¦Ÿà¦® à¦…à¦¥-à¦¹à§‡à¦¡à¦¾à¦° à¦…à¦¸à¦®à§à¦­à¦¬), à¦¤à¦¾à¦‡ à¦¸à§à¦Ÿà§à¦°à¦¿à¦®
+  // à¦…à¦¥à¦¹à§€à¦¨ à¦¥à¦¾à¦•à§‡ â€” à¦•à¦¿à¦¨à§à¦¤à§ à¦ªà§à¦°à¦¤à¦¿-à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨ setInterval(force=true) à¦¬à¦¾à¦¦ à¦¦à¦¿à¦¯à¦¼à§‡ à¦¶à§‡à¦¯à¦¼à¦¾à¦°à§à¦¡ à¦¸à¦¿à¦™à§à¦—à¦²-à¦Ÿà¦¿à¦•à¦¾à¦°:
+  // N à¦…à§à¦¯à¦¾à¦¨à¦¿à¦®à¦¾à¦¸ à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨à§‡à¦“ à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦® à¦ªà§à¦°à§‹à¦¬ à¦à¦–à¦¨ à¦§à§à¦°à§à¦¬à¦• (à§¬ à¦¸à§‡à¦•à§‡à¦¨à§à¦¡ à¦…à¦¨à§à¦¤à¦° à¦à¦•à¦Ÿà¦¿ à¦•à§à¦¯à¦¾à¦¶-à¦¸à¦®à§à¦®à¦¤ à¦ªà§à¦°à§‹à¦¬)à¥¤
+  // à¦²à¦®à§à¦¬à¦¾-à¦²à¦¾à¦‡à¦­ à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨à§‡ à¦°à§‡à¦Ÿ-à¦²à¦¿à¦®à¦¿à¦Ÿ à¦…à¦•à¦¾à¦°à§à¦¯à¦•à¦° â€” à¦¤à¦¾à¦‡ à¦…à§à¦¯à¦¾à¦®à¦ªà§à¦²à¦¿à¦«à¦¿à¦•à§‡à¦¶à¦¨ à¦°à§à¦Ÿ à¦¥à§‡à¦•à§‡ à¦à¦–à¦¾à¦¨à§‡à¦‡ à¦•à¦¾à¦Ÿà¦¾à¥¤
   app.get('/api/mcp-tower/stream', mcpRateLimit, async (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
 
-    const pushLiveServices = async (force: boolean) => {
-      try {
-        const services = await getLiveMcpTowerServices(force);
-        res.write(
-          `data: ${JSON.stringify({ type: force ? 'live_tick' : 'init', timestamp: Date.now(), services })}\n\n`
-        );
-      } catch {
-        // Keep SSE socket open on transient upstream errors
-      }
-    };
+    // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à¦¨à¦¤à§à¦¨ à¦¸à¦¾à¦¬à¦¸à§à¦•à§à¦°à¦¾à¦‡à¦¬à¦¾à¦°à¦•à§‡ à¦¤à¦¾à¦° à¦¨à¦¿à¦œà§‡à¦° init à¦Ÿà¦¿à¦• (à¦•à§à¦¯à¦¾à¦¶-à¦¸à¦®à§à¦®à¦¤, à¦¶à§à¦§à§ à¦à¦‡ à¦¸à¦•à§‡à¦Ÿà§‡) â€”
+    // à¦à¦Ÿà¦¿ à¦•à§‹à¦¨à§‹ à¦ªà§à¦°à¦¤à¦¿-à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨ à¦‡à¦¨à§à¦Ÿà¦¾à¦°à¦­à¦¾à¦² à¦¤à§ˆà¦°à¦¿ à¦•à¦°à§‡ à¦¨à¦¾; à¦Ÿà¦¿à¦• à¦†à¦¸à¦¬à§‡ à¦¶à§‡à¦¯à¦¼à¦¾à¦°à§à¦¡ à¦Ÿà¦¿à¦•à¦¾à¦° à¦¥à§‡à¦•à§‡à¥¤
+    streamClients.add(res);
+    await sendStreamTickTo(res, 'init');
 
-    await pushLiveServices(false);
-
-    const interval = setInterval(() => {
-      void pushLiveServices(true);
-    }, 6000);
+    ensureStreamTicker();
 
     req.on('close', () => {
-      clearInterval(interval);
+      streamClients.delete(res);
+      maybeStopStreamTicker();
     });
   });
+}
+
+// à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯ (#2093): à¦¶à§‡à¦¯à¦¼à¦¾à¦°à§à¦¡ SSE à¦Ÿà¦¿à¦•à¦¾à¦° â€” à¦®à¦¡à¦¿à¦‰à¦²-à¦²à§‡à¦­à§‡à¦² à¦à¦•à¦• à¦‡à¦¨à§à¦Ÿà¦¾à¦°à¦­à¦¾à¦² + à¦¸à¦¾à¦¬à¦¸à§à¦•à§à¦°à¦¾à¦‡à¦¬à¦¾à¦° à¦¸à§‡à¦Ÿà¥¤
+// force=false (à¦•à§à¦¯à¦¾à¦¶ TTL à§ª à¦¸à§‡à¦•à§‡à¦¨à§à¦¡ < à¦Ÿà¦¿à¦• à¦…à¦¨à§à¦¤à¦° à§¬ à¦¸à§‡à¦•à§‡à¦¨à§à¦¡) à¦®à¦¾à¦¨à§‡ à¦ªà§à¦°à¦¤à¦¿ à¦Ÿà¦¿à¦•à§‡ à¦à¦•à¦Ÿà¦¿ à¦«à§à¦°à§‡à¦¶ à¦ªà§à¦°à§‹à¦¬,
+// à¦¯à¦¾ à¦¸à¦¬ à¦¸à¦¾à¦¬à¦¸à§à¦•à§à¦°à¦¾à¦‡à¦¬à¦¾à¦°à§‡à¦° à¦®à¦§à§à¦¯à§‡ à¦¶à§‡à¦¯à¦¼à¦¾à¦° à¦¹à¦¯à¦¼ â€” à¦ªà§à¦°à¦¤à¦¿-à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨ à¦¨à¦¯à¦¼à¥¤
+const STREAM_TICK_INTERVAL_MS = 6000;
+const streamClients = new Set<Response>();
+let streamTicker: NodeJS.Timeout | null = null;
+
+async function sendStreamTickTo(client: Response, kind: 'init' | 'live_tick'): Promise<void> {
+  let payload: string;
+  try {
+    const services = await getLiveMcpTowerServices(false);
+    payload = `data: ${JSON.stringify({ type: kind, timestamp: Date.now(), services })}\n\n`;
+  } catch {
+    return; // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à¦Ÿà§à¦°à¦¾à¦¨à¦œà¦¿à¦¯à¦¼à§‡à¦¨à§à¦Ÿ à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦® à¦à¦°à¦°à§‡ SSE à¦¸à¦•à§‡à¦Ÿ à¦–à§‹à¦²à¦¾ à¦¥à¦¾à¦•à§‡ (à¦†à¦—à§‡à¦° à¦šà§à¦•à§à¦¤à¦¿)
+  }
+  try {
+    client.write(payload);
+  } catch {
+    streamClients.delete(client);
+    maybeStopStreamTicker();
+  }
+}
+
+function ensureStreamTicker(): void {
+  if (streamTicker) return;
+  streamTicker = setInterval(() => {
+    void broadcastStreamTick().finally(maybeStopStreamTicker);
+  }, STREAM_TICK_INTERVAL_MS);
+}
+
+async function broadcastStreamTick(): Promise<void> {
+  if (streamClients.size === 0) return;
+  let payload: string;
+  try {
+    const services = await getLiveMcpTowerServices(false);
+    payload = `data: ${JSON.stringify({ type: 'live_tick', timestamp: Date.now(), services })}\n\n`;
+  } catch {
+    return; // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à¦Ÿà§à¦°à¦¾à¦¨à¦œà¦¿à¦¯à¦¼à§‡à¦¨à§à¦Ÿ à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦® à¦à¦°à¦°à§‡ à¦Ÿà¦¿à¦• à¦¬à¦¾à¦¦, à¦¸à¦•à§‡à¦Ÿ à¦–à§‹à¦²à¦¾ à¦¥à¦¾à¦•à§‡
+  }
+  for (const client of streamClients) {
+    try {
+      client.write(payload);
+    } catch {
+      streamClients.delete(client);
+    }
+  }
+}
+
+function maybeStopStreamTicker(): void {
+  if (streamTicker && streamClients.size === 0) {
+    clearInterval(streamTicker);
+    streamTicker = null;
+  }
 }

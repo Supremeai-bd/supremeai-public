@@ -49,6 +49,11 @@ import {
 } from '../../shared/browserProxyHtml';
 import { createSlidingWindowRateLimiter, extractClientIp } from '../../shared/requestGuard';
 import { isRestrictedProxyTarget } from '../../shared/serverSecurity';
+import {
+  assertNotKnownThreatUrl,
+  checkKnownThreatSafe,
+  KnownThreatUrlError,
+} from '../../shared/urlThreatFeed';
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
@@ -69,11 +74,17 @@ export interface BrowserProxyDeps {
   checkTarget?: (parsed: URL, isLocalRelative: boolean) => Promise<ProxyTargetCheck>;
   /** post-redirect SSRF — Node: `isRestrictedProxyTarget`। */
   checkRedirectTarget?: (finalUrl: URL) => ProxyTargetCheck;
+  /** URLhaus/OpenPhish/PhishTank-এর normalized exact URL/host lookup; feed outage হলে fail-open। */
+  isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
   /** upstream fetch — Node: `safeFetchWithRedirectCheck` (+signal, isLocalRelative)। */
   fetchUpstream?: (
     url: URL,
     init: RequestInit,
-    opts: { isLocalRelative: boolean; timeoutMs: number }
+    opts: {
+      isLocalRelative: boolean;
+      timeoutMs: number;
+      beforeRequest: (target: URL, isLocalRelative: boolean) => Promise<void>;
+    }
   ) => Promise<Response>;
   /** local-relative base — Edge: core backend origin; Node: `http://127.0.0.1:${PORT}`। */
   localBaseOrigin?: (c: ApiContext) => string;
@@ -102,7 +113,7 @@ interface ProxyRequestPayload {
   body?: string;
   contentType?: string;
   cookie?: string;
-  mode?: 'navigate' | 'rpc' | 'asset' | 'sse';
+  mode?: 'navigate' | 'rpc' | 'asset' | 'sse' | 'check';
 }
 
 /** Upstream session যাচাই করে ব্যর্থ হলে 503/401 JSON রেসপন্স ফেরত দেয়। */
@@ -275,10 +286,15 @@ function defaultEdgeCheckRedirectTarget(finalUrl: URL): ProxyTargetCheck {
 async function defaultEdgeFetchUpstream(
   url: URL,
   init: RequestInit,
-  opts: { isLocalRelative: boolean; timeoutMs: number }
+  opts: {
+    isLocalRelative: boolean;
+    timeoutMs: number;
+    beforeRequest: (target: URL, isLocalRelative: boolean) => Promise<void>;
+  }
 ): Promise<Response> {
-  void opts.isLocalRelative;
-  return safeEdgeFetch(url, init, opts.timeoutMs);
+  return safeEdgeFetch(url, init, opts.timeoutMs, 5, (target) =>
+    opts.beforeRequest(target, opts.isLocalRelative && target.origin === url.origin)
+  );
 }
 
 export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiEnv> {
@@ -296,6 +312,9 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
     deps.localBaseOrigin ??
     ((c: ApiContext): string =>
       resolveUpstreamOrigin((c.env ?? {}) as Record<string, string | undefined>));
+  const isKnownThreatUrl = deps.isKnownThreatUrl ?? checkKnownThreatSafe;
+  const assertTargetAllowed = (target: URL, isLocalRelative: boolean): Promise<void> =>
+    assertNotKnownThreatUrl(target, isLocalRelative, isKnownThreatUrl);
 
   const path = '/api/workspace/browser-proxy';
 
@@ -313,6 +332,7 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
     const atToken = (incomingUrl.searchParams.get('at') || '').trim();
     const isAssetMode = queryMode === 'asset';
     const isSseQuery = queryMode === 'sse';
+    const isThreatCheckQuery = queryMode === 'check';
 
     const denied = isAssetMode ? await authenticateAsset(c, atToken) : await authenticate(c);
     if (denied) return denied;
@@ -320,7 +340,7 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
     let payload: ProxyRequestPayload = {
       url: (incomingUrl.searchParams.get('url') || '').trim(),
       method: 'GET',
-      mode: isAssetMode ? 'asset' : isSseQuery ? 'sse' : 'navigate',
+      mode: isAssetMode ? 'asset' : isSseQuery ? 'sse' : isThreatCheckQuery ? 'check' : 'navigate',
     };
 
     if (c.req.method === 'POST') {
@@ -345,7 +365,14 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
         contentType:
           typeof parsedBody.contentType === 'string' ? parsedBody.contentType : undefined,
         cookie: typeof parsedBody.cookie === 'string' ? parsedBody.cookie.trim() : '',
-        mode: parsedBody.mode === 'rpc' ? 'rpc' : parsedBody.mode === 'sse' ? 'sse' : 'navigate',
+        mode:
+          parsedBody.mode === 'rpc'
+            ? 'rpc'
+            : parsedBody.mode === 'sse'
+              ? 'sse'
+              : parsedBody.mode === 'check'
+                ? 'check'
+                : 'navigate',
       };
       if (parsedBody.mode === 'asset') {
         return c.json({ error: 'Asset mode is GET-only.' }, 400, NO_STORE);
@@ -391,8 +418,19 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
         NO_STORE
       );
     }
+    try {
+      await assertTargetAllowed(parsed, isLocalRelative);
+    } catch (error) {
+      if (error instanceof KnownThreatUrlError) {
+        return c.json({ error: error.message, code: error.code }, 403, NO_STORE);
+      }
+      throw error;
+    }
 
     const displayUrl = isLocalRelative ? `${parsed.pathname}${parsed.search}` : parsed.toString();
+    if (payload.mode === 'check') {
+      return c.json({ ok: true, url: displayUrl }, 200, NO_STORE);
+    }
     const startTime = Date.now();
     const upstreamMethod = payload.method || 'GET';
     const isRpc = payload.mode === 'rpc';
@@ -479,7 +517,12 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
         },
         // বাংলা মন্তব্য (#1841): SSE-র জন্য দীর্ঘ timeout — স্ট্রিম হেডার দ্রুত আসে,
         // বডি streaming শেষ পর্যন্ত চলে (No Infinite Stalls: ১২০ সেকেন্ড ক্যাপ)
-        { isLocalRelative, timeoutMs: isSse ? 120000 : 14000 }
+        {
+          isLocalRelative,
+          timeoutMs: isSse ? 120000 : 14000,
+          beforeRequest: (target, targetIsLocalRelative) =>
+            assertTargetAllowed(target, targetIsLocalRelative),
+        }
       );
 
       // Fallback for strict desktop WAF / Meta edges that return 400/403 from edge PoPs
@@ -504,7 +547,11 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
             signal: controller.signal,
             headers: mobileHeaders,
           },
-          { isLocalRelative: false, timeoutMs: 10000 }
+          {
+            isLocalRelative: false,
+            timeoutMs: 10000,
+            beforeRequest: (target) => assertTargetAllowed(target, false),
+          }
         ).catch(() => null);
         if (retryRes && retryRes.ok) {
           response = retryRes;
@@ -528,7 +575,11 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
             signal: controller.signal,
             headers: wikiHeaders,
           },
-          { isLocalRelative: false, timeoutMs: 10000 }
+          {
+            isLocalRelative: false,
+            timeoutMs: 10000,
+            beforeRequest: (target) => assertTargetAllowed(target, false),
+          }
         ).catch(() => null);
         if (wikiRetry && wikiRetry.ok) {
           response = wikiRetry;
@@ -757,6 +808,9 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
         NO_STORE
       );
     } catch (err: unknown) {
+      if (err instanceof KnownThreatUrlError) {
+        return c.json({ error: err.message, code: err.code }, 403, NO_STORE);
+      }
       const msg = err instanceof Error ? err.message : 'Network error fetching URL';
       return c.json(
         { error: `Could not load ${displayUrl}: ${msg}`, url: displayUrl },

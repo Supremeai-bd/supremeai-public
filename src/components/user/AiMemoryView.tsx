@@ -22,6 +22,7 @@ import {
   type McpSyncClient,
 } from '../../services/mcpMemorySyncService';
 import { useI18n } from '../../utils/i18n';
+import { getWorkspaceAuthHeaders } from '../../utils/workspaceAuth';
 import { toast } from '../../stores/useToastStore';
 import { OptionSelect } from '../ui/OptionSelect';
 import {
@@ -341,12 +342,11 @@ export const AiMemoryView: React.FC<AiMemoryViewProps> = ({ isGuest = false }) =
   );
 
   // বাংলা মন্তব্য: আঞ্চলিক বাংলা ডায়ালেক্ট কোডের ক্ষেত্রেও বাংলা ভাষা ব্যাজ দেখানো হচ্ছে (Issue #307)।
-  const languageLabel =
-    isBanglaAppLanguage(local.preferredLanguage)
-      ? 'বাংলা'
-      : local.preferredLanguage === 'banglish'
-        ? 'Banglish'
-        : 'English';
+  const languageLabel = isBanglaAppLanguage(local.preferredLanguage)
+    ? 'বাংলা'
+    : local.preferredLanguage === 'banglish'
+      ? 'Banglish'
+      : 'English';
   const styleLabel =
     local.preferredResponseStyle === 'concise'
       ? t.memStyleConcise
@@ -469,7 +469,11 @@ export const AiMemoryView: React.FC<AiMemoryViewProps> = ({ isGuest = false }) =
               data-testid="memory-mcp-generate"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
             >
-              {mcpLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+              {mcpLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Plus className="w-3.5 h-3.5" />
+              )}
               {L('লাইভ সিঙ্ক লিংক তৈরি করুন', 'Generate Live Sync Link')}
             </button>
 
@@ -641,10 +645,12 @@ export const AiMemoryView: React.FC<AiMemoryViewProps> = ({ isGuest = false }) =
                       if (isDesktopTauri()) {
                         try {
                           const cookie = await resolveDomainSessionCookieHeader(targetUrl, null);
-                          const res = await localBrowserFetch(
-                            targetUrl,
-                            cookie ? { cookie } : undefined
-                          );
+                          const authorization = getWorkspaceAuthHeaders().Authorization || '';
+                          const reputationBearer = authorization.replace(/^Bearer\s+/i, '').trim();
+                          const res = await localBrowserFetch(targetUrl, {
+                            ...(cookie ? { cookie } : {}),
+                            ...(reputationBearer ? { reputationBearer } : {}),
+                          });
                           if (res && res.body) {
                             const extractedText = stripHtmlTags(res.body, '\n')
                               .split(/\r?\n/)

@@ -1,5 +1,5 @@
 /**
- * URLhaus + OpenPhish reputation lookup for user-supplied navigation targets.
+ * URLhaus, OpenPhish, and PhishTank reputation lookup for user-supplied navigation targets.
  *
  * This is deliberately separate from the SSRF policy: SSRF asks whether a
  * target is routable; this cache asks whether an exact URL/host is listed as
@@ -11,12 +11,14 @@
 
 export const URLHAUS_FEED_URL = 'https://urlhaus.abuse.ch/downloads/csv_recent/';
 export const OPENPHISH_FEED_URL = 'https://openphish.com/feed.txt';
+export const PHISHTANK_FEED_URL = 'https://data.phishtank.com/data/online-valid.csv';
 export const URL_THREAT_FEED_TTL_MS = 6 * 60 * 60 * 1000;
 export const URL_THREAT_FETCH_TIMEOUT_MS = 5_000;
 
 const MAX_FEED_BYTES = 8 * 1024 * 1024;
 const URLHAUS_MAX_ENTRIES = 200_000;
 const OPENPHISH_MAX_ENTRIES = 50_000;
+const PHISHTANK_MAX_ENTRIES = 100_000;
 const MAX_THREAT_URL_LENGTH = 2_048;
 
 export class KnownThreatUrlError extends Error {
@@ -58,6 +60,14 @@ const defaultFeeds: readonly UrlThreatFeedSource[] = [
     url: OPENPHISH_FEED_URL,
     maxEntries: OPENPHISH_MAX_ENTRIES,
     parse: parseOpenPhish,
+  },
+  {
+    // No PhishTank account key: the public feed permits only a few downloads/day;
+    // the shared six-hour TTL keeps this cache instance to at most four refresh attempts/day.
+    id: 'phishtank',
+    url: PHISHTANK_FEED_URL,
+    maxEntries: PHISHTANK_MAX_ENTRIES,
+    parse: parsePhishTankCsv,
   },
 ];
 
@@ -139,6 +149,36 @@ function parseOpenPhish(text: string, maxEntries: number): Set<string> {
   return out;
 }
 
+function parsePhishTankCsv(text: string, maxEntries: number): Set<string> {
+  const out = new Set<string>();
+  const lines = text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((line) => line.trim());
+  const header = lines.shift();
+  if (!header) throw new Error('PhishTank response did not contain a CSV header.');
+  const columns = parseCsvRow(header).map((column) => column.trim().toLowerCase());
+  const urlIndex = columns.indexOf('url');
+  const verifiedIndex = columns.indexOf('verified');
+  const onlineIndex = columns.indexOf('online');
+  if (urlIndex < 0 || verifiedIndex < 0 || onlineIndex < 0) {
+    throw new Error('PhishTank response did not contain the expected CSV columns.');
+  }
+
+  for (const line of lines) {
+    const row = parseCsvRow(line);
+    if (
+      row[verifiedIndex]?.trim().toLowerCase() !== 'yes' ||
+      row[onlineIndex]?.trim().toLowerCase() !== 'yes'
+    ) {
+      continue;
+    }
+    addNormalizedEntry(out, row[urlIndex]?.trim() ?? '', maxEntries);
+    if (out.size >= maxEntries) break;
+  }
+  return out;
+}
+
 function makeState(): FeedState {
   return {
     entries: new Set(),
@@ -206,7 +246,8 @@ async function fetchFeedText(
       method: 'GET',
       headers: {
         Accept: 'text/plain,text/csv;q=0.9,*/*;q=0.1',
-        'User-Agent': 'SupremeAI-ThreatFeed/1.0 (local exact-membership check; no redistribution)',
+        'User-Agent':
+          'SupremeAI-ThreatFeed/1.0 (URLhaus, OpenPhish, and PhishTank exact-membership; no redistribution)',
       },
       signal: controller.signal,
     });

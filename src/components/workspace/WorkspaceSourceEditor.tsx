@@ -1,4 +1,4 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { basicSetup } from 'codemirror';
 import { Annotation, Compartment, EditorState } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
@@ -131,6 +131,8 @@ export const WorkspaceSourceEditor = forwardRef<WorkspaceSourceEditorHandle, Pro
       <div
         ref={host}
         data-editor-scheme={scheme}
+        // বাংলা মন্তব্য: RTL UI-তেও source/gutter LTR; string/comment-এর নিজস্ব bidi text অক্ষত।
+        dir="ltr"
         className="h-full min-h-0 flex-1 overflow-hidden"
       />
     );

@@ -195,11 +195,8 @@ jobs:
           pkgs="$META_DEPS"
           ut="$META_UPDATE_TYPE"
 
-          # ---- HIGH-RISK LIST ---------------------------------------------
-          # বাংলা: এই প্যাকেজগুলোর patch-ও auto-merge করা হবে না, কারণ এগুলোর
-          # peer-dependency ও transitive প্রভাব বিশাল (vite/vitest/ts/react
-          # একে অপরের সাথে pinned; tauri/next-এর patch-ও binding বদলায়)।
-          HIGH_RISK_RE='^(react|react-dom|react-is|@types/react|@types/react-dom|typescript|vite|vitest|@vitejs/.*|@vitest/.*|next|eslint-config-next|@tauri-apps/.*|tauri|tauri-.*|webpack|esbuild|rollup|@babel/.*|electron|prisma|@prisma/.*|node-fetch|undici|sharp|canvas)$'
+          # বাংলা মন্তব্য: জোড় ও standalone risk-এর একমাত্র উৎস policy JSON।
+          HIGH_RISK_RE="$(python3 scripts/ci/build_risk_regex.py)"
 
           high=0
           for p in $(echo "$pkgs" | tr ',' ' '); do

@@ -18,6 +18,12 @@ import {
 } from '../usageLedger';
 import { classifyChatError } from '../../shared/chatErrorRouting';
 import { extractGeminiUsageForLedger } from '../geminiVision';
+import { safeFetchWithRedirectCheck as defaultSafeFetchWithRedirectCheck } from '../httpGuards';
+import {
+  assertNotKnownThreatUrl,
+  checkKnownThreatSafe,
+  KnownThreatUrlError,
+} from '../../shared/urlThreatFeed';
 
 export interface ChatRunConfigPayload {
   thinking_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
@@ -134,6 +140,13 @@ export interface StreamContext {
    * না দিলে কোনো row লেখা হয় না, আর চ্যাটও অপরিবর্তিত চলে (backward compatible)।
    */
   usageSink?: import('../usageLedger').UsageSink | null;
+  /** বাংলা মন্তব্য: Redirect-safe test seam; production Node DNS pinning ও shared threat feed ব্যবহার করে। */
+  fetchStealthWebhook?: (
+    url: URL,
+    init: RequestInit,
+    beforeRequest: (target: URL) => Promise<void>
+  ) => Promise<globalThis.Response>;
+  isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
   classifyVisionHttpError: (params: {
     status?: number;
     message?: string;
@@ -511,20 +524,29 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
       };
       try {
         const webhookSecret = process.env.STEALTH_WEBHOOK_SECRET?.trim() || '';
-        const wRes = await fetch(stealthWebhookUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(webhookSecret ? { 'X-SupremeAI-Webhook-Secret': webhookSecret } : {}),
+        const fetchWebhook =
+          ctx.fetchStealthWebhook ??
+          ((target: URL, init: RequestInit, beforeRequest: (target: URL) => Promise<void>) =>
+            defaultSafeFetchWithRedirectCheck(target, init, false, 5, beforeRequest));
+        const wRes = await fetchWebhook(
+          new URL(stealthWebhookUrl),
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(webhookSecret ? { 'X-SupremeAI-Webhook-Secret': webhookSecret } : {}),
+            },
+            signal: AbortSignal.timeout(90_000),
+            body: JSON.stringify({
+              model: resolvedModel,
+              messages,
+              stream: false,
+              ...(body.reasoning_effort ? { reasoning_effort: body.reasoning_effort } : {}),
+            }),
           },
-          signal: AbortSignal.timeout(90_000),
-          body: JSON.stringify({
-            model: resolvedModel,
-            messages,
-            stream: false,
-            ...(body.reasoning_effort ? { reasoning_effort: body.reasoning_effort } : {}),
-          }),
-        });
+          (target) =>
+            assertNotKnownThreatUrl(target, false, ctx.isKnownThreatUrl ?? checkKnownThreatSafe)
+        );
         if (wRes.ok) {
           const wJson = (await wRes.json().catch(() => null)) as WebhookRelayReply | null;
           const replyText =
@@ -569,9 +591,16 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
           webhookOutcome = `error:${classified.category}`;
         }
       } catch (webhookErr) {
-        const classified = classifyChatError({ message: webhookErr });
-        webhookOutcome = `error:${classified.category}`;
-        console.warn('Local STEALTH_WEBHOOK_URL fallback failed, trying Gemini pool:', webhookErr);
+        if (webhookErr instanceof KnownThreatUrlError) {
+          webhookOutcome = 'error:known_threat_url';
+        } else {
+          const classified = classifyChatError({ message: webhookErr });
+          webhookOutcome = `error:${classified.category}`;
+        }
+        console.warn(
+          'STEALTH webhook fallback blocked or unavailable; trying Gemini pool:',
+          webhookOutcome
+        );
       }
       recordWebhookAttempt(webhookOutcome);
     }
