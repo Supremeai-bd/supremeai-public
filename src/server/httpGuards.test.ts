@@ -1,3 +1,4 @@
+import dns from 'node:dns/promises';
 import { describe, expect, it, vi } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
 import {
@@ -42,7 +43,9 @@ describe('isHttpsRequest', () => {
     expect(isHttpsRequest(req())).toBe(false);
     expect(isHttpsRequest(req({}, { secure: true }))).toBe(true);
     expect(
-      isHttpsRequest(req({}, { socket: { encrypted: true, remoteAddress: '203.0.113.9' } } as Partial<Request>)),
+      isHttpsRequest(
+        req({}, { socket: { encrypted: true, remoteAddress: '203.0.113.9' } } as Partial<Request>)
+      )
     ).toBe(true);
   });
 
@@ -55,13 +58,17 @@ describe('isHttpsRequest', () => {
     // প্রথম token semantics: 'http, https' = প্রথম hop http → false
     expect(isHttpsRequest(req({ 'x-forwarded-proto': 'http, https' }))).toBe(false);
     // প্রথম element-এর বাইরে proto=https → false
-    expect(isHttpsRequest(req({ forwarded: 'for=1.1.1.1;proto=http, for=2.2.2.2;proto=https' }))).toBe(false);
+    expect(
+      isHttpsRequest(req({ forwarded: 'for=1.1.1.1;proto=http, for=2.2.2.2;proto=https' }))
+    ).toBe(false);
   });
 
   it('BLOCKS spoofed header evidence from direct public peers (#620)', () => {
     expect(isHttpsRequest(publicPeerReq({ 'x-forwarded-proto': 'https' }))).toBe(false);
     expect(isHttpsRequest(publicPeerReq({ forwarded: 'for=1.1.1.1;proto=https' }))).toBe(false);
-    expect(isHttpsRequest(publicPeerReq({ 'x-forwarded-proto': 'https', origin: 'https://studio.test' }))).toBe(false);
+    expect(
+      isHttpsRequest(publicPeerReq({ 'x-forwarded-proto': 'https', origin: 'https://studio.test' }))
+    ).toBe(false);
   });
 
   it('never treats Origin/Referer as transport evidence', () => {
@@ -71,10 +78,34 @@ describe('isHttpsRequest', () => {
   });
 
   it('trusts loopback and IPv6 ULA peers', () => {
-    expect(isHttpsRequest(req({ 'x-forwarded-proto': 'https' }, { socket: { remoteAddress: '127.0.0.1' } } as Partial<Request>))).toBe(true);
-    expect(isHttpsRequest(req({ 'x-forwarded-proto': 'https' }, { socket: { remoteAddress: '::1' } } as Partial<Request>))).toBe(true);
-    expect(isHttpsRequest(req({ 'x-forwarded-proto': 'https' }, { socket: { remoteAddress: '::ffff:10.1.2.3' } } as Partial<Request>))).toBe(true);
-    expect(isHttpsRequest(req({ 'x-forwarded-proto': 'https' }, { socket: { remoteAddress: 'fd00::9' } } as Partial<Request>))).toBe(true);
+    expect(
+      isHttpsRequest(
+        req({ 'x-forwarded-proto': 'https' }, {
+          socket: { remoteAddress: '127.0.0.1' },
+        } as Partial<Request>)
+      )
+    ).toBe(true);
+    expect(
+      isHttpsRequest(
+        req({ 'x-forwarded-proto': 'https' }, {
+          socket: { remoteAddress: '::1' },
+        } as Partial<Request>)
+      )
+    ).toBe(true);
+    expect(
+      isHttpsRequest(
+        req({ 'x-forwarded-proto': 'https' }, {
+          socket: { remoteAddress: '::ffff:10.1.2.3' },
+        } as Partial<Request>)
+      )
+    ).toBe(true);
+    expect(
+      isHttpsRequest(
+        req({ 'x-forwarded-proto': 'https' }, {
+          socket: { remoteAddress: 'fd00::9' },
+        } as Partial<Request>)
+      )
+    ).toBe(true);
   });
 });
 
@@ -132,6 +163,79 @@ describe('safeFetchWithRedirectCheck', () => {
     await expect(safeFetchWithRedirectCheck('http://169.254.169.254/latest')).rejects.toThrow();
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+
+  it('runs the pre-request check for each redirect before fetching that hop', async () => {
+    vi.spyOn(dns, 'lookup').mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: 'https://phish.example.test/landing' },
+      })
+    );
+    const beforeRequest = vi.fn(async (target: URL) => {
+      if (target.hostname === 'phish.example.test') throw new Error('known threat blocked');
+    });
+
+    await expect(
+      safeFetchWithRedirectCheck('https://start.example.test/', {}, false, 5, beforeRequest)
+    ).rejects.toThrow('known threat blocked');
+    expect(beforeRequest).toHaveBeenNthCalledWith(1, new URL('https://start.example.test/'));
+    expect(beforeRequest).toHaveBeenNthCalledWith(2, new URL('https://phish.example.test/landing'));
+    expect(fetchSpy).toHaveBeenCalledOnce();
+    fetchSpy.mockRestore();
+  });
+
+  it('strips credentials on cross-origin redirects but preserves them within the same origin', async () => {
+    vi.spyOn(dns, 'lookup').mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: { location: 'https://cdn.example.test/collect' },
+        })
+      )
+      .mockResolvedValueOnce(new Response('ok', { status: 200 }));
+
+    const originalHeaders = {
+      Authorization: 'Bearer private-session',
+      Cookie: 'sid=private-cookie',
+      'X-SupremeAI-Key': 'private-key',
+      'X-SupremeAI-Webhook-Secret': 'private-webhook-secret',
+      'X-Access-Token': 'private-token',
+      'X-Custom-Request': 'safe-value',
+    };
+    await safeFetchWithRedirectCheck('https://app.example.test/start', {
+      method: 'GET',
+      headers: originalHeaders,
+    });
+
+    const firstHeaders = new Headers(fetchSpy.mock.calls[0]?.[1]?.headers);
+    const redirectedHeaders = new Headers(fetchSpy.mock.calls[1]?.[1]?.headers);
+    expect(firstHeaders.get('authorization')).toBe('Bearer private-session');
+    expect(firstHeaders.get('cookie')).toBe('sid=private-cookie');
+    expect(redirectedHeaders.has('authorization')).toBe(false);
+    expect(redirectedHeaders.has('cookie')).toBe(false);
+    expect(redirectedHeaders.has('x-supremeai-key')).toBe(false);
+    expect(redirectedHeaders.has('x-supremeai-webhook-secret')).toBe(false);
+    expect(redirectedHeaders.has('x-access-token')).toBe(false);
+    expect(redirectedHeaders.get('x-custom-request')).toBe('safe-value');
+
+    fetchSpy.mockReset();
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: '/same-origin' } })
+      )
+      .mockResolvedValueOnce(new Response('ok', { status: 200 }));
+    await safeFetchWithRedirectCheck('https://app.example.test/start', {
+      method: 'GET',
+      headers: originalHeaders,
+    });
+    const sameOriginHeaders = new Headers(fetchSpy.mock.calls[1]?.[1]?.headers);
+    expect(sameOriginHeaders.get('authorization')).toBe('Bearer private-session');
+    expect(sameOriginHeaders.get('cookie')).toBe('sid=private-cookie');
+    expect(sameOriginHeaders.get('x-supremeai-webhook-secret')).toBe('private-webhook-secret');
   });
 });
 

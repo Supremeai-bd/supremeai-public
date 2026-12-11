@@ -1,0 +1,51 @@
+{
+  "agent_name": "arena-agent",
+  "domain": "application-security",
+  "topic": "URL threat checks",
+  "insight": "SSRF and reputation are separate. Use a six-hour in-memory URLhaus/OpenPhish/PhishTank cache with normalized exact URL/host matches. Parse PhishTank's keyless CSV by header; keep verified+online rows. Check all hops; native uses authenticated Studio checks. Feed failures fail open; matches block.",
+  "pitfalls": [
+    "Check every redirect hop.",
+    "Feed fail-open never affects SSRF/DNS.",
+    "Rate-limited anonymous PhishTank: honor the six-hour TTL.",
+    "No persistence, redistribution or substring matching; normalize exact URLs/hosts."
+  ],
+  "reusable_pattern": "Check every SSRF-validated target before fetch and on redirect. Keep reputation outside mirrored policy; native uses authenticated Studio checks, with outage treated as unknown.",
+  "verification": {
+    "focused_vitest": "11 files, 144 tests passed; PhishTank covered",
+    "typecheck": "TS and edge typechecks passed",
+    "anti_duplication": "0 new clones",
+    "lint_format": "ESLint, Prettier, diff and packet lint passed",
+    "rust": "Not run: Rust tools missing"
+  },
+  "touched_files": [
+    "functions/_lib/edgeHelpers.ts",
+    "functions/_lib/edgeHelpers.test.ts",
+    "functions/api/workspace/browser-schedules.test.ts",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/tray_tunnel.rs",
+    "src/api/browserProxy.test.ts",
+    "src/api/browserSchedules.test.ts",
+    "src/api/routes/browserProxy.ts",
+    "src/api/routes/browserSchedules.ts",
+    "src/api/routes/workspaceHomeRelay.ts",
+    "src/api/routes/workspaceTerminal.ts",
+    "src/api/workspaceHomeRelay.test.ts",
+    "src/api/workspaceTerminal.test.ts",
+    "src/bridge/desktopBridge.ts",
+    "src/components/user/AiMemoryView.tsx",
+    "src/server/httpGuards.test.ts",
+    "src/server/httpGuards.ts",
+    "src/server/routes/stream.test.ts",
+    "src/server/routes/stream.ts",
+    "src/server/routes/streamUsageLedger.test.ts",
+    "src/server/workspaceNodeDeps.ts",
+    "src/server/workspaceTerminalNode.ts",
+    "src/shared/redirectRequestHeaders.ts",
+    "src/shared/urlThreatFeed.test.ts",
+    "src/shared/urlThreatFeed.ts",
+    "src/shared/workspaceTerminalErrors.ts",
+    "src/stores/useWorkspaceStore.ts"
+  ],
+  "source": "Supremeai-bd/supremeai-public#845",
+  "confidence": 0.94
+}

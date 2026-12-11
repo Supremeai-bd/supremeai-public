@@ -27,9 +27,10 @@ let temp: string;
 let outsideDir: string;
 let currentIdentity: { email: string; isAdmin: boolean; tier: string } | null;
 
-const buildApp = () =>
+const buildApp = (overrides: Partial<Parameters<typeof createNodeWorkspaceTerminalDeps>[0]> = {}) =>
   createApiApp({
     terminal: createNodeWorkspaceTerminalDeps({
+      ...overrides,
       mcpClusterServices: () => [
         {
           id: 'svc-a',
@@ -270,6 +271,62 @@ describe('POST /api/workspace/terminal — sandbox contract', () => {
       expect.anything(),
       expect.any(Function)
     );
+  });
+
+  it('Node ping only uses DNS-pinned fetch and checks reputation on every redirect hop', async () => {
+    const threatChecker = vi.fn(async () => false);
+    const safeFetchWithRedirectCheck = vi.fn(
+      async (
+        _url: string | URL,
+        _init?: RequestInit,
+        _isLocalRelative?: boolean,
+        _maxRedirects?: number,
+        beforeRequest?: (target: URL) => Promise<void>
+      ) => {
+        await beforeRequest?.(new URL('https://redirect.example.test/final'));
+        return new Response('ok', { status: 200, statusText: 'OK' });
+      }
+    );
+    const app = buildApp({ isKnownThreatUrl: threatChecker, safeFetchWithRedirectCheck });
+    const response = await app.request('/api/workspace/terminal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command: 'ping https://example.test/start?token=hidden' }),
+    });
+
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as { exitCode: number; stdout: string };
+    expect(payload).toEqual(
+      expect.objectContaining({
+        exitCode: 0,
+        stdout: expect.stringContaining('https://example.test'),
+      })
+    );
+    expect(safeFetchWithRedirectCheck).toHaveBeenCalledOnce();
+    expect(safeFetchWithRedirectCheck).toHaveBeenCalledWith(
+      new URL('https://example.test/start?token=hidden'),
+      { method: 'GET' },
+      false,
+      5,
+      expect.any(Function)
+    );
+    expect(threatChecker).toHaveBeenCalledWith(new URL('https://redirect.example.test/final'));
+    expect(payload.stdout).not.toContain('token=hidden');
+  });
+
+  it('Node ping rejects a threat-listed URL before the fetcher runs', async () => {
+    const safeFetchWithRedirectCheck = vi.fn();
+    const app = buildApp({
+      isKnownThreatUrl: async () => true,
+      safeFetchWithRedirectCheck: safeFetchWithRedirectCheck as never,
+    });
+    const response = await app.request('/api/workspace/terminal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command: 'ping https://phish.example.test/login' }),
+    });
+    expect(response.status).toBe(403);
+    expect(safeFetchWithRedirectCheck).not.toHaveBeenCalled();
   });
 
   it('execFile ব্যর্থ → exitCode 1 + stderr বার্তা', async () => {

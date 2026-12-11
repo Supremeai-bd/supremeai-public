@@ -57,6 +57,7 @@ const savedEnv = { ...process.env };
 let chatApp: ReturnType<typeof createChatRoutes>;
 let streamServer: http.Server;
 let streamBase = '';
+let streamContext: StreamContext;
 
 function ctx(overrides: Partial<StreamContext> = {}): StreamContext {
   return {
@@ -96,19 +97,25 @@ beforeAll(async () => {
   process.env.GEMINI_API_KEY = 'test-key-for-ledger';
   delete process.env.STEALTH_WEBHOOK_URL;
   delete process.env.SUPREMEAI_BACKEND_URL;
-  const context = ctx({
+  streamContext = ctx({
     usageSink: {
       insert: async (record) => {
         if (failSink) throw new Error('ledger down');
         records.push(record);
       },
     },
+    isKnownThreatUrl: async () => false,
+    // বাংলা মন্তব্য: webhook route-এ DNS/reputation guard আলাদা পরীক্ষা হয়; এই ledger fixture শুধু HTTP response contract মক করে।
+    fetchStealthWebhook: async (url, init, beforeRequest) => {
+      await beforeRequest(url);
+      return globalThis.fetch(url, init);
+    },
   });
-  chatApp = createChatRoutes({ chatBackend: createChatNodeBackend(context) });
+  chatApp = createChatRoutes({ chatBackend: createChatNodeBackend(streamContext) });
 
   const expressApp = express();
   expressApp.use(express.json());
-  registerStreamRoutes(expressApp, context);
+  registerStreamRoutes(expressApp, streamContext);
   streamServer = http.createServer(expressApp);
   await new Promise<void>((resolve) => streamServer.listen(0, '127.0.0.1', resolve));
   const address = streamServer.address() as AddressInfo;
@@ -305,6 +312,56 @@ describe('usage ledger covers the real Node completion paths', () => {
     } finally {
       vi.unstubAllGlobals();
       delete process.env.STEALTH_WEBHOOK_URL;
+    }
+  });
+
+  it('blocks a threat-listed webhook redirect before fetching it and falls back to Gemini', async () => {
+    records.length = 0;
+    const webhookUrl = 'https://relay.example.test/run';
+    const threatUrl = 'https://phish.example.test/landing';
+    process.env.STEALTH_WEBHOOK_URL = webhookUrl;
+    const originalThreatChecker = streamContext.isKnownThreatUrl;
+    const originalWebhookFetcher = streamContext.fetchStealthWebhook;
+    const threatChecker = vi.fn(
+      async (target: string | URL) => new URL(target).hostname === 'phish.example.test'
+    );
+    const webhookFetcher = vi.fn(
+      async (target: URL, init: RequestInit, beforeRequest: (target: URL) => Promise<void>) => {
+        await beforeRequest(target);
+        await beforeRequest(new URL(threatUrl));
+        return globalThis.fetch(target, init);
+      }
+    );
+    streamContext.isKnownThreatUrl = threatChecker;
+    streamContext.fetchStealthWebhook = webhookFetcher;
+
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi.fn(realFetch);
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      const { status, text } = await postPrimaryStream({
+        model: 'supremeai-web',
+        stream: true,
+        messages: [{ role: 'user', content: 'hello there' }],
+      });
+      await settle();
+      expect(status).toBe(200);
+      expect(text).toContain('hello');
+      expect(webhookFetcher).toHaveBeenCalledOnce();
+      expect(threatChecker).toHaveBeenCalledWith(new URL(webhookUrl));
+      expect(threatChecker).toHaveBeenCalledWith(new URL(threatUrl));
+      expect(fetchSpy).not.toHaveBeenCalledWith(webhookUrl, expect.anything());
+      expect(fetchSpy).not.toHaveBeenCalledWith(threatUrl, expect.anything());
+      expect(records[0]).toMatchObject({
+        attemptKind: 'webhook_relay',
+        outcome: 'error:known_threat_url',
+      });
+      expect(records[1]).toMatchObject({ attemptKind: 'completion', outcome: 'ok' });
+    } finally {
+      vi.unstubAllGlobals();
+      delete process.env.STEALTH_WEBHOOK_URL;
+      streamContext.isKnownThreatUrl = originalThreatChecker;
+      streamContext.fetchStealthWebhook = originalWebhookFetcher;
     }
   });
 

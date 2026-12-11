@@ -26,8 +26,16 @@ import { promisify } from 'util';
 import type { ApiContext } from '../api/app';
 import type { WorkspaceTerminalDeps } from '../api/routes/workspaceTerminal';
 import { isProtectedWorkspaceFile } from '../shared/serverSecurity';
-import { adaptExpressGuard, getGuardedAuthIdentity, type ExpressGuard } from './workspaceNodeDeps';
+import {
+  adaptExpressGuard,
+  getGuardedAuthIdentity,
+  type ExpressGuard,
+  type SafeFetchWithRedirectCheck,
+} from './workspaceNodeDeps';
+import { safeFetchWithRedirectCheck as defaultSafeFetchWithRedirectCheck } from './httpGuards';
 import { runShellBuiltins } from '../shared/honoWorkspaceCommon';
+import { getKnownThreatUrlCommandFailure } from '../shared/workspaceTerminalErrors';
+import { assertNotKnownThreatUrl, checkKnownThreatSafe } from '../shared/urlThreatFeed';
 
 const execFileAsync = promisify(execFile);
 
@@ -61,6 +69,9 @@ export interface NodeWorkspaceTerminalOptions {
   requireAuthMiddleware?: ExpressGuard;
   /** test override — default: workspace guard-এর WeakMap-captured identity। */
   resolveIdentity?: (request: Request) => TerminalAuthIdentity | null;
+  /** বাংলা মন্তব্য: Node terminal-এর `ping`-এ DNS-aware fetch; raw fetch fallback নেই। */
+  safeFetchWithRedirectCheck?: SafeFetchWithRedirectCheck;
+  isKnownThreatUrl?: (url: string | URL) => Promise<boolean>;
 }
 
 function json(body: unknown, status?: number): Response {
@@ -92,6 +103,7 @@ async function runShellCommand(
         '  npm -v           Check npm package manager version',
         '  mcp status       Inspect live MCP cluster service telemetry',
         '  health           Query local SupremeAI Studio health endpoint',
+        '  ping <url>       Measure safe HTTP latency to a public target',
         '  date / whoami    Show container runtime info',
         '  clear            Clear terminal output buffer',
       ].join('\n'),
@@ -120,6 +132,45 @@ async function runShellCommand(
         2
       ),
     });
+  }
+
+  if (cmd === 'ping') {
+    if (args.length !== 1) {
+      return json({ exitCode: 1, stderr: 'ping: provide exactly one public HTTP(S) URL.' });
+    }
+    let target: URL;
+    try {
+      target = new URL(args[0]);
+    } catch {
+      return json({ exitCode: 1, stderr: 'ping: invalid HTTP URL.' });
+    }
+    if (
+      (target.protocol !== 'http:' && target.protocol !== 'https:') ||
+      !target.hostname ||
+      target.username ||
+      target.password
+    ) {
+      return json({
+        exitCode: 1,
+        stderr: 'ping: only public HTTP(S) URLs without credentials are allowed.',
+      });
+    }
+    const threatChecker = opts.isKnownThreatUrl ?? checkKnownThreatSafe;
+    const safeFetch = opts.safeFetchWithRedirectCheck ?? defaultSafeFetchWithRedirectCheck;
+    const startedAt = Date.now();
+    try {
+      const response = await safeFetch(target, { method: 'GET' }, false, 5, (redirectTarget) =>
+        assertNotKnownThreatUrl(redirectTarget, false, threatChecker)
+      );
+      return json({
+        exitCode: 0,
+        stdout: `HTTP ${response.status} ${response.statusText} · ${Date.now() - startedAt}ms · ${target.origin}`,
+      });
+    } catch (err: unknown) {
+      const threatFailure = getKnownThreatUrlCommandFailure(err);
+      if (threatFailure) return json(threatFailure.body, threatFailure.status);
+      return json({ exitCode: 1, stderr: 'ping: target could not be safely reached.' });
+    }
   }
 
   if (cmd === 'mcp') {
@@ -530,6 +581,7 @@ export function createNodeWorkspaceTerminalDeps(
       return async (c: { req: { raw: Request } }) => guard(c.req.raw);
     })(),
     runShellCommand: (c, rawCommand) => runShellCommand(c, rawCommand, opts),
+    isKnownThreatUrl: opts.isKnownThreatUrl,
     listWorkspaceFiles,
     readWorkspaceFile,
     runProject: (request, body) => runProject(request, body, opts),

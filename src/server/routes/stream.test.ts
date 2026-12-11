@@ -9,7 +9,12 @@ import { createChatRoutes } from '../../api/routes/chat';
 import { createChatNodeBackend } from '../chatNodeBackend';
 import { classifySseBuffer, registerStreamRoutes, type StreamContext } from './stream';
 
-const ENV_KEYS = ['GEMINI_API_KEY', 'STEALTH_WEBHOOK_URL', 'SUPREMEAI_BACKEND_URL'] as const;
+const ENV_KEYS = [
+  'GEMINI_API_KEY',
+  'STEALTH_WEBHOOK_URL',
+  'STEALTH_WEBHOOK_SECRET',
+  'SUPREMEAI_BACKEND_URL',
+] as const;
 const savedEnv: Record<string, string | undefined> = {};
 let server: http.Server;
 let base = '';
