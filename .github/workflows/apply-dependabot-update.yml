@@ -390,12 +390,10 @@ jobs:
           REPO: ${{ github.repository }}
           RISK: ${{ needs.analyse.outputs.risk }}
         run: |
-          set -uo pipefail
-          for l in dependencies "risk:$RISK" "needs-human-review"; do
-            gh label create "$l" --repo "$REPO" --color "fbca04" --force >/dev/null 2>&1 || true
-            gh pr edit "$PR" -R "$REPO" --add-label "$l" >/dev/null 2>&1 || true
-          done
-          echo "labelled risk:$RISK"
+          python3 scripts/ci/apply_pr_triage_labels.py \
+            --pr "$PR" \
+            --repo "$REPO" \
+            --risk "$RISK"
 
   warning-summary:
     name: "Summarize Workflow Warnings"

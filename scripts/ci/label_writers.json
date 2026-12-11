@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "invariant": "এক label-prefix = এক canonical writer (S0.1 / Invariant #430); .github/workflows/*.yml-এ inline `gh label create` বা `gh pr edit --add-label` নিষিদ্ধ (allowlist: শূন্য)",
+  "writers": [
+    {
+      "file": "scripts/ci/sync_pr_claim_labels.py",
+      "kind": "pr-event-reconcile",
+      "prefixes": ["has-pr", "no-pr", "status:claimed", "status:in-progress", "status:unclaimed"]
+    },
+    {
+      "file": "scripts/ci/apply_pr_triage_labels.py",
+      "kind": "workflow-canonical",
+      "prefixes": ["dependencies", "needs-human-review", "risk:*"]
+    },
+    {
+      "file": "scripts/ci/post_merge_watch.py",
+      "kind": "alert-lifecycle",
+      "prefixes": ["ci-failure"]
+    },
+    {
+      "file": "scripts/ci/sync_issue_cross_repo.py",
+      "kind": "mirror-replication",
+      "prefixes": [],
+      "note": "বাংলা: verbatim replication — সোর্স-ইস্যুর লেবেল পিয়ার-রিপোতে হুবহু কপি করে; নিজস্ব vocabulary তৈরি করে না (LOCAL_ONLY বাদে), তাই কোনো prefix দাবি করে না"
+    }
+  ]
+}
