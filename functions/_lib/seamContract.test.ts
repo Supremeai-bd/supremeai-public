@@ -155,7 +155,7 @@ describe('seam contract â€” relayed request as observed at the fetch bounda
     expect(capturedHeaders).not.toBeNull();
 
     // Then: à¦Ÿà¦¾à¦°à§à¦—à§‡à¦Ÿ à¦°à¦¿à¦œà¦²à¦­à¦¡ à¦—à§‡à¦Ÿà¦“à¦¯à¦¼à§‡-à¦…à¦°à¦¿à¦œà¦¿à¦¨
-    expect(capturedUrl.startsWith('https://edge-gateway.example')).toBe(true);
+    expect(new URL(capturedUrl).origin).toBe('https://edge-gateway.example');
 
     // And: à¦¸à§€à¦®à¦¾à¦¨à§à¦¤à§‡ allowlist-à¦¸à¦¾à¦°à¦«à§‡à¦¸à¦‡ à¦—à§‡à¦›à§‡ (user-agent edge-à¦¸à§à¦Ÿà§à¦¯à¦¾à¦®à§à¦ªà¦¡)
     for (const name of allow) {
