@@ -22,6 +22,7 @@ class FakeGh:
         }
         self.calls = []
         self.fail_method = None
+        self.ahead_by = 0
 
     def __call__(self, args, payload):
         self.calls.append((args, payload))
@@ -33,11 +34,13 @@ class FakeGh:
             if args[2] == self.fail_method:
                 raise subprocess.CalledProcessError(1, ["gh", *args])
             return None
+        if args[:1] == ["api"] and "/compare/" in args[1]:
+            return {"ahead_by": self.ahead_by}
         raise AssertionError(args)
 
     @property
     def writes(self):
-        return [(args, body) for args, body in self.calls if args[0] == "api"]
+        return [(args, body) for args, body in self.calls if args[:2] == ["api", "--method"]]
 
 
 class RankOneUpdaterTests(unittest.TestCase):
@@ -92,8 +95,20 @@ class RankOneUpdaterTests(unittest.TestCase):
         for mergeable, status in [("MERGEABLE", "CLEAN"), ("MERGEABLE", "BLOCKED"), ("UNKNOWN", "BEHIND"), (None, None)]:
             with self.subTest(mergeable=mergeable, status=status):
                 self.gh.pr.update(mergeable=mergeable, mergeStateStatus=status)
+                self.gh.ahead_by = 0
                 self.run_updater()
                 self.assertEqual(self.gh.writes, [])
+
+    def test_blocked_or_unknown_status_updates_when_compare_shows_behind(self):
+        for mergeable, status in [("MERGEABLE", "BLOCKED"), ("UNKNOWN", "UNKNOWN"), ("UNKNOWN", "BEHIND")]:
+            with self.subTest(mergeable=mergeable, status=status):
+                self.gh = FakeGh()
+                self.gh.pr.update(mergeable=mergeable, mergeStateStatus=status)
+                self.gh.ahead_by = 2
+                self.assertEqual(self.run_updater(), "update-requested")
+                self.assertEqual(self.gh.writes, [
+                    (["api", "--method", "PUT", f"repos/{REPO}/pulls/7/update-branch"], {"expected_head_sha": HEAD})
+                ])
 
     def test_conflict_marks_needs_fix_then_removes_only_rank_labels(self):
         self.gh.pr.update(mergeable="CONFLICTING", mergeStateStatus="DIRTY")

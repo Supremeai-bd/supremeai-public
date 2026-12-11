@@ -125,8 +125,9 @@ jobs:
       - name: Verify rank-one updater
         run: python3 -m unittest discover -s scripts/ci -p test_update_rank_one_pr.py
       - name: Recheck rank-one PR and update only when behind
+        # বাংলা মন্তব্য: github.token-এ update-branch করলে CI re-run ট্রিগার হয় না; PAT দিলে synchronize CI চলে (supremeai parity)।
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.GH_TOKEN || github.token }}
         run: python3 scripts/ci/update_rank_one_pr.py
 
   warning-summary:
