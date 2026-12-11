@@ -1,12 +1,10 @@
 // @vitest-environment node
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
-import type { AddressInfo } from 'node:net';
-import express, { type Request } from 'express';
+import type { Request } from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createServerIdentityManager, type ServerUser } from '../userDirectory';
 import { signSessionToken } from '../../shared/serverSecurity';
+import { makeIdentityManager, makeUser, requestJson, withServer } from './authTenantMatrixHarness';
 
 /**
  * #923 evidence boundary for the local Node identity manager.
@@ -25,83 +23,9 @@ const ENV_KEYS = [
   'SUPREMEAI_BACKEND_URL',
 ] as const;
 const savedEnv: Record<string, string | undefined> = {};
-const realFetch = globalThis.fetch;
 
 function readRepoFile(...parts: string[]): string {
   return fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
-}
-
-function makeUser(id: string, email: string, isAdminEligible = false): ServerUser {
-  return {
-    id,
-    name: email.split('@')[0],
-    email,
-    passwordHash: 'test-only-not-a-password-hash',
-    role: isAdminEligible ? 'admin' : 'user',
-    isAdminEligible,
-    isDeveloperEligible: false,
-    plan: isAdminEligible ? 'Enterprise' : 'Pro',
-    createdAt: '2026-01-01',
-  };
-}
-
-function makeIdentityManager(
-  users: ServerUser[] = [
-    makeUser('tenant-a-user', 'tenant-a@example.test'),
-    makeUser('tenant-b-user', 'tenant-b@example.test'),
-    makeUser('admin-user', 'security-admin@example.test', true),
-  ]
-) {
-  return createServerIdentityManager({
-    getUsersDb: () => users,
-    getCustomerDirectory: () => [],
-    isHttpsRequest: () => false,
-  });
-}
-
-async function withServer(
-  setup: (app: express.Express) => void,
-  run: (baseUrl: string) => Promise<void>
-): Promise<void> {
-  const app = express();
-  app.use(express.json());
-  setup(app);
-  const server = http.createServer(app);
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address() as AddressInfo;
-  try {
-    await run(`http://127.0.0.1:${address.port}`);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-}
-
-async function requestJson(
-  url: string,
-  options: {
-    method?: string;
-    token?: string;
-    headers?: Record<string, string>;
-    body?: unknown;
-  } = {}
-): Promise<{ status: number; text: string; body: Record<string, unknown> }> {
-  const response = await realFetch(url, {
-    method: options.method || 'GET',
-    headers: {
-      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
-      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...options.headers,
-    },
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
-  });
-  const text = await response.text();
-  let body: Record<string, unknown> = {};
-  try {
-    body = JSON.parse(text) as Record<string, unknown>;
-  } catch {
-    // All harness endpoints are JSON; retain a safe empty result for useful assertion failures.
-  }
-  return { status: response.status, text, body };
 }
 
 beforeEach(() => {

@@ -2,7 +2,7 @@
 
 **Purpose:** scoped evidence gathering; this is not a confirmed vulnerability report. Runtime/auth-system changes, 2FA work, provider configuration, and production data changes are out of scope.
 
-**Repository layout:** tests are Vitest files under `src/server/routes/`; this repository has no `tests/security/` directory. The matrix tests are `src/server/routes/authBoundaryMatrix.test.ts` and `src/server/routes/tenantIsolationMatrix.test.ts`.
+**Repository layout:** tests are Vitest files under `src/server/routes/`; this repository has no `tests/security/` directory. The matrix tests are `src/server/routes/authBoundaryMatrix.test.ts` and `src/server/routes/tenantIsolationMatrix.test.ts`; their shared synthetic harness is `src/server/routes/authTenantMatrixHarness.ts`.
 
 ## Evidence status and limits
 
@@ -61,9 +61,9 @@ Tracked migrations indicate these distinct postures:
 
 ## Verification record
 
-- Tested base SHA: `90e0b2e24a657634fd987fccfdef27d8f0a91d81` (current branch HEAD before this PR commit). Fetched `origin/main` is `c8230641e024c4982479f8cf50ad2445cdfae3da`, 26 commits ahead with the tested base as merge base. The route, auth, sync, workspace, and migration source paths exercised by the matrix match current `origin/main`; the matrix tests and this document are the PR additions.
+- Tested base SHA: `90e0b2e24a657634fd987fccfdef27d8f0a91d81` (current branch HEAD before this PR commit). Fetched `origin/main` is `c8230641e024c4982479f8cf50ad2445cdfae3da`, 26 commits ahead with the tested base as merge base. The route, auth, sync, workspace, and migration source paths exercised by the matrix match current `origin/main`; the shared harness, matrix tests, and this document are the PR additions.
 - Environment: Node `v22.22.3`, npm `10.9.8`, Vitest `4.1.12`; synthetic HMAC identities, ephemeral loopback servers, temporary directories, a mocked GitHub response, and a mocked gateway rejection. `npm ci --ignore-scripts --no-audit --no-fund` succeeded with `EBADENGINE` warnings because some Firebase packages require Node `>=24.12.0`; the recorded checks passed on Node 22. No live Supabase/database/provider use.
-- Sandbox-reported UTC window for the current consolidated Vitest run: `2026-12-11T02:15:52Z`–`2026-12-11T02:16:10Z` (Vitest start `02:15:52`, duration 17.62s). Arena session date metadata says `2026-12-09`; the sandbox clock differed, so both are disclosed rather than silently normalized.
+- Sandbox-reported UTC window for the current consolidated Vitest run: `2026-12-11T02:23:07Z`–`2026-12-11T02:23:26Z` (Vitest start `02:23:08`, duration 18.13s). Arena session date metadata says `2026-12-09`; the sandbox clock differed, so both are disclosed rather than silently normalized.
 - Focused command, **22 files / 100 tests passed**:
 
 ```sh
@@ -94,7 +94,7 @@ npx vitest run \
 
 Two ledger fixtures emitted expected synthetic warning/error logs (`known_threat_url`, `ledger down`); the run passed and included no real token/PII.
 
-- Static/type/style checks passed after the matrix edits: `npm run typecheck`; `npx eslint src/server/routes/authBoundaryMatrix.test.ts src/server/routes/tenantIsolationMatrix.test.ts --max-warnings=0`; `npx prettier --check src/server/routes/authBoundaryMatrix.test.ts src/server/routes/tenantIsolationMatrix.test.ts docs/reviews/AUTH_AUTHORIZATION_TENANT_ISOLATION_EVIDENCE.md`; `git diff --check`.
+- Static/type/style/duplication checks passed after the harness refactor: `npm run typecheck`; `npx eslint src/server/routes/authTenantMatrixHarness.ts src/server/routes/authBoundaryMatrix.test.ts src/server/routes/tenantIsolationMatrix.test.ts --max-warnings=0`; `npx prettier --check src/server/routes/authTenantMatrixHarness.ts src/server/routes/authBoundaryMatrix.test.ts src/server/routes/tenantIsolationMatrix.test.ts docs/reviews/AUTH_AUTHORIZATION_TENANT_ISOLATION_EVIDENCE.md`; `python3 scripts/ci/detect_new_duplicates.py --base-ref origin/main --max-new 0` (0 new clones); `git diff --check`.
 - Not run: live issuer/audience validation, production logs/traces, Supabase authenticated/missing-JWT/service-role RLS tests, and remote tool/search/export context. Reasons and next actions are listed above.
 
 ## Follow-up owners and next actions
