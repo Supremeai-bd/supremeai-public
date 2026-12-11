@@ -1,7 +1,9 @@
+import { buildLevel3View } from './graphModel/leaves';
 // বাংলা মন্তব্য: ৪-লেভেল অ্যাডমিন গ্রাফ ডেটা ও লাল ইন্টারকানেকশন ইঞ্জিনের ইউনিট টেস্ট।
 
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
 import { buildAdminGraphView } from './adminGraphModel';
 import {
   avgLatency,
@@ -577,5 +579,39 @@ describe('shared graph helpers', () => {
     // বাংলা মন্তব্য: এটি generous runaway-work smoke, microbenchmark বা production SLO নয়।
     expect(performance.now() - started).toBeLessThan(5000);
     expect(input.mcpServices).toHaveLength(5000);
+  });
+});
+
+// বাংলা মন্তব্য: parent resolver injection-এর contract; root module-এ reverse import দরকার নেই।
+describe('extracted leaf view', () => {
+  it('resolves the parent once with the original input and preserves fallback identity', () => {
+    const input = makeBaseInput();
+    const parent = buildAdminGraphView(['grp-users'], input);
+    const resolveParent = vi.fn(() => parent);
+    expect(buildLevel3View('grp-users', 'missing', input, resolveParent)).toBe(parent);
+    expect(resolveParent).toHaveBeenCalledExactlyOnceWith('grp-users', input);
+  });
+  it('matches public dispatch and keeps parent/input immutable for concrete entities', () => {
+    const input = makeBaseInput();
+    const parent = buildAdminGraphView(['grp-users'], input);
+    const before = JSON.stringify({ parent, input });
+    const resolveParent = vi.fn(() => parent);
+    const view = buildLevel3View('grp-users', 'l2-customers', input, resolveParent);
+    expect(view).toEqual(buildAdminGraphView(['grp-users', 'l2-customers'], input));
+    expect(resolveParent).toHaveBeenCalledExactlyOnceWith('grp-users', input);
+    expect(JSON.stringify({ parent, input })).toBe(before);
+  });
+  it('retains bounded leaf output for a large collection and keeps the module under 1000 lines', () => {
+    const input = makeBaseInput();
+    input.customers = Array.from({ length: 5000 }, (_, index) => ({
+      ...input.customers[0],
+      id: `large-${index}`,
+    }));
+    const view = buildAdminGraphView(['grp-users', 'l2-customers'], input);
+    expect(view.level).toBe(3);
+    expect(view.nodes.length).toBeLessThanOrEqual(25);
+    expect(input.customers).toHaveLength(5000);
+    const source = readFileSync('src/components/admin/graph/graphModel/leaves.ts', 'utf8');
+    expect(source.trim().split('\n').length).toBeLessThanOrEqual(1000);
   });
 });
