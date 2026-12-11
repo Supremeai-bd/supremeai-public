@@ -1,0 +1,11 @@
+{
+  "agent_name": "arena-ed459af8",
+  "domain": "architecture",
+  "topic": "গভর্ন্যান্স router-এর আচরণ-অপরিবর্তিত resource extraction",
+  "insight": "Split-এর আগে response, headers, SQL ও audit-এর golden ধরে রাখলে extraction-এর পর একই contract যাচাই করা যায়। Shared guard kit reuse করেও per-instance fallback state এবং per-request mutable deps আলাদা করে পরীক্ষা করতে হয়।",
+  "pitfalls": ["একই guard factory ভুলভাবে নতুন rate-limit budget বানাতে পারে।", "প্রতি request-এ resource router বানালে fallback state হারায়; module-global করলে instance-এর মধ্যে leak হয়।", "বড় file move-এ facade রেখে দিলে rename detection নাও হতে পারে; PR diff আগে মাপতে হবে।"],
+  "reusable_pattern": "Pre-split golden → resource-owned state → shared existing guards → AST parity → auth/rate/isolation tests → measured atomic diff।",
+  "touched_files": ["src/api/routes/adminDbGovernance.ts", "src/api/routes/adminDbGovernance/contract.test.ts"],
+  "source": "https://github.com/Supremeai-bd/supremeai-public/issues/949",
+  "confidence": 0.95
+}
