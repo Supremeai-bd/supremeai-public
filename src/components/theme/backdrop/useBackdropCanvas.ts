@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 
-interface CanvasSetup {
+export interface CanvasSetup {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   speedMulRef: MutableRefObject<number>;
@@ -50,20 +50,36 @@ export function runBackdropAnimation(
 ) {
   draw(0, 0.016);
   if (!animate) return release;
+  const stop = startBackdropFrames(speed, draw);
+  return () => {
+    release();
+    stop();
+  };
+}
+
+// বাংলা মন্তব্য: fixed-resolution photo canvas-ও একই clock, speed ও RAF cleanup ব্যবহার করে।
+export function startBackdropFrames(
+  speed: MutableRefObject<number>,
+  draw: (time: number, scaledDt: number) => void,
+  frameInterval = 0,
+  isCancelled: () => boolean = () => false
+) {
   let rafId = 0;
   let prev = performance.now();
   let simTime = 0;
+  let lastFrame = 0;
   const tick = (now: number) => {
+    if (isCancelled()) return;
     const dt = Math.min(0.05, (now - prev) / 1000);
     prev = now;
     const scaledDt = dt * speed.current;
     simTime += scaledDt;
-    draw(simTime, scaledDt);
+    if (frameInterval === 0 || now - lastFrame >= frameInterval) {
+      lastFrame = now;
+      draw(simTime, scaledDt);
+    }
     rafId = window.requestAnimationFrame(tick);
   };
   rafId = window.requestAnimationFrame(tick);
-  return () => {
-    release();
-    window.cancelAnimationFrame(rafId);
-  };
+  return () => window.cancelAnimationFrame(rafId);
 }
