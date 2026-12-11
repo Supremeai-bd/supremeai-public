@@ -1,0 +1,547 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`memory pre-split route contract > DELETE verified-memories/1 1`] = `
+{
+  "digest": "180185c9a596edf31e56d1b67a4bb162578a6741b4700b6449959c2d1cf35c42",
+  "status": 404,
+}
+`;
+
+exports[`memory pre-split route contract > GET community-keys 1`] = `
+{
+  "digest": "3dfc82684fc647e8523e3f993ff0df34ad41e40a283feff3a4a4ed10aa6ac217",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > GET crawl-policies 1`] = `
+{
+  "digest": "276b1831f35109c31896f22152e5f80af7723364b7ada17358d82e279e7f2dd4",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > GET decisions 1`] = `
+{
+  "digest": "e70047dc2c29d1ae04f565b58d040454239ea5b422d372523967f30ce9d75863",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > GET evolution 1`] = `
+{
+  "digest": "27bae084b59390668a28e79b63b52373388d6d711255665d42c8a9b9cb89a662",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > GET feature-flags 1`] = `
+{
+  "digest": "bffab73e3eb9b292cca173469334bb5d07fabbaa752094c11bc82c836679fbfc",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > GET guardrails 1`] = `
+{
+  "digest": "fe9386f474f3fe99ab1c6584735ae7c449ff4b2df401b6950cba79d720c638f3",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > GET passkeys 1`] = `
+{
+  "digest": "3adea0aa11d03bda6b271fb5458bd9b36f1e3890cccf84a5348cdf88d7f81b2e",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > GET slots 1`] = `
+{
+  "digest": "adbda206d14a8d0719d19ca19f637afd0ad3a1f7159d96b8e48077e542b98505",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > GET system-incidents 1`] = `
+{
+  "digest": "57a3dabbc4d346797f6653e025ba063baf564ad2a2dd39082af464410095cb12",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > GET tenants 1`] = `
+{
+  "digest": "222e200c6d4ae8dfd90ade2f0f79a41bb1cff5c4dc3aa067f85529cb258a708a",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > PATCH client-slots/slot-1 1`] = `
+{
+  "digest": "64b1b86a9afbf84b7920d7c2c87c3d03e6562e11cbb73f870db32b6bda46526c",
+  "status": 404,
+}
+`;
+
+exports[`memory pre-split route contract > PATCH community-keys/key-1 1`] = `
+{
+  "digest": "f2c48fbea9c69c659f36e5e6544cb26040b52ddcec9207316693616b4def7003",
+  "status": 404,
+}
+`;
+
+exports[`memory pre-split route contract > PATCH cron/1 1`] = `
+{
+  "digest": "931bc9b3c4db68a50a004db6ff59524b009b7914a77a413d4c1ee80922dd3b22",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > PATCH guardrails/gr_default_ssrf 1`] = `
+{
+  "digest": "45c88fb0c0c4840a15c48a26752d16f5a085f08a59a02757a0b8db4884b5b14b",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > PATCH passkeys/credential-1 1`] = `
+{
+  "digest": "83b6bb71551d9756290fca5f6402b5aea1074b09321c86ceab521bd3a063b8f0",
+  "status": 404,
+}
+`;
+
+exports[`memory pre-split route contract > PATCH proposals/1 1`] = `
+{
+  "digest": "3a053025adbd9869e8be7c10fbfd5ead1892f749169abb5e72b2de4d0fbd2105",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > PATCH tenants/tenant_default 1`] = `
+{
+  "digest": "7aef59d5ee74611eb5c14276cbc6224e3b1919e6c9a67af55ab27aca1c4463cd",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > POST agent-leases/slot-1/release 1`] = `
+{
+  "digest": "1e46eb665569134aae09ce1ddafcc216a0dba50371a0956a776a273c64d88ba8",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > POST decisions/1/promote 1`] = `
+{
+  "digest": "a639ee3b16f5b245b794c3a0404de5b8822a4f1c3f4467144e61f532d39743e3",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > POST decisions/1/reject 1`] = `
+{
+  "digest": "f48ef0adaee71aa3396f945580c8d3aabe2e44b84c3e867e0d4265a73fa08bb2",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > POST guardrails 1`] = `
+{
+  "digest": "fc4d21e51ed47c08ea7d2ae9ac8cbd78f5ed1934b2add2e489b9fe3096b2e521",
+  "status": 201,
+}
+`;
+
+exports[`memory pre-split route contract > POST proposals/bulk-status 1`] = `
+{
+  "digest": "68fde68e5c8b16e6132b111d559cdfac106fed007976a333756b1ccce66b9231",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > POST storage/prune 1`] = `
+{
+  "digest": "c30ed58e5bc80a36ecfe4c77d5a695db9a61176c5916105d0f58c60a9a5e093f",
+  "status": 503,
+}
+`;
+
+exports[`memory pre-split route contract > PUT crawl-policies/default 1`] = `
+{
+  "digest": "c2518d58e3f91eb810d7929085167ad583885e877b3c663a45d9c1a9712e518a",
+  "status": 200,
+}
+`;
+
+exports[`memory pre-split route contract > PUT feature-flags/sample 1`] = `
+{
+  "digest": "f9d124798122882a9964258afa9ff65762d8b67960643be935a3eabf223d7044",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > DELETE verified-memories/1 1`] = `
+{
+  "digest": "180185c9a596edf31e56d1b67a4bb162578a6741b4700b6449959c2d1cf35c42",
+  "status": 404,
+}
+`;
+
+exports[`rejected pre-split route contract > GET community-keys 1`] = `
+{
+  "digest": "3dfc82684fc647e8523e3f993ff0df34ad41e40a283feff3a4a4ed10aa6ac217",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > GET crawl-policies 1`] = `
+{
+  "digest": "276b1831f35109c31896f22152e5f80af7723364b7ada17358d82e279e7f2dd4",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > GET decisions 1`] = `
+{
+  "digest": "e70047dc2c29d1ae04f565b58d040454239ea5b422d372523967f30ce9d75863",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > GET evolution 1`] = `
+{
+  "digest": "27bae084b59390668a28e79b63b52373388d6d711255665d42c8a9b9cb89a662",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > GET feature-flags 1`] = `
+{
+  "digest": "bffab73e3eb9b292cca173469334bb5d07fabbaa752094c11bc82c836679fbfc",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > GET guardrails 1`] = `
+{
+  "digest": "fe9386f474f3fe99ab1c6584735ae7c449ff4b2df401b6950cba79d720c638f3",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > GET passkeys 1`] = `
+{
+  "digest": "3adea0aa11d03bda6b271fb5458bd9b36f1e3890cccf84a5348cdf88d7f81b2e",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > GET slots 1`] = `
+{
+  "digest": "adbda206d14a8d0719d19ca19f637afd0ad3a1f7159d96b8e48077e542b98505",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > GET system-incidents 1`] = `
+{
+  "digest": "57a3dabbc4d346797f6653e025ba063baf564ad2a2dd39082af464410095cb12",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > GET tenants 1`] = `
+{
+  "digest": "222e200c6d4ae8dfd90ade2f0f79a41bb1cff5c4dc3aa067f85529cb258a708a",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > PATCH client-slots/slot-1 1`] = `
+{
+  "digest": "64b1b86a9afbf84b7920d7c2c87c3d03e6562e11cbb73f870db32b6bda46526c",
+  "status": 404,
+}
+`;
+
+exports[`rejected pre-split route contract > PATCH community-keys/key-1 1`] = `
+{
+  "digest": "f2c48fbea9c69c659f36e5e6544cb26040b52ddcec9207316693616b4def7003",
+  "status": 404,
+}
+`;
+
+exports[`rejected pre-split route contract > PATCH cron/1 1`] = `
+{
+  "digest": "931bc9b3c4db68a50a004db6ff59524b009b7914a77a413d4c1ee80922dd3b22",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > PATCH guardrails/gr_default_ssrf 1`] = `
+{
+  "digest": "45c88fb0c0c4840a15c48a26752d16f5a085f08a59a02757a0b8db4884b5b14b",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > PATCH passkeys/credential-1 1`] = `
+{
+  "digest": "83b6bb71551d9756290fca5f6402b5aea1074b09321c86ceab521bd3a063b8f0",
+  "status": 404,
+}
+`;
+
+exports[`rejected pre-split route contract > PATCH proposals/1 1`] = `
+{
+  "digest": "3a053025adbd9869e8be7c10fbfd5ead1892f749169abb5e72b2de4d0fbd2105",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > PATCH tenants/tenant_default 1`] = `
+{
+  "digest": "7aef59d5ee74611eb5c14276cbc6224e3b1919e6c9a67af55ab27aca1c4463cd",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > POST agent-leases/slot-1/release 1`] = `
+{
+  "digest": "1e46eb665569134aae09ce1ddafcc216a0dba50371a0956a776a273c64d88ba8",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > POST decisions/1/promote 1`] = `
+{
+  "digest": "a639ee3b16f5b245b794c3a0404de5b8822a4f1c3f4467144e61f532d39743e3",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > POST decisions/1/reject 1`] = `
+{
+  "digest": "f48ef0adaee71aa3396f945580c8d3aabe2e44b84c3e867e0d4265a73fa08bb2",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > POST guardrails 1`] = `
+{
+  "digest": "fc4d21e51ed47c08ea7d2ae9ac8cbd78f5ed1934b2add2e489b9fe3096b2e521",
+  "status": 201,
+}
+`;
+
+exports[`rejected pre-split route contract > POST proposals/bulk-status 1`] = `
+{
+  "digest": "68fde68e5c8b16e6132b111d559cdfac106fed007976a333756b1ccce66b9231",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > POST storage/prune 1`] = `
+{
+  "digest": "d0e151391f14a789aa09e19cc40a97f9fb7fd8b2f0a26154acf6c37f9ec7851c",
+  "status": 502,
+}
+`;
+
+exports[`rejected pre-split route contract > PUT crawl-policies/default 1`] = `
+{
+  "digest": "c2518d58e3f91eb810d7929085167ad583885e877b3c663a45d9c1a9712e518a",
+  "status": 200,
+}
+`;
+
+exports[`rejected pre-split route contract > PUT feature-flags/sample 1`] = `
+{
+  "digest": "f9d124798122882a9964258afa9ff65762d8b67960643be935a3eabf223d7044",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > DELETE verified-memories/1 1`] = `
+{
+  "digest": "180185c9a596edf31e56d1b67a4bb162578a6741b4700b6449959c2d1cf35c42",
+  "status": 404,
+}
+`;
+
+exports[`supabase pre-split route contract > GET community-keys 1`] = `
+{
+  "digest": "55804de217b181cec9133c3ac875360a7ba1cb323bb557d390b7175f4c77023f",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > GET crawl-policies 1`] = `
+{
+  "digest": "38bf9cc49abf0eae51088a59e7ddc6a71b2f68a5eb52a76dbaaf4baa7f12e990",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > GET decisions 1`] = `
+{
+  "digest": "469ac1fadcf4c6d9676ea5a26ff233baeda47d82634e0f6f981b64ce2d344029",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > GET evolution 1`] = `
+{
+  "digest": "211aa62c05ac7c004a5d14001a5fd5c4822fc3ab62f132aa9df6c744b258f2ba",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > GET feature-flags 1`] = `
+{
+  "digest": "c98faa40d92b74948356783d6cd38fdff6a3e9a95a19fc9586b897813a36c746",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > GET guardrails 1`] = `
+{
+  "digest": "e3c6bfd27e8b615590ddbf53039bccc9bf133008c6f0f399e73464fc6eba29bd",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > GET passkeys 1`] = `
+{
+  "digest": "2ae78bb8b70fe0851fed9568b6ed3995d45f0b7a7ee20923a5a8e958e4c20a36",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > GET slots 1`] = `
+{
+  "digest": "1fe9a23c2d0837bfcf194e98e40815a50b3c27c41d57bca9807df185a1836efc",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > GET system-incidents 1`] = `
+{
+  "digest": "d8ad7e979c5409d71fcfd4f4781522f96966cda4e4eba083191e53c5b4957e7f",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > GET tenants 1`] = `
+{
+  "digest": "af5f156f53a2d28b3fcb3490c7626fa4faba8be7b9232219839e6bc22d31bb2e",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > PATCH client-slots/slot-1 1`] = `
+{
+  "digest": "64b1b86a9afbf84b7920d7c2c87c3d03e6562e11cbb73f870db32b6bda46526c",
+  "status": 404,
+}
+`;
+
+exports[`supabase pre-split route contract > PATCH community-keys/key-1 1`] = `
+{
+  "digest": "f2c48fbea9c69c659f36e5e6544cb26040b52ddcec9207316693616b4def7003",
+  "status": 404,
+}
+`;
+
+exports[`supabase pre-split route contract > PATCH cron/1 1`] = `
+{
+  "digest": "3446f41439f6e3cfecf7588716c847a2fd81069365496395fee77f8bfcef6146",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > PATCH guardrails/gr_default_ssrf 1`] = `
+{
+  "digest": "3c3178c9be78af19d27af07c6e255a1256d1590268d3fe11b43e036a40e7714b",
+  "status": 404,
+}
+`;
+
+exports[`supabase pre-split route contract > PATCH passkeys/credential-1 1`] = `
+{
+  "digest": "83b6bb71551d9756290fca5f6402b5aea1074b09321c86ceab521bd3a063b8f0",
+  "status": 404,
+}
+`;
+
+exports[`supabase pre-split route contract > PATCH proposals/1 1`] = `
+{
+  "digest": "1b32eb1a6d5782d35af1c52165fd3d7b04051b8856b0f30f72313c6f5b9d2cb9",
+  "status": 404,
+}
+`;
+
+exports[`supabase pre-split route contract > PATCH tenants/tenant_default 1`] = `
+{
+  "digest": "78c118d80614eceb4db96265bd0d114877bb5484d12732b845a8c1253b5ffb1e",
+  "status": 404,
+}
+`;
+
+exports[`supabase pre-split route contract > POST agent-leases/slot-1/release 1`] = `
+{
+  "digest": "f72be44d8d58a002d108b029bbeaf12aced66dcee690640b4005c09ac3c96551",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > POST decisions/1/promote 1`] = `
+{
+  "digest": "58624eb1b1414625c1abe8cb42a7080b6936de4c802d23f170a82817ff565a7b",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > POST decisions/1/reject 1`] = `
+{
+  "digest": "33bcb3ba8bc2dd6a1c545fa4f663cc09741de084839e4f2f6cd6351e99574a7a",
+  "status": 404,
+}
+`;
+
+exports[`supabase pre-split route contract > POST guardrails 1`] = `
+{
+  "digest": "fc4d21e51ed47c08ea7d2ae9ac8cbd78f5ed1934b2add2e489b9fe3096b2e521",
+  "status": 201,
+}
+`;
+
+exports[`supabase pre-split route contract > POST proposals/bulk-status 1`] = `
+{
+  "digest": "0235be3e6fa1f09b11a56eeb1f44b4f2a9fb547617f4cf6a36ab8f434dccc81c",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > POST storage/prune 1`] = `
+{
+  "digest": "0ba6ee71cca04273a45f626640325ce8d112d352cfd9fb2e6abb9357a35181de",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > PUT crawl-policies/default 1`] = `
+{
+  "digest": "080c2d4e736864d13958de767f6f86a5468e1c26cd1365deff2ad04745a5e6ac",
+  "status": 200,
+}
+`;
+
+exports[`supabase pre-split route contract > PUT feature-flags/sample 1`] = `
+{
+  "digest": "23a848f3dd36f95d2e66decd2c27e572015eb9082edeac3be332f4536a2bef42",
+  "status": 200,
+}
+`;

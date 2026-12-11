@@ -1,0 +1,516 @@
+import { createAccessRoutes } from './access';
+import { createTenantRoutes } from './tenants';
+import { Hono } from 'hono';
+import type {
+  CommunityContributedKeyItem,
+  CrawlPolicyItem,
+  DbFeatureFlagItem,
+  DbGuardrailItem,
+  UserBonusQuotaItem,
+} from '../../../types/adminDbGovernance';
+import {
+  createGovernanceRouter,
+  isSafeId,
+  clampInt,
+  sanitizeStringArray,
+  safeIdOr400,
+  type AdminDbGovernanceDeps,
+} from './shared';
+
+export function createPolicyRoutes(
+  getDeps: AdminDbGovernanceDeps | (() => AdminDbGovernanceDeps)
+): Hono {
+  const tenantRoutes = createTenantRoutes(getDeps);
+  const memFeatureFlags = new Map<string, DbFeatureFlagItem>([
+    [
+      'live_voice_avatar',
+      {
+        feature_name: 'live_voice_avatar',
+        enabled: true,
+        rollout_percentage: 100,
+        allowed_users: [],
+        description: '3D Live Voice Avatar & lip-sync pipeline',
+      },
+    ],
+    [
+      'deep_research_swarm',
+      {
+        feature_name: 'deep_research_swarm',
+        enabled: true,
+        rollout_percentage: 100,
+        allowed_users: [],
+        description: 'Multi-step verified web & citation research engine',
+      },
+    ],
+  ]);
+  let memGuardrails: DbGuardrailItem[] = [
+    {
+      id: 'gr_default_ssrf',
+      layer_name: 'ssrf_egress_shield',
+      rule_definition: { blockPrivateIp: true, blockCloudMetadata: true },
+      priority: 10,
+      is_active: true,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    },
+  ];
+  const memCommunityKeys: CommunityContributedKeyItem[] = [];
+  const memBonusQuotas: UserBonusQuotaItem[] = [];
+  let memCrawlPolicies: CrawlPolicyItem[] = [
+    {
+      id: 'default',
+      tenant_id: 'tenant_default',
+      name: 'Default Safe Research Crawler Policy',
+      is_active: true,
+      max_depth: 2,
+      max_results: 10,
+      default_rate_limit_per_min: 30,
+      request_timeout_seconds: 12,
+      cache_ttl_hours: 24,
+      allowed_domains: [],
+      blocked_domains: ['localhost', '169.254.169.254', 'metadata.google.internal'],
+      updated_at: new Date().toISOString(),
+    },
+  ];
+  const accessRoutes = createAccessRoutes(getDeps);
+  const app = createGovernanceRouter({
+    deps: getDeps,
+    routes: [
+      ['GET', '/api/admin/governance/feature-flags'],
+      ['PUT', '/api/admin/governance/feature-flags/:featureName'],
+      ['GET', '/api/admin/governance/guardrails'],
+      ['POST', '/api/admin/governance/guardrails'],
+      ['PATCH', '/api/admin/governance/guardrails/:id'],
+      ['GET', '/api/admin/governance/community-keys'],
+      ['PATCH', '/api/admin/governance/community-keys/:id'],
+      ['GET', '/api/admin/governance/crawl-policies'],
+      ['PUT', '/api/admin/governance/crawl-policies/:id'],
+    ],
+    run: async (c, d, { audit, path, method, body, actorOf }) => {
+      // =========================================================================
+      // 5. Persistent Feature Flags (rollout_percentage & allowed_users)
+      // =========================================================================
+      if (method === 'GET' && path === '/api/admin/governance/feature-flags') {
+        try {
+          const rows = await d.supabaseRestRequest(
+            'feature_flags?select=feature_name,enabled,rollout_percentage,allowed_users,description&order=feature_name.asc',
+            'GET'
+          );
+          if (Array.isArray(rows)) {
+            return globalThis.Response.json({
+              success: true,
+              storage: 'supabase',
+              flags: rows.map((r: Record<string, unknown>) => ({
+                feature_name: String(r.feature_name || ''),
+                enabled: Boolean(r.enabled),
+                rollout_percentage: clampInt(r.rollout_percentage, 0, 100, 100),
+                allowed_users: sanitizeStringArray(r.allowed_users, 100, 120),
+                description: String(r.description || ''),
+              })),
+            });
+          }
+        } catch {
+          // Fall back cleanly
+        }
+
+        return globalThis.Response.json({
+          success: true,
+          storage: 'memory',
+          flags: Array.from(memFeatureFlags.values()),
+        });
+      }
+
+      if (method === 'PUT' && /^\/api\/admin\/governance\/feature-flags\/[^/]+$/.test(path)) {
+        const featureName = safeIdOr400(c.req.param('featureName'), 'featureName');
+        if (featureName instanceof globalThis.Response) return featureName;
+        const actor = actorOf();
+        const item: DbFeatureFlagItem = {
+          feature_name: featureName,
+          enabled: Boolean(body?.enabled),
+          rollout_percentage: clampInt(body?.rollout_percentage, 0, 100, 100),
+          allowed_users: sanitizeStringArray(body?.allowed_users, 100, 120),
+          description: String(body?.description || '')
+            .trim()
+            .slice(0, 300),
+        };
+
+        try {
+          const saved = await d.supabaseRestRequest(
+            'feature_flags?on_conflict=feature_name',
+            'POST',
+            item,
+            'resolution=merge-duplicates,return=representation'
+          );
+          if (Array.isArray(saved)) {
+            audit(
+              actor,
+              'DB_FEATURE_FLAG_UPSERTED',
+              `feature_flags:${featureName}`,
+              `enabled=${item.enabled}, rollout=${item.rollout_percentage}% [supabase]`
+            );
+            return globalThis.Response.json({
+              success: true,
+              storage: 'supabase',
+              flag: saved[0] || item,
+            });
+          }
+        } catch {
+          // Fall back to memory
+        }
+
+        memFeatureFlags.set(featureName, item);
+        audit(
+          actor,
+          'DB_FEATURE_FLAG_UPSERTED',
+          `feature_flags:${featureName}`,
+          `enabled=${item.enabled}, rollout=${item.rollout_percentage}%`
+        );
+        return globalThis.Response.json({ success: true, storage: 'memory', flag: item });
+      }
+
+      // =========================================================================
+      // 6. Runtime AI Guardrails (public.guardrails)
+      // =========================================================================
+      if (method === 'GET' && path === '/api/admin/governance/guardrails') {
+        try {
+          const rows = await d.supabaseRestRequest(
+            'guardrails?select=*&order=priority.asc,created_at.desc&limit=100',
+            'GET'
+          );
+          if (Array.isArray(rows)) {
+            return globalThis.Response.json({
+              success: true,
+              storage: 'supabase',
+              guardrails: rows as DbGuardrailItem[],
+            });
+          }
+        } catch {
+          // Fall back cleanly
+        }
+
+        return globalThis.Response.json({
+          success: true,
+          storage: 'memory',
+          guardrails: memGuardrails,
+        });
+      }
+
+      if (method === 'POST' && path === '/api/admin/governance/guardrails') {
+        const layerName = String(body?.layer_name || '')
+          .trim()
+          .slice(0, 80);
+        if (!layerName) {
+          return globalThis.Response.json(
+            { success: false, error: 'layer_name is required.' },
+            { status: 400 }
+          );
+        }
+        const priority = clampInt(body?.priority, 1, 1000, 100);
+        const isActive = body?.is_active !== false;
+        const ruleDefinition =
+          body?.rule_definition && typeof body.rule_definition === 'object'
+            ? (body.rule_definition as Record<string, unknown>)
+            : {};
+        const actor = actorOf();
+
+        try {
+          const created = await d.supabaseRestRequest(
+            'guardrails',
+            'POST',
+            {
+              layer_name: layerName,
+              rule_definition: ruleDefinition,
+              priority,
+              is_active: isActive,
+            },
+            'return=representation'
+          );
+          if (Array.isArray(created) && created[0]) {
+            audit(
+              actor,
+              'GUARDRAIL_CREATED',
+              `guardrails:${layerName}`,
+              `Created guardrail ${layerName} (priority=${priority}) [supabase]`
+            );
+            return globalThis.Response.json(
+              { success: true, storage: 'supabase', guardrail: created[0] },
+              { status: 201 }
+            );
+          }
+        } catch {
+          // Fall back to memory
+        }
+
+        const nowIso = new Date().toISOString();
+        const item: DbGuardrailItem = {
+          id: crypto.randomUUID(),
+          layer_name: layerName,
+          rule_definition: ruleDefinition,
+          priority,
+          is_active: isActive,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        memGuardrails = [...memGuardrails, item].sort((a, b) => a.priority - b.priority);
+        audit(
+          actor,
+          'GUARDRAIL_CREATED',
+          `guardrails:${layerName}`,
+          `Created guardrail ${layerName} (priority=${priority})`
+        );
+        return globalThis.Response.json(
+          { success: true, storage: 'memory', guardrail: item },
+          { status: 201 }
+        );
+      }
+
+      if (method === 'PATCH' && /^\/api\/admin\/governance\/guardrails\/[^/]+$/.test(path)) {
+        const id = safeIdOr400(c.req.param('id'), 'guardrail ID');
+        if (id instanceof globalThis.Response) return id;
+        const actor = actorOf();
+        const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        if (typeof body?.is_active === 'boolean') patch.is_active = body.is_active;
+        if (body?.priority !== undefined) {
+          patch.priority = clampInt(body.priority, 1, 1000, 100);
+        }
+        if (body?.rule_definition && typeof body.rule_definition === 'object') {
+          patch.rule_definition = body.rule_definition;
+        }
+
+        try {
+          const updated = await d.supabaseRestRequest(
+            `guardrails?id=eq.${encodeURIComponent(id)}`,
+            'PATCH',
+            patch,
+            'return=representation'
+          );
+          if (Array.isArray(updated)) {
+            if (updated.length === 0) {
+              return globalThis.Response.json(
+                { success: false, error: 'Guardrail not found.' },
+                { status: 404 }
+              );
+            }
+            audit(
+              actor,
+              'GUARDRAIL_UPDATED',
+              `guardrails:${id}`,
+              `Updated guardrail ${id} [supabase]`
+            );
+            return globalThis.Response.json({
+              success: true,
+              storage: 'supabase',
+              guardrail: updated[0],
+            });
+          }
+        } catch {
+          // Fall back to memory
+        }
+
+        const idx = memGuardrails.findIndex((g) => g.id === id);
+        if (idx === -1) {
+          return globalThis.Response.json(
+            { success: false, error: 'Guardrail not found.' },
+            { status: 404 }
+          );
+        }
+        memGuardrails[idx] = { ...memGuardrails[idx], ...patch } as DbGuardrailItem;
+        audit(actor, 'GUARDRAIL_UPDATED', `guardrails:${id}`, `Updated guardrail ${id}`);
+        return globalThis.Response.json({
+          success: true,
+          storage: 'memory',
+          guardrail: memGuardrails[idx],
+        });
+      }
+
+      // =========================================================================
+      // 7. Community BYOK Keys & Bonus Quotas (user_contributed_api_keys + user_bonus_quotas)
+      // =========================================================================
+      if (method === 'GET' && path === '/api/admin/governance/community-keys') {
+        try {
+          // বাংলা মন্তব্য: সিকিউরিটি নীতিমালা অনুযায়ী encrypted_key কখনোই সিলেক্ট করা হয় না।
+          const [keys, quotas] = await Promise.all([
+            d.supabaseRestRequest(
+              'user_contributed_api_keys?select=id,user_id,provider,key_fingerprint,key_hint,status,bonus_weight,last_verified_at,created_at,updated_at&order=created_at.desc&limit=100',
+              'GET'
+            ),
+            d.supabaseRestRequest(
+              'user_bonus_quotas?select=user_id,valid_keys_count,daily_bonus_tokens,updated_at&order=updated_at.desc&limit=100',
+              'GET'
+            ),
+          ]);
+          if (Array.isArray(keys) && Array.isArray(quotas)) {
+            return globalThis.Response.json({
+              success: true,
+              storage: 'supabase',
+              keys: keys as CommunityContributedKeyItem[],
+              quotas: quotas as UserBonusQuotaItem[],
+            });
+          }
+        } catch {
+          // Fall back cleanly
+        }
+
+        return globalThis.Response.json({
+          success: true,
+          storage: 'memory',
+          keys: memCommunityKeys,
+          quotas: memBonusQuotas,
+        });
+      }
+
+      if (method === 'PATCH' && /^\/api\/admin\/governance\/community-keys\/[^/]+$/.test(path)) {
+        const id = safeIdOr400(c.req.param('id'), 'key ID');
+        if (id instanceof globalThis.Response) return id;
+        const actor = actorOf();
+        const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        const allowedStatuses = new Set(['active', 'revoked', 'invalid', 'rate_limited']);
+        if (typeof body?.status === 'string' && allowedStatuses.has(body.status)) {
+          patch.status = body.status;
+        }
+        if (body?.bonus_weight !== undefined) {
+          patch.bonus_weight = clampInt(body.bonus_weight, 0, 100, 1);
+        }
+
+        try {
+          const updated = await d.supabaseRestRequest(
+            `user_contributed_api_keys?id=eq.${encodeURIComponent(id)}&select=id,user_id,provider,key_fingerprint,key_hint,status,bonus_weight,last_verified_at,created_at,updated_at`,
+            'PATCH',
+            patch,
+            'return=representation'
+          );
+          if (Array.isArray(updated)) {
+            if (updated.length === 0) {
+              return globalThis.Response.json(
+                { success: false, error: 'Contributed key not found.' },
+                { status: 404 }
+              );
+            }
+            audit(
+              actor,
+              'COMMUNITY_KEY_MODERATED',
+              `user_contributed_api_keys:${id}`,
+              `Moderated community key ${id} [supabase]`
+            );
+            return globalThis.Response.json({
+              success: true,
+              storage: 'supabase',
+              key: updated[0],
+            });
+          }
+        } catch {
+          // Fall back to memory
+        }
+
+        const idx = memCommunityKeys.findIndex((k) => k.id === id);
+        if (idx === -1) {
+          return globalThis.Response.json(
+            { success: false, error: 'Contributed key not found.' },
+            { status: 404 }
+          );
+        }
+        memCommunityKeys[idx] = {
+          ...memCommunityKeys[idx],
+          ...patch,
+        } as CommunityContributedKeyItem;
+        audit(
+          actor,
+          'COMMUNITY_KEY_MODERATED',
+          `user_contributed_api_keys:${id}`,
+          `Moderated community key ${id}`
+        );
+        return globalThis.Response.json({
+          success: true,
+          storage: 'memory',
+          key: memCommunityKeys[idx],
+        });
+      }
+
+      // =========================================================================
+      // 8. Crawler & Source Domain Policies (crawl_policies — Rule 12)
+      // =========================================================================
+      if (method === 'GET' && path === '/api/admin/governance/crawl-policies') {
+        try {
+          const rows = await d.supabaseRestRequest(
+            'crawl_policies?select=id,tenant_id,name,is_active,max_depth,max_results,default_rate_limit_per_min,request_timeout_seconds,cache_ttl_hours,allowed_domains,blocked_domains,updated_at&order=id.asc',
+            'GET'
+          );
+          if (Array.isArray(rows)) {
+            return globalThis.Response.json({
+              success: true,
+              storage: 'supabase',
+              policies: rows as CrawlPolicyItem[],
+            });
+          }
+        } catch {
+          // Fall back cleanly
+        }
+
+        return globalThis.Response.json({
+          success: true,
+          storage: 'memory',
+          policies: memCrawlPolicies,
+        });
+      }
+
+      if (method === 'PUT' && /^\/api\/admin\/governance\/crawl-policies\/[^/]+$/.test(path)) {
+        const id = safeIdOr400(c.req.param('id'), 'policy id');
+        if (id instanceof globalThis.Response) return id;
+        const actor = actorOf();
+        const nowIso = new Date().toISOString();
+        const policy: CrawlPolicyItem = {
+          id,
+          tenant_id:
+            typeof body?.tenant_id === 'string' && isSafeId(body.tenant_id)
+              ? body.tenant_id
+              : 'tenant_default',
+          name: String(body?.name || 'Crawler Policy')
+            .trim()
+            .slice(0, 120),
+          is_active: body?.is_active !== false,
+          max_depth: clampInt(body?.max_depth, 1, 10, 2),
+          max_results: clampInt(body?.max_results, 1, 100, 10),
+          default_rate_limit_per_min: clampInt(body?.default_rate_limit_per_min, 1, 600, 30),
+          request_timeout_seconds: clampInt(body?.request_timeout_seconds, 2, 60, 12),
+          cache_ttl_hours: clampInt(body?.cache_ttl_hours, 0, 720, 24),
+          allowed_domains: sanitizeStringArray(body?.allowed_domains, 100, 120),
+          blocked_domains: sanitizeStringArray(body?.blocked_domains, 100, 120),
+          updated_at: nowIso,
+        };
+
+        try {
+          const saved = await d.supabaseRestRequest(
+            'crawl_policies?on_conflict=id',
+            'POST',
+            policy,
+            'resolution=merge-duplicates,return=representation'
+          );
+          if (Array.isArray(saved)) {
+            audit(
+              actor,
+              'CRAWL_POLICY_UPSERTED',
+              `crawl_policies:${id}`,
+              `Updated crawl policy ${id} (blocked=${policy.blocked_domains.length}) [supabase]`
+            );
+            return globalThis.Response.json({
+              success: true,
+              storage: 'supabase',
+              policy: saved[0] || policy,
+            });
+          }
+        } catch {
+          // Fall back to memory
+        }
+
+        const idx = memCrawlPolicies.findIndex((p) => p.id === id);
+        if (idx === -1) memCrawlPolicies = [...memCrawlPolicies, policy];
+        else memCrawlPolicies[idx] = policy;
+        audit(actor, 'CRAWL_POLICY_UPSERTED', `crawl_policies:${id}`, `Updated crawl policy ${id}`);
+        return globalThis.Response.json({ success: true, storage: 'memory', policy });
+      }
+
+      return null;
+    },
+  });
+  return new Hono().route('/', tenantRoutes).route('/', app).route('/', accessRoutes);
+}
