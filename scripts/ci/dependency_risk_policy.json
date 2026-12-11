@@ -14,32 +14,10 @@
     "canvas"
   ],
   "pairs": {
-    "react-ecosystem": [
-      "react",
-      "react-dom",
-      "react-is",
-      "@types/react",
-      "@types/react-dom"
-    ],
-    "vite-toolchain": [
-      "vite",
-      "vite-*",
-      "@vitejs/*",
-      "vitest",
-      "@vitest/*"
-    ],
-    "ts-node-toolchain": [
-      "typescript",
-      "@types/node"
-    ],
-    "vscode-api": [
-      "@types/vscode",
-      "@vscode/*",
-      "esbuild"
-    ],
-    "tauri": [
-      "tauri*",
-      "@tauri-apps/*"
-    ]
+    "react-ecosystem": ["react", "react-dom", "react-is", "@types/react", "@types/react-dom"],
+    "vite-toolchain": ["vite", "vite-*", "@vitejs/*", "vitest", "@vitest/*"],
+    "ts-node-toolchain": ["typescript", "@types/node"],
+    "vscode-api": ["@types/vscode", "@vscode/*", "esbuild"],
+    "tauri": ["tauri*", "@tauri-apps/*"]
   }
 }
