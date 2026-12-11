@@ -15,14 +15,7 @@ export const FRAME_WIDTH = 1280;
 export const FRAME_HEIGHT = 720;
 
 export type InputAction =
-  | 'click'
-  | 'mousemove'
-  | 'wheel'
-  | 'keydown'
-  | 'type'
-  | 'navigate'
-  | 'back'
-  | 'forward';
+  'click' | 'mousemove' | 'wheel' | 'keydown' | 'type' | 'navigate' | 'back' | 'forward';
 
 export interface InputData {
   x?: number;
