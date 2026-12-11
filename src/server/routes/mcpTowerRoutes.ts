@@ -204,13 +204,18 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
     }
   );
 
-  // POST /api/mcp-tower/reboot-all - Active cluster recovery sweep
-  app.post('/api/mcp-tower/reboot-all', mcpRateLimit, async (req: Request, res: Response) => {
+  const requireAdmin = async (req: Request, res: Response): Promise<boolean> => {
     const adminAuth = await verifyAdminAuthorization(req);
     if (!adminAuth.ok) {
       res.status(adminAuth.status).json({ error: adminAuth.error });
-      return;
+      return false;
     }
+    return true;
+  };
+
+  // POST /api/mcp-tower/reboot-all - Active cluster recovery sweep
+  app.post('/api/mcp-tower/reboot-all', mcpRateLimit, async (req: Request, res: Response) => {
+    if (!(await requireAdmin(req, res))) return;
 
     const liveServices = await getLiveMcpTowerServices(true);
     const renderApiKey = process.env.RENDER_API_KEY?.trim();
@@ -270,11 +275,7 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
   // à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦®-à¦²à§‹à¦¡-à¦…à§à¦¯à¦¾à¦®à¦ªà§à¦²à¦¿à¦«à¦¾à¦¯à¦¼à¦¾à¦° à¦›à¦¿à¦²à¥¤ UI adminService.probeMcpCluster() apiClient
   // (Authorization bearer)-à¦¦à¦¿à¦¯à¦¼à§‡ à¦•à¦² à¦•à¦°à§‡, à¦¤à¦¾à¦‡ à¦à¦‡ à¦—à¦¾à¦°à§à¦¡ à¦¸à§à¦Ÿà§à¦¡à¦¿à¦“ à¦­à¦¾à¦™à§‡ à¦¨à¦¾à¥¤
   app.post('/api/mcp-tower/probe', mcpRateLimit, async (req: Request, res: Response) => {
-    const adminAuth = await verifyAdminAuthorization(req);
-    if (!adminAuth.ok) {
-      res.status(adminAuth.status).json({ error: adminAuth.error });
-      return;
-    }
+    if (!(await requireAdmin(req, res))) return;
     const liveServices = await getLiveMcpTowerServices(true);
     res.json({
       success: true,
