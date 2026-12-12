@@ -1,4 +1,5 @@
 import os from 'os';
+import { findLastSseJsonFrame } from '../shared/sseFrames';
 import { performance } from 'perf_hooks';
 import type {
   DataProvenance,
@@ -268,19 +269,7 @@ function parseSseOrJson(raw: string): unknown {
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     return JSON.parse(trimmed);
   }
-  const dataLines = trimmed
-    .split(/\r?\n/)
-    .filter((l) => l.startsWith('data:'))
-    .map((l) => l.slice(5).trim())
-    .filter(Boolean);
-  for (let i = dataLines.length - 1; i >= 0; i--) {
-    try {
-      return JSON.parse(dataLines[i]);
-    } catch {
-      // ignore non-json frame
-    }
-  }
-  return null;
+  return findLastSseJsonFrame(trimmed);
 }
 
 /** Fetches JSON (or the last SSE `data:` frame). `T` documents the expected optional-field shape. */
