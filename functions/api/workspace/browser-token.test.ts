@@ -45,10 +45,7 @@ describe('browser-token — method & auth gates', () => {
   it('rejects non-POST with 405 before any upstream call', async () => {
     const fetchMock = vi.fn();
     const res = await onRequest(
-      {
-        request: new Request('https://studio.supremeai.example/api/workspace/browser-token'),
-        env: makeEnv(),
-      },
+      { request: new Request('https://studio.supremeai.example/api/workspace/browser-token'), env: makeEnv() },
       fetchMock as unknown as typeof fetch
     );
     expect(res.status).toBe(405);
