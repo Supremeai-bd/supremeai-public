@@ -127,10 +127,7 @@ export function parseCookieHeader(cookieHeader?: string): Record<string, string>
       entries.set(key, val);
     }
   }
-  return Object.assign(
-    Object.create(null) as Record<string, string>,
-    Object.fromEntries(entries)
-  );
+  return Object.assign(Object.create(null) as Record<string, string>, Object.fromEntries(entries));
 }
 
 export function isProtectedWorkspaceFile(targetRel: string): boolean {
@@ -325,9 +322,7 @@ export function validateGitLabHost(
 ): { ok: true; host: string } | { ok: false; error: string } {
   const defaultHost = 'https://gitlab.com';
   const normalizedConfigured = stripTrailingSlashes((configuredHost || '').trim());
-  const candidate = stripTrailingSlashes(
-    (rawHost || normalizedConfigured || defaultHost).trim()
-  );
+  const candidate = stripTrailingSlashes((rawHost || normalizedConfigured || defaultHost).trim());
 
   let parsed: URL;
   try {
@@ -364,8 +359,4 @@ export function validateGitLabHost(
   return { ok: true, host: parsed.origin };
 }
 
-export function isSafeGitHubRepoSlug(repo: string): boolean {
-  const trimmed = String(repo || '').trim();
-  if (!trimmed || trimmed.includes('..')) return false;
-  return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(trimmed);
-}
+export { isSafeGitHubRepoSlug } from './githubRepoSlug';

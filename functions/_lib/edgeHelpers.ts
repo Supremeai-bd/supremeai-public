@@ -4,6 +4,8 @@ import {
 } from '../../src/config/platformEndpoints';
 import { isPrivateOrReservedIpLiteral } from '../../src/shared/ipClassifier';
 import { stripSensitiveHeadersOnCrossOriginRedirect } from '../../src/shared/redirectRequestHeaders';
+import { BASE32_ALPHABET, encodeBase32Bytes } from '../../src/shared/base32';
+import { findLastSseJsonFrame } from '../../src/shared/sseFrames';
 
 export { isPrivateOrReservedIpLiteral };
 
@@ -852,19 +854,7 @@ function parseMcpSseOrJson(raw: string): McpJsonRpcEnvelope | null {
       return null;
     }
   }
-  const dataLines = trimmed
-    .split(/\r?\n/)
-    .filter((l) => l.startsWith('data:'))
-    .map((l) => l.slice(5).trim())
-    .filter(Boolean);
-  for (let i = dataLines.length - 1; i >= 0; i--) {
-    try {
-      return JSON.parse(dataLines[i]);
-    } catch {
-      // continue checking prior frames
-    }
-  }
-  return null;
+  return findLastSseJsonFrame(trimmed) as McpJsonRpcEnvelope | null;
 }
 
 const MCP_EDGE_SESSION_TTL_MS = 10 * 60 * 1000;
@@ -1048,26 +1038,10 @@ export async function callMcpTowerRpc(
 }
 
 // --- WebCrypto RFC 6238 TOTP Helpers ---
-const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-
 export function generateEdgeBase32Secret(byteLength: number = 20): string {
   const bytes = new Uint8Array(byteLength);
   crypto.getRandomValues(bytes);
-  let bits = 0;
-  let value = 0;
-  let output = '';
-  for (let i = 0; i < bytes.length; i++) {
-    value = (value << 8) | bytes[i];
-    bits += 8;
-    while (bits >= 5) {
-      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) {
-    output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
-  }
-  return output;
+  return encodeBase32Bytes(bytes);
 }
 
 export function decodeBase32ToBytes(input: string): Uint8Array {
