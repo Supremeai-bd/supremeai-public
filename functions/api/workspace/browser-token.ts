@@ -17,7 +17,7 @@
  * issued token can only ever name a session the caller already controls.
  */
 
-import { extractNonGuestBearer } from '../../_lib/edgeHelpers';
+import { extractNonGuestBearer } from '../../_lib/bearer';
 
 const TOKEN_TTL_DEFAULT = 300;
 const TOKEN_TTL_MIN = 60;
@@ -90,7 +90,9 @@ export async function onRequest(
   const bearer = extractNonGuestBearer(request);
   if (!bearer) {
     return jsonResponse(
-      { error: 'Authenticated user session is required before a live token is issued.' },
+      {
+        error: 'Authenticated user session is required before a live token is issued.',
+      },
       401,
       request,
       env
@@ -137,7 +139,9 @@ export async function onRequest(
     .replace(/\/+$/, '');
   if (!coreBase) {
     return jsonResponse(
-      { error: 'SUPREMEAI_CORE_URL / SUPREMEAI_BACKEND_URL is not configured (fail-closed).' },
+      {
+        error: 'SUPREMEAI_CORE_URL / SUPREMEAI_BACKEND_URL is not configured (fail-closed).',
+      },
       500,
       request,
       env
