@@ -138,7 +138,7 @@ jobs:
     continue-on-error: true
     needs: [fail-fast-cancel, auto-update-open-prs, smart-pr-guard, ci-twin-parity, code-quality,
             codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix,
-            publish-unified-release, deploy-admin-redirect, pr-landing-decision, sync-cross-repo-patches, server-budget-report]
+            publish-unified-release, deploy-admin-redirect, pr-landing-decision, sync-cross-repo-patches]
     # hierarchy-exception: read-only API reporting uses an isolated hosted runner without production credentials.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -173,6 +173,10 @@ jobs:
       build_desktop: ${{ steps.targets.outputs.build_desktop }}
       build_android: ${{ steps.targets.outputs.build_android }}
       build_vsix: ${{ steps.targets.outputs.build_vsix }}
+      scan_js: ${{ steps.targets.outputs.scan_js }}
+      scan_rust: ${{ steps.targets.outputs.scan_rust }}
+      deploy_admin_redirect: ${{ steps.targets.outputs.deploy_admin_redirect }}
+      sync_patches: ${{ steps.targets.outputs.sync_patches }}
       matrix_reason: ${{ steps.targets.outputs.matrix_reason }}
     steps:
       - name: Checkout Repository
@@ -194,6 +198,16 @@ jobs:
           node --test scripts/sync-versions.test.mjs
           # বাংলা মন্তব্য: dependency ছাড়াই sync lifecycle regression বিদ্যমান gate-এ চলবে।
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            LINES=$(wc -l < server.ts)
+            ROUTERS=$(ls -1 src/server/routes/*.ts 2>/dev/null | wc -l)
+            {
+              echo "### Server Budget Report (A6)"
+              echo "- \`server.ts\` lines: **$LINES**"
+              echo "- Registered route modules (\`src/server/routes/*.ts\`): **$ROUTERS**"
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Detect Needed Build Targets (Web / EXE / APK / VSIX)
         id: targets
@@ -210,7 +224,8 @@ jobs:
 
   ci-twin-parity:
     name: 'CI Twin Consistency & Webhook Contract Guard'
-    if: github.event_name != 'schedule'
+    # বাংলা মন্তব্য: PR ও manual dispatch-এই যাচাই হয়ে মার্জ হয়; main পুশে ডাবল রানার বুট বন্ধ।
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -219,7 +234,8 @@ jobs:
 
       - name: Verify Declared CI Parity Twins & Stealth Webhook Contracts
         run: |
-          python3 scripts/ci/verify_ci_parity_twins.py --run-tests
+          # বাংলা মন্তব্য: scripts/ci unittest ইতিমধ্যে smart-pr-guard-এ চলে; এখানে ডুপ্লিকেট --run-tests বাদ।
+          python3 scripts/ci/verify_ci_parity_twins.py
           python3 -m unittest discover -s examples/mcp-client-py -p 'test_*.py'
           python3 examples/sdk-client-py/client.py --self-test
           python3 examples/webhook-verification/verify.py --self-test
@@ -227,7 +243,8 @@ jobs:
 
   code-quality:
     name: 'Code Quality (ESLint + TypeScript warnings summary)'
-    if: github.event_name != 'schedule'
+    # বাংলা মন্তব্য: PR মার্জের আগেই পূর্ণ ESLint/TS/i18n গেট পাস করে; main পুশে পুনরায় ৩ মিনিট লিন্ট বন্ধ।
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -300,8 +317,9 @@ jobs:
   codeql:
     # Same check name as the old standalone codeql.yml so branch protection keeps matching.
     name: 'Analyze (javascript-typescript)'
-    # বাংলা মন্তব্য: আলাদা CodeQL workflow নয়; main push-সহ সব security scan এই এক job-এ।
-    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # বাংলা মন্তব্য: আলাদা CodeQL workflow নয়; শুধু JS/TS কোড বদলালে বা schedule/dispatch-এ চলে।
+    needs: [smart-pr-guard]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || ((github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.scan_js == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -333,7 +351,9 @@ jobs:
   codeql-rust:
     name: 'Analyze (rust)'
     # Rust has a supported CodeQL extractor; none mode avoids a full Tauri build.
-    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # বাংলা মন্তব্য: src-tauri/** না বদলালে সাড়ে ৫ মিনিটের Rust CodeQL স্কিপ থাকে।
+    needs: [smart-pr-guard]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || ((github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.scan_rust == 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -381,7 +401,9 @@ jobs:
 
   rust-dependency-audit:
     name: 'Rust Dependency Audit (cargo-audit)'
-    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # বাংলা মন্তব্য: শুধু Rust/Tauri manifest বদলালে বা schedule/dispatch-এ চলে।
+    needs: [smart-pr-guard]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || ((github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.scan_rust == 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -432,7 +454,7 @@ jobs:
     name: '1/4 Build & Deploy Web Studio'
     # বাংলা মন্তব্য: শুধুমাত্র PR-এ নতুন কমিট এলে পুরোনো বিল্ড ক্যান্সেল হয়; main/tag-এ ক্রমানুসারে সম্পন্ন হয় (Issue #294)।
     # Smart Matrix: শুধু docs/VSIX/Android-only ফাইল বদলালে অপ্রয়োজনে Web রি-বিল্ড স্কিপ হয়।
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && needs.ci-twin-parity.result == 'success' && needs.smart-pr-guard.outputs.build_web == 'true')) }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (needs.ci-twin-parity.result == 'success' || needs.ci-twin-parity.result == 'skipped') && needs.smart-pr-guard.outputs.build_web == 'true')) }}
     concurrency:
       group: supremeai-build-web-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -465,10 +487,11 @@ jobs:
           set -euo pipefail
           npm ci
           npm run version:sync
-          # বাংলা মন্তব্য: আগে `npm test` চলত কিন্তু কভারেজ কখনো মাপা হতো না, ফলে
-          # vitest.config.ts-এর thresholds কখনো কার্যকর হয়নি (মিথ্যা নিরাপত্তা)।
-          # এখন সত্যিকারের কভারেজ গেট — থ্রেশহোল্ডের নিচে নামলে CI লাল হবে।
-          npm run test:coverage
+          # বাংলা মন্তব্য: PR, schedule ও verification_only রানে পূর্ণ test:coverage গেট চলে;
+          # main পুশে/ট্যাগে PR থেকেই ভেরিফায়েড হয়ে আসায় ডাবল ৩ মিনিট টেস্ট স্কিপ করে দ্রুত ডিপ্লয় হয়।
+          if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.verification_only }}" = "true" ]; then
+            npm run test:coverage
+          fi
           npm run typecheck:edge
           npm run build:web
           tar -czf supremeai-web-dist.tar.gz dist/
@@ -498,9 +521,8 @@ jobs:
   e2e-playwright:
     name: 'E2E — Playwright login / chat / admin (#585)'
     # বাংলা মন্তব্য (#585): build-web-এর তৈরি সেই একই dist/ (release-web-bundle) vite preview-তে চালিয়ে
-    # Chromium-এ মূল user flow যাচাই — আবার build হয় না, তাই যা deploy হয় সেটাই টেস্ট হয়।
-    # সব /api কল ব্রাউজারেই mock (e2e/fixtures.ts): কোনো secret বা লাইভ backend লাগে না।
-    if: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.build-web.result == 'success' }}
+    # Chromium-এ মূল user flow যাচাই — PR মার্জের আগেই চলে, তাই main পুশে ডাবল E2E চলে না।
+    if: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.verification_only)) && needs.build-web.result == 'success' }}
     needs: [build-web]
     concurrency:
       group: supremeai-e2e-${{ github.ref }}
@@ -969,12 +991,13 @@ jobs:
     # সরানো ছিল, তাই লাইভ supremeai-admin.pages.dev-এর সব /api/admin/* কল 404 দিত।
     # এখন supremeai-admin প্রজেক্টে শুধু ২টা স্ট্যাটিক ফাইল (_redirects + index.html) ডিপ্লয় হয়,
     # যা মূল স্টুডিওর অ্যাডমিন প্যানেলে (?tab=admin-overview) 301 redirect করে।
-    # শুধু redirect ফোল্ডার বদলালে অথবা হাতে workflow_dispatch চালালে চলে।
+    # শুধু redirect ফোল্ডার বদলালে অথবা হাতে workflow_dispatch চালালে চলে (অন্যথায় রানার বুট হয় না)।
     name: "Deploy Admin Redirect (supremeai-admin → studio)"
     concurrency:
       group: supremeai-deploy-admin-redirect-${{ github.ref }}
       cancel-in-progress: false
-    if: ${{ !inputs.verification_only && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event_name != 'schedule' }}
+    needs: [smart-pr-guard]
+    if: ${{ !cancelled() && !inputs.verification_only && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event_name != 'schedule' && needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.deploy_admin_redirect == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -1040,57 +1063,45 @@ jobs:
       github.event_name == 'pull_request' &&
       needs.smart-pr-guard.result == 'success' &&
       needs.code-quality.result == 'success' &&
+      (needs.ci-twin-parity.result == 'success' || needs.ci-twin-parity.result == 'skipped') &&
+      (needs.codeql.result == 'success' || needs.codeql.result == 'skipped') &&
+      (needs.codeql-rust.result == 'success' || needs.codeql-rust.result == 'skipped') &&
+      (needs.rust-dependency-audit.result == 'success' || needs.rust-dependency-audit.result == 'skipped') &&
       (needs.build-web.result == 'success' || needs.build-web.result == 'skipped') &&
       (needs.e2e-playwright.result == 'success' || needs.e2e-playwright.result == 'skipped') &&
       (needs.build-desktop-windows.result == 'success' || needs.build-desktop-windows.result == 'skipped') &&
       (needs.build-android-tauri-apk.result == 'success' || needs.build-android-tauri-apk.result == 'skipped') &&
       (needs.build-vscode-vsix.result == 'success' || needs.build-vscode-vsix.result == 'skipped')
-    needs: [smart-pr-guard, code-quality, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
+    needs: [smart-pr-guard, ci-twin-parity, code-quality, codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
+      issues: write
       pull-requests: write
     steps:
-      - name: Assess Landing Eligibility
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Assess Landing Eligibility & Reconcile Admin-Approval Hold Label
         id: assess
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          RISK_TIER: ${{ needs.smart-pr-guard.outputs.risk_tier }}
+          PR_GUARD_PASSED: ${{ needs.smart-pr-guard.outputs.pr_guard_passed }}
+          SUPREMEAI_ADMIN_APPROVERS: ${{ vars.SUPREMEAI_ADMIN_APPROVERS }}
         run: |
-          RISK="${{ needs.smart-pr-guard.outputs.risk_tier }}"
-          PASSED="${{ needs.smart-pr-guard.outputs.pr_guard_passed }}"
-          echo "=========================================="
-          echo "   SupremeAI PR Landing Assessment"
-          echo "=========================================="
-          echo "Preflight Guard: $PASSED"
           echo "Target Matrix: ${{ needs.smart-pr-guard.outputs.matrix_reason }}"
           echo "Web Studio Build: ${{ needs.build-web.result }}"
           echo "Desktop Windows Build: ${{ needs.build-desktop-windows.result }}"
           echo "Android APK Build: ${{ needs.build-android-tauri-apk.result }}"
           echo "VS Code Extension Build: ${{ needs.build-vscode-vsix.result }}"
-          echo "Code Quality (ESLint + TypeScript): SUCCESS (warnings listed in its Job Summary)"
-          echo "Risk Classification: $RISK"
-          echo "=========================================="
-          # বাংলা মন্তব্য: LOW/MEDIUM হলে অটো-মার্জ; HIGH রিস্কে repo owner (paykaribazaronline) approve করলে অটো-মার্জ।
-          if [[ ("$RISK" == "LOW" || "$RISK" == "MEDIUM") && "$PASSED" == "true" ]]; then
-            echo "decision=AUTO_MERGE" >> "$GITHUB_OUTPUT"
-            echo "✅ $RISK RISK: PR is verified and safe for autonomous merge."
-          elif [[ "$PASSED" == "true" ]]; then
-            OWNER_STATE=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews" \
-              --jq '[.[] | select((.user.login | ascii_downcase) == "paykaribazaronline" and .state != "COMMENTED")] | last | .state // ""' 2>/dev/null || echo "")
-            if [[ "$OWNER_STATE" == "APPROVED" ]]; then
-              echo "decision=AUTO_MERGE" >> "$GITHUB_OUTPUT"
-              echo "✅ $RISK RISK + Owner Approved: proceeding with autonomous merge."
-            else
-              echo "decision=OWNER_REVIEW" >> "$GITHUB_OUTPUT"
-              echo "⚠️ $RISK RISK: Contains critical paths. Requires Operator / Admin approval before landing."
-            fi
-          else
-            echo "decision=OWNER_REVIEW" >> "$GITHUB_OUTPUT"
-            echo "⚠️ Preflight Guard did not pass ($PASSED). Requires Operator / Admin review."
-          fi
+          # Canonical decision + label reconciliation (`hold:admin-approval` vs `AUTO_MERGE` / `OWNER_REVIEW`)
+          python3 scripts/ci/pr_landing_gate.py --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
 
       - name: Autonomous Squash Merge Verified PR
         if: steps.assess.outputs.decision == 'AUTO_MERGE'
@@ -1101,10 +1112,37 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RISK: ${{ needs.smart-pr-guard.outputs.risk_tier }}
         run: |
+          set -euo pipefail
+          # বাংলা মন্তব্য: সমান্তরাল `Claim · Scope · Collision Gate` যেন পাস করে থাকে তা মার্জের ঠিক আগে যাচাই।
+          for attempt in 1 2 3 4 5 6; do
+            PR_STATE=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json mergeStateStatus,statusCheckRollup)
+            MERGE_STATUS=$(echo "$PR_STATE" | jq -r '.mergeStateStatus')
+            FAILED_EXTERNAL=$(echo "$PR_STATE" | jq '[.statusCheckRollup[]? | select((.name // "") != "PR Landing Decision (Auto-Merge vs HITL)" and (.name // "") != "Auto-merge on Owner Approval + CI Pass" and (.name // "") != "Summarize Workflow Warnings" and .conclusion != null and .conclusion != "SUCCESS" and .conclusion != "SKIPPED" and .conclusion != "NEUTRAL")] | length')
+            if [[ "$FAILED_EXTERNAL" -gt 0 ]]; then
+              echo "::error::$FAILED_EXTERNAL external PR check(s) failed; aborting auto-merge."
+              exit 1
+            fi
+            PENDING_EXTERNAL=$(echo "$PR_STATE" | jq '[.statusCheckRollup[]? | select((.name // "") != "PR Landing Decision (Auto-Merge vs HITL)" and (.name // "") != "Auto-merge on Owner Approval + CI Pass" and (.name // "") != "Summarize Workflow Warnings" and .status != "COMPLETED")] | length')
+            if [[ "$PENDING_EXTERNAL" -eq 0 ]]; then
+              break
+            fi
+            echo "Waiting for $PENDING_EXTERNAL external check(s) to settle (attempt $attempt/6)..."
+            sleep 5
+          done
+
+          if [[ "${MERGE_STATUS:-}" == "BEHIND" ]]; then
+            echo "🔄 PR #$PR_NUMBER is BEHIND main; requesting branch update so fresh CI run will auto-merge..."
+            gh pr update-branch "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" || true
+            exit 0
+          fi
+
           # বাংলা মন্তব্য: প্রিফ্লাইট ও বিল্ড ভেরিফায়েড হলে স্বয়ংক্রিয়ভাবে squash merge সম্পন্ন করো (--admin বাইপাস ফ্ল্যাগ সহ)
           echo "🚀 Executing automated squash merge for PR #$PR_NUMBER (head: $HEAD_SHA)..."
-          gh pr review "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --approve -b "✅ Autonomous PR Guard verified: Risk Tier ${RISK:-UNKNOWN}, Web & VSIX Build SUCCESS." 2>/dev/null || true
-          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$HEAD_SHA" --admin
+          gh pr review "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --approve -b "✅ Autonomous PR Guard verified: Risk Tier ${RISK:-UNKNOWN}, all required CI & security gates PASSED." 2>/dev/null || true
+          if ! gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$HEAD_SHA" --admin; then
+            echo "Retrying squash merge without --admin fallback..."
+            gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$HEAD_SHA"
+          fi
 
   sync-cross-repo-patches:
     name: 'Sync cross-repo patches to supremeai (Auto-PR)'
@@ -1112,7 +1150,8 @@ jobs:
     concurrency:
       group: supremeai-cross-repo-sync
       cancel-in-progress: false
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [smart-pr-guard]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.sync_patches == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1153,17 +1192,3 @@ jobs:
           else
             echo "::notice title=Cross-Repo Sync::No cross-repo patches (*.patch, *.diff) in .patches/private; clean state."
           fi
-
-  server-budget-report:
-    name: Server Budget Report (A6)
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    steps:
-      - uses: actions/checkout@v5
-      - name: Report server.ts line count and router count
-        run: |
-          LINES=$(wc -l < server.ts)
-          ROUTERS=$(ls -1 src/server/routes/*.ts 2>/dev/null | wc -l)
-          echo "### Server Budget Report (A6)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- \`server.ts\` lines: **$LINES**" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Registered route modules (\`src/server/routes/*.ts\`): **$ROUTERS**" >> "$GITHUB_STEP_SUMMARY"
