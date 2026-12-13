@@ -22,6 +22,7 @@ Exit: 0 = সব PASS, 1 = যেকোনো gate FAIL, 2 = usage/config error�
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -194,6 +195,162 @@ def collision_overlaps(
         if inter:
             out[num] = inter
     return out
+
+
+# ── Trusted sync single-flight (Public #1009 B2) ─────────────────────────
+
+_SYNC_MARKER_RE = re.compile(
+    r"<!--\s*auto-sync-single-flight:v1:kind=(?P<kind>patch|mirror|generated);"
+    r"source=(?P<source>[\w.-]+/[\w.-]+);source_sha=(?P<sha>[0-9a-fA-F]{7,64}|-);"
+    r"content=(?P<content>[0-9a-f]{16,64});\s*-->"
+)
+_MIRROR_TITLE_RE = re.compile(
+    r"^chore\(mirror\): sync from (?P<source>[\w.-]+/[\w.-]+)@(?P<sha>[0-9a-fA-F]{7,64}) \[skip-mirror-sync\]$"
+)
+_SYNC_RANK = {"generated": 1, "mirror": 2, "patch": 3}
+
+
+def trusted_sync_identity(pr: dict[str, Any], repo: str = DEFAULT_REPO) -> dict[str, str] | None:
+    """শুধু machine contract + bot-owned ref + auto-sync label; human PR এতে আসে না।
+
+    #1003/#1004-era PAT PR-এর author human login হলেও exact legacy branch/title/body
+    contract ছাড়া গ্রহণ করা হয় না। Identity ছাড়াও content proof বাধ্যতামূলক।
+    """
+    if "auto-sync" not in _label_names(pr):
+        return None
+    head = pr.get("head") or {}
+    if (head.get("repo") or {}).get("full_name") != repo:
+        return None
+    branch = str(head.get("ref") or "")
+    title = str(pr.get("title") or "").strip()
+    body = str(pr.get("body") or "")
+    marker = _SYNC_MARKER_RE.search(body)
+    if marker:
+        expected = {"patch": "sync/", "mirror": "mirror/", "generated": "autofix/"}[marker.group("kind")]
+        if not branch.startswith(expected):
+            return None
+        return {"kind": marker.group("kind"), "source": marker.group("source"),
+                "source_sha": marker.group("sha").lower(), "content": marker.group("content")}
+    mirror = _MIRROR_TITLE_RE.match(title)
+    if branch == "mirror/private-to-public" and mirror and "Automated bi-directional mirror sync" in body:
+        return {"kind": "mirror", "source": mirror.group("source"),
+                "source_sha": mirror.group("sha").lower(), "content": "legacy-mirror"}
+    if (re.fullmatch(r"sync/patch-[0-9a-f]{24}", branch)
+            and title == f"chore(sync): automated cross-repo patch from {body.split('`')[1] if '`' in body else ''}"
+            and body.startswith("## Automated Cross-Repo Patch Synchronization\n")):
+        return {"kind": "patch", "source": body.split("`")[1], "source_sha": "-",
+                "content": branch.removeprefix("sync/patch-")}
+    return None
+
+
+def _changed_manifest(repo: str, pr: dict[str, Any]) -> dict[str, str] | None:
+    """Complete changed-file manifest at head; unreadable/truncated tree = fail closed।"""
+    files = api_paged(repo, f"/repos/{repo}/pulls/{int(pr['number'])}/files")
+    if len(files) >= 1000:
+        return None
+    names = {str(f.get("filename")): str(f.get("status") or "") for f in files}
+    head_sha = str((pr.get("head") or {}).get("sha") or "")
+    if not names or not re.fullmatch(r"[0-9a-fA-F]{40}", head_sha):
+        return None
+    tree = api(repo, "GET", f"/repos/{repo}/git/trees/{head_sha}?recursive=1")
+    if not isinstance(tree, dict) or tree.get("truncated") or not isinstance(tree.get("tree"), list):
+        return None
+    blobs = {str(item.get("path")): str(item.get("sha"))
+             for item in tree["tree"] if item.get("type") == "blob"}
+    manifest: dict[str, str] = {}
+    for path, status in names.items():
+        if status == "removed":
+            if path in blobs:
+                return None
+            manifest[path] = "removed"
+        elif path not in blobs:
+            return None
+        else:
+            manifest[path] = blobs[path]
+    return manifest
+
+
+def equivalent_sync_prs(
+    repo: str,
+    left: dict[str, Any],
+    right: dict[str, Any],
+    manifests: dict[int, dict[str, str] | None] | None = None,
+) -> tuple[bool, str]:
+    """Arbitrary close নয়: same base + exact complete file set + identical head blobs।"""
+    if not trusted_sync_identity(left, repo) or not trusted_sync_identity(right, repo):
+        return False, "not_trusted_sync_pair"
+    if ((left.get("base") or {}).get("ref") != "main"
+            or (left.get("base") or {}).get("sha") != (right.get("base") or {}).get("sha")):
+        return False, "base_mismatch"
+    manifests = manifests if manifests is not None else {}
+    lm = manifests.get(left["number"]) if left["number"] in manifests else _changed_manifest(repo, left)
+    rm = manifests.get(right["number"]) if right["number"] in manifests else _changed_manifest(repo, right)
+    if manifests is not None:
+        manifests[left["number"]], manifests[right["number"]] = lm, rm
+    if not lm or not rm:
+        return False, "manifest_unavailable"
+    if lm != rm:
+        return False, "head_content_differs"
+    digest = hashlib.sha256(json.dumps(lm, sort_keys=True).encode()).hexdigest()
+    return True, digest
+
+
+def _sync_winner(prs: list[dict[str, Any]], repo: str) -> dict[str, Any]:
+    """Patch lifecycle > mirror > generated; একই kind-এ নতুন PR পুরোনোটিকে supersede করে।"""
+    return max(prs, key=lambda p: (_SYNC_RANK[trusted_sync_identity(p, repo)["kind"]], int(p["number"])))  # type: ignore[index]
+
+
+def run_single_flight(pr_number: int, repo: str, apply: bool = False) -> int:
+    current = api(repo, "GET", f"/repos/{repo}/pulls/{pr_number}")
+    if not isinstance(current, dict) or current.get("state") != "open":
+        print(json.dumps({"status": "noop", "reason": "not_open"}))
+        return 0
+    if not trusted_sync_identity(current, repo):
+        print(json.dumps({"status": "noop", "reason": "not_trusted_sync_pr"}))
+        return 0
+    manifests: dict[int, dict[str, str] | None] = {}
+    peers = []
+    for other in api_paged(repo, f"/repos/{repo}/pulls?state=open"):
+        if other.get("number") == pr_number or not trusted_sync_identity(other, repo):
+            continue
+        same, _ = equivalent_sync_prs(repo, current, other, manifests)
+        if same:
+            peers.append(other)
+    if not peers:
+        print(json.dumps({"status": "noop", "reason": "no_identical_sync_peer"}))
+        return 0
+    group = [current, *peers]
+    winner = _sync_winner(group, repo)
+    _, digest = equivalent_sync_prs(repo, current, peers[0], manifests)
+    losers = [p for p in group if p["number"] != winner["number"]]
+    receipt = f"auto-sync-superseded:winner={winner['number']},content={digest[:16]}"
+    for loser in losers:
+        number = int(loser["number"])
+        print(json.dumps({"status": "would_close" if not apply else "closing",
+                          "pr": number, "winner": winner["number"], "content_sha256": digest}))
+        if not apply:
+            continue
+        fresh = api(repo, "GET", f"/repos/{repo}/pulls/{number}")
+        if not fresh or fresh.get("state") != "open":
+            continue
+        # Close-এর ঠিক আগে base/head/content পুনরায় পড়ি; concurrent edit হলে কিছু বন্ধ করি না।
+        if (fresh.get("head") or {}).get("sha") != (loser.get("head") or {}).get("sha"):
+            print(f"::notice::PR #{number} head changed; refusing stale supersession")
+            continue
+        same, _ = equivalent_sync_prs(repo, fresh, winner)
+        if not same:
+            print(f"::notice::PR #{number} content proof changed; kept open")
+            continue
+        comments = api_paged(repo, f"/repos/{repo}/issues/{number}/comments")
+        if not any(receipt in str(c.get("body") or "") for c in comments):
+            api(repo, "POST", f"/repos/{repo}/issues/{number}/comments", {"body": (
+                f"<!-- {receipt} -->\n"
+                f"🔁 **Single-flight sync:** এই PR ও #{winner['number']}-এর base, সম্পূর্ণ file set "
+                f"এবং প্রতিটি head blob হুবহু এক (`sha256:{digest[:16]}…`)। "
+                f"Patch/mirror lifecycle winner **#{winner['number']}**; তাই শুধু এই duplicate bot PR বন্ধ।"
+            )})
+        api(repo, "PATCH", f"/repos/{repo}/pulls/{number}", {"state": "closed"})
+    return 0
 
 
 # ── Verification Gate (AGENTS: Test Evidence ছাড়া PR BLOCK) ──────────────
@@ -403,21 +560,25 @@ def run_gate(pr_number: int, repo: str) -> int:
     elif refs:
         notes.append("Scope Gate: no declaration found anywhere — skipped (advisory)")
 
-    # Collision Gate — অন্য open PR-এর সাথে file overlap
+    # Collision Gate — human/agent overlap সবসময় ব্লক; শুধু content-proven sync pair single-flight।
     others: dict[int, list[str]] = {}
+    open_by_number: dict[int, dict[str, Any]] = {}
     for opr in api_paged(repo, f"/repos/{repo}/pulls?state=open"):
         on = opr.get("number")
         if not on or on == pr_number:
             continue
+        open_by_number[int(on)] = opr
         files = [f["filename"] for f in api_paged(repo, f"/repos/{repo}/pulls/{on}/files")]
         others[on] = files
     overlaps = collision_overlaps(changed, others)
+    sync_manifests: dict[int, dict[str, str] | None] = {}
     for on, files in sorted(overlaps.items()):
-        draft = " (draft)" if any(
-            o.get("number") == on and o.get("draft") for o in api_paged(
-                repo, f"/repos/{repo}/pulls?state=open"
-            )
-        ) else ""
+        other = open_by_number[on]
+        same, proof = equivalent_sync_prs(repo, pr, other, sync_manifests)
+        if same:
+            notes.append(f"Collision Gate: PR #{on} identical trusted sync content ({proof[:12]}) — single-flight lane")
+            continue
+        draft = " (draft)" if other.get("draft") else ""
         shown = ", ".join(files[:6]) + ("…" if len(files) > 6 else "")
         problems.append(f"Collision Gate FAIL: PR #{on}{draft} এর সাথে overlap: {shown}")
     if not overlaps:
@@ -491,7 +652,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="closed-event Self-Merge Gate mode (default: open-PR gates)",
     )
+    ap.add_argument("--sync-single-flight", action="store_true",
+                    help="Content-proven trusted sync PR supersession (dry-run unless --apply)")
+    ap.add_argument("--apply", action="store_true", help="Apply single-flight close + receipt")
     args = ap.parse_args(argv)
+    if args.sync_single_flight:
+        return run_single_flight(args.pr, args.repo, apply=args.apply)
     if args.self_merge:
         return run_self_merge_check(args.pr, args.repo)
     return run_gate(args.pr, args.repo)

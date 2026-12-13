@@ -4,16 +4,20 @@ twin-guard `unittest discover -s scripts/ci -p 'test_*.py'` এ যায়।
 """
 
 import unittest
+from unittest import mock
 
 from pr_claim_gate import (
     claim_evidence,
     collision_overlaps,
+    equivalent_sync_prs,
     extract_issue_refs,
     is_bridge_workorder,
     is_mirror_issue,
     parse_touching_files,
+    run_single_flight,
     scope_violations,
     strip_noise,
+    trusted_sync_identity,
 )
 
 REPO = "Supremeai-bd/supremeai-public"
@@ -276,3 +280,81 @@ class TestSelfMerge(unittest.TestCase):
         pr = {"state": "closed", "merged": True, "number": 795,
               "user": {"login": "paykaribazaronline"}, "merged_by": {"login": "paykaribazaronline"}}
         self.assertIsNone(self_merge_violation(pr))
+
+
+class TestTrustedSyncSingleFlight(unittest.TestCase):
+    """#1003/#1004 live fixture shape: same contract JSON, PAT human author, two bot lanes।"""
+
+    PATH = "packages/contracts/agent-capability-receipts.json"
+
+    def _fixtures(self, right_blob="a" * 40):
+        common = {"state": "open", "labels": [{"name": "auto-sync"}],
+                  "user": {"login": "paykaribazaronline"},
+                  "base": {"ref": "main", "sha": "d" * 40}}
+        left = {**common, "number": 1003,
+                "title": "chore(mirror): sync from Supremeai-bd/supremeai@3e28d15e035b [skip-mirror-sync]",
+                "body": "Automated bi-directional mirror sync (Supremeai-bd/supremeai → Supremeai-bd/supremeai-public).",
+                "head": {"ref": "mirror/private-to-public", "sha": "1" * 40,
+                         "repo": {"full_name": REPO}}}
+        right = {**common, "number": 1004,
+                 "title": "chore(sync): automated cross-repo patch from Supremeai-bd/supremeai",
+                 "body": "## Automated Cross-Repo Patch Synchronization\n\n- **Source Repo:** `Supremeai-bd/supremeai` (`main`)",
+                 "head": {"ref": "sync/patch-910616d04b1abd2ea810b137", "sha": "2" * 40,
+                          "repo": {"full_name": REPO}}}
+        return left, right, right_blob
+
+    def _mock_api(self, left, right, right_blob):
+        calls = []
+
+        def fake_api(repo, method, path, payload=None):
+            calls.append((method, path, payload))
+            if method == "GET" and path.endswith("/pulls/1003"):
+                return dict(left)
+            if method == "GET" and path.endswith("/pulls/1004"):
+                return dict(right)
+            if "/pulls?state=open" in path:
+                return [] if "page=2" in path else [left, right]
+            if "/files" in path:
+                return [] if "page=2" in path else [{"filename": self.PATH, "status": "modified"}]
+            if "/git/trees/" in path:
+                blob = right_blob if "/trees/" + right["head"]["sha"] in path else "a" * 40
+                return {"truncated": False, "tree": [{"path": self.PATH, "type": "blob", "sha": blob}]}
+            if "/comments" in path and method == "GET":
+                return []
+            if method in {"POST", "PATCH"}:
+                return {"ok": True}
+            raise AssertionError((method, path))
+
+        return calls, fake_api
+
+    def test_1003_1004_exact_content_closes_only_mirror_loser(self):
+        left, right, blob = self._fixtures()
+        self.assertEqual(trusted_sync_identity(left)["source_sha"], "3e28d15e035b")
+        calls, fake_api = self._mock_api(left, right, blob)
+        with mock.patch("pr_claim_gate.api", side_effect=fake_api), \
+                mock.patch("pr_claim_gate._token", return_value="x"):
+            self.assertEqual(run_single_flight(1004, REPO, apply=True), 0)
+        patches = [c for c in calls if c[0] == "PATCH"]
+        self.assertEqual([(c[1], c[2]) for c in patches],
+                         [(f"/repos/{REPO}/pulls/1003", {"state": "closed"})])
+        self.assertTrue(any(c[0] == "POST" and "content=" in str(c[2]) for c in calls))
+
+    def test_different_head_content_never_supersedes(self):
+        left, right, blob = self._fixtures(right_blob="c" * 40)
+        calls, fake_api = self._mock_api(left, right, blob)
+        with mock.patch("pr_claim_gate.api", side_effect=fake_api), \
+                mock.patch("pr_claim_gate._token", return_value="x"):
+            self.assertEqual(run_single_flight(1004, REPO, apply=True), 0)
+        self.assertFalse([c for c in calls if c[0] in {"POST", "PATCH"}])
+
+    def test_human_overlap_and_base_mismatch_stay_blocked(self):
+        left, right, _ = self._fixtures()
+        human = dict(right, number=1012, labels=[], title="feat: human edit")
+        self.assertIsNone(trusted_sync_identity(human))
+        mismatched = dict(right, base={"ref": "main", "sha": "e" * 40})
+        _, fake_api = self._mock_api(left, mismatched, "a" * 40)
+        with mock.patch("pr_claim_gate.api", side_effect=fake_api), \
+                mock.patch("pr_claim_gate._token", return_value="x"):
+            same, reason = equivalent_sync_prs(REPO, left, mismatched)
+        self.assertFalse(same)
+        self.assertEqual(reason, "base_mismatch")
