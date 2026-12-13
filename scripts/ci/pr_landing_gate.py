@@ -55,6 +55,8 @@ ORG_ADMIN_LOGINS = frozenset(
 DEFAULT_ADMIN_LOGINS = ORG_ADMIN_LOGINS
 
 # Any existing PR label that explicitly blocks autonomous merge until cleared/reviewed.
+# Note: `hold:ci-failed` is transient (applied by Tower when any check fails on an older SHA/run);
+# once live CI checks pass, `pr_landing_gate.py` clears `hold:ci-failed` automatically instead of deadlocking!
 EXTERNAL_HOLD_LABELS = frozenset(
     {
         "needs-human-review",
@@ -62,7 +64,6 @@ EXTERNAL_HOLD_LABELS = frozenset(
         "queue:hold",
         "queue:needs-fix",
         "hold:merge-conflict",
-        "hold:ci-failed",
         "hold:dynamic-refactor",
     }
 )
@@ -173,12 +174,14 @@ def evaluate_landing_decision(
         }
 
     # Check if an external hold label (e.g., Dependabot major/minor `needs-human-review` or merge-conflict) is set
+    # (`hold:ci-failed` is cleared automatically when live CI is green, not treated as a permanent blocker)
     blocking_external = sorted(
         lbl
         for lbl in current_labels
         if lbl in EXTERNAL_HOLD_LABELS
-        or (lbl.startswith("hold:") and lbl != HOLD_ADMIN_LABEL)
+        or (lbl.startswith("hold:") and lbl not in {HOLD_ADMIN_LABEL, "hold:ci-failed"})
     )
+    stale_ci_failed = ["hold:ci-failed"] if "hold:ci-failed" in current_labels else []
 
     approved, approver = find_latest_admin_approval(
         reviews, pr_author=pr_author, admin_logins=admin_logins
@@ -206,8 +209,10 @@ def evaluate_landing_decision(
         }
 
     if not requires_admin:
-        # LOW or MEDIUM risk -> Auto-merge immediately! Clean up any stale hold:admin-approval label.
-        stale = [lbl for lbl in current_labels if lbl == HOLD_ADMIN_LABEL]
+        # LOW or MEDIUM risk -> Auto-merge immediately! Clean up any stale hold:admin-approval / hold:ci-failed labels.
+        stale = sorted(
+            {lbl for lbl in current_labels if lbl in {HOLD_ADMIN_LABEL, "hold:ci-failed"}}
+        )
         return {
             "decision": "AUTO_MERGE",
             "needs_admin_approval": False,
@@ -220,7 +225,9 @@ def evaluate_landing_decision(
     # Sensitive / HIGH risk PR: check admin approval!
     if approved and approver:
         approved_label = f"{APPROVED_BY_PREFIX}{approver}"
-        to_remove = [lbl for lbl in current_labels if lbl == HOLD_ADMIN_LABEL]
+        to_remove = sorted(
+            {lbl for lbl in current_labels if lbl in {HOLD_ADMIN_LABEL, "hold:ci-failed"}}
+        )
         to_add = [] if approved_label in current_labels else [approved_label]
         return {
             "decision": "AUTO_MERGE",
@@ -231,9 +238,14 @@ def evaluate_landing_decision(
             "reason": f"HIGH risk / admin-gated PR approved by @{approver} — unlocked for auto-merge.",
         }
 
-    # Not yet approved -> apply `hold:admin-approval` and hold!
+    # Not yet approved -> apply `hold:admin-approval` (and clear stale `hold:ci-failed`) and hold!
     to_add = [] if HOLD_ADMIN_LABEL in current_labels else [HOLD_ADMIN_LABEL]
-    stale_approved = [lbl for lbl in current_labels if lbl.startswith(APPROVED_BY_PREFIX)]
+    stale_approved = sorted(
+        {
+            *(lbl for lbl in current_labels if lbl.startswith(APPROVED_BY_PREFIX)),
+            *stale_ci_failed,
+        }
+    )
     return {
         "decision": "OWNER_REVIEW",
         "needs_admin_approval": True,

@@ -20,7 +20,7 @@
     {
       "file": "scripts/ci/pr_landing_gate.py",
       "kind": "pr-landing-governance",
-      "prefixes": ["hold:admin-approval", "approved-by:*"]
+      "prefixes": ["hold:admin-approval", "hold:ci-failed", "approved-by:*"]
     },
     {
       "file": "scripts/ci/sync_issue_cross_repo.py",

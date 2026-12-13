@@ -1117,12 +1117,12 @@ jobs:
           for attempt in 1 2 3 4 5 6; do
             PR_STATE=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json mergeStateStatus,statusCheckRollup)
             MERGE_STATUS=$(echo "$PR_STATE" | jq -r '.mergeStateStatus')
-            FAILED_EXTERNAL=$(echo "$PR_STATE" | jq '[.statusCheckRollup[]? | select((.name // "") != "PR Landing Decision (Auto-Merge vs HITL)" and (.name // "") != "Summarize Workflow Warnings" and .conclusion != null and .conclusion != "SUCCESS" and .conclusion != "SKIPPED" and .conclusion != "NEUTRAL")] | length')
+            FAILED_EXTERNAL=$(echo "$PR_STATE" | jq '[.statusCheckRollup[]? | select((.name // "") != "PR Landing Decision (Auto-Merge vs HITL)" and (.name // "") != "Auto-merge on Owner Approval + CI Pass" and (.name // "") != "Summarize Workflow Warnings" and .conclusion != null and .conclusion != "SUCCESS" and .conclusion != "SKIPPED" and .conclusion != "NEUTRAL")] | length')
             if [[ "$FAILED_EXTERNAL" -gt 0 ]]; then
               echo "::error::$FAILED_EXTERNAL external PR check(s) failed; aborting auto-merge."
               exit 1
             fi
-            PENDING_EXTERNAL=$(echo "$PR_STATE" | jq '[.statusCheckRollup[]? | select((.name // "") != "PR Landing Decision (Auto-Merge vs HITL)" and (.name // "") != "Summarize Workflow Warnings" and .status != "COMPLETED")] | length')
+            PENDING_EXTERNAL=$(echo "$PR_STATE" | jq '[.statusCheckRollup[]? | select((.name // "") != "PR Landing Decision (Auto-Merge vs HITL)" and (.name // "") != "Auto-merge on Owner Approval + CI Pass" and (.name // "") != "Summarize Workflow Warnings" and .status != "COMPLETED")] | length')
             if [[ "$PENDING_EXTERNAL" -eq 0 ]]; then
               break
             fi

@@ -185,6 +185,20 @@ class TestPrLandingGate(unittest.TestCase):
         self.assertIn("hold:admin-approval", body)
         self.assertIn(".github/workflows/unified-pipeline.yml", body)
 
+    def test_stale_hold_ci_failed_is_cleared_once_live_ci_passes(self) -> None:
+        res = evaluate_landing_decision(
+            risk_tier="HIGH",
+            guard_passed=True,
+            is_draft=False,
+            current_labels={"hold:admin-approval", "hold:ci-failed"},
+            reviews=[{"user": {"login": "njelmedia"}, "state": "APPROVED"}],
+            pr_author="SaifulHaqueNiloy",
+        )
+        self.assertEqual(res["decision"], "AUTO_MERGE")
+        self.assertEqual(res["approved_by"], "njelmedia")
+        self.assertEqual(res["remove_labels"], ["hold:admin-approval", "hold:ci-failed"])
+        self.assertEqual(res["add_labels"], ["approved-by:njelmedia"])
+
 
 if __name__ == "__main__":
     unittest.main()
