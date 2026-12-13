@@ -582,7 +582,8 @@ jobs:
     uses: ./.github/workflows/post-merge-watch.yml
     with: { gate_only: true }
     secrets: inherit
-    permissions: { contents: read, issues: write }
+    # Reusable-file validation includes the skipped observer job's read-only actions permission.
+    permissions: { actions: read, contents: read, issues: write }
 
   build-desktop-windows:
     name: '2/4 Auto-Build Desktop Installers (Windows NSIS & MSI)'

@@ -55,6 +55,7 @@ class ReleasePreflightTests(unittest.TestCase):
         self.assertIn("needs: [smart-pr-guard, ci-twin-parity, release-preflight]", unified)
         self.assertIn("uses: ./.github/workflows/post-merge-watch.yml", unified)
         self.assertIn("with: { gate_only: true }", unified)
+        self.assertIn("permissions: { actions: read, contents: read, issues: write }", unified)
         self.assertNotIn("public_release_preflight.py", unified)  # one reusable owner, no parallel inline probe
         self.assertIn("Preflight Android Release Signing Secrets (fail fast)", unified)
         watch = (root / ".github/workflows/post-merge-watch.yml").read_text()
