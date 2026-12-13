@@ -36,7 +36,7 @@ On macOS use `base64 -i supremeai-release.keystore` instead of `base64 -w0`.
 
 ## What the pipeline checks
 
-1. **Preflight** (right after checkout): all four secrets are present, the base64 decodes to a non-empty file, and `keytool -list` opens it with the store password and alias.
+1. **Preflight** (right after checkout): on `v*` tag pushes or manual dispatches with `publish_release=true` (and `verification_only=false`), all four secrets must be present, the base64 must decode to a non-empty file, and `keytool -list` must open it with the store password and alias.
 2. **Sign Android APK**: the same no-ephemeral-key policy is enforced again before `apksigner` runs (defence in depth).
 
-A `workflow_dispatch` with `verification_only=true` never publishes, so it may sign with an ephemeral key and only emits a warning.
+Default manual `workflow_dispatch` runs (`publish_release=false`), `verification_only=true` runs, and scheduled smoke runs never publish a GitHub Release, so they sign with an ephemeral key and emit a warning instead of failing CI.
