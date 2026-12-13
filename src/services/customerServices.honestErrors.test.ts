@@ -97,8 +97,10 @@ describe('customer workspace services surface server failures', () => {
   });
 
   it('build status stays "unknown" (not passing) when the server is unreachable', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network unreachable'));
     const res = await projectService.fetchBuildStatus(SOURCE_PROJECT.repoUrl, 'main');
     expect(res.buildStatus).toBe('unknown');
+    vi.restoreAllMocks();
   });
 });
 

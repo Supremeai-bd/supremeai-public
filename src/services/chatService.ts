@@ -865,30 +865,46 @@ export const chatService = {
           errMsg
         ) ||
         (err instanceof TypeError && /fetch|network|stream|body/i.test(errMsg));
+      // বাংলা মন্তব্য (root-cause fix): আপস্ট্রিম গেটওয়ে অনেক সময় HTTP 200 SSE স্ট্রিমের ভেতরে
+      // কোনো টোকেন ছাড়াই সফট-এরর ফ্রেম (`data: {"error":"Upstream stream failed"}`) পাঠায়।
+      // সেক্ষেত্রে `isFetchNetworkFailure` false হওয়ায় আগে `/api/chat` বা বিকল্প মডেল স্লটে
+      // কোনো অটো-রিকভারি হতো না এবং ইউজার সরাসরি "Model Inference Notice: Upstream stream failed"
+      // দেখতেন। এখন `!emittedAnyChunk && !hasImageAttachment` অবস্থায় সফট-স্ট্রিমিং ফেইলিউরেও
+      // `/api/chat` সিঙ্ক্রোনাস ও মাল্টি-মডেল ফলব্যাক চালানো হচ্ছে।
+      const isRecoverableUpstreamStreamSoftFailure =
+        !emittedAnyChunk &&
+        !(err instanceof VisionRequestError) &&
+        /upstream stream failed|streaming inference failed|upstream gateway|temporarily unavailable|bad gateway|service unavailable|gateway timeout|overloaded|model_not_found|no configured engine|empty completion/i.test(
+          errMsg
+        );
 
-      if (isFetchNetworkFailure && !emittedAnyChunk) {
+      if ((isFetchNetworkFailure || isRecoverableUpstreamStreamSoftFailure) && !emittedAnyChunk) {
         let sameOriginHealthy: boolean;
         let isLocalStudioServer = false;
-        const probeCtrl = new AbortController();
-        const probeTimer = setTimeout(() => probeCtrl.abort(), 2500);
-        try {
-          const probeRes = await nativeOrBrowserFetch(resolveApiUrl('/api/health'), {
-            method: 'GET',
-            cache: 'no-store',
-            signal: probeCtrl.signal,
-          });
-          sameOriginHealthy = probeRes.ok;
-          if (probeRes.ok) {
-            const probeJson = await probeRes.json().catch(() => null);
-            isLocalStudioServer = probeJson?.app === 'SupremeAI Studio';
+        if (isRecoverableUpstreamStreamSoftFailure) {
+          sameOriginHealthy = true;
+        } else {
+          const probeCtrl = new AbortController();
+          const probeTimer = setTimeout(() => probeCtrl.abort(), 2500);
+          try {
+            const probeRes = await nativeOrBrowserFetch(resolveApiUrl('/api/health'), {
+              method: 'GET',
+              cache: 'no-store',
+              signal: probeCtrl.signal,
+            });
+            sameOriginHealthy = probeRes.ok;
+            if (probeRes.ok) {
+              const probeJson = await probeRes.json().catch(() => null);
+              isLocalStudioServer = probeJson?.app === 'SupremeAI Studio';
+            }
+          } catch {
+            sameOriginHealthy = false;
+          } finally {
+            clearTimeout(probeTimer);
           }
-        } catch {
-          sameOriginHealthy = false;
-        } finally {
-          clearTimeout(probeTimer);
         }
 
-        // If same-origin /api proxy is reachable and SSE transport dropped mid-stream, fall back once to Edge/Express JSON /api/chat
+        // If same-origin /api proxy is reachable and SSE transport dropped or soft-failed before first token, fall back to Edge/Express JSON /api/chat (trying alternate slot if primary model slot failed)
         if (sameOriginHealthy || isLocalStudioServer) {
           try {
             const fallbackHeaders: Record<string, string> = {
@@ -899,86 +915,103 @@ export const chatService = {
             if (headers['X-SupremeAI-Key'])
               fallbackHeaders['X-SupremeAI-Key'] = headers['X-SupremeAI-Key'];
 
-            const fallbackRes = await nativeOrBrowserFetch(resolveApiUrl('/api/chat'), {
-              method: 'POST',
-              headers: fallbackHeaders,
-              credentials: 'same-origin',
-              signal,
-              body: JSON.stringify({
-                model: backendModel,
-                messages: formattedMessages,
-                systemInstruction,
-                groundingContext,
-                stream: false,
-                language,
-                ...(temperature !== undefined ? { temperature } : {}),
-                ...(topP !== undefined ? { top_p: topP } : {}),
-                ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
-                ...(reasoningEffort !== undefined ? { reasoning_effort: reasoningEffort } : {}),
-                ...(effectiveThinkingBudget !== undefined
-                  ? { thinking_budget: effectiveThinkingBudget }
-                  : {}),
-                ...(serializedRunConfig ? { run_config: serializedRunConfig } : {}),
-                userContext,
-              }),
-            });
-            if (fallbackRes.ok) {
-              const fallbackData = await fallbackRes.json();
-              const text = String(fallbackData?.text || '');
-              const fallbackMeta: ChatRouteMeta | undefined =
-                fallbackData?.routeMeta || fallbackData?.model
-                  ? {
-                      ...(fallbackData.routeMeta || {}),
-                      servedModel:
-                        fallbackData?.routeMeta?.servedModel || fallbackData?.model || backendModel,
-                      poolType:
-                        fallbackData?.routeMeta?.poolType ||
-                        inferRoutePoolType(
-                          fallbackData?.source,
-                          '',
-                          fallbackData?.model || backendModel
-                        ),
-                      ...(runConfig?.thinkingLevel
-                        ? { thinkingLevel: runConfig.thinkingLevel }
-                        : {}),
-                      ...(reasoningEffort ? { reasoningEffort } : {}),
-                    }
-                  : undefined;
-              if (
-                Array.isArray(fallbackData?.groundingSources) ||
-                (fallbackData?.tokenUsage && typeof fallbackData.tokenUsage === 'object') ||
-                fallbackMeta
-              ) {
-                onMeta?.({
-                  ...(Array.isArray(fallbackData.groundingSources)
-                    ? { groundingSources: fallbackData.groundingSources }
+            const candidateModels = Array.from(
+              new Set(
+                isRecoverableUpstreamStreamSoftFailure
+                  ? [backendModel, 'supreme-core', 'supreme-spark']
+                  : [backendModel]
+              )
+            );
+            let last503Body: { error?: string; errorCode?: string } | null = null;
+            for (const candidateModel of candidateModels) {
+              const fallbackRes = await nativeOrBrowserFetch(resolveApiUrl('/api/chat'), {
+                method: 'POST',
+                headers: fallbackHeaders,
+                credentials: 'same-origin',
+                signal,
+                body: JSON.stringify({
+                  model: candidateModel,
+                  messages: formattedMessages,
+                  systemInstruction,
+                  groundingContext,
+                  stream: false,
+                  language,
+                  ...(temperature !== undefined ? { temperature } : {}),
+                  ...(topP !== undefined ? { top_p: topP } : {}),
+                  ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
+                  ...(reasoningEffort !== undefined ? { reasoning_effort: reasoningEffort } : {}),
+                  ...(effectiveThinkingBudget !== undefined
+                    ? { thinking_budget: effectiveThinkingBudget }
                     : {}),
-                  ...(fallbackData.tokenUsage && typeof fallbackData.tokenUsage === 'object'
-                    ? { tokenUsage: fallbackData.tokenUsage }
-                    : {}),
-                  ...(fallbackMeta ? { routeMeta: fallbackMeta } : {}),
-                });
+                  ...(serializedRunConfig ? { run_config: serializedRunConfig } : {}),
+                  userContext,
+                }),
+              });
+              if (fallbackRes.ok) {
+                const fallbackData = await fallbackRes.json();
+                const text = String(fallbackData?.text || '');
+                const fallbackMeta: ChatRouteMeta | undefined =
+                  fallbackData?.routeMeta || fallbackData?.model
+                    ? {
+                        ...(fallbackData.routeMeta || {}),
+                        servedModel:
+                          fallbackData?.routeMeta?.servedModel ||
+                          fallbackData?.model ||
+                          candidateModel,
+                        poolType:
+                          fallbackData?.routeMeta?.poolType ||
+                          inferRoutePoolType(
+                            fallbackData?.source,
+                            '',
+                            fallbackData?.model || candidateModel
+                          ),
+                        ...(runConfig?.thinkingLevel
+                          ? { thinkingLevel: runConfig.thinkingLevel }
+                          : {}),
+                        ...(reasoningEffort ? { reasoningEffort } : {}),
+                      }
+                    : undefined;
+                if (
+                  Array.isArray(fallbackData?.groundingSources) ||
+                  (fallbackData?.tokenUsage && typeof fallbackData.tokenUsage === 'object') ||
+                  fallbackMeta
+                ) {
+                  onMeta?.({
+                    ...(Array.isArray(fallbackData.groundingSources)
+                      ? { groundingSources: fallbackData.groundingSources }
+                      : {}),
+                    ...(fallbackData.tokenUsage && typeof fallbackData.tokenUsage === 'object'
+                      ? { tokenUsage: fallbackData.tokenUsage }
+                      : {}),
+                    ...(fallbackMeta ? { routeMeta: fallbackMeta } : {}),
+                  });
+                }
+                if (text) {
+                  onChunk(text);
+                  onDone(text);
+                  return;
+                }
+              } else if (fallbackRes.status === 503) {
+                last503Body = (await fallbackRes.json().catch(() => null)) as {
+                  error?: string;
+                  errorCode?: string;
+                } | null;
+                if (last503Body?.errorCode === 'provider_not_configured') {
+                  break;
+                }
               }
-              if (text) {
-                onChunk(text);
-                onDone(text);
-                return;
-              }
-            } else if (fallbackRes.status === 503) {
+            }
+            if (last503Body) {
               /**
                * বাংলা মন্তব্য: সার্ভারে কোনো provider কনফিগার নেই — এটা "network/transport
                * error" নয়। আগে এই 503-ও নিচের জেনেরিক "Streaming transport error" বানিয়ে
                * দেখাত, যা ভুল diagnóstico। এখন আসল কারণটাই বলা হয়।
                */
-              const blocked = (await fallbackRes.json().catch(() => null)) as {
-                error?: string;
-                errorCode?: string;
-              } | null;
               onError(
                 new Error(
-                  blocked?.errorCode === 'provider_not_configured'
+                  last503Body?.errorCode === 'provider_not_configured'
                     ? 'No AI engine is connected yet, so no answer was generated. Connect a provider API key in the server environment.'
-                    : blocked?.error ||
+                    : last503Body?.error ||
                         'The AI engine is temporarily unavailable (HTTP 503). No answer was generated.'
                 )
               );
@@ -987,6 +1020,11 @@ export const chatService = {
           } catch {
             // Fall through to accurate diagnostic message below
           }
+        }
+
+        if (!isFetchNetworkFailure) {
+          onError(err instanceof Error ? err : new Error('Chat streaming failed'));
+          return;
         }
 
         if (typeof navigator !== 'undefined' && !navigator.onLine) {

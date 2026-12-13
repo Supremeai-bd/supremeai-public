@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { clearSavedMemoriesCache, userMemoryService } from './services/userMemoryService';
 import { decodeArtifactSharePayload } from './utils/previewShare';
 import { Sidebar } from './components/Sidebar';
@@ -52,6 +52,7 @@ import { AppMaintenanceOverlay, AppSystemBanners } from './components/app/AppSys
 import { AppChatWorkspace } from './components/app/AppChatWorkspace';
 import { AppSubviewRouter } from './components/app/AppSubviewRouter';
 import { AppGlobalModals } from './components/app/AppGlobalModals';
+import { prepareGroundedProjectPrompt } from './services/projectService';
 import { safeStorage } from './utils/safeStorage';
 
 // বাংলা মন্তব্য: SupremeAI Studio রুট অ্যাপ্লিকেশন শেল — লাইভ সিঙ্ক, JARVIS/Voice ব্রিজ, চ্যাট ওয়ার্কস্পেস ও সাব-ভিউ রাউটার সমন্বয় করে।
@@ -505,27 +506,16 @@ export default function App() {
     wasDockOpenRef.current = isDockOpen;
   }, [isDockOpen]);
 
-  const handleChatWithProject = (project: UserProject) => {
+  const launchProjectSession = (mode: 'chat' | 'review', project: UserProject) => {
     createNewSession();
     setActiveTab('chat');
     setSidebarOpen(false);
-    void sendMessage(
-      `Please inspect my connected GitHub repository: "${project.name}" (${project.repoUrl}, branch: ${project.branch}). Description: ${project.description}. Give me a quick architecture summary and recommended next steps.`,
-      undefined,
-      knowledgeDocs
+    void prepareGroundedProjectPrompt(mode, project).then((prompt) =>
+      sendMessage(prompt, undefined, knowledgeDocs)
     );
   };
-
-  const handleTriggerCodeReview = (project: UserProject) => {
-    createNewSession();
-    setActiveTab('chat');
-    setSidebarOpen(false);
-    void sendMessage(
-      `Perform a comprehensive AI Code Review for the repository "${project.name}" (${project.repoUrl}). Check for security vulnerabilities, TypeScript strictness, and clean architecture.`,
-      undefined,
-      knowledgeDocs
-    );
-  };
+  const handleChatWithProject = (p: UserProject) => launchProjectSession('chat', p);
+  const handleTriggerCodeReview = (p: UserProject) => launchProjectSession('review', p);
 
   const executeDashboardAction = (
     action: DashboardActionType,

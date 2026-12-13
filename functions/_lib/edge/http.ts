@@ -169,71 +169,98 @@ export async function extractLlmCompletionText(
   payload: Record<string, unknown>,
   timeoutMs: number = 14000
 ): Promise<string> {
-  // 1. Try OpenAI-compatible non-streaming /v1/chat/completions
-  const nonStreamRes = await fetchWithTimeout(
-    `${upstreamOrigin}/v1/chat/completions`,
-    {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ ...payload, stream: false }),
-    },
-    timeoutMs
-  ).catch(() => null);
+  const trySingleModel = async (candidateModel: unknown): Promise<string> => {
+    const reqPayload =
+      typeof candidateModel === 'string' && candidateModel
+        ? { ...payload, model: candidateModel }
+        : payload;
 
-  if (nonStreamRes?.ok) {
-    const json = (await nonStreamRes.json().catch(() => null)) as {
-      choices?: Array<{ message?: { content?: string }; text?: string }>;
-      text?: string;
-    } | null;
-    const text =
-      json?.choices?.[0]?.message?.content ?? json?.choices?.[0]?.text ?? json?.text ?? '';
-    if (typeof text === 'string' && text.trim()) {
-      return text.trim();
-    }
-  }
-
-  // 2. Fallback to collecting SSE from /api/v1/stream/chat
-  const streamRes = await fetchWithTimeout(
-    `${upstreamOrigin}/api/v1/stream/chat`,
-    {
-      method: 'POST',
-      headers: {
-        ...authHeaders,
-        Accept: 'text/event-stream',
+    // 1. Try OpenAI-compatible non-streaming /v1/chat/completions
+    const nonStreamRes = await fetchWithTimeout(
+      `${upstreamOrigin}/v1/chat/completions`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ ...reqPayload, stream: false }),
       },
-      body: JSON.stringify({ ...payload, stream: true }),
-    },
-    timeoutMs
-  ).catch(() => null);
+      timeoutMs
+    ).catch(() => null);
 
-  if (!streamRes?.ok || !streamRes.body) return '';
-  const reader = streamRes.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let collected = '';
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith('data:')) continue;
-      const dataStr = trimmed.slice(5).trim();
-      if (dataStr === '[DONE]') break;
-      try {
-        const parsed = JSON.parse(dataStr);
-        const chunk = parsed?.choices?.[0]?.delta?.content ?? parsed?.text ?? '';
-        if (typeof chunk === 'string') collected += chunk;
-      } catch {
-        // Ignore partial frames
+    if (nonStreamRes?.ok) {
+      const json = (await nonStreamRes.json().catch(() => null)) as {
+        choices?: Array<{ message?: { content?: string }; text?: string }>;
+        text?: string;
+        error?: unknown;
+      } | null;
+      const text =
+        json?.choices?.[0]?.message?.content ?? json?.choices?.[0]?.text ?? json?.text ?? '';
+      if (typeof text === 'string' && text.trim()) {
+        return text.trim();
       }
     }
+
+    // 2. Fallback to collecting SSE from /api/v1/stream/chat
+    const streamRes = await fetchWithTimeout(
+      `${upstreamOrigin}/api/v1/stream/chat`,
+      {
+        method: 'POST',
+        headers: {
+          ...authHeaders,
+          Accept: 'text/event-stream',
+        },
+        body: JSON.stringify({ ...reqPayload, stream: true }),
+      },
+      timeoutMs
+    ).catch(() => null);
+
+    if (!streamRes?.ok || !streamRes.body) return '';
+    const reader = streamRes.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let collected = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const dataStr = trimmed.slice(5).trim();
+        if (dataStr === '[DONE]') break;
+        try {
+          const parsed = JSON.parse(dataStr);
+          if (parsed?.error && !collected) {
+            return '';
+          }
+          const chunk = parsed?.choices?.[0]?.delta?.content ?? parsed?.text ?? '';
+          if (typeof chunk === 'string') collected += chunk;
+        } catch {
+          // Ignore partial frames
+        }
+      }
+    }
+
+    return collected.trim();
+  };
+
+  const primaryModel = typeof payload.model === 'string' ? payload.model.trim() : '';
+  const firstText = await trySingleModel(primaryModel || undefined);
+  if (firstText) return firstText;
+
+  // বাংলা মন্তব্য: নির্দিষ্ট স্লট (যেমন supreme-reason / supreme-deep) আপস্ট্রিমে "Upstream stream failed"
+  // দিলে স্বয়ংক্রিয়ভাবে ক্রমান্বয়ে `supreme-core` → `supreme-spark`-এ রুট করে উত্তর নিশ্চিত করা হয়।
+  const fallbackChain = ['supreme-core', 'supreme-spark'].filter(
+    (m) => m !== primaryModel && primaryModel !== ''
+  );
+  for (const fallbackModel of fallbackChain) {
+    const recovered = await trySingleModel(fallbackModel);
+    if (recovered) return recovered;
   }
 
-  return collected.trim();
+  return '';
 }
 
 /**
