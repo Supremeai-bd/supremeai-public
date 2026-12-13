@@ -1,0 +1,51 @@
+{
+  "contract": "agent-capability-receipts",
+  "schemaVersion": "1.0.0",
+  "description": "Shared vocabulary for honest capability receipts: what an agent surface was asked to do, which executor was supposed to do it, how far it got, and whether it is actually done. One SSOT for the edge gateway (TypeScript), Core/Gateway (Python) and the Studio client. Issue #2165.",
+  "lifecycle": ["requested", "authorized", "executed", "verified", "completed"],
+  "statuses": ["queued", "needs_approval", "partial", "failed", "blocked", "completed"],
+  "aggregateOnlyStatuses": ["partial"],
+  "legacyResponseStatuses": ["fallback_chat", "planned", "success", "unsupported"],
+  "executors": ["edge", "client", "gateway", "core"],
+  "stageByStatus": {
+    "needs_approval": { "allowed": ["requested"], "default": "requested" },
+    "blocked": { "allowed": ["requested"], "default": "requested" },
+    "queued": { "allowed": ["requested", "authorized"], "default": "authorized" },
+    "failed": { "allowed": ["executed"], "default": "executed" },
+    "completed": { "allowed": ["completed"], "default": "completed" }
+  },
+  "aggregation": {
+    "noReceipts": "completed",
+    "firstMatch": "needs_approval",
+    "uniform": ["completed", "queued", "failed", "blocked"],
+    "mixed": "partial"
+  },
+  "pendingVerification": {
+    "shape": {
+      "item": "human-readable label of the queued action",
+      "verifyAt": "ISO-8601 UTC timestamp of the hand-off to the client"
+    },
+    "rule": "one entry per queued client action; the client reports the outcome after verifyAt"
+  },
+  "rules": [
+    "A capability is `completed` only when its executor ran it and the outcome was verified in the same response.",
+    "A capability handed to another executor is `queued` — never `done` or `completed` — until that executor reports back.",
+    "`blocked` means nothing was attempted: policy gate, allowlist, validation, or no wired executor.",
+    "`failed` means an executor was invoked but produced no verified outcome.",
+    "`needs_approval` outranks every other status in an aggregate.",
+    "`partial` is aggregate-only: a single receipt never carries it.",
+    "An aggregate is the shared status when all receipts agree, otherwise `partial`.",
+    "Existing response statuses stay in place; receipts are additive."
+  ],
+  "examples": [
+    { "name": "no-capability-requested", "receipts": [], "status": "completed" },
+    { "name": "all-verified", "receipts": ["completed", "completed"], "status": "completed" },
+    { "name": "client-dispatch-only", "receipts": ["queued"], "status": "queued" },
+    { "name": "verified-plus-queued", "receipts": ["completed", "queued"], "status": "partial" },
+    { "name": "approval-pending", "receipts": ["completed", "needs_approval"], "status": "needs_approval" },
+    { "name": "all-failed", "receipts": ["failed", "failed"], "status": "failed" },
+    { "name": "all-blocked", "receipts": ["blocked"], "status": "blocked" },
+    { "name": "blocked-plus-queued", "receipts": ["blocked", "queued"], "status": "partial" },
+    { "name": "failed-plus-blocked", "receipts": ["failed", "blocked"], "status": "partial" }
+  ]
+}
