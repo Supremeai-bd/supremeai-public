@@ -15,13 +15,27 @@ from post_merge_watch import (
     latest_main_runs,
     raise_alert,
     recover,
+    recovery_verdict,
     run,
 )
 
-OK_RUN = {"id": 1, "run_number": 100, "conclusion": "success",
+SHA_A = "a" * 40
+SHA_B = "b" * 40
+OK_RUN = {"id": 1, "run_number": 100, "conclusion": "success", "head_sha": SHA_B,
           "html_url": "https://x/actions/runs/1"}
-RED_RUN = {"id": 2, "run_number": 101, "conclusion": "failure",
+RED_RUN = {"id": 2, "run_number": 101, "conclusion": "failure", "head_sha": SHA_A,
            "html_url": "https://x/actions/runs/2"}
+
+
+def owned_body(jobs=("Code Quality",), run=2, sha=SHA_A):
+    import hashlib
+    import json
+    import urllib.parse
+    encoded = urllib.parse.quote(json.dumps(list(jobs), separators=(",", ":")), safe="")
+    material = "supremeai-bd/supremeai-public|unified-pipeline.yml|" + "|".join(jobs)
+    fp = hashlib.sha256(material.encode()).hexdigest()[:16]
+    return (f"<!-- post-merge-watch:v1:repo=Supremeai-bd/supremeai-public;fp={fp};workflow=unified-pipeline.yml;"
+            f"jobs={encoded};run={run};sha={sha}; -->\n\nbot alert")
 
 
 class FakeApi(GitHubApi):  # type: ignore[misc]
@@ -69,6 +83,11 @@ def wf_runs(conclusions: dict[str, str]) -> dict[tuple, Any]:
                 (("branch", "main"), ("per_page", 5), ("status", "completed")))] = {
             "workflow_runs": [dict(run, html_url=f"https://x/actions/runs/{wf}/{concl}")]
         }
+    routes[("/actions/runs/1/jobs", (("per_page", 100),))] = {
+        "total_count": 1, "jobs": [{"name": "Code Quality", "conclusion": "success"}]}
+    routes[("/actions/runs/2/jobs", (("per_page", 100),))] = {
+        "total_count": 1, "jobs": [{"name": "Code Quality", "conclusion": "failure"}]}
+    routes[(f"/compare/{SHA_A}...{SHA_B}", ())] = {"status": "ahead"}
     return routes
 
 
@@ -138,8 +157,8 @@ class TestAlertPaths(unittest.TestCase):
     def test_comments_on_existing_open_alert(self):
         routes = wf_runs({"unified-pipeline.yml": "failure",
                           "smart-pr-guard.yml": "success"})
-        routes[("/issues", (("labels", "ci-failure"), ("per_page", 10), ("state", "open")))] = [
-            {"number": 42, "title": "old"}]
+        routes[("/issues", (("labels", "ci-failure"), ("per_page", 100), ("state", "open")))] = [
+            {"number": 42, "title": "old", "body": owned_body()}]
         routes[("/issues/42/comments", (("per_page", 100),))] = []
         api = FakeApi(routes)
         code = run(api, sleep=lambda _s: None)
@@ -151,7 +170,7 @@ class TestAlertPaths(unittest.TestCase):
         run_url = "https://x/actions/runs/unified-pipeline.yml/failure"
         routes = wf_runs({"unified-pipeline.yml": "failure",
                           "smart-pr-guard.yml": "success"})
-        routes[("/issues", (("labels", "ci-failure"), ("per_page", 10), ("state", "open")))] = [
+        routes[("/issues", (("labels", "ci-failure"), ("per_page", 100), ("state", "open")))] = [
             {"number": 42}]
         routes[("/issues/42/comments", (("per_page", 100),))] = [
             {"body": f"already said {run_url}"}]
@@ -165,13 +184,55 @@ class TestRecoverPaths(unittest.TestCase):
     def test_green_closes_open_alert(self):
         routes = wf_runs({"unified-pipeline.yml": "success",
                           "smart-pr-guard.yml": "success"})
-        routes[("/issues", (("labels", "ci-failure"), ("per_page", 10), ("state", "open")))] = [
-            {"number": 42}]
+        routes[("/issues", (("labels", "ci-failure"), ("per_page", 100), ("state", "open")))] = [
+            {"number": 42, "body": owned_body()}]
         api = FakeApi(routes)
         code = run(api, sleep=lambda _s: None)
         self.assertEqual(code, 0)
-        self.assertIn(("/issues/42", {"state": "closed"}), api.patches)
+        self.assertIn(("/issues/42", {"state": "closed", "state_reason": "completed"}), api.patches)
         self.assertTrue([p for p in api.posts if p[0] == "/issues/42/comments"])
+
+    def test_green_never_closes_999_or_foreign_ci_failure(self):
+        routes = wf_runs({"unified-pipeline.yml": "success"})
+        routes[("/issues", (("labels", "ci-failure"), ("per_page", 100), ("state", "open")))] = [
+            {"number": 999, "title": "Cross-repo patch conflict", "body": "patch-sha deadbeef"},
+            {"number": 998, "title": "Human CI investigation", "body": "no machine marker"},
+        ]
+        api = FakeApi(routes)
+        code = run(api, sleep=lambda _s: None)
+        self.assertEqual(code, 0)
+        self.assertEqual(api.patches, [])
+        self.assertEqual(api.posts, [])
+
+    def test_1007_style_alert_closes_only_when_original_job_is_green(self):
+        api = FakeApi(wf_runs({"unified-pipeline.yml": "success"}))
+        issue = {"number": 1007, "body": owned_body(("Install Dependencies",))}
+        api.routes[("/actions/runs/1/jobs", (("per_page", 100),))] = {
+            "total_count": 2,
+            "jobs": [{"name": "Install Dependencies", "conclusion": "success"},
+                     {"name": "Other", "conclusion": "success"}],
+        }
+        self.assertEqual(recover(api, issue, dict(OK_RUN, workflow="unified-pipeline.yml")),
+                         "closed issue #1007")
+        self.assertEqual(api.patches[-1][1]["state_reason"], "completed")
+
+    def test_skipped_original_job_is_not_recovery(self):
+        api = FakeApi(wf_runs({"unified-pipeline.yml": "success"}))
+        api.routes[("/actions/runs/1/jobs", (("per_page", 100),))] = {
+            "total_count": 1, "jobs": [{"name": "Code Quality", "conclusion": "skipped"}]}
+        ok, reason = recovery_verdict(api, {"number": 7, "body": owned_body()},
+                                      dict(OK_RUN, workflow="unified-pipeline.yml"))
+        self.assertFalse(ok)
+        self.assertIn("Code Quality", reason)
+        self.assertEqual(api.patches, [])
+
+    def test_unrelated_branch_green_is_not_recovery(self):
+        api = FakeApi(wf_runs({"unified-pipeline.yml": "success"}))
+        api.routes[(f"/compare/{SHA_A}...{SHA_B}", ())] = {"status": "diverged"}
+        ok, reason = recovery_verdict(api, {"number": 7, "body": owned_body()},
+                                      dict(OK_RUN, workflow="unified-pipeline.yml"))
+        self.assertFalse(ok)
+        self.assertEqual(reason, "green_sha_not_a_descendant")
 
     def test_green_without_alert_does_nothing(self):
         api = FakeApi(wf_runs({"unified-pipeline.yml": "success",
@@ -255,9 +316,9 @@ class TestGitHubApiUrl(unittest.TestCase):
 
 class TestFindAlert(unittest.TestCase):
     def test_skips_pull_requests(self):
-        routes = {("/issues", (("labels", "ci-failure"), ("per_page", 10), ("state", "open"))): [
+        routes = {("/issues", (("labels", "ci-failure"), ("per_page", 100), ("state", "open"))): [
             {"number": 1, "pull_request": {}},
-            {"number": 2},
+            {"number": 2, "body": owned_body()},
         ]}
         self.assertEqual(find_open_alert(FakeApi(routes))["number"], 2)
 

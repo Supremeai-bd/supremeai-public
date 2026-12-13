@@ -1161,6 +1161,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version-file: .github/python-version
+      - uses: actions/setup-node@v5
+        with: { node-version: '24', cache: 'npm' }
+      - name: Install pinned formatter for patch-before-push gate (B2)
+        run: |
+          if find .patches/private -maxdepth 1 \( -name '*.patch' -o -name '*.diff' \) | grep -q .; then
+            npm ci --ignore-scripts --no-audit --no-fund
+          fi
       # বাংলা মন্তব্য: queued patch credential ছাড়া skip হলে job সবুজ দেখাবে না।
       - name: Check queued sync prerequisites
         env:

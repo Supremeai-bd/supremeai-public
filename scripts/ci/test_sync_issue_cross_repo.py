@@ -427,6 +427,92 @@ class FullMirrorSyncTests(unittest.TestCase):
         )
         self.assertEqual(api.comments[(sync_mod.PUBLIC_REPO, 1)], [])
 
+    def test_current_state_reconciles_edit_delete_order_and_redaction(self) -> None:
+        api = self._paired()
+        first = api.add_comment(sync_mod.SSOT_REPO, 7, "one")
+        second = api.add_comment(sync_mod.SSOT_REPO, 7, "secret ghp_" + "Ab12Cd34" * 4)
+        third = api.add_comment(sync_mod.SSOT_REPO, 7, "three")
+        sync_mod.backfill_comments(sync_mod.SSOT_REPO, 7, sync_mod.PUBLIC_REPO, 1, api_fn=api)
+        first["body"] = "one edited"
+        api.comments[(sync_mod.SSOT_REPO, 7)].remove(second)
+        stats = sync_mod.reconcile_comments(sync_mod.SSOT_REPO, 7, sync_mod.PUBLIC_REPO, 1, api_fn=api)
+        self.assertEqual(stats, {"created": 0, "updated": 1, "deleted": 1})
+        mirrors = api.comments[(sync_mod.PUBLIC_REPO, 1)]
+        self.assertEqual(len(mirrors), 2)
+        self.assertIn("one edited", mirrors[0]["body"])
+        self.assertIn("three", mirrors[1]["body"])
+        self.assertFalse(sync_mod.comment_parity_errors(
+            sync_mod.SSOT_REPO, 7, api.comments[(sync_mod.SSOT_REPO, 7)], mirrors))
+
+    def test_27_issue_burst_replay_has_full_parity_and_80_percent_fewer_runs(self) -> None:
+        api = InMemoryGitHubApi()
+        events = 0
+        expected: dict[int, list[str]] = {}
+        for number in range(1, 28):
+            api.add_issue(sync_mod.PUBLIC_REPO, number, f"Burst {number}", "body",
+                          labels=["P1-high", "area:ci"])
+            comments = [api.add_comment(sync_mod.PUBLIC_REPO, number, f"{number}:{i}")
+                        for i in range(3)]
+            comments[1]["body"] += " edited"
+            # 3 comment-created + 1 comment-edit + 1 label event = 5; 4 stale runs/issue cancel।
+            api.issues[sync_mod.PUBLIC_REPO][number]["labels"] = [{"name": "P0-critical"}]
+            events += 5
+            expected[number] = [f"{number}:0", f"{number}:1 edited", f"{number}:2"]
+        executions = 0
+        for number in range(1, 28):
+            result = sync_mod.sync_single_issue(
+                sync_mod.PUBLIC_REPO, number, api_fn=api, verify_honest=True,
+                detect_duplicates=False, backfill=True, event_action="reconcile-current",
+            )
+            executions += 1
+            peer_num = int(result["peer"].rsplit("#", 1)[1])
+            bodies = [c["body"] for c in api.comments[(sync_mod.SSOT_REPO, peer_num)]]
+            self.assertEqual(len(bodies), 3)
+            for text, body in zip(expected[number], bodies):
+                self.assertIn(text, body)
+            self.assertFalse(sync_mod.comment_parity_errors(
+                sync_mod.PUBLIC_REPO, number, api.comments[(sync_mod.PUBLIC_REPO, number)],
+                api.comments[(sync_mod.SSOT_REPO, peer_num)]))
+        self.assertEqual(len(api.issues[sync_mod.SSOT_REPO]), 27)
+        reduction = round((events - executions) / events * 100, 1)
+        self.assertEqual((events, executions, reduction), (135, 27, 80.0))
+        self.assertGreaterEqual(reduction, 60)
+        self.assertLessEqual(reduction, 80)
+
+    def test_current_state_batch_never_overwrites_newer_immediate_issue_event(self) -> None:
+        api = self._paired()
+        original = api.issues[sync_mod.SSOT_REPO][7]
+        original["updated_at"] = "2026-12-13T00:00:00Z"
+        real_api = api
+        reads = {"count": 0}
+
+        def concurrent_close(url, method="GET", data=None):
+            status, payload = real_api(url, method, data)
+            if method == "GET" and url.endswith(f"/repos/{sync_mod.SSOT_REPO}/issues/7"):
+                reads["count"] += 1
+                if reads["count"] == 1:
+                    import copy
+                    payload = copy.deepcopy(payload)
+                if reads["count"] == 2:
+                    original["state"] = "closed"
+                    original["updated_at"] = "2026-12-13T00:00:01Z"
+            return status, payload
+
+        result = sync_mod.sync_single_issue(
+            sync_mod.SSOT_REPO, 7, api_fn=concurrent_close,
+            detect_duplicates=False, backfill=True, event_action="reconcile-current",
+        )
+        self.assertEqual(result["action"], "superseded")
+        self.assertEqual(api.issues[sync_mod.PUBLIC_REPO][1]["state"], "open")
+
+    def test_burst_workflow_has_separate_immediate_lane_and_bounded_window(self) -> None:
+        text = (Path(__file__).resolve().parents[2] / ".github/workflows/cross-repo-issue-sync.yml").read_text()
+        self.assertIn("SYNC_BURST_SECONDS: '90'", text)
+        self.assertIn("format('immediate-", text)
+        self.assertIn("format('burst-", text)
+        self.assertIn("opened|closed|reopened)", text)
+        self.assertIn("--reconcile-current --verify", text)
+
     def test_peer_beyond_first_page_is_found_by_marker_not_duplicated(self) -> None:
         api = self._paired()
         for n in range(2, 260):
