@@ -57,6 +57,10 @@ class ReleasePreflightTests(unittest.TestCase):
         self.assertIn("with: { gate_only: true }", unified)
         self.assertIn("permissions: { actions: read, contents: read, issues: write }", unified)
         self.assertNotIn("public_release_preflight.py", unified)  # one reusable owner, no parallel inline probe
+        e2e = unified.split("  e2e-playwright:\n", 1)[1].split("  release-preflight:\n", 1)[0]
+        e2e_if = next(line for line in e2e.splitlines() if line.strip().startswith("if:"))
+        self.assertIn("!cancelled()", e2e_if)  # PR-only skipped preflight must not suppress Playwright
+        self.assertIn("needs.build-web.result == 'success'", e2e_if)
         self.assertIn("Preflight Android Release Signing Secrets (fail fast)", unified)
         watch = (root / ".github/workflows/post-merge-watch.yml").read_text()
         self.assertIn("group: public-release-preflight-${{ github.repository }}", watch)

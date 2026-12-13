@@ -522,7 +522,8 @@ jobs:
     name: 'E2E — Playwright login / chat / admin (#585)'
     # বাংলা মন্তব্য (#585): build-web-এর তৈরি সেই একই dist/ (release-web-bundle) vite preview-তে চালিয়ে
     # Chromium-এ মূল user flow যাচাই — PR মার্জের আগেই চলে, তাই main পুশে ডাবল E2E চলে না।
-    if: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.verification_only)) && needs.build-web.result == 'success' }}
+    # Explicit status guard prevents the intentionally skipped PR release-preflight from propagating a skip here.
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.verification_only)) && needs.build-web.result == 'success' }}
     needs: [build-web]
     concurrency:
       group: supremeai-e2e-${{ github.ref }}
