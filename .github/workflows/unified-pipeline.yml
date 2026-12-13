@@ -1063,57 +1063,45 @@ jobs:
       github.event_name == 'pull_request' &&
       needs.smart-pr-guard.result == 'success' &&
       needs.code-quality.result == 'success' &&
+      (needs.ci-twin-parity.result == 'success' || needs.ci-twin-parity.result == 'skipped') &&
+      (needs.codeql.result == 'success' || needs.codeql.result == 'skipped') &&
+      (needs.codeql-rust.result == 'success' || needs.codeql-rust.result == 'skipped') &&
+      (needs.rust-dependency-audit.result == 'success' || needs.rust-dependency-audit.result == 'skipped') &&
       (needs.build-web.result == 'success' || needs.build-web.result == 'skipped') &&
       (needs.e2e-playwright.result == 'success' || needs.e2e-playwright.result == 'skipped') &&
       (needs.build-desktop-windows.result == 'success' || needs.build-desktop-windows.result == 'skipped') &&
       (needs.build-android-tauri-apk.result == 'success' || needs.build-android-tauri-apk.result == 'skipped') &&
       (needs.build-vscode-vsix.result == 'success' || needs.build-vscode-vsix.result == 'skipped')
-    needs: [smart-pr-guard, code-quality, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
+    needs: [smart-pr-guard, ci-twin-parity, code-quality, codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
+      issues: write
       pull-requests: write
     steps:
-      - name: Assess Landing Eligibility
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Assess Landing Eligibility & Reconcile Admin-Approval Hold Label
         id: assess
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          RISK_TIER: ${{ needs.smart-pr-guard.outputs.risk_tier }}
+          PR_GUARD_PASSED: ${{ needs.smart-pr-guard.outputs.pr_guard_passed }}
+          SUPREMEAI_ADMIN_APPROVERS: ${{ vars.SUPREMEAI_ADMIN_APPROVERS }}
         run: |
-          RISK="${{ needs.smart-pr-guard.outputs.risk_tier }}"
-          PASSED="${{ needs.smart-pr-guard.outputs.pr_guard_passed }}"
-          echo "=========================================="
-          echo "   SupremeAI PR Landing Assessment"
-          echo "=========================================="
-          echo "Preflight Guard: $PASSED"
           echo "Target Matrix: ${{ needs.smart-pr-guard.outputs.matrix_reason }}"
           echo "Web Studio Build: ${{ needs.build-web.result }}"
           echo "Desktop Windows Build: ${{ needs.build-desktop-windows.result }}"
           echo "Android APK Build: ${{ needs.build-android-tauri-apk.result }}"
           echo "VS Code Extension Build: ${{ needs.build-vscode-vsix.result }}"
-          echo "Code Quality (ESLint + TypeScript): SUCCESS (warnings listed in its Job Summary)"
-          echo "Risk Classification: $RISK"
-          echo "=========================================="
-          # বাংলা মন্তব্য: LOW/MEDIUM হলে অটো-মার্জ; HIGH রিস্কে repo owner (paykaribazaronline) approve করলে অটো-মার্জ।
-          if [[ ("$RISK" == "LOW" || "$RISK" == "MEDIUM") && "$PASSED" == "true" ]]; then
-            echo "decision=AUTO_MERGE" >> "$GITHUB_OUTPUT"
-            echo "✅ $RISK RISK: PR is verified and safe for autonomous merge."
-          elif [[ "$PASSED" == "true" ]]; then
-            OWNER_STATE=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews" \
-              --jq '[.[] | select((.user.login | ascii_downcase) == "paykaribazaronline" and .state != "COMMENTED")] | last | .state // ""' 2>/dev/null || echo "")
-            if [[ "$OWNER_STATE" == "APPROVED" ]]; then
-              echo "decision=AUTO_MERGE" >> "$GITHUB_OUTPUT"
-              echo "✅ $RISK RISK + Owner Approved: proceeding with autonomous merge."
-            else
-              echo "decision=OWNER_REVIEW" >> "$GITHUB_OUTPUT"
-              echo "⚠️ $RISK RISK: Contains critical paths. Requires Operator / Admin approval before landing."
-            fi
-          else
-            echo "decision=OWNER_REVIEW" >> "$GITHUB_OUTPUT"
-            echo "⚠️ Preflight Guard did not pass ($PASSED). Requires Operator / Admin review."
-          fi
+          # Canonical decision + label reconciliation (`hold:admin-approval` vs `AUTO_MERGE` / `OWNER_REVIEW`)
+          python3 scripts/ci/pr_landing_gate.py --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
 
       - name: Autonomous Squash Merge Verified PR
         if: steps.assess.outputs.decision == 'AUTO_MERGE'
@@ -1124,10 +1112,37 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RISK: ${{ needs.smart-pr-guard.outputs.risk_tier }}
         run: |
+          set -euo pipefail
+          # বাংলা মন্তব্য: সমান্তরাল `Claim · Scope · Collision Gate` যেন পাস করে থাকে তা মার্জের ঠিক আগে যাচাই।
+          for attempt in 1 2 3 4 5 6; do
+            PR_STATE=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json mergeStateStatus,statusCheckRollup)
+            MERGE_STATUS=$(echo "$PR_STATE" | jq -r '.mergeStateStatus')
+            FAILED_EXTERNAL=$(echo "$PR_STATE" | jq '[.statusCheckRollup[]? | select((.name // "") != "PR Landing Decision (Auto-Merge vs HITL)" and (.name // "") != "Summarize Workflow Warnings" and .conclusion != null and .conclusion != "SUCCESS" and .conclusion != "SKIPPED" and .conclusion != "NEUTRAL")] | length')
+            if [[ "$FAILED_EXTERNAL" -gt 0 ]]; then
+              echo "::error::$FAILED_EXTERNAL external PR check(s) failed; aborting auto-merge."
+              exit 1
+            fi
+            PENDING_EXTERNAL=$(echo "$PR_STATE" | jq '[.statusCheckRollup[]? | select((.name // "") != "PR Landing Decision (Auto-Merge vs HITL)" and (.name // "") != "Summarize Workflow Warnings" and .status != "COMPLETED")] | length')
+            if [[ "$PENDING_EXTERNAL" -eq 0 ]]; then
+              break
+            fi
+            echo "Waiting for $PENDING_EXTERNAL external check(s) to settle (attempt $attempt/6)..."
+            sleep 5
+          done
+
+          if [[ "${MERGE_STATUS:-}" == "BEHIND" ]]; then
+            echo "🔄 PR #$PR_NUMBER is BEHIND main; requesting branch update so fresh CI run will auto-merge..."
+            gh pr update-branch "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" || true
+            exit 0
+          fi
+
           # বাংলা মন্তব্য: প্রিফ্লাইট ও বিল্ড ভেরিফায়েড হলে স্বয়ংক্রিয়ভাবে squash merge সম্পন্ন করো (--admin বাইপাস ফ্ল্যাগ সহ)
           echo "🚀 Executing automated squash merge for PR #$PR_NUMBER (head: $HEAD_SHA)..."
-          gh pr review "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --approve -b "✅ Autonomous PR Guard verified: Risk Tier ${RISK:-UNKNOWN}, Web & VSIX Build SUCCESS." 2>/dev/null || true
-          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$HEAD_SHA" --admin
+          gh pr review "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --approve -b "✅ Autonomous PR Guard verified: Risk Tier ${RISK:-UNKNOWN}, all required CI & security gates PASSED." 2>/dev/null || true
+          if ! gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$HEAD_SHA" --admin; then
+            echo "Retrying squash merge without --admin fallback..."
+            gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$HEAD_SHA"
+          fi
 
   sync-cross-repo-patches:
     name: 'Sync cross-repo patches to supremeai (Auto-PR)'

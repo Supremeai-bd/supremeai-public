@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/ci/pr_landing_gate.py."""
+
+from __future__ import annotations
+
+import unittest
+
+from pr_landing_gate import (
+    HOLD_ADMIN_LABEL,
+    build_hold_comment,
+    evaluate_landing_decision,
+    filter_admin_gated_files,
+    find_latest_admin_approval,
+)
+
+
+def _review(login: str, state: str) -> dict:
+    return {"user": {"login": login}, "state": state}
+
+
+class TestPrLandingGate(unittest.TestCase):
+    def test_low_and_medium_risk_auto_merge_without_admin_approval(self) -> None:
+        for risk in ("LOW", "MEDIUM"):
+            res = evaluate_landing_decision(
+                risk_tier=risk,
+                guard_passed=True,
+                is_draft=False,
+                current_labels={"queue:rank-1"},
+                reviews=[],
+                pr_author="SaifulHaqueNiloy",
+            )
+            self.assertEqual(res["decision"], "AUTO_MERGE")
+            self.assertFalse(res["needs_admin_approval"])
+            self.assertEqual(res["add_labels"], [])
+            self.assertEqual(res["remove_labels"], [])
+
+    def test_low_or_medium_risk_clears_stale_hold_admin_approval_label(self) -> None:
+        res = evaluate_landing_decision(
+            risk_tier="MEDIUM",
+            guard_passed=True,
+            is_draft=False,
+            current_labels={HOLD_ADMIN_LABEL, "has-pr"},
+            reviews=[],
+            pr_author="SaifulHaqueNiloy",
+        )
+        self.assertEqual(res["decision"], "AUTO_MERGE")
+        self.assertEqual(res["remove_labels"], [HOLD_ADMIN_LABEL])
+
+    def test_high_risk_without_approval_adds_hold_admin_approval_and_holds(self) -> None:
+        res = evaluate_landing_decision(
+            risk_tier="HIGH",
+            guard_passed=True,
+            is_draft=False,
+            current_labels={"queue:rank-1"},
+            reviews=[],
+            pr_author="SaifulHaqueNiloy",
+        )
+        self.assertEqual(res["decision"], "OWNER_REVIEW")
+        self.assertTrue(res["needs_admin_approval"])
+        self.assertEqual(res["add_labels"], [HOLD_ADMIN_LABEL])
+
+    def test_high_risk_already_labeled_is_idempotent(self) -> None:
+        res = evaluate_landing_decision(
+            risk_tier="HIGH",
+            guard_passed=True,
+            is_draft=False,
+            current_labels={HOLD_ADMIN_LABEL},
+            reviews=[],
+            pr_author="SaifulHaqueNiloy",
+        )
+        self.assertEqual(res["decision"], "OWNER_REVIEW")
+        self.assertEqual(res["add_labels"], [])
+
+    def test_high_risk_approved_by_owner_or_other_admin_unlocks_auto_merge(self) -> None:
+        for admin in ("paykaribazaronline", "njelmedia", "ziaulhaquezia01"):
+            res = evaluate_landing_decision(
+                risk_tier="HIGH",
+                guard_passed=True,
+                is_draft=False,
+                current_labels={HOLD_ADMIN_LABEL},
+                reviews=[_review(admin, "APPROVED")],
+                pr_author="SaifulHaqueNiloy",
+            )
+            self.assertEqual(res["decision"], "AUTO_MERGE")
+            self.assertEqual(res["approved_by"], admin)
+            self.assertEqual(res["remove_labels"], [HOLD_ADMIN_LABEL])
+            self.assertEqual(res["add_labels"], [f"approved-by:{admin}"])
+
+    def test_non_owner_self_approval_does_not_bypass_high_risk_gate(self) -> None:
+        approved, who = find_latest_admin_approval(
+            [_review("SaifulHaqueNiloy", "APPROVED")],
+            pr_author="SaifulHaqueNiloy",
+        )
+        self.assertFalse(approved)
+        self.assertEqual(who, "")
+
+        # Repo owner `paykaribazaronline` IS allowed to approve their own PR
+        owner_ok, owner_who = find_latest_admin_approval(
+            [_review("paykaribazaronline", "APPROVED")],
+            pr_author="paykaribazaronline",
+        )
+        self.assertTrue(owner_ok)
+        self.assertEqual(owner_who, "paykaribazaronline")
+
+    def test_changes_requested_blocks_even_if_another_admin_approved(self) -> None:
+        res = evaluate_landing_decision(
+            risk_tier="HIGH",
+            guard_passed=True,
+            is_draft=False,
+            current_labels=set(),
+            reviews=[
+                _review("njelmedia", "APPROVED"),
+                _review("paykaribazaronline", "CHANGES_REQUESTED"),
+            ],
+            pr_author="SaifulHaqueNiloy",
+        )
+        self.assertEqual(res["decision"], "OWNER_REVIEW")
+        self.assertEqual(res["add_labels"], [HOLD_ADMIN_LABEL])
+
+    def test_needs_human_review_label_forces_admin_approval_even_on_low_risk(self) -> None:
+        held = evaluate_landing_decision(
+            risk_tier="LOW",
+            guard_passed=True,
+            is_draft=False,
+            current_labels={"needs-human-review"},
+            reviews=[],
+            pr_author="dependabot[bot]",
+        )
+        self.assertEqual(held["decision"], "OWNER_REVIEW")
+        self.assertEqual(held["add_labels"], [HOLD_ADMIN_LABEL])
+
+        unlocked = evaluate_landing_decision(
+            risk_tier="LOW",
+            guard_passed=True,
+            is_draft=False,
+            current_labels={"needs-human-review", HOLD_ADMIN_LABEL},
+            reviews=[_review("njelmedia", "APPROVED")],
+            pr_author="dependabot[bot]",
+        )
+        self.assertEqual(unlocked["decision"], "AUTO_MERGE")
+        self.assertEqual(unlocked["remove_labels"], [HOLD_ADMIN_LABEL])
+
+    def test_hard_conflict_or_needs_fix_blocks_even_low_risk(self) -> None:
+        res = evaluate_landing_decision(
+            risk_tier="LOW",
+            guard_passed=True,
+            is_draft=False,
+            current_labels={"hold:merge-conflict"},
+            reviews=[_review("paykaribazaronline", "APPROVED")],
+            pr_author="SaifulHaqueNiloy",
+        )
+        self.assertEqual(res["decision"], "HOLD_BLOCKED")
+
+    def test_draft_pr_never_auto_merges(self) -> None:
+        res = evaluate_landing_decision(
+            risk_tier="LOW",
+            guard_passed=True,
+            is_draft=True,
+            current_labels=set(),
+            reviews=[],
+            pr_author="SaifulHaqueNiloy",
+        )
+        self.assertEqual(res["decision"], "HOLD_DRAFT")
+
+    def test_filter_admin_gated_files_excludes_ordinary_server_routes_and_includes_auth_and_ci(self) -> None:
+        files = [
+            "src/server/routes/video.ts",
+            "src/components/video/SupremeVideoEngine.tsx",
+            ".github/workflows/unified-pipeline.yml",
+            "functions/api/auth/session.ts",
+            "src-tauri/capabilities/default.json",
+        ]
+        self.assertEqual(
+            filter_admin_gated_files(files),
+            [
+                ".github/workflows/unified-pipeline.yml",
+                "functions/api/auth/session.ts",
+                "src-tauri/capabilities/default.json",
+            ],
+        )
+
+    def test_build_hold_comment_contains_marker_and_files(self) -> None:
+        body = build_hold_comment(1010, "HIGH", [".github/workflows/unified-pipeline.yml"])
+        self.assertIn("<!-- pr-admin-approval-gate -->", body)
+        self.assertIn("hold:admin-approval", body)
+        self.assertIn(".github/workflows/unified-pipeline.yml", body)
+
+
+if __name__ == "__main__":
+    unittest.main()

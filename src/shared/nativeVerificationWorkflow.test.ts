@@ -181,7 +181,9 @@ describe('Native verification-only workflow safety', () => {
     expect(pkg.scripts['tauri:build']).toContain('-- --locked');
     expect(pkg.scripts['tauri:android:build']).toContain('-- --locked');
     expect(workflow).toContain('node --test scripts/sync-versions.test.mjs');
-    expect(workflow).toContain('decision=OWNER_REVIEW');
+    expect(workflow).toContain('python3 scripts/ci/pr_landing_gate.py');
+    expect(workflow).toContain('hold:admin-approval');
+    expect(workflow).toContain('OWNER_REVIEW');
   });
 
   it('surfaces failed packaging output and still returns a nonzero exit status', () => {

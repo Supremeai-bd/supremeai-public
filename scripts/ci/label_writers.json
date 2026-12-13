@@ -18,6 +18,11 @@
       "prefixes": ["ci-failure"]
     },
     {
+      "file": "scripts/ci/pr_landing_gate.py",
+      "kind": "pr-landing-governance",
+      "prefixes": ["hold:admin-approval", "approved-by:*"]
+    },
+    {
       "file": "scripts/ci/sync_issue_cross_repo.py",
       "kind": "mirror-replication",
       "prefixes": [],

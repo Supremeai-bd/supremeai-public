@@ -1,4 +1,5 @@
-# বাংলা মন্তব্য: org owner (paykaribazaronline) PR-এ "Approve" করলে এবং CI সবুজ থাকলে অটো-মার্জ করে।
+# বাংলা মন্তব্য: রিপো অ্যাডমিন PR-এ "Approve" করলে (অথবা `hold:admin-approval` লেবেল ম্যানুয়ালি
+# রিমুভ করলে) এবং CI সবুজ থাকলে স্বয়ংক্রিয়ভাবে `hold:admin-approval` সরিয়ে squash-merge সম্পন্ন করে।
 # CI চলতে থাকলে pr-landing-decision শেষ হয়ে অটো-মার্জ করবে; BEHIND হলে branch update করবে।
 
 name: Owner Approval Auto-Merge
@@ -6,6 +7,8 @@ name: Owner Approval Auto-Merge
 on:
   pull_request_review:
     types: [submitted]
+  pull_request:
+    types: [unlabeled]
 
 permissions: {}
 
@@ -17,22 +20,41 @@ jobs:
   merge-on-owner-approval:
     name: 'Auto-merge on Owner Approval + CI Pass'
     if: >-
-      github.event.review.state == 'approved' &&
-      github.event.review.user.login == 'paykaribazaronline' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (
+        (github.event_name == 'pull_request_review' && github.event.review.state == 'approved') ||
+        (github.event_name == 'pull_request' && github.event.action == 'unlabeled' && github.event.label.name == 'hold:admin-approval')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
+      issues: write
       pull-requests: write
     steps:
-      - name: Evaluate CI checks and merge if green
+      - name: Checkout trusted default branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Verify Admin Approval, Reconcile Hold Label & Merge if Green
         env:
           GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.SYNC_PAT || github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SUPREMEAI_ADMIN_APPROVERS: ${{ vars.SUPREMEAI_ADMIN_APPROVERS }}
         run: |
           set -euo pipefail
+          # বাংলা মন্তব্য: canonical pr_landing_gate.py দিয়ে যাচাই করি সত্যিকারের অ্যাডমিন approve করেছেন কি না
+          python3 scripts/ci/pr_landing_gate.py --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --risk HIGH --guard-passed true > "$RUNNER_TEMP/gate.log"
+          cat "$RUNNER_TEMP/gate.log"
+
+          if ! grep -q '^Decision: AUTO_MERGE$' "$RUNNER_TEMP/gate.log"; then
+            echo "ℹ️ PR #$PR_NUMBER is not yet eligible for admin-approved auto-merge; staying on hold."
+            exit 0
+          fi
+
           PR_JSON=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,isDraft,mergeStateStatus,statusCheckRollup)
           STATE=$(echo "$PR_JSON" | jq -r '.state')
           IS_DRAFT=$(echo "$PR_JSON" | jq -r '.isDraft')
@@ -43,13 +65,13 @@ jobs:
             exit 0
           fi
 
-          PENDING=$(echo "$PR_JSON" | jq '[.statusCheckRollup[]? | select(.status != "COMPLETED" and (.name // "") != "Auto-merge on Owner Approval + CI Pass")] | length')
+          PENDING=$(echo "$PR_JSON" | jq '[.statusCheckRollup[]? | select(.status != "COMPLETED" and (.name // "") != "Auto-merge on Owner Approval + CI Pass" and (.name // "") != "Summarize Workflow Warnings")] | length')
           if [[ "$PENDING" -gt 0 ]]; then
             echo "⏳ $PENDING CI check(s) still running; pr-landing-decision will auto-merge once CI passes."
             exit 0
           fi
 
-          FAILED=$(echo "$PR_JSON" | jq '[.statusCheckRollup[]? | select(.conclusion != null and .conclusion != "SUCCESS" and .conclusion != "SKIPPED" and .conclusion != "NEUTRAL")] | length')
+          FAILED=$(echo "$PR_JSON" | jq '[.statusCheckRollup[]? | select((.name // "") != "Summarize Workflow Warnings" and .conclusion != null and .conclusion != "SUCCESS" and .conclusion != "SKIPPED" and .conclusion != "NEUTRAL")] | length')
           if [[ "$FAILED" -gt 0 ]]; then
             echo "❌ $FAILED CI check(s) failed; waiting for fixes before auto-merge."
             exit 0
@@ -61,5 +83,7 @@ jobs:
             exit 0
           fi
 
-          echo "🚀 Owner approved + all CI checks passed for PR #$PR_NUMBER (head: $HEAD_SHA); merging..."
-          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$HEAD_SHA" --admin
+          echo "🚀 Admin approved + all CI checks passed for PR #$PR_NUMBER (head: $HEAD_SHA); merging..."
+          if ! gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$HEAD_SHA" --admin; then
+            gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$HEAD_SHA"
+          fi
