@@ -564,8 +564,19 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
         const projs = await projectService.fetchProjects();
         set({ userProjects: projs });
         safeStorage.setItem(PROJECTS_KEY, JSON.stringify(projs));
+        for (const proj of projs) {
+          if (!proj.language || proj.buildStatus === 'unknown' || !proj.buildStatus) {
+            void get().refreshProjectBuildStatus(proj.id);
+          }
+        }
       } catch (err) {
         logger.warn('Failed to fetch projects:', err);
+        // সার্ভার `/api/v1/projects` না পেলে ক্যাশড প্রজেক্টগুলোর মেটাডেটা/বিল্ড স্ট্যাটাস সতেজ করা হয়
+        for (const proj of get().userProjects) {
+          if (!proj.language || proj.buildStatus === 'unknown' || !proj.buildStatus) {
+            void get().refreshProjectBuildStatus(proj.id);
+          }
+        }
       }
     },
 
@@ -620,23 +631,42 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       if (!target) return;
       try {
         const gitTokens = loadGitTokens();
-        const statusInfo = await projectService.fetchBuildStatus(
-          target.repoUrl,
-          target.branch,
-          gitTokens.githubToken,
-          target.id
-        );
+        const needsMetaBackfill =
+          !target.language?.trim() || !target.languageShares?.length || !target.description?.trim();
+        const [statusInfo, metaInfo] = await Promise.all([
+          projectService.fetchBuildStatus(
+            target.repoUrl,
+            target.branch,
+            gitTokens.githubToken,
+            target.id
+          ),
+          needsMetaBackfill
+            ? projectService.fetchRepoMetadata(target.repoUrl, gitTokens.githubToken)
+            : Promise.resolve(null),
+        ]);
         set((state) => {
-          const updated = state.userProjects.map((p) =>
-            p.id === id
-              ? {
-                  ...p,
-                  buildStatus: statusInfo.buildStatus,
-                  ...(statusInfo.buildUrl ? { buildUrl: statusInfo.buildUrl } : {}),
-                  lastBuildCheckedAt: statusInfo.checkedAt,
-                }
-              : p
-          );
+          const updated = state.userProjects.map((p) => {
+            if (p.id !== id) return p;
+            const enrichedMeta = metaInfo?.metadata?.fromGitHub ? metaInfo.metadata : null;
+            return {
+              ...p,
+              ...(enrichedMeta && !p.language?.trim() && enrichedMeta.language
+                ? { language: enrichedMeta.language }
+                : {}),
+              ...(metaInfo && metaInfo.languageShares.length > 0 && !p.languageShares?.length
+                ? { languageShares: metaInfo.languageShares }
+                : {}),
+              ...(enrichedMeta && !p.description?.trim() && enrichedMeta.description
+                ? { description: enrichedMeta.description }
+                : {}),
+              ...(enrichedMeta && typeof enrichedMeta.stars === 'number'
+                ? { stars: enrichedMeta.stars }
+                : {}),
+              buildStatus: statusInfo.buildStatus,
+              ...(statusInfo.buildUrl ? { buildUrl: statusInfo.buildUrl } : {}),
+              lastBuildCheckedAt: statusInfo.checkedAt,
+            };
+          });
           safeStorage.setItem(PROJECTS_KEY, JSON.stringify(updated));
           return { userProjects: updated };
         });

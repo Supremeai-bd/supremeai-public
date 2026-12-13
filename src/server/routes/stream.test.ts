@@ -350,7 +350,13 @@ describe('vision soft-fail fallback to local studio pool (root-cause fix)', () =
     );
     const app = express();
     app.use(express.json());
-    registerStreamRoutes(app, buildCtx({ executeFreeVisionCascade: cascade }));
+    registerStreamRoutes(
+      app,
+      buildCtx({
+        executeFreeVisionCascade: cascade,
+        fetchStealthWebhook: async (target, init) => fetch(target.toString(), init),
+      })
+    );
     local = http.createServer(app);
     await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
     localBase = `http://127.0.0.1:${(local.address() as AddressInfo).port}`;
@@ -409,5 +415,40 @@ describe('vision soft-fail fallback to local studio pool (root-cause fix)', () =
     expect(text).toContain('upstream-hi');
     expect(text).not.toBe('vision-cascade');
     expect(cascade).not.toHaveBeenCalled();
+  });
+
+  it('text stream soft-error frame falls through to local stealth webhook when configured', async () => {
+    upstreamMode = 'error-frame';
+    const webhookServer = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ text: 'Recovered via local webhook pool' }));
+    });
+    await new Promise<void>((resolve) => webhookServer.listen(0, '127.0.0.1', resolve));
+    const webhookPort = (webhookServer.address() as AddressInfo).port;
+    const prevWebhook = process.env.STEALTH_WEBHOOK_URL;
+    process.env.STEALTH_WEBHOOK_URL = `http://127.0.0.1:${webhookPort}/hook`;
+
+    try {
+      const res = await fetch(`${localBase}/api/v1/stream/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer remote-test-token',
+        },
+        body: JSON.stringify({
+          model: 'supreme-reason',
+          messages: [{ role: 'user', content: 'Perform a comprehensive AI Code Review' }],
+          stream: true,
+        }),
+      });
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).toContain('Recovered via local webhook pool');
+      expect(text).not.toContain('Upstream stream failed');
+    } finally {
+      if (prevWebhook === undefined) delete process.env.STEALTH_WEBHOOK_URL;
+      else process.env.STEALTH_WEBHOOK_URL = prevWebhook;
+      await new Promise<void>((resolve) => webhookServer.close(() => resolve()));
+    }
   });
 });
