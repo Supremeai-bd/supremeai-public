@@ -70,10 +70,14 @@ describe('Native verification-only workflow safety', () => {
     expect(rustVersions).toEqual([`=${version}`, `=${version}`]);
   });
 
-  it('declares an explicit boolean dispatch input', () => {
+  it('declares explicit safe boolean dispatch inputs (publish_release defaults to false)', () => {
     const input = section('      verification_only:', '      build_native:');
     expect(input).toContain('type: boolean');
     expect(input).toContain('default: false');
+
+    const pubInput = section('      publish_release:', '      draft:');
+    expect(pubInput).toContain('type: boolean');
+    expect(pubInput).toContain('default: false');
   });
 
   it.each([webDeploy, release, admin])(
@@ -282,12 +286,37 @@ describe('Android signing preflight (fail fast)', () => {
     ].map((name) => job.indexOf(name));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    // #1792: fail-fast (VERIFICATION_ONLY=false) only on v* tag push or manual
-    // publish dispatch; every other run degrades to ephemeral-cert warning.
+    // #1792 + #1007: fail-fast (VERIFICATION_ONLY=false) only when NOT verification_only
+    // and triggered by v* tag push or explicit publish_release=true dispatch;
+    // every other run degrades safely to an ephemeral-cert warning.
+    expect(step).toContain('!inputs.verification_only');
     expect(step).toContain("startsWith(github.ref, 'refs/tags/v')");
     expect(step).toContain(
       "github.event_name == 'workflow_dispatch' && inputs.publish_release == true"
     );
+    const exprMatch = step.match(/VERIFICATION_ONLY:\s*\$\{\{\s*(.+?)\s*\}\}/);
+    expect(exprMatch).not.toBeNull();
+    const evalVerifyOnly = (
+      event: string,
+      ref: string,
+      verificationOnly: boolean,
+      publishRelease: boolean
+    ) =>
+      String(
+        runInNewContext(exprMatch![1], {
+          github: { event_name: event, ref },
+          inputs: { verification_only: verificationOnly, publish_release: publishRelease },
+          startsWith: (v: string, p: string) => v.startsWith(p),
+        })
+      );
+    // Default manual dispatch (verification_only=false, publish_release=false) -> 'true' (safe smoke)
+    expect(evalVerifyOnly('workflow_dispatch', 'refs/heads/main', false, false)).toBe('true');
+    // Explicit verification_only=true EVEN IF publish_release=true -> 'true' (safe smoke)
+    expect(evalVerifyOnly('workflow_dispatch', 'refs/heads/main', true, true)).toBe('true');
+    // Explicit publish_release=true with verification_only=false -> 'false' (requires real keystore)
+    expect(evalVerifyOnly('workflow_dispatch', 'refs/heads/main', false, true)).toBe('false');
+    // Tag push -> 'false' (requires real keystore)
+    expect(evalVerifyOnly('push', 'refs/tags/v2.5.5', false, false)).toBe('false');
   });
 
   it('names every missing secret and fails a release run', () => {
