@@ -167,6 +167,11 @@ def ensure_alert_label(api: GitHubApi) -> None:
             raise
 
 
+def create_ci_failure_issue(api: GitHubApi, title: str, body: str) -> dict[str, Any]:
+    """Single canonical `ci-failure` label writer; callers supply an owned marker body."""
+    return api.post("/issues", {"title": title, "body": body, "labels": [ALERT_LABEL]})
+
+
 def _comment_contains_run(api: GitHubApi, issue_number: int, run_url: str) -> bool:
     comments = api.get(f"/issues/{issue_number}/comments", params={"per_page": 100})
     return any(run_url in (c.get("body") or "") for c in comments)
@@ -182,10 +187,7 @@ def raise_alert(api: GitHubApi, run: dict[str, Any], existing: dict[str, Any] | 
         body = (f"{_marker(spec)}\n\n{line}\n\n- **Failing job(s):** "
                 + ", ".join(f"`{j}`" for j in spec["jobs"])
                 + f"\n- **Failed SHA:** `{spec['sha']}`\n\n_Scoped post-merge watch auto-alert._")
-        issue = api.post("/issues", {
-            "title": f"🔴 CI red on main — {run['workflow']} #{run['run_number']}",
-            "body": body, "labels": [ALERT_LABEL],
-        })
+        issue = create_ci_failure_issue(api, f"🔴 CI red on main — {run['workflow']} #{run['run_number']}", body)
         return f"created issue #{issue.get('number')}"
     if _comment_contains_run(api, existing["number"], run["html_url"] or ""):
         return "already reported (dedup)"

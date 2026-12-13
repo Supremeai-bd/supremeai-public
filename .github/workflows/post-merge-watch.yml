@@ -1,39 +1,71 @@
 name: Post-Merge Watch
-# (#627/#644/#658) সর্বশেষ main-এর CI run লাল হলে ci-failure issue alert।
-#  • push(main): PR merge = main-এ push = post-merge moment — এই repo-তে push
-#    events প্রমাণিতভাবে fire করে (#658-এ workflow_run ৩টা completion-এও
-#    ০ trigger run দেখে এটাই বিশ্বস্ত primary path)।
-#  • workflow_run: unified-pipeline শেষ হলেই তাৎক্ষণিক check — config অক্ষত
-#    (GitHub ঠিক করলে কাজ করবে), #658-এ non-firing observation।
-#  • schedule: fallback — offset cron (:00/:15/:30/:45 top-of-hour load delay এড়াতে;
-#    #644-এ প্রথম ৩ ঘণ্টায় ০ run দেখে */15 থেকে সরানো হয়েছে)।
-#  • workflow_dispatch: manual smoke।
+# (#627/#644/#658 + #1009 B6) Canonical ci-failure owner and reusable provider circuit breaker.
 on:
   push:
     branches: [main]
   schedule:
-    # push(main) ও workflow_run ইতিমধ্যেই তাৎক্ষণিক চালায়; দিনে ৯৬ বারের বদলে প্রতি ৬ ঘণ্টায় ব্যাকআপ চেক।
     - cron: '18 */6 * * *'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      gate_only:
+        type: boolean
+        default: true
+    secrets:
+      CLOUDFLARE_API_TOKEN: { required: false }
+      CLOUDFLARE_ACCOUNT_ID: { required: false }
+      SUPABASE_ANON_KEY: { required: false }
+      SUPREMEAI_SUPABASE_ANON_KEY: { required: false }
+      VITE_SUPABASE_ANON_KEY: { required: false }
   workflow_run:
     workflows: ['SupremeAI Unified CI & Release Pipeline (Web + Desktop + Android + VSIX)']
     types: [completed]
 permissions:
-  actions: read
+  contents: read
   issues: write
-concurrency:
-  group: post-merge-watch
-  cancel-in-progress: true
 jobs:
-  watch:
+  preflight:
+    name: 'Public post-merge/release credential circuit breaker (B6)'
+    # workflow_run is the CI observer fallback, not a new release/monitor fan-out.
+    if: github.event_name != 'workflow_run'
+    concurrency:
+      group: public-release-preflight-${{ github.repository }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v5
+        with: { persist-credentials: false }
       - uses: actions/setup-python@v7
         with:
           python-version-file: .github/python-version
-      - name: Watch latest main CI run
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT || 'supremeai-studio' }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || vars.VITE_SUPABASE_URL || 'https://xtvkltzmberxekoamala.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || secrets.SUPREMEAI_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/ci/public_release_preflight.py --upsert-alert
+
+  watch:
+    name: 'Watch latest main CI run'
+    needs: [preflight]
+    # Provider failure pauses release callers, but must not blind the independent CI observer.
+    if: ${{ always() && !cancelled() && !inputs.gate_only }}
+    concurrency:
+      group: post-merge-watch
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { actions: read, contents: read, issues: write }
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .github/python-version
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/post_merge_watch.py
