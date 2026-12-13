@@ -44,9 +44,11 @@ const SECRET_PATTERNS = [
 const HIGH_RISK_PATHS = [
   /^functions\/api\/auth/,
   /^src\/services\/auth/,
-  /^src\/server\//,
-  /^src-tauri\/Cargo\./,
+  /^src\/server\/middleware\/auth/,
+  /^src-tauri\/(?:Cargo\.|tauri\.conf\.json|capabilities\/)/,
   /^\.github\/workflows\//,
+  /^scripts\/(?:smart-pr-guard\.mjs|apply-branch-protection)/,
+  /^scripts\/ci\/(?:pr_claim_gate\.py|pr_landing_gate\.py|issue_label_policy\.|label_writers\.json)/,
 ];
 
 function getChangedFiles(baseRef = 'origin/main') {

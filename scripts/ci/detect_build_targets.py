@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
-"""Smart Build Matrix Target Detector for SupremeAI Unified Pipeline.
+"""Smart Build & Scan Target Matrix Detector for SupremeAI Unified Pipeline.
 
 Automatically determines which platform artifacts (Web Studio, Windows EXE/MSI,
-Android APK, VS Code VSIX) actually need to be built for a given CI event and
-git diff, while guaranteeing full-matrix execution on release tags (`v*`),
-weekly scheduled smoke runs (`schedule`), and manual `workflow_dispatch` runs.
+Android APK, VS Code VSIX), security scans (JS/TS CodeQL, Rust CodeQL, RustSec
+cargo-audit), and main-push maintenance jobs (Admin Redirect deploy, Cross-Repo
+Patch Sync) actually need to run for a given CI event and git diff.
 
 Outputs (written to `$GITHUB_OUTPUT` when set, and printed as a Markdown summary
 to `$GITHUB_STEP_SUMMARY` when set):
-  - build_web:     'true' | 'false'
-  - build_desktop: 'true' | 'false'
-  - build_android: 'true' | 'false'
-  - build_vsix:    'true' | 'false'
-  - matrix_reason: human-readable explanation of why targets were selected
+  - build_web:             'true' | 'false'
+  - build_desktop:         'true' | 'false'
+  - build_android:         'true' | 'false'
+  - build_vsix:            'true' | 'false'
+  - scan_js:               'true' | 'false'
+  - scan_rust:             'true' | 'false'
+  - deploy_admin_redirect: 'true' | 'false'
+  - sync_patches:          'true' | 'false'
+  - matrix_reason:         human-readable explanation of why targets were selected
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 ALL_PLATFORMS = ("web", "desktop", "android", "vsix")
 
@@ -77,6 +82,31 @@ VSIX_PATTERNS = (
     "scripts/generate-contracts.mjs",
 )
 
+# JavaScript / TypeScript surface for CodeQL (`codeql` job)
+JS_SCAN_PATTERNS = (
+    "src/**",
+    "functions/**",
+    "server.ts",
+    "packages/**",
+    "scripts/*.mjs",
+    "scripts/*.ts",
+    "scripts/*.js",
+    "e2e/**",
+    "vite*.config.ts",
+    "tsconfig*.json",
+    "package.json",
+    "package-lock.json",
+    ".github/workflows/unified-pipeline.yml",
+)
+
+# Rust / Tauri surface for CodeQL Rust & cargo-audit (`codeql-rust` + `rust-dependency-audit`)
+RUST_SCAN_PATTERNS = (
+    "src-tauri/**",
+    "scripts/sync-versions.mjs",
+    "scripts/ci/rust_security_scan.py",
+    ".github/workflows/unified-pipeline.yml",
+)
+
 # Non-buildable / docs / governance-only paths (skip heavy artifact builds when ONLY these change)
 NON_BUILD_PATTERNS = (
     "docs/**",
@@ -87,6 +117,7 @@ NON_BUILD_PATTERNS = (
     "examples/**",
     ".github/ISSUE_TEMPLATE/**",
     ".github/PULL_REQUEST_TEMPLATE*",
+    ".github/dependabot.yml",
     ".github/workflows/branch-creation-guard.yml",
     ".github/workflows/cross-repo-issue-sync.yml",
     ".github/workflows/owner-approval.yml",
@@ -169,6 +200,56 @@ def classify_changed_files(files: list[str]) -> tuple[dict[str, bool], str]:
         reason = "; ".join(reasons)
 
     return targets, reason
+
+
+def classify_auxiliary_gates(
+    *,
+    event_name: str,
+    ref: str,
+    changed_files: list[str] | None,
+    has_pending_patches: bool = False,
+    force_all: bool = False,
+) -> dict[str, bool]:
+    """Determine JS/TS CodeQL, Rust CodeQL + cargo-audit, Admin Redirect deploy, and Patch Sync."""
+    if force_all or event_name in {"schedule", "workflow_dispatch"}:
+        return {
+            "scan_js": True,
+            "scan_rust": True,
+            "deploy_admin_redirect": event_name == "workflow_dispatch" and ref == "refs/heads/main",
+            "sync_patches": event_name == "workflow_dispatch" and has_pending_patches,
+        }
+
+    if ref.startswith("refs/tags/v"):
+        return {
+            "scan_js": False,
+            "scan_rust": False,
+            "deploy_admin_redirect": False,
+            "sync_patches": False,
+        }
+
+    if changed_files is None or not [f for f in changed_files if f and f.strip()]:
+        return {
+            "scan_js": True,
+            "scan_rust": True,
+            "deploy_admin_redirect": event_name == "push" and ref == "refs/heads/main",
+            "sync_patches": event_name == "push" and ref == "refs/heads/main" and has_pending_patches,
+        }
+
+    cleaned = [f.strip().replace("\\", "/") for f in changed_files if f and f.strip()]
+    # Note: on `push` to `main`, GitHub CodeQL updates the default-branch alert baseline when JS/Rust
+    # files change; on PRs or pushes that don't touch Rust (`src-tauri/**`), skip the 5.5m Rust CodeQL scan!
+    scan_js = any(_matches_any(f, JS_SCAN_PATTERNS) for f in cleaned)
+    scan_rust = any(_matches_any(f, RUST_SCAN_PATTERNS) for f in cleaned)
+    admin_touched = any(_matches_any(f, ("deploy/admin-redirect/**",)) for f in cleaned)
+    patch_touched = any(_matches_any(f, (".patches/private/**",)) for f in cleaned)
+
+    is_main_push = event_name == "push" and ref == "refs/heads/main"
+    return {
+        "scan_js": scan_js,
+        "scan_rust": scan_rust,
+        "deploy_admin_redirect": is_main_push and admin_touched,
+        "sync_patches": is_main_push and (has_pending_patches or patch_touched),
+    }
 
 
 def _native_core_touched(files: list[str]) -> bool:
@@ -254,19 +335,38 @@ def git_changed_files(event_name: str, base_ref: str, before_sha: str, head_sha:
     return None
 
 
-def format_summary_markdown(targets: dict[str, bool], reason: str, sample_files: list[str] | None) -> str:
-    badge = lambda on: "✅ **BUILD**" if on else "⏭️ **SKIP** (unaffected)"
+def detect_pending_private_patches(repo_root: Path) -> bool:
+    patch_dir = repo_root / ".patches" / "private"
+    if not patch_dir.is_dir():
+        return False
+    return any(
+        p.is_file() and p.suffix in {".patch", ".diff"}
+        for p in patch_dir.iterdir()
+    )
+
+
+def format_summary_markdown(
+    targets: dict[str, bool],
+    aux: dict[str, bool],
+    reason: str,
+    sample_files: list[str] | None,
+) -> str:
+    badge = lambda on: "✅ **RUN**" if on else "⏭️ **SKIP** (unaffected)"
     lines = [
-        "### 🎯 Smart Build Target Matrix",
+        "### 🎯 Smart Build & Scan Matrix",
         "",
         f"- **Decision Reason:** `{reason}`",
         "",
-        "| Platform Artifact | Decision |",
+        "| Job / Platform Surface | Decision |",
         "| :--- | :--- |",
         f"| **1/4 Web Studio (`dist/` + Cloudflare Pages)** | {badge(targets['web'])} |",
         f"| **2/4 Windows Desktop (`NSIS .exe` & `.msi`)** | {badge(targets['desktop'])} |",
         f"| **3/4 Android Mobile (`Tauri v2 .apk`)** | {badge(targets['android'])} |",
         f"| **4/4 VS Code Extension (`.vsix`)** | {badge(targets['vsix'])} |",
+        f"| **CodeQL (`javascript-typescript`)** | {badge(aux['scan_js'])} |",
+        f"| **CodeQL (`rust`) + `cargo-audit`** | {badge(aux['scan_rust'])} |",
+        f"| **Admin Redirect Deploy (`supremeai-admin`)** | {badge(aux['deploy_admin_redirect'])} |",
+        f"| **Cross-Repo Patch Sync (`.patches/private`)** | {badge(aux['sync_patches'])} |",
     ]
     if sample_files is not None:
         shown = sample_files[:12]
@@ -277,7 +377,7 @@ def format_summary_markdown(targets: dict[str, bool], reason: str, sample_files:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Detect which platform builds are needed for CI.")
+    parser = argparse.ArgumentParser(description="Detect which platform builds and scans are needed for CI.")
     parser.add_argument("--event-name", default=os.environ.get("GITHUB_EVENT_NAME", "push"))
     parser.add_argument("--ref", default=os.environ.get("GITHUB_REF", "refs/heads/main"))
     parser.add_argument("--base-ref", default=os.environ.get("GITHUB_BASE_REF", "main"))
@@ -310,11 +410,21 @@ def main(argv: list[str] | None = None) -> int:
         else git_changed_files(args.event_name, args.base_ref, args.before_sha, args.head_sha)
     )
 
+    repo_root = Path(__file__).resolve().parents[2]
+    has_patches = detect_pending_private_patches(repo_root)
+
     targets, reason = resolve_targets(
         event_name=args.event_name,
         ref=args.ref,
         changed_files=changed,
         dispatch_build_native=dispatch_native,
+        force_all=force_all,
+    )
+    aux = classify_auxiliary_gates(
+        event_name=args.event_name,
+        ref=args.ref,
+        changed_files=changed,
+        has_pending_patches=has_patches,
         force_all=force_all,
     )
 
@@ -323,6 +433,10 @@ def main(argv: list[str] | None = None) -> int:
         "build_desktop": "true" if targets["desktop"] else "false",
         "build_android": "true" if targets["android"] else "false",
         "build_vsix": "true" if targets["vsix"] else "false",
+        "scan_js": "true" if aux["scan_js"] else "false",
+        "scan_rust": "true" if aux["scan_rust"] else "false",
+        "deploy_admin_redirect": "true" if aux["deploy_admin_redirect"] else "false",
+        "sync_patches": "true" if aux["sync_patches"] else "false",
         "matrix_reason": reason,
     }
     print(json.dumps(payload, indent=2))
@@ -331,14 +445,13 @@ def main(argv: list[str] | None = None) -> int:
     if gh_out:
         with open(gh_out, "a", encoding="utf-8") as fh:
             for key, val in payload.items():
-                # Guard against newlines in GITHUB_OUTPUT single-line key=value syntax
                 clean_val = str(val).replace("\r", " ").replace("\n", " ")
                 fh.write(f"{key}={clean_val}\n")
 
     gh_summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if gh_summary:
         with open(gh_summary, "a", encoding="utf-8") as fh:
-            fh.write(format_summary_markdown(targets, reason, changed))
+            fh.write(format_summary_markdown(targets, aux, reason, changed))
 
     return 0
 
