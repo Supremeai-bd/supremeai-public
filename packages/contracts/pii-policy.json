@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "1.0.0",
+  "description": "Canonical PII redaction policy for public.memories writers (#2226 A9). Single source of truth read by core ssot_adapter (via core/memory/pii_sanitizer.py) and edge userMemories.ts; the memory sidecar container cannot read repo files, so it embeds the same patterns and is guarded by tests/test_pii_policy_parity.py (drift = CI red). Note: applyOrder email→phone→card means card-shaped digit runs are redacted as [PHONE] (pre-existing behavior, kept).",
+  "patterns": {
+    "email": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+    "phone": "(?<!\\d)(?:\\+?\\d[\\d\\s().-]{7,}\\d)(?!\\d)",
+    "card": "(?<!\\d)(?:\\d[ -]?){13,16}(?!\\d)"
+  },
+  "placeholders": {
+    "email": "[EMAIL]",
+    "phone": "[PHONE]",
+    "card": "[CARD]"
+  },
+  "applyOrder": ["email", "phone", "card"],
+  "testVectors": [
+    {
+      "input": "reach me at john.doe+tag@example.co.uk or +1 (415) 555-2671 today",
+      "expected": "reach me at [EMAIL] or [PHONE] today"
+    },
+    {
+      "input": "card 4111 1111 1111 1111 expires soon",
+      "expected": "card [PHONE] expires soon"
+    },
+    {
+      "input": "no pii in this clean note about hiking",
+      "expected": "no pii in this clean note about hiking"
+    },
+    {
+      "input": "multi a@b.io and 555-123-4567 and 6011000990139424 end",
+      "expected": "multi [EMAIL] and [PHONE] and [PHONE] end"
+    },
+    {
+      "input": "call 8801712345678 now",
+      "expected": "call [PHONE] now"
+    }
+  ]
+}

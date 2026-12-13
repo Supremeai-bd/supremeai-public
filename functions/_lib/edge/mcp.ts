@@ -11,14 +11,17 @@ export function resolveMcpTowerOrigin(env?: Record<string, string | undefined>):
 
 export function resolveMcpRpcCandidates(env?: Record<string, string | undefined>): string[] {
   const origin = resolveMcpTowerOrigin(env);
-  const agentKey = env?.MCP_TOWER_AGENT_KEY?.trim() || 'federated_bridge_agent';
+  // বাংলা মন্তব্য (#2230 1C/A6): agent key এখন শুধু config (MCP_TOWER_AGENT_KEY) থেকে —
+  // 'federated_bridge_agent' hardcode default সরানো হয়েছে; key ছাড়া generic /mcp।
+  const agentKey = env?.MCP_TOWER_AGENT_KEY?.trim() || '';
   if (env?.SUPREMEAI_MCP_TOWER_URL?.trim()) {
     const custom = env.SUPREMEAI_MCP_TOWER_URL.trim();
-    return custom.endsWith('/mcp') && !custom.includes('/agents/')
-      ? [custom, `${origin}/agents/${agentKey}/mcp`]
-      : [custom, `${origin}/mcp`];
+    if (!(custom.endsWith('/mcp') && !custom.includes('/agents/'))) {
+      return [custom, `${origin}/mcp`];
+    }
+    return agentKey ? [custom, `${origin}/agents/${agentKey}/mcp`] : [custom, `${origin}/mcp`];
   }
-  return [`${origin}/agents/${agentKey}/mcp`, `${origin}/mcp`];
+  return agentKey ? [`${origin}/agents/${agentKey}/mcp`, `${origin}/mcp`] : [`${origin}/mcp`];
 }
 
 export function resolveMcpRpcUrl(env?: Record<string, string | undefined>): string {

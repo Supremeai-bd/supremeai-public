@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "1.0.0",
+  "description": "Canonical network-boundary policy (trusted-host + CORS) — #2226 A4/A7. Single source of truth read by three runtimes: private edge-gateway (TS), public Studio edge/server (TS), and Python (core/plugins/mcp_security.py, gateway/service/url_open.py).",
+  "trustedHost": {
+    "defaultSuffixes": [".mcp.supremeai.ai"],
+    "allowlistEnvVar": "SUPREMEAI_TRUSTED_MCP_HOSTS",
+    "restrictedNames": ["localhost", "0.0.0.0", "metadata", "metadata.google.internal"],
+    "restrictedSuffixes": [".local", ".internal", ".localhost"],
+    "allowedPorts": [80, 443],
+    "requireHttps": true,
+    "enforcement": {
+      "edge": "trusted-allowlist + restricted + ports + https",
+      "python": "restricted + ports + https (SSRF DNS guard); trusted-allowlist not enforced — documented divergence until python callers opt in"
+    }
+  },
+  "cors": {
+    "allowedOrigins": [
+      "https://supremeai-studio.pages.dev",
+      "https://supremeai.studio",
+      "https://www.supremeai.studio",
+      "https://app.supremeai.bd",
+      "https://tauri.localhost",
+      "http://tauri.localhost",
+      "tauri://localhost",
+      "https://appassets.androidplatform.net",
+      "http://appassets.androidplatform.net",
+      "https://ipc.localhost",
+      "http://ipc.localhost",
+      "capacitor://localhost",
+      "ionic://localhost"
+    ],
+    "originPrefixes": ["vscode-webview://", "tauri://", "capacitor://", "ionic://"],
+    "wsAllowedOrigins": [
+      "https://supremeai-studio.pages.dev",
+      "https://supremeai.studio",
+      "https://www.supremeai.studio",
+      "https://tauri.localhost",
+      "http://tauri.localhost",
+      "tauri://localhost"
+    ],
+    "localHttpHosts": [
+      "localhost",
+      "127.0.0.1",
+      "tauri.localhost",
+      "appassets.androidplatform.net"
+    ],
+    "localHttpSuffixes": [".tauri.localhost"],
+    "trustedSuffixes": [".supremeai-studio.pages.dev", ".supremeai.studio"],
+    "allowedMethods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+    "allowedHeaders": [
+      "Content-Type",
+      "Authorization",
+      "X-SupremeAI-Key",
+      "X-Admin-Token",
+      "X-Admin-StepUp-Token",
+      "Accept",
+      "Cache-Control",
+      "X-Vault-Cookie",
+      "X-Turnstile-Token",
+      "X-Device-Fingerprint",
+      "X-CSRF-Token",
+      "X-Request-ID",
+      "X-Correlation-ID",
+      "Idempotency-Key"
+    ],
+    "exposedHeaders": [
+      "X-SupremeAI-Provider",
+      "X-SupremeAI-Slot",
+      "X-SupremeAI-Tier",
+      "X-SupremeAI-Cache"
+    ],
+    "maxAgeSeconds": 86400,
+    "preflightApplySecurityHeaders": true
+  }
+}
