@@ -71,8 +71,16 @@ class TestPrLandingGate(unittest.TestCase):
         self.assertEqual(res["decision"], "OWNER_REVIEW")
         self.assertEqual(res["add_labels"], [])
 
-    def test_high_risk_approved_by_owner_or_other_admin_unlocks_auto_merge(self) -> None:
-        for admin in ("paykaribazaronline", "njelmedia", "ziaulhaquezia01"):
+    def test_all_6_org_admins_have_full_approval_authority_including_own_pr(self) -> None:
+        six_org_admins = (
+            "paykaribazaronline",
+            "njelmedia",
+            "saifulhaqueniloy",
+            "ziaulhaquezia01",
+            "itnjel",
+            "supremeaibd",
+        )
+        for admin in six_org_admins:
             res = evaluate_landing_decision(
                 risk_tier="HIGH",
                 guard_passed=True,
@@ -86,21 +94,13 @@ class TestPrLandingGate(unittest.TestCase):
             self.assertEqual(res["remove_labels"], [HOLD_ADMIN_LABEL])
             self.assertEqual(res["add_labels"], [f"approved-by:{admin}"])
 
-    def test_non_owner_self_approval_does_not_bypass_high_risk_gate(self) -> None:
+    def test_non_admin_approval_is_ignored(self) -> None:
         approved, who = find_latest_admin_approval(
-            [_review("SaifulHaqueNiloy", "APPROVED")],
+            [_review("random-contributor", "APPROVED")],
             pr_author="SaifulHaqueNiloy",
         )
         self.assertFalse(approved)
         self.assertEqual(who, "")
-
-        # Repo owner `paykaribazaronline` IS allowed to approve their own PR
-        owner_ok, owner_who = find_latest_admin_approval(
-            [_review("paykaribazaronline", "APPROVED")],
-            pr_author="paykaribazaronline",
-        )
-        self.assertTrue(owner_ok)
-        self.assertEqual(owner_who, "paykaribazaronline")
 
     def test_changes_requested_blocks_even_if_another_admin_approved(self) -> None:
         res = evaluate_landing_decision(

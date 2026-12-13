@@ -41,8 +41,8 @@ APPROVED_BY_PREFIX = "approved-by:"
 APPROVED_BY_COLOR = "0e8a16"
 GATE_COMMENT_MARKER = "<!-- pr-admin-approval-gate -->"
 
-# Authorized repository admins whose `APPROVED` review unlocks `hold:admin-approval`.
-DEFAULT_ADMIN_LOGINS = frozenset(
+# Authorized 6 Organization / Repository Admins of `Supremeai-bd` whose `APPROVED` review unlocks `hold:admin-approval`.
+ORG_ADMIN_LOGINS = frozenset(
     {
         "paykaribazaronline",
         "njelmedia",
@@ -52,6 +52,7 @@ DEFAULT_ADMIN_LOGINS = frozenset(
         "supremeaibd",
     }
 )
+DEFAULT_ADMIN_LOGINS = ORG_ADMIN_LOGINS
 
 # Any existing PR label that explicitly blocks autonomous merge until cleared/reviewed.
 EXTERNAL_HOLD_LABELS = frozenset(
@@ -69,23 +70,49 @@ EXTERNAL_HOLD_LABELS = frozenset(
 
 def parse_admin_logins(raw: str | None = None) -> frozenset[str]:
     if not raw or not raw.strip():
-        return DEFAULT_ADMIN_LOGINS
+        return ORG_ADMIN_LOGINS
     parsed = {part.strip().lower() for part in raw.split(",") if part.strip()}
-    return frozenset(parsed) or DEFAULT_ADMIN_LOGINS
+    return frozenset(parsed) or ORG_ADMIN_LOGINS
+
+
+def resolve_org_and_repo_admins(
+    repo: str,
+    explicit_csv: str | None = None,
+) -> frozenset[str]:
+    """Resolve the live set of Org/Repo Admins via GitHub API, unioned with the 6 canonical Org Admins.
+
+    Ensures all 6 `Supremeai-bd` Org Admins ALWAYS have approve access (even if token scope on a
+    public runner cannot query org membership), while also dynamically honoring any newly added
+    Org/Repo admin without code edits.
+    """
+    if explicit_csv and explicit_csv.strip():
+        return parse_admin_logins(explicit_csv)
+
+    admins = set(ORG_ADMIN_LOGINS)
+    try:
+        collabs = api_paged(repo, f"/repos/{repo}/collaborators?permission=admin")
+        for c in collabs:
+            login = (c.get("login") or "").strip().lower()
+            perms = c.get("permissions") or {}
+            if login and (perms.get("admin") is True or not perms):
+                admins.add(login)
+    except Exception:
+        # Public GITHUB_TOKEN may return 403 on collaborators endpoint; canonical 6 Org Admins remain active.
+        pass
+    return frozenset(admins)
 
 
 def find_latest_admin_approval(
     reviews: list[dict[str, Any]],
     pr_author: str = "",
-    admin_logins: frozenset[str] = DEFAULT_ADMIN_LOGINS,
+    admin_logins: frozenset[str] = ORG_ADMIN_LOGINS,
 ) -> tuple[bool, str]:
-    """Return `(approved, reviewer_login)` from the latest decisive admin review(s).
+    """Return `(approved, reviewer_login)` from the latest decisive Org Admin review(s).
 
-    - Tracks each admin reviewer's latest non-COMMENTED state (`APPROVED` vs `CHANGES_REQUESTED` / `DISMISSED`).
-    - Any active `CHANGES_REQUESTED` from an admin blocks merge even if another approved earlier.
-    - Non-owner self-approval is ignored unless `reviewer == 'paykaribazaronline'` (matching Self-Merge Gate).
+    - All 6 `Supremeai-bd` Org Admins (`ORG_ADMIN_LOGINS`) have full approval authority.
+    - Tracks each Org Admin reviewer's latest non-COMMENTED state (`APPROVED` vs `CHANGES_REQUESTED` / `DISMISSED`).
+    - Any active `CHANGES_REQUESTED` from an Org Admin blocks merge even if another approved earlier.
     """
-    author_norm = (pr_author or "").strip().lower()
     latest_by_admin: dict[str, str] = {}
     order: list[str] = []
 
@@ -96,9 +123,6 @@ def find_latest_admin_approval(
         if not login or login not in admin_logins:
             continue
         if state == "COMMENTED" or not state:
-            continue
-        # Respect Self-Merge Gate: non-owner author cannot approve their own HIGH-risk PR
-        if login == author_norm and login != "paykaribazaronline":
             continue
         latest_by_admin[login] = state
         if login in order:
@@ -269,20 +293,27 @@ def reconcile_pr_labels(
                 raise
 
 
-def build_hold_comment(pr_number: int, risk_tier: str, sensitive_files: list[str]) -> str:
+def build_hold_comment(
+    pr_number: int,
+    risk_tier: str,
+    sensitive_files: list[str],
+    admin_logins: frozenset[str] = ORG_ADMIN_LOGINS,
+) -> str:
     file_bullets = (
         "\n".join(f"- `{p}`" for p in sensitive_files[:12])
         if sensitive_files
         else "- _(flagged by risk/review label)_"
     )
+    admins_formatted = ", ".join(f"`@{a}`" for a in sorted(admin_logins))
     return (
         f"{GATE_COMMENT_MARKER}\n"
-        f"### 🛡️ Admin Approval Required (`{HOLD_ADMIN_LABEL}`)\n\n"
-        f"PR **#{pr_number}** passed all automated CI checks, but is **on hold** because it modifies "
+        f"### 🛡️ Org Admin Approval Required (`{HOLD_ADMIN_LABEL}`)\n\n"
+        f"PR **#{pr_number}** passed automated preflight checks, and is **on hold** because it modifies "
         f"admin-gated critical paths (**Risk Tier: `{risk_tier}`**):\n\n"
         f"{file_bullets}\n\n"
-        f"**Next step:** Once a repository admin submits an **Approve** review on this PR, "
-        f"`{HOLD_ADMIN_LABEL}` will be automatically cleared and the PR will squash-merge into `main`."
+        f"**Authorized Org Admins ({len(admin_logins)}):** {admins_formatted}\n\n"
+        f"**Next step:** Once any of the 6 Org Admins submits an **Approve** review on this PR "
+        f"(or removes `{HOLD_ADMIN_LABEL}`), the hold label will clear automatically and the PR will squash-merge into `main`."
     )
 
 
@@ -291,8 +322,9 @@ def upsert_hold_comment_if_needed(
     pr_number: int,
     risk_tier: str,
     sensitive_files: list[str],
+    admin_logins: frozenset[str] = ORG_ADMIN_LOGINS,
 ) -> None:
-    body = build_hold_comment(pr_number, risk_tier, sensitive_files)
+    body = build_hold_comment(pr_number, risk_tier, sensitive_files, admin_logins)
     comments = api_paged(repo, f"/repos/{repo}/issues/{pr_number}/comments")
     for c in comments:
         if GATE_COMMENT_MARKER in (c.get("body") or ""):
@@ -334,7 +366,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     guard_ok = str(args.guard_passed).strip().lower() == "true"
-    admin_logins = parse_admin_logins(args.admins)
+    admin_logins = (
+        parse_admin_logins(args.admins)
+        if args.dry_run
+        else resolve_org_and_repo_admins(args.repo, args.admins)
+    )
 
     pr = api(args.repo, "GET", f"/repos/{args.repo}/pulls/{args.pr}")
     if not pr:
@@ -382,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
             current_labels | set(outcome["add_labels"])
         ):
             sensitive = filter_admin_gated_files(changed_files)
-            upsert_hold_comment_if_needed(args.repo, args.pr, args.risk, sensitive)
+            upsert_hold_comment_if_needed(args.repo, args.pr, args.risk, sensitive, admin_logins)
 
     gh_out = os.environ.get("GITHUB_OUTPUT")
     if gh_out:
