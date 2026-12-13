@@ -97,7 +97,16 @@ jobs:
   sync-single-flight:
     name: 'Content-proven bot single-flight'
     needs: [generated-autofix]
-    if: ${{ always() && github.event_name == 'pull_request' && github.event.action != 'closed' && (needs.generated-autofix.result == 'success' || needs.generated-autofix.result == 'skipped') }}
+    if: >-
+      ${{
+        always() && github.event_name == 'pull_request' && github.event.action != 'closed' &&
+        (needs.generated-autofix.result == 'success' || needs.generated-autofix.result == 'skipped') &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        contains(github.event.pull_request.labels.*.name, 'auto-sync') &&
+        (startsWith(github.event.pull_request.head.ref, 'sync/') ||
+         startsWith(github.event.pull_request.head.ref, 'mirror/') ||
+         startsWith(github.event.pull_request.head.ref, 'autofix/'))
+      }}
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -110,7 +119,7 @@ jobs:
   claim-gate:
     name: 'Claim · Scope · Collision Gate'
     needs: [sync-single-flight]
-    if: ${{ always() && github.event_name == 'pull_request' && github.event.action != 'closed' && needs.sync-single-flight.result == 'success' }}
+    if: ${{ always() && github.event_name == 'pull_request' && github.event.action != 'closed' && (needs.sync-single-flight.result == 'success' || needs.sync-single-flight.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -290,6 +290,10 @@ class TestTrustedSyncWorkflowContract(unittest.TestCase):
         self.assertIn("persist-credentials: false", text)
         self.assertIn("origin/main:scripts/ci/generated_pr_autofix.py", text)
         self.assertIn("--sync-single-flight --apply", text)
+        single = text.split("  sync-single-flight:\n", 1)[1].split("  claim-gate:\n", 1)[0]
+        self.assertIn("contains(github.event.pull_request.labels.*.name, 'auto-sync')", single)
+        claim = text.split("  claim-gate:\n", 1)[1].split("\n\n  ", 1)[0]
+        self.assertIn("needs.sync-single-flight.result == 'skipped'", claim)
         self.assertNotIn("--force", text)
 
 
