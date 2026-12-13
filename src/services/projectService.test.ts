@@ -1,23 +1,9 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { projectService, buildProjectChatPrompt } from './projectService';
 
 describe('projectService (GitHub direct fallback + grounded AI review)', () => {
-  beforeEach(() => {
-    const store = new Map<string, string>();
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        store.set(k, v);
-      },
-      removeItem: (k: string) => {
-        store.delete(k);
-      },
-    });
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
   });
 
   it('falls back directly to api.github.com with Bearer token when /api/v1/projects/repo-metadata returns fromGitHub:false or 404', async () => {

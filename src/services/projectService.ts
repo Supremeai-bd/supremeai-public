@@ -1,4 +1,4 @@
-import { ApiError, apiClient } from './apiClient';
+import { apiClient } from './apiClient';
 import { env } from '../config/env';
 import { ProjectBuildStatus, UserProject } from '../types';
 import { loadGitTokens } from './gitExportService';
@@ -108,13 +108,6 @@ async function fetchGitHubRawTextDirect(
   }
 }
 
-function isUnimplementedProjectsEndpointError(err: unknown): boolean {
-  return (
-    err instanceof ApiError &&
-    (err.status === 404 || err.status === 405 || err.status === 501 || err.status === 502)
-  );
-}
-
 export const projectService = {
   async fetchProjects(): Promise<UserProject[]> {
     if (env.isMockEnabled) {
@@ -211,30 +204,23 @@ export const projectService = {
     if (env.isMockEnabled) {
       return fallbackItem;
     }
-    try {
-      const res = await apiClient.post<CreateProjectResponse>('/api/v1/projects', {
-        name: project.name,
-        description: project.description,
-        repoUrl: project.repoUrl,
-        branch: project.branch,
-        language: project.language,
-        ...(project.languageShares ? { languageShares: project.languageShares } : {}),
-        ...(project.buildStatus ? { buildStatus: project.buildStatus } : {}),
-        ...(project.buildUrl ? { buildUrl: project.buildUrl } : {}),
-        ...(project.forkedFrom ? { forkedFrom: project.forkedFrom } : {}),
-      });
-      const created = res?.project || (res as unknown as Partial<UserProject>);
-      return {
-        ...fallbackItem,
-        ...created,
-        id: created?.id || fallbackItem.id,
-      };
-    } catch (err) {
-      if (isUnimplementedProjectsEndpointError(err)) {
-        return fallbackItem;
-      }
-      throw err;
-    }
+    const res = await apiClient.post<CreateProjectResponse>('/api/v1/projects', {
+      name: project.name,
+      description: project.description,
+      repoUrl: project.repoUrl,
+      branch: project.branch,
+      language: project.language,
+      ...(project.languageShares ? { languageShares: project.languageShares } : {}),
+      ...(project.buildStatus ? { buildStatus: project.buildStatus } : {}),
+      ...(project.buildUrl ? { buildUrl: project.buildUrl } : {}),
+      ...(project.forkedFrom ? { forkedFrom: project.forkedFrom } : {}),
+    });
+    const created = res?.project || (res as unknown as Partial<UserProject>);
+    return {
+      ...fallbackItem,
+      ...created,
+      id: created?.id || fallbackItem.id,
+    };
   },
 
   async fetchBuildStatus(
@@ -423,54 +409,36 @@ export const projectService = {
       };
     }
 
-    try {
-      const headers: Record<string, string> = {};
-      if (githubToken && githubToken.trim()) {
-        headers['x-github-token'] = githubToken.trim();
-      }
-      const res = await apiClient.post<ForkProjectApiResponse>(
-        '/api/v1/projects/fork',
-        {
-          sourceId: source.id,
-          name: source.name,
-          description: source.description,
-          repoUrl: source.repoUrl,
-          branch: source.branch,
-          language: source.language,
-          buildStatus: source.buildStatus,
-        },
-        { headers, timeoutMs: 8000 }
-      );
-      return {
-        project: res?.project ? { ...fallbackProject, ...res.project } : fallbackProject,
-        remoteForked: Boolean(res?.remoteForked),
-        githubForkUrl: res?.githubForkUrl ?? githubForkUrl,
-      };
-    } catch (err) {
-      if (isUnimplementedProjectsEndpointError(err)) {
-        return {
-          project: fallbackProject,
-          remoteForked: false,
-          githubForkUrl,
-        };
-      }
-      throw err;
+    const headers: Record<string, string> = {};
+    if (githubToken && githubToken.trim()) {
+      headers['x-github-token'] = githubToken.trim();
     }
+    const res = await apiClient.post<ForkProjectApiResponse>(
+      '/api/v1/projects/fork',
+      {
+        sourceId: source.id,
+        name: source.name,
+        description: source.description,
+        repoUrl: source.repoUrl,
+        branch: source.branch,
+        language: source.language,
+        buildStatus: source.buildStatus,
+      },
+      { headers, timeoutMs: 8000 }
+    );
+    return {
+      project: res?.project ? { ...fallbackProject, ...res.project } : fallbackProject,
+      remoteForked: Boolean(res?.remoteForked),
+      githubForkUrl: res?.githubForkUrl ?? githubForkUrl,
+    };
   },
 
   async deleteProject(id: string): Promise<boolean> {
     if (env.isMockEnabled) {
       return true;
     }
-    try {
-      await apiClient.delete(`/api/v1/projects/${encodeURIComponent(id)}`);
-      return true;
-    } catch (err) {
-      if (isUnimplementedProjectsEndpointError(err)) {
-        return true;
-      }
-      throw err;
-    }
+    await apiClient.delete(`/api/v1/projects/${encodeURIComponent(id)}`);
+    return true;
   },
 };
 
