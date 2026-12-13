@@ -1,6 +1,12 @@
-import type { VideoProjectSpec, VideoSceneSpec } from './videoScriptSchema';
+import {
+  resolveVoicePreset,
+  type VideoMusicMood,
+  type VideoProjectSpec,
+  type VideoSceneSpec,
+  VOICE_PRESET_CATALOG,
+} from './videoScriptSchema';
 
-// বাংলা মন্তব্য: Web Audio API ভিত্তিক সিনেম্যাটিক ইলেকট্রনিক মিউজিক সিন্থেসাইজার ও বাংলা নিউরাল ভয়েসওভার মিক্সার (ভিডিও এক্সপোর্টের অডিও ট্র্যাকসহ)।
+// বাংলা মন্তব্য: Web Audio API ভিত্তিক মাল্টি-মুড মিউজিক সিন্থেসাইজার, কাস্টম অডিও ট্র্যাক ও বাংলা নিউরাল ভয়েসওভার মিক্সার (অটো-ফিট ডিউরেশন ও অফলাইন MP4 অডিও রেন্ডারিংসহ)।
 
 export interface VoiceoverSynthesisProgress {
   completed: number;
@@ -19,6 +25,19 @@ function decodeBase64ToArrayBuffer(base64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+function decodeDataUrlToArrayBuffer(dataUrl: string): ArrayBuffer | null {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx < 0) return null;
+  const meta = dataUrl.slice(0, commaIdx);
+  const body = dataUrl.slice(commaIdx + 1);
+  if (!/;base64/i.test(meta)) return null;
+  try {
+    return decodeBase64ToArrayBuffer(body);
+  } catch {
+    return null;
+  }
+}
+
 export class CinematicAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -29,6 +48,7 @@ export class CinematicAudioEngine {
   private streamDest: MediaStreamAudioDestinationNode | null = null;
 
   private voiceBuffers = new Map<string, AudioBuffer>();
+  private customAudioCache = new Map<string, AudioBuffer>();
   private activeNodes: AudioNode[] = [];
   private activeSources: Array<{ stop: () => void }> = [];
   private schedulerTimer: number | null = null;
@@ -84,29 +104,72 @@ export class CinematicAudioEngine {
     }
   }
 
+  private bufferKey(scene: VideoSceneSpec, spec: VideoProjectSpec): string {
+    const presetId = resolveVoicePreset(spec.voicePreset);
+    return `${presetId}::${scene.id}::${scene.voiceoverBn.trim()}`;
+  }
+
   public hasVoiceoverForSpec(spec: VideoProjectSpec): boolean {
     const speakable = spec.scenes.filter((s) => s.voiceoverBn.trim().length > 0);
     if (speakable.length === 0) return false;
-    return speakable.every((s) => this.voiceBuffers.has(this.bufferKey(s)));
+    return speakable.every((s) => this.voiceBuffers.has(this.bufferKey(s, spec)));
   }
 
-  private bufferKey(scene: VideoSceneSpec): string {
-    return `${scene.id}::${scene.voiceoverBn.trim()}`;
+  /**
+   * বাংলা মন্তব্য: সিনথেসাইজড ভয়েসওভার বাফার থেকে প্রতিটি সিনের আসল অডিও ডিউরেশন (সেকেন্ডে) ফেরত দেয়,
+   * যাতে Auto-Fit ফিচার সিনের দৈর্ঘ্য স্বয়ংক্রিয়ভাবে ভয়েসের সাথে মিলিয়ে দিতে পারে।
+   */
+  public getSceneVoiceDurations(spec: VideoProjectSpec): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const scene of spec.scenes) {
+      const buf = this.voiceBuffers.get(this.bufferKey(scene, spec));
+      if (buf && buf.duration > 0) {
+        out[scene.id] = buf.duration;
+      }
+    }
+    return out;
+  }
+
+  public async preloadCustomAudio(dataUrl?: string): Promise<AudioBuffer | null> {
+    if (!dataUrl) return null;
+    const cached = this.customAudioCache.get(dataUrl);
+    if (cached) return cached;
+    const raw = decodeDataUrlToArrayBuffer(dataUrl);
+    if (!raw) return null;
+    try {
+      const ctx = this.ensureContext();
+      const decoded = await ctx.decodeAudioData(raw);
+      this.customAudioCache.set(dataUrl, decoded);
+      return decoded;
+    } catch {
+      return null;
+    }
   }
 
   public async synthesizeAllVoiceovers(
     spec: VideoProjectSpec,
     onProgress?: (p: VoiceoverSynthesisProgress) => void
-  ): Promise<{ readyCount: number; total: number; engine: string; errors: string[] }> {
+  ): Promise<{
+    readyCount: number;
+    total: number;
+    engine: string;
+    errors: string[];
+    durationsBySceneId: Record<string, number>;
+  }> {
     const ctx = this.ensureContext();
     const speakable = spec.scenes.filter((s) => s.voiceoverBn.trim().length > 0);
+    const presetMeta = VOICE_PRESET_CATALOG[resolveVoicePreset(spec.voicePreset)];
     let readyCount = 0;
     let engine = 'browser';
     const errors: string[] = [];
 
+    if (spec.customAudioDataUrl) {
+      await this.preloadCustomAudio(spec.customAudioDataUrl);
+    }
+
     for (let i = 0; i < speakable.length; i += 1) {
       const scene = speakable[i];
-      const key = this.bufferKey(scene);
+      const key = this.bufferKey(scene, spec);
       onProgress?.({
         completed: i,
         total: speakable.length,
@@ -119,7 +182,7 @@ export class CinematicAudioEngine {
         continue;
       }
 
-      const fetched = await this.fetchSceneTtsAudio(scene.voiceoverBn.trim());
+      const fetched = await this.fetchSceneTtsAudio(scene.voiceoverBn.trim(), presetMeta.id);
       if (fetched) {
         try {
           const audioBuf = await ctx.decodeAudioData(decodeBase64ToArrayBuffer(fetched.base64));
@@ -143,43 +206,52 @@ export class CinematicAudioEngine {
       engine,
     });
 
-    return { readyCount, total: speakable.length, engine, errors };
+    return {
+      readyCount,
+      total: speakable.length,
+      engine,
+      errors,
+      durationsBySceneId: this.getSceneVoiceDurations(spec),
+    };
   }
 
   private async fetchSceneTtsAudio(
-    text: string
+    text: string,
+    presetId: keyof typeof VOICE_PRESET_CATALOG
   ): Promise<{ base64: string; engine: string } | null> {
-    // বাংলা মন্তব্য: আগে দুই এন্ডপয়েন্টে একই fetch ব্লক দুবার লেখা ছিল (jscpd clone) —
-    // এখন একটা helper; ক্রম: Gemini Neural TTS → ফ্রি Edge Neural Bengali fallback।
-    const primary = await this.postTts('/api/tts', text);
-    if (primary?.audioBase64) {
-      return { base64: primary.audioBase64, engine: 'Gemini Neural TTS' };
-    }
-    const fallback = await this.postTts('/api/tts/edge', text);
-    if (fallback?.audioBase64) {
+    const meta = VOICE_PRESET_CATALOG[presetId];
+    // নির্দিষ্ট বাংলা নারী/পুরুষ কণ্ঠের জন্য Edge Neural Bengali প্রাইমারি হিসেবে নিখুঁত ম্যাচ দেয়, এবং ব্যর্থ হলে ক্লাউড `/api/tts` ফলব্যাক কাজ করে।
+    const edgeFirst = await this.postTts('/api/tts/edge', text, meta);
+    if (edgeFirst?.audioBase64) {
       return {
-        base64: fallback.audioBase64,
-        engine: fallback.engine === 'edge-ws' ? 'Edge Neural Bengali' : 'Bilingual Neural TTS',
+        base64: edgeFirst.audioBase64,
+        engine: edgeFirst.engine === 'edge-ws' ? `Edge Neural (${meta.voiceName})` : 'Neural TTS',
       };
+    }
+    const cloudFallback = await this.postTts('/api/tts', text, meta);
+    if (cloudFallback?.audioBase64) {
+      return { base64: cloudFallback.audioBase64, engine: 'Gemini Neural TTS' };
     }
     return null;
   }
 
-  /** একটি TTS এন্ডপয়েন্টে বাংলা ভয়েস অনুরোধ; নেটওয়ার্ক/HTTP ব্যর্থতায় null (পরের ধাপে যায়)। */
   private async postTts(
     endpoint: '/api/tts' | '/api/tts/edge',
-    text: string
+    text: string,
+    meta: (typeof VOICE_PRESET_CATALOG)[keyof typeof VOICE_PRESET_CATALOG]
   ): Promise<{ audioBase64?: string; engine?: string } | null> {
     try {
+      const geminiVoice = meta.gender === 'female' ? 'Aoede' : 'Charon';
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text,
-          voiceName: 'Charon',
-          language: 'bn-BD',
-          accent: 'standard',
-          pitch: 1.0,
+          voice: endpoint === '/api/tts/edge' ? meta.voiceName : geminiVoice,
+          voiceName: endpoint === '/api/tts/edge' ? meta.voiceName : geminiVoice,
+          language: meta.language,
+          accent: meta.accent,
+          pitch: meta.pitch,
         }),
       });
       if (!res.ok) return null;
@@ -198,10 +270,25 @@ export class CinematicAudioEngine {
     this.lastScheduledStep = Math.floor(startTimeSec * 2) - 1;
     this.triggeredSceneVoices.clear();
 
-    // Pre-mark scenes that already finished before startTimeSec
     for (const s of spec.scenes) {
       if (startTimeSec > s.startSec + 0.35) {
         this.triggeredSceneVoices.add(s.id);
+      }
+    }
+
+    // কাস্টম ব্যাকগ্রাউন্ড অডিও আপলোড করা থাকলে সেটি লুপ/প্লে করা হয়
+    if (spec.customAudioDataUrl && this.musicGain) {
+      const customBuf = this.customAudioCache.get(spec.customAudioDataUrl);
+      if (customBuf) {
+        const bgSrc = ctx.createBufferSource();
+        bgSrc.buffer = customBuf;
+        bgSrc.loop = true;
+        bgSrc.connect(this.musicGain);
+        const offset = startTimeSec % Math.max(0.5, customBuf.duration);
+        bgSrc.start(ctx.currentTime, offset);
+        this.activeSources.push(bgSrc);
+      } else {
+        void this.preloadCustomAudio(spec.customAudioDataUrl);
       }
     }
 
@@ -219,7 +306,10 @@ export class CinematicAudioEngine {
 
     if (currentVideoSec >= spec.totalDurationSec) return;
 
-    // 1. Trigger Bengali voiceover buffer when entering each scene
+    const playbackRate =
+      typeof spec.voiceSpeed === 'number' && spec.voiceSpeed > 0 ? spec.voiceSpeed : 1.0;
+
+    // ১. সিন পরিবর্তনের সাথে সাথে বাংলা ভয়েসওভার প্লে + মিউজিক ডাকিং
     for (const scene of spec.scenes) {
       if (
         !this.triggeredSceneVoices.has(scene.id) &&
@@ -227,25 +317,32 @@ export class CinematicAudioEngine {
         currentVideoSec < scene.endSec - 0.5
       ) {
         this.triggeredSceneVoices.add(scene.id);
-        const buf = this.voiceBuffers.get(this.bufferKey(scene));
+        const buf = this.voiceBuffers.get(this.bufferKey(scene, spec));
         if (buf) {
           const src = ctx.createBufferSource();
           src.buffer = buf;
+          src.playbackRate.value = playbackRate;
           src.connect(this.voiceGain);
           const delay = Math.max(0, scene.startSec - currentVideoSec);
           const startAt = ctx.currentTime + delay;
           src.start(startAt);
           this.activeSources.push(src);
 
-          // Gentle ducking on electronic bed while Bengali voiceover plays
-          const duckEnd = startAt + Math.min(buf.duration, scene.endSec - scene.startSec);
-          this.musicGain.gain.setTargetAtTime(0.32, startAt, 0.15);
+          const effectiveDur = buf.duration / playbackRate;
+          const duckEnd = startAt + Math.min(effectiveDur, scene.endSec - scene.startSec);
+          this.musicGain.gain.setTargetAtTime(0.26, startAt, 0.14);
           this.musicGain.gain.setTargetAtTime(0.55, duckEnd, 0.35);
         }
       }
     }
 
-    // 2. Schedule procedural electronic soundtrack in 0.5s eighth-note beats (lookahead 0.35s)
+    // ২. কাস্টম অডিও না থাকলে এবং মিউজিক মুড 'none' না হলে প্রসিডিউরাল সাউন্ডট্র্যাক শিডিউল
+    const mood: VideoMusicMood = spec.musicMood || 'cinematic';
+    const hasCustomBg = Boolean(
+      spec.customAudioDataUrl && this.customAudioCache.has(spec.customAudioDataUrl)
+    );
+    if (mood === 'none' || hasCustomBg) return;
+
     const lookaheadStep = Math.floor((currentVideoSec + 0.35) * 2);
     while (this.lastScheduledStep < lookaheadStep) {
       this.lastScheduledStep += 1;
@@ -254,115 +351,155 @@ export class CinematicAudioEngine {
       if (beatVideoSec < 0 || beatVideoSec >= spec.totalDurationSec) continue;
       const when = this.playbackStartAudioTime + (beatVideoSec - this.playbackStartVideoSec);
       if (when < ctx.currentTime - 0.05) continue;
-      this.scheduleElectronicBeat(ctx, step, beatVideoSec, when, spec);
+      this.scheduleProceduralBeat(ctx, this.musicGain, step, beatVideoSec, when, spec, mood, true);
     }
   }
 
-  private scheduleElectronicBeat(
-    ctx: AudioContext,
+  private scheduleProceduralBeat(
+    ctx: BaseAudioContext,
+    destination: AudioNode,
     step: number,
     videoSec: number,
     when: number,
-    spec: VideoProjectSpec
+    spec: VideoProjectSpec,
+    mood: VideoMusicMood,
+    trackActive: boolean
   ): void {
-    if (!this.musicGain) return;
-    const total = Math.max(10, spec.totalDurationSec);
+    if (mood === 'none') return;
+    const total = Math.max(8, spec.totalDurationSec);
     const ratio = videoSec / total;
-
-    // Chord progression in C minor / Eb major cinematic uplift: Cm -> Ab -> Eb -> Bb
     const bar = Math.floor(step / 8) % 4;
-    const bassFreqs = [65.41, 51.91, 77.78, 58.27]; // C2, Ab1, Eb2, Bb1
-    const chordSets = [
-      [130.81, 155.56, 196.0, 261.63], // Cm
-      [103.83, 130.81, 155.56, 207.65], // Ab
-      [155.56, 196.0, 233.08, 311.13], // Eb
-      [116.54, 146.83, 174.61, 233.08], // Bb
-    ];
+
+    const registerSource = (s: { stop: () => void }) => {
+      if (trackActive) this.activeSources.push(s);
+    };
+
+    // মুড অনুযায়ী হারমনি ও রিদম প্রোফাইল
+    const bassFreqs =
+      mood === 'corporate' || mood === 'upbeat'
+        ? [65.41, 98.0, 110.0, 87.31] // C - G - Am - F (uplifting major)
+        : mood === 'calm'
+          ? [73.42, 65.41, 58.27, 65.41] // Dm9 / Cmaj7 ambient
+          : [65.41, 51.91, 77.78, 58.27]; // Cm - Ab - Eb - Bb cinematic
+
+    const chordSets =
+      mood === 'corporate' || mood === 'upbeat'
+        ? [
+            [130.81, 164.81, 196.0, 261.63],
+            [196.0, 246.94, 293.66, 392.0],
+            [220.0, 261.63, 329.63, 440.0],
+            [174.61, 220.0, 261.63, 349.23],
+          ]
+        : mood === 'calm'
+          ? [
+              [146.83, 174.61, 220.0, 261.63],
+              [130.81, 164.81, 196.0, 246.94],
+              [116.54, 146.83, 174.61, 220.0],
+              [130.81, 164.81, 196.0, 246.94],
+            ]
+          : [
+              [130.81, 155.56, 196.0, 261.63],
+              [103.83, 130.81, 155.56, 207.65],
+              [155.56, 196.0, 233.08, 311.13],
+              [116.54, 146.83, 174.61, 233.08],
+            ];
+
     const bassHz = bassFreqs[bar];
     const chord = chordSets[bar];
 
-    // Deep atmospheric pad every bar (every 8 steps = 4s)
+    // Atmospheric Pad
     if (step % 8 === 0) {
       const padFreqs =
-        ratio > 0.76 ? [chord[0], chord[1], chord[2], chord[3]] : [chord[0], chord[2]];
+        ratio > 0.72 || mood === 'calm'
+          ? [chord[0], chord[1], chord[2], chord[3]]
+          : [chord[0], chord[2]];
       for (const freq of padFreqs) {
         const osc = ctx.createOscillator();
         const filter = ctx.createBiquadFilter();
         const gain = ctx.createGain();
-        osc.type = ratio > 0.72 ? 'sawtooth' : 'triangle';
+        osc.type = mood === 'calm' ? 'sine' : ratio > 0.72 ? 'sawtooth' : 'triangle';
         osc.frequency.setValueAtTime(freq, when);
 
         filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(ratio > 0.75 ? 1400 : 520 + ratio * 700, when);
-        filter.Q.value = 1.2;
+        filter.frequency.setValueAtTime(
+          mood === 'calm' ? 480 : ratio > 0.75 ? 1350 : 580 + ratio * 650,
+          when
+        );
+        filter.Q.value = 1.1;
 
-        const peak = (ratio > 0.75 ? 0.085 : 0.065) / padFreqs.length;
+        const peak = (mood === 'calm' ? 0.08 : ratio > 0.75 ? 0.085 : 0.065) / padFreqs.length;
         gain.gain.setValueAtTime(0.0001, when);
         gain.gain.linearRampToValueAtTime(peak, when + 0.8);
         gain.gain.exponentialRampToValueAtTime(0.0001, when + 4.1);
 
         osc.connect(filter);
         filter.connect(gain);
-        gain.connect(this.musicGain);
+        gain.connect(destination);
         osc.start(when);
         osc.stop(when + 4.2);
-        this.activeSources.push(osc);
+        registerSource(osc);
       }
     }
 
-    // Subtle sub-bass pulse from Scene 2 onward
-    if (ratio >= 0.1 && step % 2 === 0 && ratio < 0.94) {
+    // Bass pulse
+    const bassEvery = mood === 'upbeat' ? 1 : 2;
+    if ((mood === 'upbeat' || ratio >= 0.08) && step % bassEvery === 0 && ratio < 0.96) {
       const sub = ctx.createOscillator();
       const gain = ctx.createGain();
-      sub.type = 'sine';
+      sub.type = mood === 'upbeat' ? 'triangle' : 'sine';
       sub.frequency.setValueAtTime(bassHz, when);
+      const amp = mood === 'calm' ? 0.08 : mood === 'upbeat' ? 0.16 : 0.15;
       gain.gain.setValueAtTime(0.0001, when);
-      gain.gain.linearRampToValueAtTime(ratio > 0.25 ? 0.18 : 0.1, when + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.85);
+      gain.gain.linearRampToValueAtTime(amp, when + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + (mood === 'upbeat' ? 0.42 : 0.82));
       sub.connect(gain);
-      gain.connect(this.musicGain);
+      gain.connect(destination);
       sub.start(when);
-      sub.stop(when + 0.9);
-      this.activeSources.push(sub);
+      sub.stop(when + (mood === 'upbeat' ? 0.45 : 0.88));
+      registerSource(sub);
     }
 
-    // Shimmering crystalline arpeggio (Scenes 2–4)
-    if (ratio >= 0.11 && ratio <= 0.88) {
+    // Arpeggio / Pluck
+    if (mood !== 'calm' || step % 2 === 0) {
       const note = chord[step % chord.length] * (step % 4 === 3 ? 2 : 1);
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(note * 2, when);
-      const amp = ratio >= 0.25 && ratio <= 0.76 ? 0.055 : 0.032;
+      osc.type = mood === 'corporate' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(note * (mood === 'calm' ? 1 : 2), when);
+      const amp = mood === 'calm' ? 0.025 : mood === 'upbeat' ? 0.065 : 0.048;
       gain.gain.setValueAtTime(0.0001, when);
       gain.gain.linearRampToValueAtTime(amp, when + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.42);
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.4);
       osc.connect(gain);
-      gain.connect(this.musicGain);
+      gain.connect(destination);
       osc.start(when);
-      osc.stop(when + 0.46);
-      this.activeSources.push(osc);
+      osc.stop(when + 0.44);
+      registerSource(osc);
     }
 
-    // Futuristic soft electronic percussion pulse (Scenes 3–4)
-    if (ratio >= 0.25 && ratio <= 0.78 && step % 2 === 0) {
+    // Soft Kick Percussion (Upbeat, Corporate, or Mid-Cinematic)
+    const enableKick =
+      mood === 'upbeat' ||
+      (mood === 'corporate' && step % 2 === 0) ||
+      (mood === 'cinematic' && ratio >= 0.22 && ratio <= 0.82 && step % 2 === 0);
+    if (enableKick && step % (mood === 'upbeat' ? 1 : 2) === 0) {
       const kick = ctx.createOscillator();
       const gain = ctx.createGain();
       kick.type = 'sine';
-      kick.frequency.setValueAtTime(115, when);
-      kick.frequency.exponentialRampToValueAtTime(38, when + 0.12);
-      gain.gain.setValueAtTime(0.16, when);
-      gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.22);
+      kick.frequency.setValueAtTime(mood === 'upbeat' ? 130 : 112, when);
+      kick.frequency.exponentialRampToValueAtTime(38, when + 0.11);
+      gain.gain.setValueAtTime(mood === 'upbeat' ? 0.18 : 0.14, when);
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.21);
       kick.connect(gain);
-      gain.connect(this.musicGain);
+      gain.connect(destination);
       kick.start(when);
-      kick.stop(when + 0.24);
-      this.activeSources.push(kick);
+      kick.stop(when + 0.23);
+      registerSource(kick);
     }
 
-    // Scene transition futuristic glass chime + Finale cinematic impact boom
+    // Scene transition chime
     for (const scene of spec.scenes) {
-      if (Math.abs(videoSec - scene.startSec) < 0.26) {
+      if (Math.abs(videoSec - scene.startSec) < 0.25) {
         const isFinale = scene.visualMode === 'global-finale';
         const chime = ctx.createOscillator();
         const cGain = ctx.createGain();
@@ -370,31 +507,79 @@ export class CinematicAudioEngine {
         chime.frequency.setValueAtTime(isFinale ? 523.25 : 880, when);
         chime.frequency.exponentialRampToValueAtTime(isFinale ? 783.99 : 1318.5, when + 0.35);
         cGain.gain.setValueAtTime(0.0001, when);
-        cGain.gain.linearRampToValueAtTime(isFinale ? 0.14 : 0.07, when + 0.04);
-        cGain.gain.exponentialRampToValueAtTime(0.0001, when + (isFinale ? 2.2 : 0.9));
+        cGain.gain.linearRampToValueAtTime(isFinale ? 0.12 : 0.06, when + 0.04);
+        cGain.gain.exponentialRampToValueAtTime(0.0001, when + (isFinale ? 2.0 : 0.85));
         chime.connect(cGain);
-        cGain.connect(this.musicGain);
+        cGain.connect(destination);
         chime.start(when);
-        chime.stop(when + (isFinale ? 2.3 : 0.95));
-        this.activeSources.push(chime);
-
-        if (isFinale) {
-          // Memorable deep cinematic finale boom
-          const boom = ctx.createOscillator();
-          const bGain = ctx.createGain();
-          boom.type = 'sine';
-          boom.frequency.setValueAtTime(92, when);
-          boom.frequency.exponentialRampToValueAtTime(28, when + 1.4);
-          bGain.gain.setValueAtTime(0.32, when);
-          bGain.gain.exponentialRampToValueAtTime(0.0001, when + 2.4);
-          boom.connect(bGain);
-          bGain.connect(this.musicGain);
-          boom.start(when);
-          boom.stop(when + 2.5);
-          this.activeSources.push(boom);
-        }
+        chime.stop(when + (isFinale ? 2.1 : 0.9));
+        registerSource(chime);
       }
     }
+  }
+
+  /**
+   * বাংলা মন্তব্য: WebCodecs `.mp4` ফাস্ট-রেন্ডারিংয়ের জন্য পুরো প্রজেক্টের অডিও (ভয়েসওভার + ব্যাকগ্রাউন্ড মিউজিক + ডাকিং)
+   * `OfflineAudioContext`-এ রিয়েল-টাইমের চেয়ে অনেক দ্রুত রেন্ডার করে `AudioBuffer` ফেরত দেয়।
+   */
+  public async renderOfflineMix(
+    spec: VideoProjectSpec,
+    sampleRate = 48_000
+  ): Promise<AudioBuffer | null> {
+    if (typeof OfflineAudioContext === 'undefined') return null;
+    const totalFrames = Math.max(sampleRate, Math.ceil(spec.totalDurationSec * sampleRate));
+    const offline = new OfflineAudioContext(2, totalFrames, sampleRate);
+
+    const master = offline.createGain();
+    master.gain.value = 0.88;
+    master.connect(offline.destination);
+
+    const musicBus = offline.createGain();
+    musicBus.gain.setValueAtTime(0.55, 0);
+    musicBus.connect(master);
+
+    const voiceBus = offline.createGain();
+    voiceBus.gain.setValueAtTime(1.05, 0);
+    voiceBus.connect(master);
+
+    const playbackRate =
+      typeof spec.voiceSpeed === 'number' && spec.voiceSpeed > 0 ? spec.voiceSpeed : 1.0;
+
+    for (const scene of spec.scenes) {
+      const buf = this.voiceBuffers.get(this.bufferKey(scene, spec));
+      if (!buf) continue;
+      const src = offline.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = playbackRate;
+      src.connect(voiceBus);
+      src.start(scene.startSec);
+
+      const effectiveDur = Math.min(buf.duration / playbackRate, scene.endSec - scene.startSec);
+      musicBus.gain.setTargetAtTime(0.26, scene.startSec, 0.12);
+      musicBus.gain.setTargetAtTime(0.55, scene.startSec + effectiveDur, 0.3);
+    }
+
+    const mood: VideoMusicMood = spec.musicMood || 'cinematic';
+    const customBuf = spec.customAudioDataUrl
+      ? await this.preloadCustomAudio(spec.customAudioDataUrl)
+      : null;
+
+    if (customBuf) {
+      const bg = offline.createBufferSource();
+      bg.buffer = customBuf;
+      bg.loop = true;
+      bg.connect(musicBus);
+      bg.start(0);
+      bg.stop(spec.totalDurationSec);
+    } else if (mood !== 'none') {
+      const totalSteps = Math.ceil(spec.totalDurationSec * 2);
+      for (let step = 0; step < totalSteps; step += 1) {
+        const beatSec = step * 0.5;
+        this.scheduleProceduralBeat(offline, musicBus, step, beatSec, beatSec, spec, mood, false);
+      }
+    }
+
+    return offline.startRendering();
   }
 
   public getEnergy(): number {
@@ -442,5 +627,6 @@ export class CinematicAudioEngine {
       this.ctx = null;
     }
     this.voiceBuffers.clear();
+    this.customAudioCache.clear();
   }
 }
