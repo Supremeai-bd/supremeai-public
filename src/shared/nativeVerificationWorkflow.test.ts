@@ -43,6 +43,10 @@ function allowed(
     build_desktop: 'false',
     build_android: 'false',
     build_vsix: 'true',
+    scan_js: 'true',
+    scan_rust: 'true',
+    deploy_admin_redirect: 'true',
+    sync_patches: 'true',
   }
 ) {
   // বাংলা মন্তব্য: অ্যাপ নয়—স্থির workflow condition-এর প্রকৃত event/input truth table যাচাই।
@@ -424,13 +428,33 @@ describe('Unified CodeQL workflow ownership', () => {
     expect(rustCodeql).toContain("name: 'Analyze (rust)'");
   });
 
-  it('keeps PR, main-push, scheduled and manual scans but excludes non-main pushes', () => {
-    const expression = condition(section('  codeql:', '  build-web:'));
+  it('keeps PR, main-push, scheduled and manual scans but skips unaffected language CodeQL & non-main pushes', () => {
+    const jsExpr = condition(section('  codeql:', '  codeql-rust:'));
+    const rustExpr = condition(section('  codeql-rust:', '  rust-dependency-audit:'));
     for (const event of ['pull_request', 'schedule', 'workflow_dispatch', 'push']) {
-      expect(allowed(expression, event, 'refs/heads/main', false)).toBe(true);
+      expect(allowed(jsExpr, event, 'refs/heads/main', false)).toBe(true);
+      expect(allowed(rustExpr, event, 'refs/heads/main', false)).toBe(true);
     }
-    expect(allowed(expression, 'push', 'refs/heads/feature', false)).toBe(false);
-    expect(allowed(expression, 'push', 'refs/tags/v2.5.1', false)).toBe(false);
+    // UI-only PR skips the 5.5-minute Rust CodeQL scan while running JS CodeQL
+    const uiOnly = {
+      build_web: 'true',
+      build_desktop: 'false',
+      build_android: 'false',
+      build_vsix: 'false',
+      scan_js: 'true',
+      scan_rust: 'false',
+      deploy_admin_redirect: 'false',
+      sync_patches: 'false',
+    };
+    expect(allowed(jsExpr, 'pull_request', 'refs/pull/1008/merge', false, false, uiOnly)).toBe(
+      true
+    );
+    expect(allowed(rustExpr, 'pull_request', 'refs/pull/1008/merge', false, false, uiOnly)).toBe(
+      false
+    );
+
+    expect(allowed(jsExpr, 'push', 'refs/heads/feature', false)).toBe(false);
+    expect(allowed(jsExpr, 'push', 'refs/tags/v2.5.1', false)).toBe(false);
   });
 });
 

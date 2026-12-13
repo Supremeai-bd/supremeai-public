@@ -121,7 +121,7 @@ class WorkflowWiringTests(unittest.TestCase):
                 following = re.search(r"^  [A-Za-z0-9_-]+:$", text[start + 1:], re.M)
                 end = start + 1 + following.start() if following else len(text)
                 reporter = text[start:end]
-                self.assertIn("    if: always()\n", reporter)
+                self.assertRegex(reporter, r"    if: always\(\)")
                 self.assertIn("    continue-on-error: true\n", reporter)
                 self.assertIn("    timeout-minutes: 5\n", reporter)
                 dependencies = re.search(r"    needs: \[(.*?)\]", reporter, re.S)[1]

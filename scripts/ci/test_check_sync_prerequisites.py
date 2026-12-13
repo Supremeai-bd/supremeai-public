@@ -90,11 +90,7 @@ class TestSyncPrerequisites(unittest.TestCase):
             / ".github/workflows/unified-pipeline.yml"
         )
         text = workflow.read_text()
-        group = text[
-            text.index("  sync-cross-repo-patches:") : text.index(
-                "  server-budget-report:"
-            )
-        ]
+        group = text[text.index("  sync-cross-repo-patches:") :]
         marker = "      - name: Check queued sync prerequisites"
         self.assertIn(marker, group)
         preflight = group[

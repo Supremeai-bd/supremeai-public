@@ -11,20 +11,25 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from detect_build_targets import classify_changed_files, format_summary_markdown, resolve_targets
+from detect_build_targets import (
+    classify_auxiliary_gates,
+    classify_changed_files,
+    resolve_targets,
+)
 
 
 class DetectBuildTargetsTests(unittest.TestCase):
-    def test_docs_and_patches_skip_all_4_platform_builds(self) -> None:
+    def test_docs_and_patches_skip_all_4_platform_builds_and_codeql_scans(self) -> None:
+        files = [
+            "docs/audit/2026-12-13-report.md",
+            "README.md",
+            ".patches/private/fix.patch",
+            ".knowledge-share/note.md",
+        ]
         targets, reason = resolve_targets(
             event_name="push",
             ref="refs/heads/main",
-            changed_files=[
-                "docs/audit/2026-12-13-report.md",
-                "README.md",
-                ".patches/private/fix.patch",
-                ".knowledge-share/note.md",
-            ],
+            changed_files=files,
         )
         self.assertEqual(
             targets,
@@ -32,17 +37,50 @@ class DetectBuildTargetsTests(unittest.TestCase):
         )
         self.assertIn("non-artifact changes only", reason)
 
-    def test_shared_react_ui_on_main_push_builds_web_desktop_and_android_only(self) -> None:
+        aux = classify_auxiliary_gates(
+            event_name="push",
+            ref="refs/heads/main",
+            changed_files=files,
+            has_pending_patches=True,
+        )
+        self.assertEqual(
+            aux,
+            {
+                "scan_js": False,
+                "scan_rust": False,
+                "deploy_admin_redirect": False,
+                "sync_patches": True,
+            },
+        )
+
+    def test_shared_react_ui_skips_slow_rust_codeql_and_admin_redirect(self) -> None:
+        files = ["src/components/video/SupremeVideoEngine.tsx"]
         targets, reason = resolve_targets(
             event_name="push",
             ref="refs/heads/main",
-            changed_files=["src/components/video/SupremeVideoEngine.tsx"],
+            changed_files=files,
         )
         self.assertEqual(
             targets,
             {"web": True, "desktop": True, "android": True, "vsix": False},
         )
         self.assertIn("web, desktop, android", reason)
+
+        aux = classify_auxiliary_gates(
+            event_name="pull_request",
+            ref="refs/pull/1008/merge",
+            changed_files=files,
+            has_pending_patches=False,
+        )
+        self.assertEqual(
+            aux,
+            {
+                "scan_js": True,
+                "scan_rust": False,
+                "deploy_admin_redirect": False,
+                "sync_patches": False,
+            },
+        )
 
     def test_shared_react_ui_on_pr_fast_lanes_web_without_blocking_native_runners(self) -> None:
         targets, reason = resolve_targets(
@@ -56,17 +94,43 @@ class DetectBuildTargetsTests(unittest.TestCase):
         )
         self.assertIn("PR fast-lane", reason)
 
-    def test_tauri_rust_change_on_pr_and_main_builds_desktop_and_android_only(self) -> None:
+    def test_tauri_rust_change_enables_rust_codeql_and_skips_js_codeql(self) -> None:
+        files = ["src-tauri/src/lib.rs"]
         for evt in ("pull_request", "push"):
             targets, _ = resolve_targets(
                 event_name=evt,
                 ref="refs/heads/main",
-                changed_files=["src-tauri/src/lib.rs"],
+                changed_files=files,
             )
             self.assertEqual(
                 targets,
                 {"web": False, "desktop": True, "android": True, "vsix": False},
             )
+            aux = classify_auxiliary_gates(
+                event_name=evt,
+                ref="refs/heads/main",
+                changed_files=files,
+            )
+            self.assertEqual(aux["scan_js"], False)
+            self.assertEqual(aux["scan_rust"], True)
+
+    def test_admin_redirect_only_enables_admin_deploy_on_main_push(self) -> None:
+        files = ["deploy/admin-redirect/_redirects"]
+        aux_pr = classify_auxiliary_gates(
+            event_name="pull_request",
+            ref="refs/pull/1008/merge",
+            changed_files=files,
+        )
+        self.assertFalse(aux_pr["deploy_admin_redirect"])
+
+        aux_main = classify_auxiliary_gates(
+            event_name="push",
+            ref="refs/heads/main",
+            changed_files=files,
+        )
+        self.assertTrue(aux_main["deploy_admin_redirect"])
+        self.assertFalse(aux_main["scan_js"])
+        self.assertFalse(aux_main["scan_rust"])
 
     def test_android_gen_only_builds_android_apk_without_windows_exe_or_web(self) -> None:
         targets, _ = resolve_targets(
@@ -202,11 +266,13 @@ class DetectBuildTargetsTests(unittest.TestCase):
             self.assertEqual(parsed["build_desktop"], "true")
             self.assertEqual(parsed["build_android"], "true")
             self.assertEqual(parsed["build_vsix"], "true")
+            self.assertEqual(parsed["scan_js"], "true")
+            self.assertEqual(parsed["scan_rust"], "false")
 
             out_text = out_file.read_text(encoding="utf-8")
             self.assertIn("build_desktop=true\n", out_text)
-            self.assertIn("build_android=true\n", out_text)
-            self.assertIn("Smart Build Target Matrix", sum_file.read_text(encoding="utf-8"))
+            self.assertIn("scan_rust=false\n", out_text)
+            self.assertIn("Smart Build & Scan Matrix", sum_file.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
