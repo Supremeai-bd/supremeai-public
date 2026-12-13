@@ -70,6 +70,15 @@ fi
 export GH_REPO="${GH_REPO:-Supremeai-bd/supremeai-public}"
 : "${GH_TOKEN:?GH_TOKEN required -- run: gh auth login}"
 
+# বাংলা (B5): কোনো label/assignee/comment write-এর আগে read-only runtime+permission+collision gate।
+# এটি GET API ব্যবহার করে; #991–#994-এর মতো real probe issue কখনো তৈরি করে না।
+python3 scripts/ci/agent_preflight.py \
+  --issue "$ISSUE_NUMBER" --agent "$AGENT_NAME" --repo "$GH_REPO" \
+  --touching-files "$TOUCHING_FILES" || {
+  echo "❌ Agent preflight BLOCKED — claim বা probe issue কোনোটিই লেখা হয়নি।" >&2
+  exit 1
+}
+
 # বাংলা: এক gh edit-এ add+opposite-remove; retry-তেও একই transition।
 update_status_label() {
   local opposite="status:unclaimed"

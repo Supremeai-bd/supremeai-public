@@ -47,7 +47,8 @@ function allowed(
     scan_rust: 'true',
     deploy_admin_redirect: 'true',
     sync_patches: 'true',
-  }
+  },
+  releasePreflightResult = 'success'
 ) {
   // বাংলা মন্তব্য: অ্যাপ নয়—স্থির workflow condition-এর প্রকৃত event/input truth table যাচাই।
   // YAML key `smart-pr-guard` / `ci-twin-parity` contains hyphens, so transform `needs.foo-bar.` -> `needs['foo-bar'].`
@@ -63,6 +64,7 @@ function allowed(
       needs: {
         'smart-pr-guard': { result: 'success', outputs: smartGuardOutputs },
         'ci-twin-parity': { result: 'success', outputs: {} },
+        'release-preflight': { result: releasePreflightResult, outputs: {} },
       },
       cancelled: () => false,
       always: () => true,
@@ -131,6 +133,26 @@ describe('Native verification-only workflow safety', () => {
       build_android: 'true',
       build_vsix: 'false',
     };
+
+    // B6 provider circuit breaker blocks every release platform; ordinary PRs skip only the probe.
+    const allPlatforms = { ...uiMergeOutputs, build_vsix: 'true' };
+    for (const expr of [webCond, winCond, apkCond, vsixCond, release]) {
+      expect(allowed(expr, 'push', 'refs/tags/v2.5.1', false, true, allPlatforms)).toBe(true);
+      expect(allowed(expr, 'push', 'refs/tags/v2.5.1', false, true, allPlatforms, 'failure')).toBe(
+        false
+      );
+    }
+    expect(
+      allowed(
+        webCond,
+        'pull_request',
+        'refs/pull/1014/merge',
+        false,
+        false,
+        allPlatforms,
+        'skipped'
+      )
+    ).toBe(true);
     expect(allowed(webCond, 'push', 'refs/heads/main', false, false, uiMergeOutputs)).toBe(true);
     expect(allowed(winCond, 'push', 'refs/heads/main', false, false, uiMergeOutputs)).toBe(true);
     expect(allowed(apkCond, 'push', 'refs/heads/main', false, false, uiMergeOutputs)).toBe(true);

@@ -138,7 +138,7 @@ jobs:
     continue-on-error: true
     needs: [fail-fast-cancel, auto-update-open-prs, smart-pr-guard, ci-twin-parity, code-quality,
             codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix,
-            publish-unified-release, deploy-admin-redirect, pr-landing-decision, sync-cross-repo-patches]
+            publish-unified-release, release-preflight, deploy-admin-redirect, pr-landing-decision, sync-cross-repo-patches]
     # hierarchy-exception: read-only API reporting uses an isolated hosted runner without production credentials.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -454,11 +454,11 @@ jobs:
     name: '1/4 Build & Deploy Web Studio'
     # বাংলা মন্তব্য: শুধুমাত্র PR-এ নতুন কমিট এলে পুরোনো বিল্ড ক্যান্সেল হয়; main/tag-এ ক্রমানুসারে সম্পন্ন হয় (Issue #294)।
     # Smart Matrix: শুধু docs/VSIX/Android-only ফাইল বদলালে অপ্রয়োজনে Web রি-বিল্ড স্কিপ হয়।
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (needs.ci-twin-parity.result == 'success' || needs.ci-twin-parity.result == 'skipped') && needs.smart-pr-guard.outputs.build_web == 'true')) }}
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (needs.ci-twin-parity.result == 'success' || needs.ci-twin-parity.result == 'skipped') && needs.smart-pr-guard.outputs.build_web == 'true')) }}
     concurrency:
       group: supremeai-build-web-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    needs: [smart-pr-guard, ci-twin-parity]
+    needs: [smart-pr-guard, ci-twin-parity, release-preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -522,7 +522,8 @@ jobs:
     name: 'E2E — Playwright login / chat / admin (#585)'
     # বাংলা মন্তব্য (#585): build-web-এর তৈরি সেই একই dist/ (release-web-bundle) vite preview-তে চালিয়ে
     # Chromium-এ মূল user flow যাচাই — PR মার্জের আগেই চলে, তাই main পুশে ডাবল E2E চলে না।
-    if: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.verification_only)) && needs.build-web.result == 'success' }}
+    # Explicit status guard prevents the intentionally skipped PR release-preflight from propagating a skip here.
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.verification_only)) && needs.build-web.result == 'success' }}
     needs: [build-web]
     concurrency:
       group: supremeai-e2e-${{ github.ref }}
@@ -570,14 +571,29 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  release-preflight:
+    name: 'Public Release Credential Circuit Breaker (B6)'
+    needs: [smart-pr-guard]
+    if: >-
+      ${{
+        !cancelled() && !inputs.verification_only && needs.smart-pr-guard.result == 'success' &&
+        (github.event_name == 'workflow_dispatch' ||
+         (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))))
+      }}
+    uses: ./.github/workflows/post-merge-watch.yml
+    with: { gate_only: true }
+    secrets: inherit
+    # Reusable-file validation includes the skipped observer job's read-only actions permission.
+    permissions: { actions: read, contents: read, issues: write }
+
   build-desktop-windows:
     name: '2/4 Auto-Build Desktop Installers (Windows NSIS & MSI)'
     # বাংলা মন্তব্য: নেটিভ বিল্ড কখনোই মাঝপথে ক্যান্সেল করা হয় না (Issue #294); main মার্জে বা প্রাসঙ্গিক ফাইলে স্বয়ংক্রিয়ভাবে চলে।
     concurrency:
       group: supremeai-build-desktop-windows-${{ github.ref }}
       cancel-in-progress: false
-    needs: [smart-pr-guard]
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native) || needs.smart-pr-guard.outputs.build_desktop == 'true'))) }}
+    needs: [smart-pr-guard, release-preflight]
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native) || needs.smart-pr-guard.outputs.build_desktop == 'true'))) }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -650,8 +666,8 @@ jobs:
     concurrency:
       group: supremeai-build-android-tauri-apk-${{ github.ref }}
       cancel-in-progress: false
-    needs: [smart-pr-guard]
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native) || needs.smart-pr-guard.outputs.build_android == 'true'))) }}
+    needs: [smart-pr-guard, release-preflight]
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native) || needs.smart-pr-guard.outputs.build_android == 'true'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -868,11 +884,11 @@ jobs:
   build-vscode-vsix:
     name: '4/4 Auto-Build VS Code Extension (.vsix)'
     # বাংলা মন্তব্য: শুধু VSIX / shared contracts / manifest বদলালে বা tag/schedule/dispatch-এ চলে।
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.build_vsix == 'true')) }}
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.build_vsix == 'true')) }}
     concurrency:
       group: supremeai-build-vscode-vsix-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    needs: [smart-pr-guard]
+    needs: [smart-pr-guard, release-preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -909,11 +925,11 @@ jobs:
     concurrency:
       group: supremeai-release-${{ github.ref }}
       cancel-in-progress: false
-    needs: [build-web, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
+    needs: [release-preflight, build-web, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
     # The manifest needs the EXE, so publish only when the native builds ran
     # (tag push, or a manual run with build_native + publish_release).
     # বাংলা মন্তব্য: যাচাই-মাত্র মোডে publish_release=true থাকলেও রিলিজ প্রকাশ নিষিদ্ধ।
-    if: ${{ !inputs.verification_only && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native && inputs.publish_release)) }}
+    if: ${{ !inputs.verification_only && needs.release-preflight.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native && inputs.publish_release)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1071,8 +1087,9 @@ jobs:
       (needs.e2e-playwright.result == 'success' || needs.e2e-playwright.result == 'skipped') &&
       (needs.build-desktop-windows.result == 'success' || needs.build-desktop-windows.result == 'skipped') &&
       (needs.build-android-tauri-apk.result == 'success' || needs.build-android-tauri-apk.result == 'skipped') &&
-      (needs.build-vscode-vsix.result == 'success' || needs.build-vscode-vsix.result == 'skipped')
-    needs: [smart-pr-guard, ci-twin-parity, code-quality, codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
+      (needs.build-vscode-vsix.result == 'success' || needs.build-vscode-vsix.result == 'skipped') &&
+      (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped')
+    needs: [release-preflight, smart-pr-guard, ci-twin-parity, code-quality, codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

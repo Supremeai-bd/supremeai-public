@@ -38,6 +38,13 @@ class GeneratedAutofixTests(unittest.TestCase):
                         "commit", "-qm", "init"], cwd=tmp, check=True)
         return tmp
 
+    def test_reusable_upkeep_validates_branch_with_trusted_main_driver(self):
+        text = (Path(__file__).resolve().parents[2] / ".github/workflows/pr-claim-gate.yml").read_text()
+        upkeep = text.split("  generated-upkeep:\n", 1)[1].split("  sync-claim-labels:\n", 1)[0]
+        self.assertIn("origin/main:scripts/ci/generated_pr_autofix.py", upkeep)
+        self.assertIn("origin/main...HEAD", upkeep)
+        self.assertEqual(upkeep.count("/tmp/trusted-upkeep/generated_pr_autofix.py --all"), 2)
+
     def test_generator_plan_is_trigger_scoped(self):
         self.assertEqual(generator_plan(["packages/contracts/studio-runtime-spec.json"]), ["contracts"])
         self.assertEqual(generator_plan(["package.json"]), ["versions", "native-lock"])
