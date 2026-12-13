@@ -37,17 +37,31 @@ function allowed(
   event: string,
   ref: string,
   verificationOnly: boolean,
-  publishRelease = true
+  publishRelease = true,
+  smartGuardOutputs: Record<string, string> = {
+    build_web: 'true',
+    build_desktop: 'false',
+    build_android: 'false',
+    build_vsix: 'true',
+  }
 ) {
   // বাংলা মন্তব্য: অ্যাপ নয়—স্থির workflow condition-এর প্রকৃত event/input truth table যাচাই।
+  // YAML key `smart-pr-guard` / `ci-twin-parity` contains hyphens, so transform `needs.foo-bar.` -> `needs['foo-bar'].`
+  const jsExpr = expression.replace(/needs\.([a-z0-9-]+)\./gi, "needs['$1'].");
   return Boolean(
-    runInNewContext(expression, {
+    runInNewContext(jsExpr, {
       github: { event_name: event, ref },
       inputs: {
         verification_only: verificationOnly,
         build_native: true,
         publish_release: publishRelease,
       },
+      needs: {
+        'smart-pr-guard': { result: 'success', outputs: smartGuardOutputs },
+        'ci-twin-parity': { result: 'success', outputs: {} },
+      },
+      cancelled: () => false,
+      always: () => true,
       env: { CLOUDFLARE_API_TOKEN: 'test', CLOUDFLARE_ACCOUNT_ID: 'test' },
       startsWith: (value: string, prefix: string) => value.startsWith(prefix),
     })
@@ -99,7 +113,44 @@ describe('Native verification-only workflow safety', () => {
     }
   });
 
-  it('keeps both native jobs available for verification and runs Rust polling tests before installers', () => {
+  it('keeps all 4 platform jobs smartly gated by detect_build_targets.py on main merges & PRs', () => {
+    expect(workflow).toContain('python3 scripts/ci/detect_build_targets.py');
+    const webCond = condition(section('  build-web:', '      - name: Checkout Repository'));
+    const winCond = condition(section('  build-desktop-windows:', '  build-android-tauri-apk:'));
+    const apkCond = condition(section('  build-android-tauri-apk:', '  build-vscode-vsix:'));
+    const vsixCond = condition(section('  build-vscode-vsix:', '  publish-unified-release:'));
+
+    // Main merge when UI (`src/**`) changed -> Web + Desktop EXE + Android APK build, VSIX skips!
+    const uiMergeOutputs = {
+      build_web: 'true',
+      build_desktop: 'true',
+      build_android: 'true',
+      build_vsix: 'false',
+    };
+    expect(allowed(webCond, 'push', 'refs/heads/main', false, false, uiMergeOutputs)).toBe(true);
+    expect(allowed(winCond, 'push', 'refs/heads/main', false, false, uiMergeOutputs)).toBe(true);
+    expect(allowed(apkCond, 'push', 'refs/heads/main', false, false, uiMergeOutputs)).toBe(true);
+    expect(allowed(vsixCond, 'push', 'refs/heads/main', false, false, uiMergeOutputs)).toBe(false);
+
+    // Main merge when ONLY docs changed -> all 4 builds skip!
+    const docsOnlyOutputs = {
+      build_web: 'false',
+      build_desktop: 'false',
+      build_android: 'false',
+      build_vsix: 'false',
+    };
+    expect(allowed(webCond, 'push', 'refs/heads/main', false, false, docsOnlyOutputs)).toBe(false);
+    expect(allowed(winCond, 'push', 'refs/heads/main', false, false, docsOnlyOutputs)).toBe(false);
+    expect(allowed(apkCond, 'push', 'refs/heads/main', false, false, docsOnlyOutputs)).toBe(false);
+    expect(allowed(vsixCond, 'push', 'refs/heads/main', false, false, docsOnlyOutputs)).toBe(false);
+
+    // Scheduled weekly smoke -> all 4 run even when smart-pr-guard is skipped!
+    for (const expr of [webCond, winCond, apkCond, vsixCond]) {
+      expect(allowed(expr, 'schedule', 'refs/heads/main', false, false, docsOnlyOutputs)).toBe(
+        true
+      );
+    }
+
     for (const [start, end] of [
       ['  build-desktop-windows:', '  build-android-tauri-apk:'],
       ['  build-android-tauri-apk:', '  build-vscode-vsix:'],

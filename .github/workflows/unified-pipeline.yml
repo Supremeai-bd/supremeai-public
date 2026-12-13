@@ -6,8 +6,9 @@ name: 'SupremeAI Unified CI & Release Pipeline (Web + Desktop + Android + VSIX)'
 #  • নতুন `code-quality` job: ESLint + TypeScript + server budget + npm audit — সব warning
 #    Job Summary-তে টেবিলে দেখায় (rule/ফাইল/পুরো তালিকা) যাতে কোনো warning চাপা না পড়ে।
 #    error হলে merge আটকায়, warning শুধু দৃশ্যমান থাকে।
-#  • EXE (Windows) + APK (Android) বিল্ড ৫+ মিনিট করে নিত, প্রতিটা main পুশে — এখন শুধু
-#    ম্যানুয়াল রান (Actions → Run workflow) বা `v*` ট্যাগে চলে। Web deploy আগের মতোই প্রতি পুশে।
+#  • Smart Build Target Matrix (`scripts/ci/detect_build_targets.py`): কোন ফাইল পরিবর্তন হয়েছে তা
+#    স্বয়ংক্রিয়ভাবে বুঝে Web, Windows EXE/MSI, Android APK এবং VS Code VSIX—যেটা দরকার শুধু সেটাই
+#    বিল্ড করে; `main`-এ প্রাসঙ্গিক কোড মার্জ হলে Web/VSIX-এর পাশাপাশি EXE ও APK-ও স্বয়ংক্রিয়ভাবে তৈরি হয়।
 
 on:
   pull_request:
@@ -168,6 +169,11 @@ jobs:
     outputs:
       risk_tier: ${{ steps.guard.outputs.risk_tier }}
       pr_guard_passed: ${{ steps.guard.outputs.pr_guard_passed }}
+      build_web: ${{ steps.targets.outputs.build_web }}
+      build_desktop: ${{ steps.targets.outputs.build_desktop }}
+      build_android: ${{ steps.targets.outputs.build_android }}
+      build_vsix: ${{ steps.targets.outputs.build_vsix }}
+      matrix_reason: ${{ steps.targets.outputs.matrix_reason }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v5
@@ -188,6 +194,14 @@ jobs:
           node --test scripts/sync-versions.test.mjs
           # বাংলা মন্তব্য: dependency ছাড়াই sync lifecycle regression বিদ্যমান gate-এ চলবে।
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+
+      - name: Detect Needed Build Targets (Web / EXE / APK / VSIX)
+        id: targets
+        shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          DISPATCH_BUILD_NATIVE: ${{ inputs.build_native }}
+        run: python3 scripts/ci/detect_build_targets.py
 
       - name: Anti-Duplication Regression Guard (Zero New Code Clones)
         # Issue #990 owner plan 2.1: supremeai-public-ও এখন একই fail-closed গার্ড চালাবে —
@@ -417,6 +431,8 @@ jobs:
   build-web:
     name: '1/4 Build & Deploy Web Studio'
     # বাংলা মন্তব্য: শুধুমাত্র PR-এ নতুন কমিট এলে পুরোনো বিল্ড ক্যান্সেল হয়; main/tag-এ ক্রমানুসারে সম্পন্ন হয় (Issue #294)।
+    # Smart Matrix: শুধু docs/VSIX/Android-only ফাইল বদলালে অপ্রয়োজনে Web রি-বিল্ড স্কিপ হয়।
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && needs.ci-twin-parity.result == 'success' && needs.smart-pr-guard.outputs.build_web == 'true')) }}
     concurrency:
       group: supremeai-build-web-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -484,7 +500,7 @@ jobs:
     # বাংলা মন্তব্য (#585): build-web-এর তৈরি সেই একই dist/ (release-web-bundle) vite preview-তে চালিয়ে
     # Chromium-এ মূল user flow যাচাই — আবার build হয় না, তাই যা deploy হয় সেটাই টেস্ট হয়।
     # সব /api কল ব্রাউজারেই mock (e2e/fixtures.ts): কোনো secret বা লাইভ backend লাগে না।
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.build-web.result == 'success' }}
     needs: [build-web]
     concurrency:
       group: supremeai-e2e-${{ github.ref }}
@@ -534,11 +550,12 @@ jobs:
 
   build-desktop-windows:
     name: '2/4 Auto-Build Desktop Installers (Windows NSIS & MSI)'
-    # বাংলা মন্তব্য: নেটিভ বিল্ড কখনোই মাঝপথে ক্যান্সেল করা হয় না (Issue #294) এবং সাপ্তাহিক scheduled রানেও স্মোক টেস্ট হিসেবে চলে (Issue #290)।
+    # বাংলা মন্তব্য: নেটিভ বিল্ড কখনোই মাঝপথে ক্যান্সেল করা হয় না (Issue #294); main মার্জে বা প্রাসঙ্গিক ফাইলে স্বয়ংক্রিয়ভাবে চলে।
     concurrency:
       group: supremeai-build-desktop-windows-${{ github.ref }}
       cancel-in-progress: false
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.build_native)
+    needs: [smart-pr-guard]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native) || needs.smart-pr-guard.outputs.build_desktop == 'true'))) }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -607,11 +624,12 @@ jobs:
 
   build-android-tauri-apk:
     name: '3/4 Auto-Build Tauri v2 Android APK (Same React UI + Rust Core)'
-    # বাংলা মন্তব্য: নেটিভ APK বিল্ড মাঝপথে ক্যান্সেল করা হয় না (Issue #294) এবং সাপ্তাহিক scheduled রানে স্মোক টেস্ট হিসেবে চলে (Issue #290)।
+    # বাংলা মন্তব্য: নেটিভ APK বিল্ড মাঝপথে ক্যান্সেল করা হয় না (Issue #294); main মার্জে বা প্রাসঙ্গিক ফাইলে স্বয়ংক্রিয়ভাবে চলে।
     concurrency:
       group: supremeai-build-android-tauri-apk-${{ github.ref }}
       cancel-in-progress: false
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.build_native)
+    needs: [smart-pr-guard]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native) || needs.smart-pr-guard.outputs.build_android == 'true'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -827,6 +845,8 @@ jobs:
 
   build-vscode-vsix:
     name: '4/4 Auto-Build VS Code Extension (.vsix)'
+    # বাংলা মন্তব্য: শুধু VSIX / shared contracts / manifest বদলালে বা tag/schedule/dispatch-এ চলে।
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.build_vsix == 'true')) }}
     concurrency:
       group: supremeai-build-vscode-vsix-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -1015,8 +1035,17 @@ jobs:
 
   pr-landing-decision:
     name: 'PR Landing Decision (Auto-Merge vs HITL)'
-    if: github.event_name == 'pull_request'
-    needs: [smart-pr-guard, code-quality, build-web, e2e-playwright, build-vscode-vsix]
+    if: |
+      !cancelled() &&
+      github.event_name == 'pull_request' &&
+      needs.smart-pr-guard.result == 'success' &&
+      needs.code-quality.result == 'success' &&
+      (needs.build-web.result == 'success' || needs.build-web.result == 'skipped') &&
+      (needs.e2e-playwright.result == 'success' || needs.e2e-playwright.result == 'skipped') &&
+      (needs.build-desktop-windows.result == 'success' || needs.build-desktop-windows.result == 'skipped') &&
+      (needs.build-android-tauri-apk.result == 'success' || needs.build-android-tauri-apk.result == 'skipped') &&
+      (needs.build-vscode-vsix.result == 'success' || needs.build-vscode-vsix.result == 'skipped')
+    needs: [smart-pr-guard, code-quality, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1036,8 +1065,11 @@ jobs:
           echo "   SupremeAI PR Landing Assessment"
           echo "=========================================="
           echo "Preflight Guard: $PASSED"
-          echo "Web Studio Build: SUCCESS"
-          echo "VS Code Extension Build: SUCCESS"
+          echo "Target Matrix: ${{ needs.smart-pr-guard.outputs.matrix_reason }}"
+          echo "Web Studio Build: ${{ needs.build-web.result }}"
+          echo "Desktop Windows Build: ${{ needs.build-desktop-windows.result }}"
+          echo "Android APK Build: ${{ needs.build-android-tauri-apk.result }}"
+          echo "VS Code Extension Build: ${{ needs.build-vscode-vsix.result }}"
           echo "Code Quality (ESLint + TypeScript): SUCCESS (warnings listed in its Job Summary)"
           echo "Risk Classification: $RISK"
           echo "=========================================="
