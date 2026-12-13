@@ -505,6 +505,14 @@ class FullMirrorSyncTests(unittest.TestCase):
         self.assertEqual(result["action"], "superseded")
         self.assertEqual(api.issues[sync_mod.PUBLIC_REPO][1]["state"], "open")
 
+    def test_burst_workflow_has_separate_immediate_lane_and_bounded_window(self) -> None:
+        text = (Path(__file__).resolve().parents[2] / ".github/workflows/cross-repo-issue-sync.yml").read_text()
+        self.assertIn("SYNC_BURST_SECONDS: '90'", text)
+        self.assertIn("format('immediate-", text)
+        self.assertIn("format('burst-", text)
+        self.assertIn("opened|closed|reopened)", text)
+        self.assertIn("--reconcile-current --verify", text)
+
     def test_peer_beyond_first_page_is_found_by_marker_not_duplicated(self) -> None:
         api = self._paired()
         for n in range(2, 260):

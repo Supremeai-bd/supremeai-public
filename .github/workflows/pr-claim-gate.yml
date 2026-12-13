@@ -7,6 +7,9 @@ name: 'PR Claim, Scope & Collision Gate'
 on:
   pull_request:
     types: [opened, reopened, synchronize, closed]
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,14 +21,102 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  generated-autofix:
+    name: 'Trusted sync format + generated upkeep'
+    if: >-
+      github.event_name == 'pull_request' && github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'auto-sync') &&
+      (startsWith(github.event.pull_request.head.ref, 'sync/') ||
+       startsWith(github.event.pull_request.head.ref, 'mirror/') ||
+       startsWith(github.event.pull_request.head.ref, 'autofix/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate machine contract and unchanged tooling
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          mkdir -p /tmp/trusted-ci
+          git show origin/main:scripts/ci/pr_claim_gate.py > /tmp/trusted-ci/pr_claim_gate.py
+          git show origin/main:scripts/ci/generated_pr_autofix.py > /tmp/trusted-ci/generated_pr_autofix.py
+          PYTHONPATH=/tmp/trusted-ci python3 - <<'PY'
+          import json, os, subprocess
+          from pr_claim_gate import trusted_sync_identity
+          from generated_pr_autofix import trusted_sync_paths
+          event = json.load(open(os.environ['GITHUB_EVENT_PATH']))
+          pr = event['pull_request']
+          assert trusted_sync_identity(pr, event['repository']['full_name']), 'not a trusted sync contract'
+          base, head = pr['base']['sha'], pr['head']['sha']
+          assert subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() == head
+          files = subprocess.check_output(['git', 'diff', '--name-only', base + '...' + head], text=True).splitlines()
+          assert trusted_sync_paths(files), 'sync PR touches executable/tooling/out-of-allowlist paths'
+          open('/tmp/sync-files', 'w').write('\n'.join(files) + '\n')
+          PY
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - name: Install unchanged lockfile without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Canonicalize and run fast contract/type gates
+        run: |
+          set -euo pipefail
+          mapfile -t files < /tmp/sync-files
+          PYTHONPATH=/tmp/trusted-ci python3 /tmp/trusted-ci/generated_pr_autofix.py --files "${files[@]}"
+      - name: Commit and non-forced push if canonical drift remains
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [ -z "$(git status --porcelain)" ] && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'chore(sync): canonical Prettier and generated artifacts'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq '.state + " " + .head.sha')" = "OPEN $EXPECTED_HEAD"
+          python3 - <<'PY'
+          import base64, os, subprocess
+          token = os.environ['GH_TOKEN']
+          auth = base64.b64encode(f'x-access-token:{token}'.encode()).decode()
+          env = {**os.environ, 'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'http.https://github.com/.extraheader',
+                 'GIT_CONFIG_VALUE_0': f'AUTHORIZATION: basic {auth}'}
+          subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/' + os.environ['BRANCH']], check=True, env=env)
+          PY
+
+  sync-single-flight:
+    name: 'Content-proven bot single-flight'
+    needs: [generated-autofix]
+    if: ${{ always() && github.event_name == 'pull_request' && github.event.action != 'closed' && (needs.generated-autofix.result == 'success' || needs.generated-autofix.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: main }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/pr_claim_gate.py --pr ${{ github.event.pull_request.number }} --sync-single-flight --apply
+
   claim-gate:
     name: 'Claim · Scope · Collision Gate'
-    if: github.event.action != 'closed'
+    needs: [sync-single-flight]
+    if: ${{ always() && github.event_name == 'pull_request' && github.event.action != 'closed' && needs.sync-single-flight.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout
+      - name: Checkout trusted gate from main
         uses: actions/checkout@v5
+        with: { ref: main }
       - name: Run gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,8 +128,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout
+      - name: Checkout trusted label sync from main
         uses: actions/checkout@v5
+        with: { ref: main }
       - name: Sync labels for referenced issues
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,8 +146,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Checkout
+      - name: Checkout trusted self-merge gate from main
         uses: actions/checkout@v5
+        with: { ref: main }
       - name: Check author == merger
         env:
           GH_TOKEN: ${{ github.token }}

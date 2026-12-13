@@ -4,6 +4,7 @@ twin-guard `unittest discover -s scripts/ci -p 'test_*.py'` এ যায়।
 """
 
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from pr_claim_gate import (
@@ -282,6 +283,16 @@ class TestSelfMerge(unittest.TestCase):
         self.assertIsNone(self_merge_violation(pr))
 
 
+class TestTrustedSyncWorkflowContract(unittest.TestCase):
+    def test_autofix_uses_trusted_main_no_persisted_credentials_and_nonforced_push(self):
+        root = Path(__file__).resolve().parents[2]
+        text = (root / ".github/workflows/pr-claim-gate.yml").read_text()
+        self.assertIn("persist-credentials: false", text)
+        self.assertIn("origin/main:scripts/ci/generated_pr_autofix.py", text)
+        self.assertIn("--sync-single-flight --apply", text)
+        self.assertNotIn("--force", text)
+
+
 class TestTrustedSyncSingleFlight(unittest.TestCase):
     """#1003/#1004 live fixture shape: same contract JSON, PAT human author, two bot lanes।"""
 
@@ -316,9 +327,9 @@ class TestTrustedSyncSingleFlight(unittest.TestCase):
                 return [] if "page=2" in path else [left, right]
             if "/files" in path:
                 return [] if "page=2" in path else [{"filename": self.PATH, "status": "modified"}]
-            if "/git/trees/" in path:
-                blob = right_blob if "/trees/" + right["head"]["sha"] in path else "a" * 40
-                return {"truncated": False, "tree": [{"path": self.PATH, "type": "blob", "sha": blob}]}
+            if "/contents/" in path:
+                blob = right_blob if path.endswith("ref=" + right["head"]["sha"]) else "a" * 40
+                return {"sha": blob}
             if "/comments" in path and method == "GET":
                 return []
             if method in {"POST", "PATCH"}:

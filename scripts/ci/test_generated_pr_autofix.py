@@ -48,6 +48,8 @@ class GeneratedAutofixTests(unittest.TestCase):
         self.assertTrue(trusted_sync_paths(["packages/contracts/agent-capability-receipts.json"]))
         self.assertFalse(trusted_sync_paths([".github/workflows/unified-pipeline.yml"]))
         self.assertFalse(trusted_sync_paths(["package-lock.json"]))
+        self.assertFalse(trusted_sync_paths(["package.json"]))  # Prettier plugin/config hook
+        self.assertFalse(trusted_sync_paths(["scripts/verify-cross-repo-contracts.mjs"]))
         self.assertTrue(formattable("src/example.ts"))
         with self.assertRaises(ValueError):
             normalize_paths(["../outside.ts"])
@@ -82,7 +84,9 @@ class GeneratedAutofixTests(unittest.TestCase):
                 subprocess.run(cmd, cwd=cwd, check=True)
 
         with self.assertRaisesRegex(RuntimeError, "escaped path allowlist"):
-            autofix(root, ["package.json"], runner=malicious_generator)
+            autofix(root, ["version.json"], runner=malicious_generator)
+        with self.assertRaisesRegex(RuntimeError, "executed hooks"):
+            autofix(root, ["package.json"], allow_dirty=True, runner=malicious_generator)
 
     def test_contract_generator_output_is_allowed_and_verified(self):
         root = self._repo()

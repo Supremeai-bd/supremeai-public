@@ -28,6 +28,7 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -244,30 +245,24 @@ def trusted_sync_identity(pr: dict[str, Any], repo: str = DEFAULT_REPO) -> dict[
 
 
 def _changed_manifest(repo: str, pr: dict[str, Any]) -> dict[str, str] | None:
-    """Complete changed-file manifest at head; unreadable/truncated tree = fail closed।"""
+    """Changed file → head blob SHA; >30 files/unreadable metadata = fail closed।"""
     files = api_paged(repo, f"/repos/{repo}/pulls/{int(pr['number'])}/files")
-    if len(files) >= 1000:
+    head = str((pr.get("head") or {}).get("sha") or "")
+    if not files or len(files) > 30 or not re.fullmatch(r"[0-9a-fA-F]{40}", head):
         return None
-    names = {str(f.get("filename")): str(f.get("status") or "") for f in files}
-    head_sha = str((pr.get("head") or {}).get("sha") or "")
-    if not names or not re.fullmatch(r"[0-9a-fA-F]{40}", head_sha):
-        return None
-    tree = api(repo, "GET", f"/repos/{repo}/git/trees/{head_sha}?recursive=1")
-    if not isinstance(tree, dict) or tree.get("truncated") or not isinstance(tree.get("tree"), list):
-        return None
-    blobs = {str(item.get("path")): str(item.get("sha"))
-             for item in tree["tree"] if item.get("type") == "blob"}
-    manifest: dict[str, str] = {}
-    for path, status in names.items():
-        if status == "removed":
-            if path in blobs:
-                return None
-            manifest[path] = "removed"
-        elif path not in blobs:
+    out: dict[str, str] = {}
+    for item in files:
+        path = str(item.get("filename") or "")
+        if not path or path.startswith("/") or ".." in path.split("/"):
             return None
-        else:
-            manifest[path] = blobs[path]
-    return manifest
+        if item.get("status") == "removed":
+            out[path] = "removed"
+            continue
+        meta = api(repo, "GET", f"/repos/{repo}/contents/{urllib.parse.quote(path)}?ref={head}")
+        if not isinstance(meta, dict) or not meta.get("sha"):
+            return None
+        out[path] = str(meta["sha"])
+    return out
 
 
 def equivalent_sync_prs(
