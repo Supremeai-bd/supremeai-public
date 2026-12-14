@@ -21,6 +21,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -248,14 +249,37 @@ def create_source_cleanup_pr(
         return False
 
 
-def sync_branch_name(patches: list[Path]) -> str:
-    """বাংলা মন্তব্য: ফাইলের নাম ও bytes দিয়ে branch; truncated slug collision নয়।"""
+def patch_content_hash(patches: list[Path]) -> str:
     digest = hashlib.sha256()
     for patch in sorted(patches, key=lambda p: p.name):
         for part in (patch.name.encode("utf-8"), patch.read_bytes()):
             digest.update(len(part).to_bytes(8, "big"))
             digest.update(part)
-    return f"sync/patch-{digest.hexdigest()[:24]}"
+    return digest.hexdigest()
+
+
+def sync_branch_name(patches: list[Path]) -> str:
+    """বাংলা মন্তব্য: ফাইলের নাম ও bytes দিয়ে branch; truncated slug collision নয়।"""
+    return f"sync/patch-{patch_content_hash(patches)[:24]}"
+
+
+def prepare_sync_before_push(
+    target_dir: Path, files: set[str]
+) -> tuple[list[str], str]:
+    """বাংলা (B2): branch commit/push-এর আগে formatter/generator + fast gate।
+
+    Public target-এ পূর্ণ contract/typecheck; private Core target-এ Public-এর pinned
+    Prettier + JSON/whitespace gate (Core parity twin নিজের type gate চালায়)।
+    """
+    from generated_pr_autofix import autofix
+
+    public_shape = (target_dir / "scripts/verify-cross-repo-contracts.mjs").is_file()
+    prettier = str(ROOT / "node_modules/.bin/prettier") if (ROOT / "node_modules/.bin/prettier").is_file() else ""
+    result = autofix(
+        target_dir, sorted(files), apply=True, allow_dirty=True,
+        generic_target=not public_shape, prettier=prettier,
+    )
+    return list(result["changed"]), str(result["content"])
 
 
 def sync_pr_state(work_dir: Path, repo: str, branch_name: str, *, legacy_branch: str | None = None, query_state: str = "all") -> str:
@@ -318,6 +342,7 @@ def create_sync_pr(
     source_repo: str,
     applied_patches: list[Path],
     source_ref: str = "main",
+    source_sha: str = "",
 ) -> bool:
     """বাংলা মন্তব্য: টার্গেট রিপোজিটরিতে নতুন ব্রাঞ্চ তৈরি, পুশ এবং auto-sync লেবেলসহ PR খোলা।"""
     status = subprocess.check_output(["git", "status", "--porcelain"], cwd=target_dir, text=True)
@@ -354,16 +379,31 @@ def create_sync_pr(
     subprocess.run(["git", "config", "user.email", "github-actions[bot]@users.noreply.github.com"], cwd=target_dir, check=True)
     subprocess.run(["git", "checkout", "-B", branch_name], cwd=target_dir, check=True)
 
-    print(f"  [git] Staging {len(files_to_stage)} targeted file(s) strictly from patches...")
-    subprocess.run(["git", "add", "--"] + sorted(files_to_stage), cwd=target_dir, check=True)
+    try:
+        staged_files, result_hash = prepare_sync_before_push(target_dir, files_to_stage)
+    except (RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"  [blocked] format/generator/contract pre-push gate failed: {exc}")
+        return False
+    if not staged_files:
+        print("  [skip] Canonical autofix removed the patch diff.")
+        return False
+    print(f"  [git] Staging {len(staged_files)} canonical patch/generated file(s)...")
+    subprocess.run(["git", "add", "--"] + staged_files, cwd=target_dir, check=True)
 
     commit_msg = f"chore(sync): cross-repo patch sync from {source_repo}\n\nApplied patches:\n" + "\n".join(f"- {p}" for p in patch_names)
     subprocess.run(["git", "commit", "-m", commit_msg], cwd=target_dir, check=True)
     subprocess.run(["git", "push", "-u", "origin", branch_name], cwd=target_dir, check=True)
 
+    resolved_source_sha = source_sha.lower() if re.fullmatch(r"[0-9a-fA-F]{40}", source_sha) else "-"
+    sync_marker = (
+        f"<!-- auto-sync-single-flight:v1:kind=patch;source={source_repo};"
+        f"source_sha={resolved_source_sha};content={patch_content_hash(applied_patches)}; -->"
+    )
     pr_body = (
-        f"## Automated Cross-Repo Patch Synchronization\n\n"
+        f"{sync_marker}\n\n## Automated Cross-Repo Patch Synchronization\n\n"
         f"- **Source Repo:** `{source_repo}` (`{source_ref}`)\n"
+        f"- **Source SHA:** `{resolved_source_sha}`\n"
+        f"- **Canonical result SHA-256:** `{result_hash}`\n"
         f"- **Applied Patches:**\n"
         + "\n".join(f"  - `{p}`" for p in patch_names)
         + "\n\n### বাংলা বিবরণ\n"
@@ -497,9 +537,18 @@ def main() -> int:
             return 1
 
     if args.create_pr and pending:
+        source_sha = ""
+        if (ROOT / ".git").exists():
+            try:
+                source_sha = subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, stderr=subprocess.DEVNULL
+                ).strip()
+            except (OSError, subprocess.CalledProcessError):
+                pass
         if not create_sync_pr(
             target_dir=target_dir, target_repo=args.target_repo,
             source_repo=args.source_repo, applied_patches=pending, source_ref=args.source_ref,
+            source_sha=source_sha,
         ):
             return 1
 

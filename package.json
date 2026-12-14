@@ -6,6 +6,7 @@
   "license": "MIT",
   "description": "SupremeAI Studio Unified Single-Source Monorepo \u2014 Web, Desktop & Android via React 19 + Tauri v2",
   "scripts": {
+    "agent:preflight": "python3 scripts/ci/agent_preflight.py",
     "build": "npm run typecheck && vite build",
     "build:app": "npm run native:lock && npm run typecheck && vite build --base=./",
     "build:web": "npm run typecheck && vite build --base=/",

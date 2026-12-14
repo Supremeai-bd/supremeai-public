@@ -6,7 +6,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const root = resolve('.');
@@ -25,6 +25,93 @@ function readJson(filePath, label) {
     errors.push(`Malformed JSON in ${label}: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
+}
+
+// B4 (#1009): real Public frontend coverage; zero files/calls is NEVER a clean report.
+function routeKey(raw) {
+  return String(raw)
+    .split(/[?#]/)[0]
+    .replace(/\$\{[^}]+\}/g, ':param')
+    .replace(/:[^/]+/g, ':param')
+    .replace(/\/$/, '');
+}
+function frontendCoverage(artifactPath = process.env.CORE_ROUTE_ARTIFACT || '') {
+  const srcRoot = join(root, 'src');
+  const files = [];
+  function walk(dir) {
+    if (!existsSync(dir)) return;
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, ent.name);
+      if (ent.isDirectory() && ent.name !== '__tests__') walk(p);
+      else if (/\.(tsx?|jsx?)$/.test(ent.name) && !/\.(test|spec)\./.test(ent.name)) files.push(p);
+    }
+  }
+  walk(srcRoot);
+  const callRe =
+    /\b(?:fetch|fetchImpl|request|api(?:Client)?(?:\.\w+)?)\s*\(\s*([`'"])(\/api\/[^`'"\s]+)\1/g;
+  const calls = [];
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8');
+    for (const m of text.matchAll(callRe))
+      calls.push({ file: file.slice(root.length + 1), route: routeKey(m[2]) });
+  }
+  if (files.length === 0 || calls.length === 0) {
+    throw new Error(`Frontend coverage fail-closed: files=${files.length}, calls=${calls.length}`);
+  }
+  const report = {
+    schemaVersion: '1.0',
+    filesScanned: files.length,
+    callsScanned: calls.length,
+    uniqueRoutes: new Set(calls.map((c) => c.route)).size,
+    artifact: 'not_provided',
+    uncovered: [],
+  };
+  if (artifactPath || process.env.REQUIRE_CORE_ROUTE_ARTIFACT === 'true') {
+    if (!artifactPath || !existsSync(artifactPath))
+      throw new Error('Required Core route artifact missing');
+    const artifact = JSON.parse(readFileSync(artifactPath, 'utf8'));
+    const sha = artifact.sha || artifact.source_sha || '';
+    const routes = artifact.routes || artifact.core_routes || [];
+    if (!/^[0-9a-f]{40}$/i.test(sha) || !Array.isArray(routes) || routes.length === 0) {
+      throw new Error('Core route artifact requires a 40-char SHA and non-empty routes');
+    }
+    const paths = routes.map((r) => (typeof r === 'string' ? r : r && r.path));
+    if (paths.some((p) => typeof p !== 'string' || !p.startsWith('/'))) {
+      throw new Error('Core route artifact contains a route without an absolute path');
+    }
+    const known = new Set(paths.map(routeKey));
+    // Public thin-edge routes are valid only when actually declared in production src/api.
+    for (const file of files.filter((f) => f.includes('/src/api/'))) {
+      for (const m of readFileSync(file, 'utf8').matchAll(
+        /[`'"](\/api\/[A-Za-z0-9_./:${}-]+)[`'"]/g
+      )) {
+        known.add(routeKey(m[1]));
+      }
+    }
+    report.uncovered = calls.filter((c) => !known.has(c.route)).slice(0, 30);
+    report.artifact = sha;
+    if (report.uncovered.length > 0) {
+      if (process.env.FRONTEND_COVERAGE_REPORT) {
+        writeFileSync(process.env.FRONTEND_COVERAGE_REPORT, JSON.stringify(report, null, 2) + '\n');
+      }
+      throw new Error(
+        `Frontend routes absent from Core/Public manifest: ${JSON.stringify(report.uncovered.slice(0, 5))}`
+      );
+    }
+  }
+  if (process.env.FRONTEND_COVERAGE_REPORT) {
+    writeFileSync(process.env.FRONTEND_COVERAGE_REPORT, JSON.stringify(report, null, 2) + '\n');
+  }
+  return report;
+}
+if (process.argv.includes('--frontend-only')) {
+  try {
+    console.log(JSON.stringify(frontendCoverage()));
+  } catch (err) {
+    console.error(`❌ ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+  process.exit(0);
 }
 
 // 1. Validate canonical `models.json`
@@ -283,6 +370,13 @@ if (seamContract && existsSync(privateSeamContractPath)) {
   seamParityChecked = true;
 }
 
+let frontendReport;
+try {
+  frontendReport = frontendCoverage();
+} catch (err) {
+  errors.push(`B4 frontend parity: ${err instanceof Error ? err.message : String(err)}`);
+}
+
 if (errors.length > 0) {
   console.error('❌ Cross-Repo Contract & Schema Verification FAILED:');
   for (const e of errors) console.error(`  - ${e}`);
@@ -294,5 +388,5 @@ console.log(
     checkedPrivateCount > 0 ? ` + ${checkedPrivateCount} private api-schemas` : ''
   } + edge-seam matrix guard (#810)${
     seamParityChecked ? ' + seam-contract private-sibling 1:1 parity' : ''
-  })`
+  } + B4 frontend files=${frontendReport.filesScanned}/calls=${frontendReport.callsScanned})`
 );

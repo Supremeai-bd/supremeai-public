@@ -202,6 +202,7 @@ def compute_desired_labels(
     add_mirror_label: bool = True,
     label_delta: tuple[str, str] | None = None,
     normalize_aliases: bool = True,
+    replace_synced: bool = False,
 ) -> list[str]:
     """বাংলা: লেবেল মিরর নীতি।
 
@@ -226,6 +227,11 @@ def compute_desired_labels(
             op, name = label_delta
             label_delta = (op, normalize_labels([name])[0]) if name.strip() else None
     combined = set(target_existing_labels) - {MIRROR_LABEL}
+    if replace_synced:
+        # বাংলা (B3): burst-এর পরে live source-ই synced-plane SSOT; local/protected label থাকে।
+        # Active claim/has-pr lock stale replay-তে হারায় না—atomic lifecycle নিজেই সেটি ছাড়ে।
+        locks = combined & (set(ACTIVE_CLAIM_LABELS) | {"has-pr"})
+        combined = {lbl for lbl in combined if not is_synced_plane_label(lbl)} | locks
     if label_delta is not None:
         op, name = label_delta
         # বাংলা: delayed event নয়, সদ্য-পড়া source snapshot সত্য — **সব** লেবেলের জন্য (supremeai#1472)।
@@ -640,6 +646,112 @@ def sync_comment(
     return {"action": "created", "ref": src_ref}
 
 
+def comment_parity_errors(
+    source_repo: str,
+    issue_number: int,
+    src_comments: list[dict[str, Any]],
+    peer_comments: list[dict[str, Any]],
+) -> list[str]:
+    """Current-state contract: প্রতিটি source comment-এর ঠিক একটি সঠিক mirror, orphan নয়।"""
+    expected: dict[str, str] = {}
+    for comment in src_comments:
+        if isinstance(comment, dict) and comment.get("id") is not None and not is_mirror_exempt_comment(comment.get("body")):
+            ref = f"{source_repo}#{int(issue_number)}/c{int(comment['id'])}"
+            expected[ref] = _mirror_comment_body(source_repo, issue_number, comment).strip()
+    actual: dict[str, list[dict[str, Any]]] = {}
+    for comment in peer_comments:
+        match = COMMENT_MARKER_RE.search(str(comment.get("body") or ""))
+        if match:
+            actual.setdefault(match.group("src"), []).append(comment)
+    prefix = f"{source_repo}#{int(issue_number)}/c"
+    errors = [f"missing:{ref}" for ref in expected if ref not in actual]
+    errors += [f"body_mismatch:{ref}" for ref, body in expected.items()
+               if ref in actual and str(actual[ref][0].get("body") or "").strip() != body]
+    errors += [f"duplicate:{ref}" for ref, items in actual.items()
+               if ref.startswith(prefix + "") and len(items) != 1]
+    errors += [f"orphan:{ref}" for ref in actual if ref.startswith(prefix) and ref not in expected]
+    return errors
+
+
+def reconcile_comments(
+    source_repo: str,
+    issue_number: int,
+    peer_repo: str,
+    peer_num: int,
+    dry_run: bool = False,
+    api_fn: ApiFn = gh_api_request,
+) -> dict[str, int]:
+    """বাংলা (B3): debounced run event snapshot নয়, live create/edit/delete set reconcile করে।
+
+    Source order-এ missing comment তৈরি হয়; edited mirror PATCH এবং deleted source-এর
+    machine-owned orphan DELETE হয়। Peer-এর নিজের মন্তব্য বা অন্য issue-এর mirror ছোঁয় না।
+    """
+    src_comments = [c for c in paginate(
+        f"https://api.github.com/repos/{source_repo}/issues/{int(issue_number)}/comments", api_fn
+    ) if isinstance(c, dict)]
+    peer_comments = [c for c in paginate(
+        f"https://api.github.com/repos/{peer_repo}/issues/{int(peer_num)}/comments", api_fn
+    ) if isinstance(c, dict)]
+    src_comments.sort(key=lambda c: (str(c.get("created_at") or ""), int(c.get("id") or 0)))
+    prefix = f"{source_repo}#{int(issue_number)}/c"
+    mirrored: dict[str, list[dict[str, Any]]] = {}
+    for item in peer_comments:
+        match = COMMENT_MARKER_RE.search(str(item.get("body") or ""))
+        if match and match.group("src").startswith(prefix):
+            mirrored.setdefault(match.group("src"), []).append(item)
+    live_refs: set[str] = set()
+    counts = {"created": 0, "updated": 0, "deleted": 0}
+    base = f"https://api.github.com/repos/{peer_repo}/issues/comments"
+    for comment in src_comments:
+        if comment.get("id") is None or is_mirror_exempt_comment(comment.get("body")):
+            continue
+        ref = f"{prefix}{int(comment['id'])}"
+        live_refs.add(ref)
+        body = _mirror_comment_body(source_repo, issue_number, comment)
+        matches = mirrored.get(ref, [])
+        if not matches:
+            if not dry_run:
+                status, _ = api_fn(
+                    f"https://api.github.com/repos/{peer_repo}/issues/{int(peer_num)}/comments",
+                    "POST", {"body": body},
+                )
+                if status not in (200, 201):
+                    raise RuntimeError(f"Comment mirror create failed for {ref} (HTTP {status})")
+            counts["created"] += 1
+        else:
+            if str(matches[0].get("body") or "").strip() != body.strip():
+                if not dry_run:
+                    status, _ = api_fn(f"{base}/{int(matches[0]['id'])}", "PATCH", {"body": body})
+                    if status != 200:
+                        raise RuntimeError(f"Comment mirror update failed for {ref} (HTTP {status})")
+                counts["updated"] += 1
+            # একই source marker-এর historical duplicate-ও deterministicভাবে একটিতে নামানো হয়।
+            for duplicate in matches[1:]:
+                if not dry_run:
+                    api_fn(f"{base}/{int(duplicate['id'])}", "DELETE", None)
+                counts["deleted"] += 1
+    for ref, matches in mirrored.items():
+        if ref in live_refs:
+            continue
+        for orphan in matches:
+            if not dry_run:
+                status, _ = api_fn(f"{base}/{int(orphan['id'])}", "DELETE", None)
+                if status not in (200, 204):
+                    raise RuntimeError(f"Orphan comment delete failed for {ref} (HTTP {status})")
+            counts["deleted"] += 1
+    if not dry_run and any(counts.values()):
+        fresh_src = paginate(
+            f"https://api.github.com/repos/{source_repo}/issues/{int(issue_number)}/comments", api_fn
+        )
+        fresh_peer = paginate(
+            f"https://api.github.com/repos/{peer_repo}/issues/{int(peer_num)}/comments", api_fn
+        )
+        errors = comment_parity_errors(source_repo, issue_number, fresh_src, fresh_peer)
+        if errors:
+            raise RuntimeError("Comment parity verification failed: " + ",".join(errors[:10]))
+    return counts
+
+
 def backfill_comments(
     source_repo: str,
     issue_number: int,
@@ -648,31 +760,8 @@ def backfill_comments(
     dry_run: bool = False,
     api_fn: ApiFn = gh_api_request,
 ) -> int:
-    """বাংলা: সোর্সের যেসব মানব-কমেন্টের মিরর পিয়ারে নেই সেগুলো তৈরি করে (ব্যাকফিল/নতুন পেয়ার)।"""
-    src_comments = paginate(
-        f"https://api.github.com/repos/{source_repo}/issues/{int(issue_number)}/comments", api_fn
-    )
-    peer_comments = paginate(
-        f"https://api.github.com/repos/{peer_repo}/issues/{int(peer_num)}/comments", api_fn
-    )
-    mirrored = _index_mirror_comments(peer_comments)
-    created = 0
-    for comment in src_comments:
-        if not isinstance(comment, dict) or comment.get("id") is None:
-            continue
-        if is_mirror_exempt_comment(comment.get("body")):
-            continue
-        ref = f"{source_repo}#{int(issue_number)}/c{int(comment['id'])}"
-        if ref in mirrored:
-            continue
-        if not dry_run:
-            api_fn(
-                f"https://api.github.com/repos/{peer_repo}/issues/{int(peer_num)}/comments",
-                "POST",
-                {"body": _mirror_comment_body(source_repo, issue_number, comment)},
-            )
-        created += 1
-    return created
+    """Backward-compatible created-count wrapper around full current-state reconciliation."""
+    return reconcile_comments(source_repo, issue_number, peer_repo, peer_num, dry_run, api_fn)["created"]
 
 
 def find_peer_issue(
@@ -1037,6 +1126,17 @@ def sync_single_issue(
             )
     peer_issues = peer_issues or []
     comments_backfilled = 0
+    comments_reconciled = {"created": 0, "updated": 0, "deleted": 0}
+    if event_action == "reconcile-current" and source_issue.get("updated_at"):
+        # বাংলা: debounce-এর মাঝখানে immediate state/edit এলে stale batch কিছু overwrite করবে না।
+        latest_status, latest_source = api_fn(
+            f"https://api.github.com/repos/{source_repo}/issues/{issue_number}", "GET", None
+        )
+        if latest_status != 200 or not isinstance(latest_source, dict):
+            raise RuntimeError(f"Current-state precondition unreadable (HTTP {latest_status})")
+        if latest_source.get("updated_at") != source_issue.get("updated_at"):
+            return {"action": "superseded", "source": f"{source_repo}#{issue_number}",
+                    "reason": "source_changed_during_reconcile"}
 
     src_title = sanitize_cross_repo_text(str(source_issue.get("title") or "").strip())
     raw_core_body = strip_sync_marker(str(source_issue.get("body") or ""))
@@ -1148,6 +1248,7 @@ def sync_single_issue(
             title=src_title,
             add_mirror_label=True,
             label_delta=label_delta,
+            replace_synced=event_action == "reconcile-current",
         )
         existing_peer_marker = parse_sync_marker(existing_peer.get("body"))
         if resolved_peer.lower() == SSOT_REPO.lower() and MIRROR_LABEL not in peer_existing_labels:
@@ -1225,9 +1326,10 @@ def sync_single_issue(
         elif patch_payload and dry_run:
             action_taken = "would_update"
         if backfill:
-            comments_backfilled = backfill_comments(
+            comments_reconciled = reconcile_comments(
                 source_repo, issue_number, resolved_peer, peer_num, dry_run=dry_run, api_fn=api_fn
             )
+            comments_backfilled = comments_reconciled["created"]
 
     duplicates: list[dict[str, Any]] = []
     if detect_duplicates and src_state == "open":
@@ -1262,6 +1364,7 @@ def sync_single_issue(
         "peer": f"{resolved_peer}#{peer_num}",
         "duplicates": duplicates,
         "comments_backfilled": comments_backfilled,
+        "comments_reconciled": comments_reconciled,
     }
 
 
@@ -1311,6 +1414,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--label-action", choices=["", "labeled", "unlabeled"], default="")
     parser.add_argument("--event-action", default="",
                         help="রিয়েল-টাইম issues ইভেন্টের action (opened/closed/reopened/labeled …) — state ও duplicate নীতি")
+    parser.add_argument("--reconcile-current", action="store_true",
+                        help="Debounced burst: live issue + সম্পূর্ণ comment create/edit/delete reconcile")
     parser.add_argument("--comment-id", type=int, default=0)
     parser.add_argument("--comment-action", choices=["", "created", "edited", "deleted"], default="")
     parser.add_argument("--dry-run", action="store_true")
@@ -1369,7 +1474,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.label and args.label_action
             else None
         ),
-        event_action=args.event_action or None,
+        event_action=("reconcile-current" if args.reconcile_current else args.event_action or None),
+        backfill=args.reconcile_current,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

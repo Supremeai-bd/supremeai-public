@@ -271,8 +271,10 @@ class TestSyncLifecycle(unittest.TestCase):
                 return json.dumps(prs or [])
             raise AssertionError(f"অপ্রত্যাশিত subprocess: {command}")
 
-        with patch.object(sync.subprocess, "check_output", side_effect=output), patch.object(sync.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):
-            ok = CREATE_SYNC_PR(self.target, "Supremeai-bd/target", "Supremeai-bd/source", [self.patch_file])
+        prepare = patch.object(sync, "prepare_sync_before_push", return_value=(["hello.txt"], "f" * 64))
+        with prepare as prep, patch.object(sync.subprocess, "check_output", side_effect=output), patch.object(sync.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):
+            ok = CREATE_SYNC_PR(self.target, "Supremeai-bd/target", "Supremeai-bd/source", [self.patch_file], source_sha="a" * 40)
+        self.last_prepare = prep
         return ok, run
 
     def test_existing_open_pr_is_reused_without_git_writes(self):
@@ -304,7 +306,28 @@ class TestSyncLifecycle(unittest.TestCase):
         self.assertNotIn("--force", pushes[0])
         self.assertNotIn("--force-with-lease", pushes[0])
         self.assertTrue(any(cmd[:3] == ["gh", "pr", "create"] for cmd in commands))
+        self.last_prepare.assert_called_once_with(self.target, {"hello.txt"})
+        create = next(cmd for cmd in commands if cmd[:3] == ["gh", "pr", "create"])
+        body = create[create.index("--body") + 1]
+        self.assertIn("kind=patch;source=Supremeai-bd/source", body)
+        self.assertIn("source_sha=" + "a" * 40, body)
+        self.assertIn("content=" + sync.patch_content_hash([self.patch_file]), body)
 
+    def test_formatter_or_fast_gate_failure_blocks_commit_and_push(self):
+        def output(command, **kwargs):
+            if command[:3] == ["git", "status", "--porcelain"]:
+                return " M hello.txt\n"
+            if command[:3] == ["gh", "pr", "list"]:
+                return "[]"
+            raise AssertionError(command)
+
+        with patch.object(sync, "prepare_sync_before_push", side_effect=RuntimeError("prettier drift")), \
+                patch.object(sync.subprocess, "check_output", side_effect=output), \
+                patch.object(sync.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):
+            ok = CREATE_SYNC_PR(self.target, "Supremeai-bd/target", "Supremeai-bd/source", [self.patch_file])
+        self.assertFalse(ok)
+        commands = [c.args[0] for c in run.call_args_list]
+        self.assertFalse(any(cmd[:2] in (["git", "commit"], ["git", "push"]) for cmd in commands))
 
     def test_conflict_does_not_starve_independently_landed_cleanup(self):
         self.land_patch()

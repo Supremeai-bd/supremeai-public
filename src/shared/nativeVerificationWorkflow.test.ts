@@ -37,17 +37,37 @@ function allowed(
   event: string,
   ref: string,
   verificationOnly: boolean,
-  publishRelease = true
+  publishRelease = true,
+  smartGuardOutputs: Record<string, string> = {
+    build_web: 'true',
+    build_desktop: 'false',
+    build_android: 'false',
+    build_vsix: 'true',
+    scan_js: 'true',
+    scan_rust: 'true',
+    deploy_admin_redirect: 'true',
+    sync_patches: 'true',
+  },
+  releasePreflightResult = 'success'
 ) {
   // বাংলা মন্তব্য: অ্যাপ নয়—স্থির workflow condition-এর প্রকৃত event/input truth table যাচাই।
+  // YAML key `smart-pr-guard` / `ci-twin-parity` contains hyphens, so transform `needs.foo-bar.` -> `needs['foo-bar'].`
+  const jsExpr = expression.replace(/needs\.([a-z0-9-]+)\./gi, "needs['$1'].");
   return Boolean(
-    runInNewContext(expression, {
+    runInNewContext(jsExpr, {
       github: { event_name: event, ref },
       inputs: {
         verification_only: verificationOnly,
         build_native: true,
         publish_release: publishRelease,
       },
+      needs: {
+        'smart-pr-guard': { result: 'success', outputs: smartGuardOutputs },
+        'ci-twin-parity': { result: 'success', outputs: {} },
+        'release-preflight': { result: releasePreflightResult, outputs: {} },
+      },
+      cancelled: () => false,
+      always: () => true,
       env: { CLOUDFLARE_API_TOKEN: 'test', CLOUDFLARE_ACCOUNT_ID: 'test' },
       startsWith: (value: string, prefix: string) => value.startsWith(prefix),
     })
@@ -70,10 +90,14 @@ describe('Native verification-only workflow safety', () => {
     expect(rustVersions).toEqual([`=${version}`, `=${version}`]);
   });
 
-  it('declares an explicit boolean dispatch input', () => {
+  it('declares explicit safe boolean dispatch inputs (publish_release defaults to false)', () => {
     const input = section('      verification_only:', '      build_native:');
     expect(input).toContain('type: boolean');
     expect(input).toContain('default: false');
+
+    const pubInput = section('      publish_release:', '      draft:');
+    expect(pubInput).toContain('type: boolean');
+    expect(pubInput).toContain('default: false');
   });
 
   it.each([webDeploy, release, admin])(
@@ -95,7 +119,64 @@ describe('Native verification-only workflow safety', () => {
     }
   });
 
-  it('keeps both native jobs available for verification and runs Rust polling tests before installers', () => {
+  it('keeps all 4 platform jobs smartly gated by detect_build_targets.py on main merges & PRs', () => {
+    expect(workflow).toContain('python3 scripts/ci/detect_build_targets.py');
+    const webCond = condition(section('  build-web:', '      - name: Checkout Repository'));
+    const winCond = condition(section('  build-desktop-windows:', '  build-android-tauri-apk:'));
+    const apkCond = condition(section('  build-android-tauri-apk:', '  build-vscode-vsix:'));
+    const vsixCond = condition(section('  build-vscode-vsix:', '  publish-unified-release:'));
+
+    // Main merge when UI (`src/**`) changed -> Web + Desktop EXE + Android APK build, VSIX skips!
+    const uiMergeOutputs = {
+      build_web: 'true',
+      build_desktop: 'true',
+      build_android: 'true',
+      build_vsix: 'false',
+    };
+
+    // B6 provider circuit breaker blocks every release platform; ordinary PRs skip only the probe.
+    const allPlatforms = { ...uiMergeOutputs, build_vsix: 'true' };
+    for (const expr of [webCond, winCond, apkCond, vsixCond, release]) {
+      expect(allowed(expr, 'push', 'refs/tags/v2.5.1', false, true, allPlatforms)).toBe(true);
+      expect(allowed(expr, 'push', 'refs/tags/v2.5.1', false, true, allPlatforms, 'failure')).toBe(
+        false
+      );
+    }
+    expect(
+      allowed(
+        webCond,
+        'pull_request',
+        'refs/pull/1014/merge',
+        false,
+        false,
+        allPlatforms,
+        'skipped'
+      )
+    ).toBe(true);
+    expect(allowed(webCond, 'push', 'refs/heads/main', false, false, uiMergeOutputs)).toBe(true);
+    expect(allowed(winCond, 'push', 'refs/heads/main', false, false, uiMergeOutputs)).toBe(true);
+    expect(allowed(apkCond, 'push', 'refs/heads/main', false, false, uiMergeOutputs)).toBe(true);
+    expect(allowed(vsixCond, 'push', 'refs/heads/main', false, false, uiMergeOutputs)).toBe(false);
+
+    // Main merge when ONLY docs changed -> all 4 builds skip!
+    const docsOnlyOutputs = {
+      build_web: 'false',
+      build_desktop: 'false',
+      build_android: 'false',
+      build_vsix: 'false',
+    };
+    expect(allowed(webCond, 'push', 'refs/heads/main', false, false, docsOnlyOutputs)).toBe(false);
+    expect(allowed(winCond, 'push', 'refs/heads/main', false, false, docsOnlyOutputs)).toBe(false);
+    expect(allowed(apkCond, 'push', 'refs/heads/main', false, false, docsOnlyOutputs)).toBe(false);
+    expect(allowed(vsixCond, 'push', 'refs/heads/main', false, false, docsOnlyOutputs)).toBe(false);
+
+    // Scheduled weekly smoke -> all 4 run even when smart-pr-guard is skipped!
+    for (const expr of [webCond, winCond, apkCond, vsixCond]) {
+      expect(allowed(expr, 'schedule', 'refs/heads/main', false, false, docsOnlyOutputs)).toBe(
+        true
+      );
+    }
+
     for (const [start, end] of [
       ['  build-desktop-windows:', '  build-android-tauri-apk:'],
       ['  build-android-tauri-apk:', '  build-vscode-vsix:'],
@@ -122,7 +203,9 @@ describe('Native verification-only workflow safety', () => {
     expect(pkg.scripts['tauri:build']).toContain('-- --locked');
     expect(pkg.scripts['tauri:android:build']).toContain('-- --locked');
     expect(workflow).toContain('node --test scripts/sync-versions.test.mjs');
-    expect(workflow).toContain('decision=OWNER_REVIEW');
+    expect(workflow).toContain('python3 scripts/ci/pr_landing_gate.py');
+    expect(workflow).toContain('hold:admin-approval');
+    expect(workflow).toContain('OWNER_REVIEW');
   });
 
   it('surfaces failed packaging output and still returns a nonzero exit status', () => {
@@ -282,12 +365,37 @@ describe('Android signing preflight (fail fast)', () => {
     ].map((name) => job.indexOf(name));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    // #1792: fail-fast (VERIFICATION_ONLY=false) only on v* tag push or manual
-    // publish dispatch; every other run degrades to ephemeral-cert warning.
+    // #1792 + #1007: fail-fast (VERIFICATION_ONLY=false) only when NOT verification_only
+    // and triggered by v* tag push or explicit publish_release=true dispatch;
+    // every other run degrades safely to an ephemeral-cert warning.
+    expect(step).toContain('!inputs.verification_only');
     expect(step).toContain("startsWith(github.ref, 'refs/tags/v')");
     expect(step).toContain(
       "github.event_name == 'workflow_dispatch' && inputs.publish_release == true"
     );
+    const exprMatch = step.match(/VERIFICATION_ONLY:\s*\$\{\{\s*(.+?)\s*\}\}/);
+    expect(exprMatch).not.toBeNull();
+    const evalVerifyOnly = (
+      event: string,
+      ref: string,
+      verificationOnly: boolean,
+      publishRelease: boolean
+    ) =>
+      String(
+        runInNewContext(exprMatch![1], {
+          github: { event_name: event, ref },
+          inputs: { verification_only: verificationOnly, publish_release: publishRelease },
+          startsWith: (v: string, p: string) => v.startsWith(p),
+        })
+      );
+    // Default manual dispatch (verification_only=false, publish_release=false) -> 'true' (safe smoke)
+    expect(evalVerifyOnly('workflow_dispatch', 'refs/heads/main', false, false)).toBe('true');
+    // Explicit verification_only=true EVEN IF publish_release=true -> 'true' (safe smoke)
+    expect(evalVerifyOnly('workflow_dispatch', 'refs/heads/main', true, true)).toBe('true');
+    // Explicit publish_release=true with verification_only=false -> 'false' (requires real keystore)
+    expect(evalVerifyOnly('workflow_dispatch', 'refs/heads/main', false, true)).toBe('false');
+    // Tag push -> 'false' (requires real keystore)
+    expect(evalVerifyOnly('push', 'refs/tags/v2.5.5', false, false)).toBe('false');
   });
 
   it('names every missing secret and fails a release run', () => {
@@ -344,13 +452,33 @@ describe('Unified CodeQL workflow ownership', () => {
     expect(rustCodeql).toContain("name: 'Analyze (rust)'");
   });
 
-  it('keeps PR, main-push, scheduled and manual scans but excludes non-main pushes', () => {
-    const expression = condition(section('  codeql:', '  build-web:'));
+  it('keeps PR, main-push, scheduled and manual scans but skips unaffected language CodeQL & non-main pushes', () => {
+    const jsExpr = condition(section('  codeql:', '  codeql-rust:'));
+    const rustExpr = condition(section('  codeql-rust:', '  rust-dependency-audit:'));
     for (const event of ['pull_request', 'schedule', 'workflow_dispatch', 'push']) {
-      expect(allowed(expression, event, 'refs/heads/main', false)).toBe(true);
+      expect(allowed(jsExpr, event, 'refs/heads/main', false)).toBe(true);
+      expect(allowed(rustExpr, event, 'refs/heads/main', false)).toBe(true);
     }
-    expect(allowed(expression, 'push', 'refs/heads/feature', false)).toBe(false);
-    expect(allowed(expression, 'push', 'refs/tags/v2.5.1', false)).toBe(false);
+    // UI-only PR skips the 5.5-minute Rust CodeQL scan while running JS CodeQL
+    const uiOnly = {
+      build_web: 'true',
+      build_desktop: 'false',
+      build_android: 'false',
+      build_vsix: 'false',
+      scan_js: 'true',
+      scan_rust: 'false',
+      deploy_admin_redirect: 'false',
+      sync_patches: 'false',
+    };
+    expect(allowed(jsExpr, 'pull_request', 'refs/pull/1008/merge', false, false, uiOnly)).toBe(
+      true
+    );
+    expect(allowed(rustExpr, 'pull_request', 'refs/pull/1008/merge', false, false, uiOnly)).toBe(
+      false
+    );
+
+    expect(allowed(jsExpr, 'push', 'refs/heads/feature', false)).toBe(false);
+    expect(allowed(jsExpr, 'push', 'refs/tags/v2.5.1', false)).toBe(false);
   });
 });
 

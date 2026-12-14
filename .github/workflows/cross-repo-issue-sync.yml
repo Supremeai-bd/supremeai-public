@@ -48,15 +48,28 @@ permissions:
   contents: read
   issues: write
 
+env:
+  # বাংলা (B3): 60–120s সীমার মধ্যে 90s burst window; opened/closed/reopened এতে অপেক্ষা করে না।
+  SYNC_BURST_SECONDS: '90'
+
 concurrency:
+  # বাংলা: immediate ও burst আলাদা lane—state event 90s sleep-এর পেছনে আটকে নয়।
+  # একই issue-এর নতুন burst পুরোনো pending/running batch বাতিল করে; শেষ batch live state পড়ে।
   group: >-
     cross-repo-issue-sync-${{
-      (github.event_name == 'issues' || github.event_name == 'issue_comment') && format('{0}-{1}', github.repository, github.event.issue.number) ||
+      ((github.event_name == 'issues' || github.event_name == 'issue_comment' || github.event_name == 'repository_dispatch') &&
+        contains(fromJSON('["opened","closed","reopened"]'), github.event_name == 'repository_dispatch' && github.event.client_payload.action || github.event.action)) &&
+        format('immediate-{0}-{1}', github.event.client_payload.source_repo || github.repository, github.event.client_payload.issue_number || github.event.issue.number) ||
+      ((github.event_name == 'issues' || github.event_name == 'issue_comment' || github.event_name == 'repository_dispatch') &&
+        format('burst-{0}-{1}', github.event.client_payload.source_repo || github.repository, github.event.client_payload.issue_number || github.event.issue.number)) ||
       github.event_name == 'push' && format('mirror-{0}', github.sha) ||
-      github.event_name == 'repository_dispatch' && format('{0}-{1}', github.event.client_payload.source_repo || 'peer', github.event.client_payload.issue_number || github.run_id) ||
       'reconcile'
     }}
-  cancel-in-progress: false
+  cancel-in-progress: >-
+    ${{
+      (github.event_name == 'issues' || github.event_name == 'issue_comment' || github.event_name == 'repository_dispatch') &&
+      !contains(fromJSON('["opened","closed","reopened"]'), github.event_name == 'repository_dispatch' && github.event.client_payload.action || github.event.action)
+    }}
 
 jobs:
   sync-issues:
@@ -125,10 +138,29 @@ jobs:
             python3 scripts/ci/sync_issue_cross_repo.py "${args[@]}"
           }
 
+          burst_src="" burst_num="" burst_action=""
           if { [ "$EVENT_NAME" = "issues" ] || [ "$EVENT_NAME" = "issue_comment" ]; } && [ -n "$EVENT_ISSUE_NUMBER" ]; then
-            run_event "$CURRENT_REPO" "$EVENT_ISSUE_NUMBER" "$EVENT_ACTION" "$EVENT_LABEL" "$EVENT_COMMENT_ID"
+            burst_src="$CURRENT_REPO" burst_num="$EVENT_ISSUE_NUMBER" burst_action="$EVENT_ACTION"
           elif [ "$EVENT_NAME" = "repository_dispatch" ] && [ -n "$DISPATCH_SOURCE_REPO" ] && [ -n "$DISPATCH_ISSUE_NUMBER" ]; then
-            run_event "$DISPATCH_SOURCE_REPO" "$DISPATCH_ISSUE_NUMBER" "$DISPATCH_ACTION" "$DISPATCH_LABEL" "$DISPATCH_COMMENT_ID"
+            burst_src="$DISPATCH_SOURCE_REPO" burst_num="$DISPATCH_ISSUE_NUMBER" burst_action="$DISPATCH_ACTION"
+          fi
+
+          if [ -n "$burst_num" ]; then
+            case "$burst_action" in
+              opened|closed|reopened)
+                # বাংলা: state/create event zero intentional delay + event-specific policy।
+                run_event "$burst_src" "$burst_num" "$burst_action" "$EVENT_LABEL" "$EVENT_COMMENT_ID"
+                ;;
+              *)
+                # বাংলা (B3): cancelled stale event-এর comment-id আর ব্যবহার করি না; live full-set reconcile
+                # create/edit/delete ও label removal সব পুনরুদ্ধার করে এবং REST parity verify করে।
+                echo "::notice title=Burst coalesce::${burst_src}#${burst_num} action=${burst_action}; waiting ${SYNC_BURST_SECONDS}s for current-state reconcile"
+                sleep "$SYNC_BURST_SECONDS"
+                python3 scripts/ci/sync_issue_cross_repo.py \
+                  --source-repo "$burst_src" --issue-number "$burst_num" \
+                  --reconcile-current --verify
+                ;;
+            esac
           elif [ -n "$INPUT_ISSUE_NUMBER" ]; then
             python3 scripts/ci/sync_issue_cross_repo.py \
               --source-repo "$CURRENT_REPO" \

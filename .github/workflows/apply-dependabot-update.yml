@@ -22,6 +22,15 @@ name: 'Dependabot — Intelligent Apply Gate'
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
+    paths:
+      - '**/package.json'
+      - '**/package-lock.json'
+      - '**/npm-shrinkwrap.json'
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - '.github/dependabot.yml'
+      - '.github/workflows/apply-dependabot-update.yml'
+      - '.github/workflows/*.yml'
 
 permissions:
   contents: write
@@ -397,8 +406,8 @@ jobs:
 
   warning-summary:
     name: "Summarize Workflow Warnings"
-    # বাংলা মন্তব্য (#1493): read-only observer; কোনো deploy/maintenance gate নয়।
-    if: always()
+    # বাংলা মন্তব্য (#1493): read-only observer; কোনো deploy/maintenance gate নয়। নন-ডিপেন্ডাবট PR-এ অযথা রানার বুট বন্ধ।
+    if: always() && github.event.pull_request.user.login == 'dependabot[bot]'
     continue-on-error: true
     needs: [analyse, auto-merge, flag-for-human]
     # hierarchy-exception: read-only API reporting uses an isolated hosted runner without production credentials.

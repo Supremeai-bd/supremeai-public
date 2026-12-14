@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import quote
 
 RANK = "queue:rank-1"
-BLOCKED = {"queue:needs-fix", "queue:needs-owner-review", "queue:hold"}
+BLOCKED = {"queue:needs-fix", "queue:needs-owner-review", "queue:hold", "hold:admin-approval"}
 Gh = Callable[[list[str], dict[str, Any] | None], Any]
 
 
