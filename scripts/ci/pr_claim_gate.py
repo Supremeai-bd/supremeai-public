@@ -265,6 +265,34 @@ def _changed_manifest(repo: str, pr: dict[str, Any]) -> dict[str, str] | None:
     return out
 
 
+def is_dependabot_lockfile_pair(
+    left: dict[str, Any], right: dict[str, Any], overlapping_files: list[str]
+) -> bool:
+    """দুটি Dependabot PR কেবল manifest/lockfile-এ ওভারল্যাপ করলে কৃত্রিম Collision FAIL নয়।
+
+    কেন: `.github/dependabot.yml` আলাদা গ্রুপের জন্য সমান্তরাল PR খোলে (`safe-patch`,
+    `safe-minor`, `vite-toolchain`)। একটি মার্জ হলে GitHub/Dependabot বাকিগুলো স্বয়ংক্রিয়ভাবে
+    রিবেস করে, তাই এখানে কৃত্রিমভাবে `Claim · Scope · Collision Gate` লাল করার কোনো কারণ নেই।
+    """
+    dependabot_lock_manifests = {
+        "package.json",
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        "src-tauri/Cargo.toml",
+        "src-tauri/Cargo.lock",
+        "packages/vscode-extension/package.json",
+        "packages/vscode-extension/package-lock.json",
+        "packages/contracts/package.json",
+        "packages/contracts/package-lock.json",
+    }
+    for candidate in (left, right):
+        login = ((candidate.get("user") or {}).get("login") or "").lower()
+        branch = str((candidate.get("head") or {}).get("ref") or "")
+        if login != "dependabot[bot]" or not branch.startswith("dependabot/"):
+            return False
+    return bool(overlapping_files) and set(overlapping_files).issubset(dependabot_lock_manifests)
+
+
 def equivalent_sync_prs(
     repo: str,
     left: dict[str, Any],
@@ -572,6 +600,9 @@ def run_gate(pr_number: int, repo: str) -> int:
         same, proof = equivalent_sync_prs(repo, pr, other, sync_manifests)
         if same:
             notes.append(f"Collision Gate: PR #{on} identical trusted sync content ({proof[:12]}) — single-flight lane")
+            continue
+        if is_dependabot_lockfile_pair(pr, other, files):
+            notes.append(f"Collision Gate: PR #{on} parallel Dependabot manifest/lockfile update — auto-rebased by Dependabot")
             continue
         draft = " (draft)" if other.get("draft") else ""
         shown = ", ".join(files[:6]) + ("…" if len(files) > 6 else "")
