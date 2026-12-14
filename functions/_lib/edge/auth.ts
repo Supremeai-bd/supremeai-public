@@ -5,7 +5,7 @@ import { fetchWithTimeout, resolveUnifiedApiKey, resolveUpstreamOrigin } from '.
 import type { UpstreamSessionVerification } from './session';
 import { verifyUpstreamSession } from './session';
 
-import { BASE32_ALPHABET, encodeBase32Bytes } from '../../../src/shared/base32';
+import { decodeBase32ToBytes, encodeBase32Bytes } from '../../../src/shared/base32';
 export { extractNonGuestBearer } from '../bearer';
 
 export function timingSafeEqualStrings(a: string, b: string): boolean {
@@ -82,26 +82,9 @@ export function generateEdgeBase32Secret(byteLength: number = 20): string {
   return encodeBase32Bytes(bytes);
 }
 
-export function decodeBase32ToBytes(input: string): Uint8Array {
-  const normalized = String(input || '')
-    .toUpperCase()
-    .replace(/[\s-]+/g, '')
-    .replace(/=+$/, '');
-  let bits = 0;
-  let value = 0;
-  const bytes: number[] = [];
-  for (let i = 0; i < normalized.length; i++) {
-    const idx = BASE32_ALPHABET.indexOf(normalized[i]);
-    if (idx === -1) continue;
-    value = (value << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      bytes.push((value >>> (bits - 8)) & 0xff);
-      bits -= 8;
-    }
-  }
-  return new Uint8Array(bytes);
-}
+// বাংলা মন্তব্য (#2230 1C/A8): decode এখন shared strict উৎস থেকে —
+// অবৈধ ক্যারেক্টারে এখন edge-ও throw করে (Node-এর সাথে parity)।
+export { decodeBase32ToBytes };
 
 export async function generateEdgeHotp(
   secretBytes: Uint8Array,
@@ -168,7 +151,13 @@ export async function verifyEdgeTotpTokenDetailed(
   if (!/^\d{6}$/.test(cleanCode)) {
     return { valid: false, matchedStep: null, reason: 'invalid_format' };
   }
-  const keyBytes = decodeBase32ToBytes(base32Secret);
+  let keyBytes: Uint8Array;
+  try {
+    keyBytes = decodeBase32ToBytes(base32Secret);
+  } catch {
+    // বাংলা মন্তব্য (#2230 1C/A8): অবৈধ/খালি secret — verify fail-closed।
+    return { valid: false, matchedStep: null, reason: 'invalid_secret' };
+  }
   if (keyBytes.length === 0) {
     return { valid: false, matchedStep: null, reason: 'invalid_secret' };
   }
@@ -272,9 +261,9 @@ export async function authorizeAdminRequest(
 }
 
 /**
- * বাংলা মন্তব্য: নতুন Supabase অপ্রতিসম কী (`sb_secret_*` / `sb_publishable_*`) ব্যবহারের সময়
- * `Authorization: Bearer sb_*` পাঠালে PostgREST JWS ডিকোড এররে 401 দেয়; তাই কেবল লিগ্যাসি JWT কী-তেই
- * `Authorization: Bearer` যোগ করা হয়, এবং `sb_*` কী-তে শুধু `apikey` পাঠানো হয় (#333 / #1030)।
+ * বাংলা মন্তব্য: নতুন Supabase অপ্রতিসম কী (`sb_secret_*` / `sb_publishable_*`) ব্যবহারের সময়
+ * `Authorization: Bearer sb_*` পাঠালে PostgREST JWS ডিকোড এররে 401 দেয়; তাই কেবল লিগ্যাসি JWT কী-তেই
+ * `Authorization: Bearer` যোগ করা হয়, এবং `sb_*` কী-তে শুধু `apikey` পাঠানো হয় (#333 / #1030)।
  */
 export function isSupabaseOpaqueApiKey(key: string): boolean {
   const trimmed = key.trim();
