@@ -68,12 +68,26 @@ export const UserProjectsView: React.FC<UserProjectsViewProps> = ({
   const metaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // বাংলা মন্তব্য: কোন URL-এর জন্য metadata এসেছে — ভুল রিপোর ভাষা যেন না লাগে
   const lastMetaUrlRef = useRef<string>('');
+  const autoBackfilledIdsRef = useRef<Set<string>>(new Set());
   useEffect(
     () => () => {
       if (metaTimerRef.current) clearTimeout(metaTimerRef.current);
     },
     []
   );
+
+  // বাংলা মন্তব্য: আগে থেকে সেভ করা প্রজেক্টে যদি ভাষা খালি (`—`) বা `buildStatus === 'unknown'` থাকে,
+  // ভিউ ওপেন হওয়া মাত্রই একবার স্বয়ংক্রিয়ভাবে মেটাডেটা ও CI বিল্ড স্ট্যাটাস সতেজ করা হয়।
+  useEffect(() => {
+    for (const proj of projects) {
+      const needsRefresh =
+        !proj.language?.trim() || !proj.buildStatus || proj.buildStatus === 'unknown';
+      if (needsRefresh && !autoBackfilledIdsRef.current.has(proj.id)) {
+        autoBackfilledIdsRef.current.add(proj.id);
+        void onRefreshBuildStatus(proj.id);
+      }
+    }
+  }, [projects, onRefreshBuildStatus]);
 
   const resetForm = () => {
     setRepoUrl('');
