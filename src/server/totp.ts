@@ -1,39 +1,16 @@
 import crypto from 'crypto';
 
-import { BASE32_ALPHABET, encodeBase32Bytes } from '../shared/base32';
+import { decodeBase32ToBytes, encodeBase32Bytes } from '../shared/base32';
 
 export function encodeBase32(buffer: Buffer): string {
   return encodeBase32Bytes(buffer);
 }
 
 export function decodeBase32(input: string): Buffer {
-  const normalized = String(input || '')
-    .toUpperCase()
-    .replace(/[\s-]+/g, '')
-    .replace(/=+$/, '');
-
-  if (!normalized) {
-    throw new Error('TOTP secret cannot be empty.');
-  }
-
-  let bits = 0;
-  let value = 0;
-  const bytes: number[] = [];
-
-  for (let i = 0; i < normalized.length; i++) {
-    const idx = BASE32_ALPHABET.indexOf(normalized[i]);
-    if (idx === -1) {
-      throw new Error(`Invalid Base32 character in TOTP secret: ${normalized[i]}`);
-    }
-    value = (value << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      bytes.push((value >>> (bits - 8)) & 0xff);
-      bits -= 8;
-    }
-  }
-
-  return Buffer.from(bytes);
+  // বাংলা মন্তব্য (#2230 1C/A8 / #2238): decode এখন shared strict উৎস থেকে —
+  // invalid character-এ throw (আগের মতোই), শুধু Node Buffer-এ wrap।
+  // একই লজিকের দ্বিতীয় কপি (Zero-New-Clones guard) এখানেই অবসর পেল।
+  return Buffer.from(decodeBase32ToBytes(input));
 }
 
 export function generateTotpSecret(byteLength = 20): string {
