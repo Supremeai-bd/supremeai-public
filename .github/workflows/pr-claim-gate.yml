@@ -211,7 +211,8 @@ jobs:
           subprocess.run(['git', 'push', '-u', 'origin', 'HEAD:refs/heads/' + os.environ['BRANCH']], check=True, env=env)
           PY
           if [ -n "$PR" ]; then
-            gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --body-file /tmp/upkeep-body.md
+            BODY_JSON=$(python3 -c 'import json;print(json.dumps({"body": open("/tmp/upkeep-body.md", encoding="utf-8").read()}))')
+            printf '%s' "$BODY_JSON" | gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR" --input - >/dev/null
           else
             gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --label auto-sync \
               --title 'chore(sync): deterministic generated upkeep' --body-file /tmp/upkeep-body.md
@@ -251,3 +252,21 @@ jobs:
           python3 scripts/ci/pr_claim_gate.py
           --pr ${{ github.event.pull_request.number }}
           --self-merge
+
+  workflow-run-retention:
+    name: 'Workflow Run Retention & Failure Deduplication'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout trusted retention script from main
+        uses: actions/checkout@v5
+        with: { ref: main, persist-credentials: false }
+      - name: Prune stale workflow runs (keep newest 10 success + oldest/tail failures)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/purge_stale_workflow_runs.py --max-deletions 500

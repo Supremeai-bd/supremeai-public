@@ -13,6 +13,7 @@ from pr_claim_gate import (
     equivalent_sync_prs,
     extract_issue_refs,
     is_bridge_workorder,
+    is_dependabot_lockfile_pair,
     is_mirror_issue,
     parse_touching_files,
     run_single_flight,
@@ -377,3 +378,11 @@ class TestTrustedSyncSingleFlight(unittest.TestCase):
             same, reason = equivalent_sync_prs(REPO, left, mismatched)
         self.assertFalse(same)
         self.assertEqual(reason, "base_mismatch")
+
+    def test_dependabot_lockfile_pair_allowed_but_human_blocked(self):
+        dep1 = {"user": {"login": "dependabot[bot]"}, "head": {"ref": "dependabot/npm_and_yarn/safe-patch-1"}}
+        dep2 = {"user": {"login": "dependabot[bot]"}, "head": {"ref": "dependabot/npm_and_yarn/safe-minor-2"}}
+        human = {"user": {"login": "alice"}, "head": {"ref": "feat/deps"}}
+        self.assertTrue(is_dependabot_lockfile_pair(dep1, dep2, ["package.json", "package-lock.json"]))
+        self.assertFalse(is_dependabot_lockfile_pair(dep1, dep2, ["package.json", "src/App.tsx"]))
+        self.assertFalse(is_dependabot_lockfile_pair(dep1, human, ["package.json", "package-lock.json"]))

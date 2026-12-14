@@ -92,10 +92,7 @@ describe('VideoStudioView', () => {
 
     await waitFor(() => {
       expect(screen.getByDisplayValue('AROMA CAFE')).toBeInTheDocument();
+      expect(localStorage.getItem('supremeai_video_studio_draft_v2')).toContain('AROMA CAFE');
     });
-
-    // Draft persisted in localStorage
-    const saved = localStorage.getItem('supremeai_video_studio_draft_v2');
-    expect(saved).toContain('AROMA CAFE');
   });
 });
