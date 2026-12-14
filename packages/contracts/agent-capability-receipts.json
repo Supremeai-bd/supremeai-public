@@ -42,7 +42,11 @@
     { "name": "all-verified", "receipts": ["completed", "completed"], "status": "completed" },
     { "name": "client-dispatch-only", "receipts": ["queued"], "status": "queued" },
     { "name": "verified-plus-queued", "receipts": ["completed", "queued"], "status": "partial" },
-    { "name": "approval-pending", "receipts": ["completed", "needs_approval"], "status": "needs_approval" },
+    {
+      "name": "approval-pending",
+      "receipts": ["completed", "needs_approval"],
+      "status": "needs_approval"
+    },
     { "name": "all-failed", "receipts": ["failed", "failed"], "status": "failed" },
     { "name": "all-blocked", "receipts": ["blocked"], "status": "blocked" },
     { "name": "blocked-plus-queued", "receipts": ["blocked", "queued"], "status": "partial" },
