@@ -428,4 +428,66 @@ describe('chatService', () => {
       );
     }
   );
+
+  it('automatically recovers via /api/chat alternate model slot when SSE returns a token-less Upstream stream failed frame', async () => {
+    const calledModels: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (url === resolveApiUrl('/api/v1/stream/chat')) {
+        return new Response(
+          createSseStream([
+            'data: {"error":"Upstream stream failed","supremeai":{"channel":"a"}}\n\n',
+            'data: [DONE]\n\n',
+          ]),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+        );
+      }
+      if (url === resolveApiUrl('/api/chat')) {
+        calledModels.push(String(body.model || ''));
+        if (body.model === 'supreme-reason') {
+          return new Response(JSON.stringify({ error: 'Upstream stream failed' }), {
+            status: 502,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            text: 'Security & Architecture Review: all checks evaluated cleanly.',
+            model: 'supreme-core',
+            source: 'gateway-fallback',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    const chunks: string[] = [];
+    let finalOut = '';
+    await chatService.streamChat({
+      model: 'supreme-reason',
+      messages: [
+        {
+          id: 'rev1',
+          role: 'user',
+          content:
+            'Perform a comprehensive AI Code Review for the repository "supremeai". Check for security vulnerabilities.',
+          timestamp: 1000,
+        },
+      ],
+      onChunk: (c) => chunks.push(c),
+      onDone: (full) => {
+        finalOut = full;
+      },
+      onError: (err) => {
+        throw err;
+      },
+    });
+
+    expect(fetchSpy).toHaveBeenCalled();
+    expect(calledModels).toEqual(['supreme-reason', 'supreme-core']);
+    expect(chunks.join('')).toContain('Security & Architecture Review');
+    expect(finalOut).toContain('Security & Architecture Review');
+  });
 });

@@ -374,25 +374,25 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
             if (!res.writableEnded) res.end();
           };
 
-          if (hasImageInRequest) {
-            // বাংলা মন্তব্য (root-cause fix 2026-12-07): গেটওয়ে অনেক সময় HTTP 200
-            // সহ কোনো টোকেন ছাড়াই শুধু error frame ফেরত দেয় ("Upstream stream
-            // failed")। সেটা সরাসরি রিলে করলে নিচের local free-vision cascade
-            // (executeFreeVisionCascade) কখনোই চলত না — ইউজার অচল হয়ে পড়ত।
-            // token-ছাড়া soft-error ধরা পড়লে remoteVisionFailure সেট করে
-            // নিচের studio pool-এ নেমে পড়া হয়।
-            let buffered = '';
-            let verdict: 'pending' | 'content' | 'error' = 'pending';
-            let softErrorObj: SseErrorFrame | null = null;
-            while (verdict === 'pending') {
-              const { value, done } = await reader.read();
-              if (done) break;
-              buffered += Buffer.from(value).toString('utf8');
-              const classified = classifySseBuffer(buffered);
-              verdict = classified.verdict;
-              if (classified.errorObj) softErrorObj = classified.errorObj;
-            }
-            if (verdict === 'error' && softErrorObj) {
+          // বাংলা মন্তব্য (root-cause fix): আগে কেবল `hasImageInRequest`-এর জন্য HTTP 200
+          // টোকেন-বিহীন soft-error frame ("Upstream stream failed") ধরা হতো; ফলে টেক্সট চ্যাটে
+          // (যেমন GitHub AI Code Review / supreme-reason) আপস্ট্রিম স্লট সফট-ফেইল করলে কাঁচা
+          // `Upstream stream failed` ক্লায়েন্টে চলে যেত এবং লোকাল স্টুডিও পুল বা সেকেন্ডারি
+          // ফ্রি-ভিশন ক্যাসকেডে কখনো ফলব্যাক হতে পারত না। এখন ভিশন ও টেক্সট — উভয় ক্ষেত্রেই
+          // প্রথম টোকেন বা soft-error পর্যন্ত বাফার করে যাচাই করা হয়।
+          let buffered = '';
+          let verdict: 'pending' | 'content' | 'error' = 'pending';
+          let softErrorObj: SseErrorFrame | null = null;
+          while (verdict === 'pending') {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffered += Buffer.from(value).toString('utf8');
+            const classified = classifySseBuffer(buffered);
+            verdict = classified.verdict;
+            if (classified.errorObj) softErrorObj = classified.errorObj;
+          }
+          if (verdict === 'error' && softErrorObj) {
+            if (hasImageInRequest) {
               remoteVisionFailure = ctx.classifyVisionHttpError({
                 status: softErrorObj.status,
                 message: softErrorObj.message,
@@ -415,12 +415,19 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
                 softError: true,
               });
               // ফল-থ্রু: নিচে hasImageInRequest শাখা local free-vision cascade চালাবে।
+            } else if (hasLocalGeminiKey || Boolean(process.env.STEALTH_WEBHOOK_URL?.trim())) {
+              console.warn(
+                `[StreamRouter] Upstream text stream soft-failed (${softErrorObj.message}); falling through to local studio pool.`
+              );
+              // ফল-থ্রু: লোকাল Gemini পুল বা stealth webhook-এ পরিবেশন করা হবে।
             } else {
+              // লোকাল পুল কনফিগার না থাকলে আপস্ট্রিমের মূল এরর ফ্রেমই ক্লায়েন্টে পাঠিয়ে দেওয়া হয়
+              // যাতে ক্লায়েন্ট `/api/chat` ও অল্টারনেট মডেল ফলব্যাক চালাতে পারে।
               await pipeSseStream(buffered);
               return;
             }
           } else {
-            await pipeSseStream();
+            await pipeSseStream(buffered);
             return;
           }
         }
