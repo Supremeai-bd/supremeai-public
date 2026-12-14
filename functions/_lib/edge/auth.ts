@@ -261,9 +261,9 @@ export async function authorizeAdminRequest(
 }
 
 /**
- * বাংলা মন্তব্য: নতুন Supabase অপ্রতিসম কী (`sb_secret_*` / `sb_publishable_*`) ব্যবহারের সম\u09df
- * `Authorization: Bearer sb_*` পাঠালে PostgREST JWS ডিকোড এররে 401 দে\u09df; তাই কেবল লিগ্যাসি JWT কী-তেই
- * `Authorization: Bearer` যোগ করা হ\u09df, এবং `sb_*` কী-তে শুধু `apikey` পাঠানো হ\u09df (#333 / #1030)।
+ * বাংলা মন্তব্য: নতুন Supabase অপ্রতিসম কী (`sb_secret_*` / `sb_publishable_*`) ব্যবহারের সময়
+ * `Authorization: Bearer sb_*` পাঠালে PostgREST JWS ডিকোড এররে 401 দেয়; তাই কেবল লিগ্যাসি JWT কী-তেই
+ * `Authorization: Bearer` যোগ করা হয়, এবং `sb_*` কী-তে শুধু `apikey` পাঠানো হয় (#333 / #1030)।
  */
 export function isSupabaseOpaqueApiKey(key: string): boolean {
   const trimmed = key.trim();
