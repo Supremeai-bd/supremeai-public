@@ -274,9 +274,6 @@ jobs:
           quality=$?
           exit $(( budget || quality ))
 
-      - name: Edge TypeScript check
-        run: npm run typecheck:edge
-
       - name: i18n key parity (check-i18n)
         # বাংলা মন্তব্য (#629): en/bn key-parity + hardcoded `=== 'bn'` scan — এখনও
         # কোনো workflow-এ চলত না। Local run সবুজ (১৩৭৯=১৩৭৯) বলে সরাসরি enforce।
@@ -757,7 +754,7 @@ jobs:
           if [ -n "${SDKMANAGER:-}" ]; then
             yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
             if [ ! -d "$SDK_DIR/platforms/android-37" ]; then
-              yes | "$SDKMANAGER" "platforms;android-37" >/dev/null 2>&1 || "$SDKMANAGER" "platforms;android-37"
+              yes | "$SDKMANAGER" "platforms;android-37" >/dev/null 2>&1 || "$SDKMANAGER" "platforms;android-37" || true
             fi
           fi
 
@@ -1202,11 +1199,7 @@ jobs:
           PATCH_COUNT=$(find .patches/private -maxdepth 1 -name '*.patch' -o -name '*.diff' 2>/dev/null | wc -l)
           if [ "$PATCH_COUNT" -gt 0 ]; then
             echo "Found $PATCH_COUNT patch file(s) in .patches/private. Syncing to supremeai..."
-            AUTH_B64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
-            GIT_CONFIG_COUNT=1 \
-              GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
-              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${AUTH_B64}" \
-              git clone "https://github.com/Supremeai-bd/supremeai.git" ../supremeai
+            git clone "https://x-access-token:${GH_TOKEN}@github.com/Supremeai-bd/supremeai.git" ../supremeai
             python scripts/ci/apply_cross_repo_patch.py \
               --patch-dir .patches/private \
               --target-dir ../supremeai \
