@@ -7,7 +7,7 @@
  * `wrangler pages functions build` without mutating the repository working tree.
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,10 +37,15 @@ try {
   console.log(`Staging production Cloudflare Functions into ${stagingDir}...`);
   copyProductionFiles(functionsDir, stagingDir);
   console.log(`Building Pages Functions bundle to ${outDir}...`);
-  execSync(`npx wrangler pages functions build "${stagingDir}" --outdir="${outDir}"`, {
-    cwd: root,
-    stdio: 'inherit',
-  });
+  const npxBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  execFileSync(
+    npxBin,
+    ['wrangler', 'pages', 'functions', 'build', stagingDir, `--outdir=${outDir}`],
+    {
+      cwd: root,
+      stdio: 'inherit',
+    }
+  );
   console.log('Cloudflare Pages Functions build completed cleanly.');
 } finally {
   fs.rmSync(stagingDir, { recursive: true, force: true });

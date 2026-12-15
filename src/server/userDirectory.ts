@@ -1,7 +1,6 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { resolveServerBackendOrigin } from '../config/endpoints';
 import {
@@ -92,12 +91,31 @@ export interface ServerCustomerRecord {
 }
 
 export const getSessionSigningSecret = (): string => {
-  // বাংলা মন্তব্য: ডুয়াল-পারপাস কী (ADMIN_PASSKEY) সাইনিং চেইন থেকে বাদ দেওয়া হয়েছে যাতে সেশন টোকেন ও পাসকি আলাদা থাকে
+  // Dual-purpose ADMIN_PASSKEY is excluded from the signing chain.
   const fromEnv = process.env.AUTH_TOKEN_SECRET?.trim() || process.env.SESSION_SECRET?.trim();
   if (fromEnv) return fromEnv;
-  const keyFilePath = path.join(os.tmpdir(), 'supremeai_session_signing.key');
-  // বাংলা মন্তব্য: exists→read/write (TOCTOU race) বাদ — সরাসরি পড়ি; না থাকলে exclusive
-  // ('wx') তৈরি করি, এর মধ্যে অন্য প্রসেস বানিয়ে ফেললে (EEXIST) সেটাই আবার পড়ি।
+  if (process.env.NODE_ENV === 'production') {
+    console.warn(
+      '[SECURITY] AUTH_TOKEN_SECRET/SESSION_SECRET is unset in production; using private local key file.'
+    );
+  }
+  const dir = path.join(process.cwd(), '.studio-data');
+  const keyFilePath = path.join(dir, 'session_signing.key');
+  const generated = crypto.randomBytes(32).toString('hex');
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const lst = (() => {
+      try {
+        return fs.lstatSync(keyFilePath);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw err;
+      }
+    })();
+    if (lst?.isSymbolicLink()) return generated;
+  } catch {
+    return generated;
+  }
   const readKey = (): string | null => {
     try {
       const existing = fs.readFileSync(keyFilePath, 'utf8').trim();
@@ -108,7 +126,6 @@ export const getSessionSigningSecret = (): string => {
   };
   const existing = readKey();
   if (existing) return existing;
-  const generated = crypto.randomBytes(32).toString('hex');
   try {
     fs.writeFileSync(keyFilePath, generated, { mode: 0o600, flag: 'wx' });
     return generated;
@@ -116,11 +133,10 @@ export const getSessionSigningSecret = (): string => {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') return generated;
     const raced = readKey();
     if (raced) return raced;
-    // A too-short legacy key file exists: replace it (previous behaviour).
     try {
       fs.writeFileSync(keyFilePath, generated, { mode: 0o600 });
     } catch {
-      /* read-only tmp: in-memory secret for this process */
+      /* read-only workspace: in-memory secret for this process */
     }
     return generated;
   }
@@ -311,8 +327,16 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
   const { SEEDED_ADMIN_EMAILS, ADMIN_USER_IDS, ADMIN_RBAC_ROLES } = createAdminIdentityConfig();
   const tokenSigningSecret = getSessionSigningSecret();
 
-  const activeAdminSessions = new PersistentSessionMap<number>('supremeai:admin_sess:', 86_400, true);
-  const activeAuthSessions = new PersistentSessionMap<string>('supremeai:auth_sess:', 86_400 * 7, true);
+  const activeAdminSessions = new PersistentSessionMap<number>(
+    'supremeai:admin_sess:',
+    86_400,
+    true
+  );
+  const activeAuthSessions = new PersistentSessionMap<string>(
+    'supremeai:auth_sess:',
+    86_400 * 7,
+    true
+  );
   const activeRefreshTokens = new PersistentSessionMap<{ userId: string; expiresAt: number }>(
     'supremeai:refresh_tok:',
     86_400 * 30,
@@ -374,7 +398,9 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
   const getDatabaseAdminEmails = (extraEmails: string[] = []): Set<string> => {
     const emails = new Set<string>(SEEDED_ADMIN_EMAILS);
     for (const extra of extraEmails) {
-      const clean = String(extra || '').trim().toLowerCase();
+      const clean = String(extra || '')
+        .trim()
+        .toLowerCase();
       if (clean) emails.add(clean);
     }
     for (const u of opts.getUsersDb()) {
@@ -408,14 +434,18 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
     const adminEmails = getDatabaseAdminEmails(extraAdminEmails);
     const emailMatchedAdminDb = adminEmails.has(cleanEmail);
     const rbacCandidates = [extraRbacRole, user?.rbacRole, user?.role, customerRec?.rbacRole]
-      .map((r) => String(r || '').trim().toLowerCase())
+      .map((r) =>
+        String(r || '')
+          .trim()
+          .toLowerCase()
+      )
       .filter(Boolean);
 
     const hasAdminRbacRole = rbacCandidates.some((r) => ADMIN_RBAC_ROLES.has(r));
     const hasExplicitFlag = Boolean(
       user?.isAdminEligible ||
-        customerRec?.isAdminEligible ||
-        (user?.adminUserId && ADMIN_USER_IDS.has(user.adminUserId))
+      customerRec?.isAdminEligible ||
+      (user?.adminUserId && ADMIN_USER_IDS.has(user.adminUserId))
     );
 
     const isAdminEligible = Boolean(emailMatchedAdminDb || hasAdminRbacRole || hasExplicitFlag);
@@ -527,10 +557,17 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
       const customerRec = customerDirectory.find(
         (c) => c.email.toLowerCase() === verifiedLocal.email
       );
+      if (customerRec?.status === 'suspended') {
+        activeAuthSessions.delete(rawToken);
+        activeAdminSessions.delete(rawToken);
+        return null;
+      }
       const rbac = resolveRbacUserProfile(verifiedLocal.email, matchedUser, customerRec);
+      const isAdmin =
+        matchedUser || customerRec ? rbac.isAdminEligible : verifiedLocal.role === 'admin';
       return {
         email: verifiedLocal.email,
-        isAdmin: rbac.isAdminEligible || verifiedLocal.role === 'admin',
+        isAdmin,
         tier:
           customerRec?.tier || matchedUser?.plan || (rbac.isAdminEligible ? 'Enterprise' : 'Pro'),
         userId: matchedUser?.id || verifiedLocal.sub,
@@ -570,10 +607,16 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
                 ? { ...data, ...data.user }
                 : data
               : null;
-          const cleanEmail = String(raw?.email || '').trim().toLowerCase();
+          const cleanEmail = String(raw?.email || '')
+            .trim()
+            .toLowerCase();
           if (cleanEmail && raw) {
             const matchedUser = usersDb.find((u) => u.email.toLowerCase() === cleanEmail);
             const customerRec = customerDirectory.find((c) => c.email.toLowerCase() === cleanEmail);
+            if (customerRec?.status === 'suspended') {
+              upstreamTokenAdminCache.delete(tokenHash);
+              return null;
+            }
             const upstreamAdminEmails: string[] = [
               ...(Array.isArray(data?.adminEmails) ? data.adminEmails : []),
               ...(Array.isArray(data?.admin_emails) ? data.admin_emails : []),

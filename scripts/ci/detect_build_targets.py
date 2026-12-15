@@ -112,7 +112,7 @@ NON_BUILD_PATTERNS = (
     "docs/**",
     "*.md",
     ".patches/**",
-    ".knowledge-share/**",
+    "knowledge-share/**",
     "deploy/admin-redirect/**",
     "examples/**",
     ".github/ISSUE_TEMPLATE/**",

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { routeRateLimit } from '../routeRateLimit';
 import { getPlanSpec, PLAN_CATALOG, TOPUP_PACKAGES } from '../../config/plans';
@@ -50,9 +51,17 @@ export interface BillingContext {
   fetchGatewayJson: (pathAndQuery: string, ttlMs?: number) => Promise<unknown>;
   getRequestUserEmail: (req: Request) => string;
   resolveAuthenticatedEmail: (req: Request) => Promise<string | null>;
-  verifyAdminAuthorization: (req: Request) => Promise<{ ok: boolean; status?: number; error?: string; email?: string }>;
+  verifyAdminAuthorization: (
+    req: Request
+  ) => Promise<{ ok: boolean; status?: number; error?: string; email?: string }>;
   verifyBearerIdentity: (token: string) => Promise<{ email: string } | null>;
-  recordAudit: (actor: string, action: string, resource: string, details: string, req: Request) => void;
+  recordAudit: (
+    actor: string,
+    action: string,
+    resource: string,
+    details: string,
+    req: Request
+  ) => void;
   resolveAuditActor: (req: Request, actor?: unknown) => string;
 }
 
@@ -66,7 +75,8 @@ export function registerBillingRoutes(app: Express, ctx: BillingContext): void {
     if (existing) return existing;
     const customer = ctx.customerDirectory.find((c) => c.email.toLowerCase() === email);
     const matchedUser = ctx.usersDb.find((u) => u.email.toLowerCase() === email);
-    const tier: PlanTier = (customer?.tier as PlanTier) || (matchedUser?.plan as PlanTier) || 'Free';
+    const tier: PlanTier =
+      (customer?.tier as PlanTier) || (matchedUser?.plan as PlanTier) || 'Free';
     const planSpec = getPlanSpec(tier);
     const monthlyAllowanceUsd = tier === 'Enterprise' ? 500 : tier === 'Pro' ? 100 : 0;
     const initial: UserWalletRecord = {
@@ -138,15 +148,19 @@ export function registerBillingRoutes(app: Express, ctx: BillingContext): void {
     });
   });
 
-  app.get(['/api/billing/summary', '/api/billing/analytics'], billingRateLimit, async (req: Request, res: Response) => {
-    const email = (await ctx.resolveAuthenticatedEmail(req)) || ctx.getRequestUserEmail(req);
-    const wallet = ensureUserWallet(email);
-    res.json({
-      total_spent: wallet.totalSpent,
-      total_saved: wallet.totalSaved,
-      cached_queries: wallet.cachedQueries,
-    });
-  });
+  app.get(
+    ['/api/billing/summary', '/api/billing/analytics'],
+    billingRateLimit,
+    async (req: Request, res: Response) => {
+      const email = (await ctx.resolveAuthenticatedEmail(req)) || ctx.getRequestUserEmail(req);
+      const wallet = ensureUserWallet(email);
+      res.json({
+        total_spent: wallet.totalSpent,
+        total_saved: wallet.totalSaved,
+        cached_queries: wallet.cachedQueries,
+      });
+    }
+  );
 
   app.get('/api/billing/history', billingRateLimit, async (req: Request, res: Response) => {
     const owner = await ctx.resolveAuthenticatedEmail(req);
@@ -206,8 +220,8 @@ export function registerBillingRoutes(app: Express, ctx: BillingContext): void {
       wallet.balanceUsd = Number((wallet.balanceUsd + amount).toFixed(2));
     }
     const invoice = {
-      id: `inv_topup_${Date.now()}`,
-      invoiceNumber: `TOP-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
+      id: `inv_topup_${crypto.randomUUID()}`,
+      invoiceNumber: `TOP-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
       date: new Date().toLocaleDateString('en-US', {
         month: 'short',
         day: '2-digit',

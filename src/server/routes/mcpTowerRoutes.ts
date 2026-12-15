@@ -270,10 +270,10 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
   });
 
   // POST /api/mcp-tower/probe - Force an immediate live health check probe
-  // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯ (#2093): /reboot à¦“ /reboot-all-à¦à¦° à¦®à¦¤à§‹à¦‡ probe à¦…à§à¦¯à¦¾à¦¡à¦®à¦¿à¦¨-à¦¶à§à¦°à§‡à¦£à¦¿à¦° à¦…à§à¦¯à¦¾à¦•à¦¶à¦¨ â€”
-  // force=true à¦•à§à¦¯à¦¾à¦¶-à¦¬à¦¾à¦‡à¦ªà¦¾à¦¸ à¦¸à§‹à¦¯à¦¼à§‡à¦ª à¦ªà§à¦°à¦¤à¦¿ à¦•à¦²à§‡ à§ª+ à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦® à¦«à§‡à¦š à¦šà¦¾à¦²à¦¾à¦¯à¦¼, à¦¤à¦¾à¦‡ à¦…à¦¥à¦¹à§€à¦¨ à¦°à¦¾à¦–à¦¾
-  // à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦®-à¦²à§‹à¦¡-à¦…à§à¦¯à¦¾à¦®à¦ªà§à¦²à¦¿à¦«à¦¾à¦¯à¦¼à¦¾à¦° à¦›à¦¿à¦²à¥¤ UI adminService.probeMcpCluster() apiClient
-  // (Authorization bearer)-à¦¦à¦¿à¦¯à¦¼à§‡ à¦•à¦² à¦•à¦°à§‡, à¦¤à¦¾à¦‡ à¦à¦‡ à¦—à¦¾à¦°à§à¦¡ à¦¸à§à¦Ÿà§à¦¡à¦¿à¦“ à¦­à¦¾à¦™à§‡ à¦¨à¦¾à¥¤
+  // বাংলা মন্তব্য (#2093): /reboot ও /reboot-all-এর মতোই probe অ্যাডমিন-শ্রেণির অ্যাকশন —
+  // force=true ক্যাশ-বাইপাস সোয়েপ প্রতি কলে ৪+ আপস্ট্রিম ফেচ চালায়, তাই অথহীন রাখা
+  // আপস্ট্রিম-লোড-অ্যামপ্লিফায়ার ছিল। UI adminService.probeMcpCluster() apiClient
+  // (Authorization bearer)-দিয়ে কল করে, তাই এই গার্ড স্টুডিও ভাঙে না।
   app.post('/api/mcp-tower/probe', mcpRateLimit, async (req: Request, res: Response) => {
     if (!(await requireAdmin(req, res))) return;
     const liveServices = await getLiveMcpTowerServices(true);
@@ -301,34 +301,50 @@ export function registerMcpTowerRoutes(app: Express, ctx: McpTowerRoutesContext)
   });
 
   // GET /api/mcp-tower/stream - Live Server-Sent Events (SSE) using real MCP Tower & HTTP probes
-  // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯ (#2093): UI à¦ªà§à¦²à§‡à¦‡à¦¨ EventSource à¦¬à§à¦¯à¦¬à¦¹à¦¾à¦° à¦•à¦°à§‡ (à¦•à¦¾à¦¸à§à¦Ÿà¦® à¦…à¦¥-à¦¹à§‡à¦¡à¦¾à¦° à¦…à¦¸à¦®à§à¦­à¦¬), à¦¤à¦¾à¦‡ à¦¸à§à¦Ÿà§à¦°à¦¿à¦®
-  // à¦…à¦¥à¦¹à§€à¦¨ à¦¥à¦¾à¦•à§‡ â€” à¦•à¦¿à¦¨à§à¦¤à§ à¦ªà§à¦°à¦¤à¦¿-à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨ setInterval(force=true) à¦¬à¦¾à¦¦ à¦¦à¦¿à¦¯à¦¼à§‡ à¦¶à§‡à¦¯à¦¼à¦¾à¦°à§à¦¡ à¦¸à¦¿à¦™à§à¦—à¦²-à¦Ÿà¦¿à¦•à¦¾à¦°:
-  // N à¦…à§à¦¯à¦¾à¦¨à¦¿à¦®à¦¾à¦¸ à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨à§‡à¦“ à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦® à¦ªà§à¦°à§‹à¦¬ à¦à¦–à¦¨ à¦§à§à¦°à§à¦¬à¦• (à§¬ à¦¸à§‡à¦•à§‡à¦¨à§à¦¡ à¦…à¦¨à§à¦¤à¦° à¦à¦•à¦Ÿà¦¿ à¦•à§à¦¯à¦¾à¦¶-à¦¸à¦®à§à¦®à¦¤ à¦ªà§à¦°à§‹à¦¬)à¥¤
-  // à¦²à¦®à§à¦¬à¦¾-à¦²à¦¾à¦‡à¦­ à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨à§‡ à¦°à§‡à¦Ÿ-à¦²à¦¿à¦®à¦¿à¦Ÿ à¦…à¦•à¦¾à¦°à§à¦¯à¦•à¦° â€” à¦¤à¦¾à¦‡ à¦…à§à¦¯à¦¾à¦®à¦ªà§à¦²à¦¿à¦«à¦¿à¦•à§‡à¦¶à¦¨ à¦°à§à¦Ÿ à¦¥à§‡à¦•à§‡ à¦à¦–à¦¾à¦¨à§‡à¦‡ à¦•à¦¾à¦Ÿà¦¾à¥¤
+  // বাংলা মন্তব্য (#2093): UI প্লেইন EventSource ব্যবহার করে (কাস্টম অথ-হেডার অসম্ভব), তাই স্ট্রিম
+  // অথহীন থাকে — কিন্তু প্রতি-কানেকশন setInterval(force=true) বাদ দিয়ে শেয়ার্ড সিঙ্গল-টিকার:
+  // N অ্যানিমাস কানেকশনেও আপস্ট্রিম প্রোব এখন ধ্রুবক (৬ সেকেন্ড অন্তর একটি ক্যাশ-সম্মত প্রোব)।
+  // লম্বা-লাইভ কানেকশনে রেট-লিমিট অকার্যকর — তাই অ্যামপ্লিফিকেশন রুট থেকে এখানেই কাটা।
   app.get('/api/mcp-tower/stream', mcpRateLimit, async (req: Request, res: Response) => {
+    if (streamClients.size >= MAX_STREAM_CLIENTS) {
+      res.status(503).json({ error: 'Too many active telemetry streams. Please retry shortly.' });
+      return;
+    }
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
 
-    // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à¦¨à¦¤à§à¦¨ à¦¸à¦¾à¦¬à¦¸à§à¦•à§à¦°à¦¾à¦‡à¦¬à¦¾à¦°à¦•à§‡ à¦¤à¦¾à¦° à¦¨à¦¿à¦œà§‡à¦° init à¦Ÿà¦¿à¦• (à¦•à§à¦¯à¦¾à¦¶-à¦¸à¦®à§à¦®à¦¤, à¦¶à§à¦§à§ à¦à¦‡ à¦¸à¦•à§‡à¦Ÿà§‡) â€”
-    // à¦à¦Ÿà¦¿ à¦•à§‹à¦¨à§‹ à¦ªà§à¦°à¦¤à¦¿-à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨ à¦‡à¦¨à§à¦Ÿà¦¾à¦°à¦­à¦¾à¦² à¦¤à§ˆà¦°à¦¿ à¦•à¦°à§‡ à¦¨à¦¾; à¦Ÿà¦¿à¦• à¦†à¦¸à¦¬à§‡ à¦¶à§‡à¦¯à¦¼à¦¾à¦°à§à¦¡ à¦Ÿà¦¿à¦•à¦¾à¦° à¦¥à§‡à¦•à§‡à¥¤
-    streamClients.add(res);
-    await sendStreamTickTo(res, 'init');
-
-    ensureStreamTicker();
-
-    req.on('close', () => {
+    // Register close handlers BEFORE awaiting init so early disconnects never leak sockets.
+    let closed = false;
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
       streamClients.delete(res);
       maybeStopStreamTicker();
-    });
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+
+    // বাংলা মন্তব্য: নতুন সাবস্ক্রাইবারকে তার নিজের init টিক (ক্যাশ-সম্মত, শুধু এই সকেটে) —
+    // এটি কোনো প্রতি-কানেকশন ইন্টারভাল তৈরি করে না; টিক আসবে শেয়ার্ড টিকার থেকে।
+    streamClients.add(res);
+    await sendStreamTickTo(res, 'init');
+    if (closed) {
+      streamClients.delete(res);
+      maybeStopStreamTicker();
+      return;
+    }
+
+    ensureStreamTicker();
   });
 }
 
-// à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯ (#2093): à¦¶à§‡à¦¯à¦¼à¦¾à¦°à§à¦¡ SSE à¦Ÿà¦¿à¦•à¦¾à¦° â€” à¦®à¦¡à¦¿à¦‰à¦²-à¦²à§‡à¦­à§‡à¦² à¦à¦•à¦• à¦‡à¦¨à§à¦Ÿà¦¾à¦°à¦­à¦¾à¦² + à¦¸à¦¾à¦¬à¦¸à§à¦•à§à¦°à¦¾à¦‡à¦¬à¦¾à¦° à¦¸à§‡à¦Ÿà¥¤
-// force=false (à¦•à§à¦¯à¦¾à¦¶ TTL à§ª à¦¸à§‡à¦•à§‡à¦¨à§à¦¡ < à¦Ÿà¦¿à¦• à¦…à¦¨à§à¦¤à¦° à§¬ à¦¸à§‡à¦•à§‡à¦¨à§à¦¡) à¦®à¦¾à¦¨à§‡ à¦ªà§à¦°à¦¤à¦¿ à¦Ÿà¦¿à¦•à§‡ à¦à¦•à¦Ÿà¦¿ à¦«à§à¦°à§‡à¦¶ à¦ªà§à¦°à§‹à¦¬,
-// à¦¯à¦¾ à¦¸à¦¬ à¦¸à¦¾à¦¬à¦¸à§à¦•à§à¦°à¦¾à¦‡à¦¬à¦¾à¦°à§‡à¦° à¦®à¦§à§à¦¯à§‡ à¦¶à§‡à¦¯à¦¼à¦¾à¦° à¦¹à¦¯à¦¼ â€” à¦ªà§à¦°à¦¤à¦¿-à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨ à¦¨à¦¯à¦¼à¥¤
+// বাংলা মন্তব্য (#2093): শেয়ার্ড SSE টিকার — মডিউল-লেভেল একক ইন্টারভাল + সাবস্ক্রাইবার সেট।
+// force=false (ক্যাশ TTL ৪ সেকেন্ড < টিক অন্তর ৬ সেকেন্ড) মানে প্রতি টিকে একটি ফ্রেশ প্রোব,
+// যা সব সাবস্ক্রাইবারের মধ্যে শেয়ার হয় — প্রতি-কানেকশন নয়।
 const STREAM_TICK_INTERVAL_MS = 6000;
+const MAX_STREAM_CLIENTS = 100;
 const streamClients = new Set<Response>();
 let streamTicker: NodeJS.Timeout | null = null;
 
@@ -338,7 +354,12 @@ async function sendStreamTickTo(client: Response, kind: 'init' | 'live_tick'): P
     const services = await getLiveMcpTowerServices(false);
     payload = `data: ${JSON.stringify({ type: kind, timestamp: Date.now(), services })}\n\n`;
   } catch {
-    return; // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à¦Ÿà§à¦°à¦¾à¦¨à¦œà¦¿à¦¯à¦¼à§‡à¦¨à§à¦Ÿ à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦® à¦à¦°à¦°à§‡ SSE à¦¸à¦•à§‡à¦Ÿ à¦–à§‹à¦²à¦¾ à¦¥à¦¾à¦•à§‡ (à¦†à¦—à§‡à¦° à¦šà§à¦•à§à¦¤à¦¿)
+    return; // বাংলা মন্তব্য: ট্রানজিয়েন্ট আপস্ট্রিম এররে SSE সকেট খোলা থাকে (আগের চুক্তি)
+  }
+  if (!streamClients.has(client) || client.writableEnded || client.destroyed) {
+    streamClients.delete(client);
+    maybeStopStreamTicker();
+    return;
   }
   try {
     client.write(payload);
@@ -362,7 +383,7 @@ async function broadcastStreamTick(): Promise<void> {
     const services = await getLiveMcpTowerServices(false);
     payload = `data: ${JSON.stringify({ type: 'live_tick', timestamp: Date.now(), services })}\n\n`;
   } catch {
-    return; // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à¦Ÿà§à¦°à¦¾à¦¨à¦œà¦¿à¦¯à¦¼à§‡à¦¨à§à¦Ÿ à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦® à¦à¦°à¦°à§‡ à¦Ÿà¦¿à¦• à¦¬à¦¾à¦¦, à¦¸à¦•à§‡à¦Ÿ à¦–à§‹à¦²à¦¾ à¦¥à¦¾à¦•à§‡
+    return; // বাংলা মন্তব্য: ট্রানজিয়েন্ট আপস্ট্রিম এররে টিক বাদ, সকেট খোলা থাকে
   }
   for (const client of streamClients) {
     try {

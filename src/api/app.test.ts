@@ -1,5 +1,5 @@
 // @vitest-environment node
-// à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: unified Hono API â€” à¦°à¦¾à¦¨à¦Ÿà¦¾à¦‡à¦®-à¦¨à¦¿à¦°à¦ªà§‡à¦•à§à¦· à¦¹à§à¦¯à¦¾à¦¨à§à¦¡à¦²à¦¾à¦° à¦Ÿà§‡à¦¸à§à¦Ÿ (app.request à¦¦à¦¿à¦¯à¦¼à§‡, à¦¨à§‡à¦Ÿà¦“à¦¯à¦¼à¦¾à¦°à§à¦• à¦›à¦¾à¦¡à¦¼à¦¾)
+// বাংলা মন্তব্য: unified Hono API — রানটাইম-নিরপেক্ষ হ্যান্ডলার টেস্ট (app.request দিয়ে, নেটওয়ার্ক ছাড়া)
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApiApp, listApiPaths } from './app';
 import { DEFAULT_RELEASE_MANIFEST } from '../config/releaseDownloads';
@@ -13,7 +13,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-/** URL-substring â†’ response à¦®à§à¦¯à¦¾à¦ª; à¦®à§‡à¦²à§‡ à¦¨à¦¾ à¦à¦®à¦¨ à¦¸à¦¬ URL-à¦ 404à¥¤ */
+/** URL-substring → response ম্যাপ; মেলে না এমন সব URL-এ 404। */
 function routedFetch(routes: Record<string, unknown>) {
   return vi.fn(async (...[input]: FetchArgs) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -28,7 +28,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('createApiApp â€” route registry', () => {
+describe('createApiApp — route registry', () => {
   it('lists every concrete migrated path (used by the Express mount)', () => {
     expect(listApiPaths(createApiApp())).toEqual([
       '/api/admin/mcp-models',
@@ -164,7 +164,7 @@ describe('GET /api/releases/latest', () => {
       'android-apk-armv7',
     ]);
 
-    // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: env-à¦à¦° à¦Ÿà§‹à¦•à§‡à¦¨ (trim à¦•à¦°à¦¾) à¦¶à§à¦§à§ GitHub REST à¦•à¦²à§‡ à¦¯à¦¾à¦¯à¦¼
+    // বাংলা মন্তব্য: env-এর টোকেন (trim করা) শুধু GitHub REST কলে যায়
     const restCall = fetchMock.mock.calls.find(([u]) => {
       try {
         return new URL(String(u)).hostname === 'api.github.com';
@@ -188,7 +188,7 @@ describe('GET /api/releases/latest', () => {
   });
 });
 
-describe('POST /api/telemetry/client-error â€” W1a gateway relay', () => {
+describe('POST /api/telemetry/client-error — W1a gateway relay', () => {
   const post = (body: string, env: Record<string, string> = {}, fetchImpl?: typeof fetch) =>
     createApiApp({ fetch: fetchImpl }).request(
       '/api/telemetry/client-error',
@@ -217,7 +217,7 @@ describe('POST /api/telemetry/client-error â€” W1a gateway relay', () => {
     expect(init.body).toBeTruthy();
   });
 
-  it('env set â†’ gateway verdict passes through untouched â€” 413 oversized, 405 other methods', async () => {
+  it('env set → gateway verdict passes through untouched — 413 oversized, 405 other methods', async () => {
     const send = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
       init?.method === 'POST'
         ? new Response(null, { status: 413, headers: { 'Cache-Control': 'no-store' } })

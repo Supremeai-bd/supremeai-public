@@ -16,12 +16,12 @@ import type { UpstreamSessionVerification } from './edge/session';
 
 export const FALLBACK_UPSTREAM_ORIGIN = 'https://supremeai-primary-node-5xso.onrender.com';
 
-// à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯ (#810): seam-à¦…à¦¨à§à¦®à§‹à¦¦à¦¿à¦¤ à¦¹à§‡à¦¡à¦¾à¦°-à¦¤à¦¾à¦²à¦¿à¦•à¦¾ â€” `config/edge-backend-seam-contract.json`-à¦à¦°
-// `hops.edge_to_gateway.forward_allowlist`-à¦‡ à¦à¦•à¦®à¦¾à¦¤à§à¦° à¦¸à¦¤à§à¦¯-à¦¸à§‚à¦¤à§à¦° (à¦ªà§à¦°à¦¾à¦‡à¦­à§‡à¦Ÿ à¦à¦œ
-// `infrastructure/edge-gateway/src/lib/edgeRuntime.ts`-à¦à¦° FORWARDED_REQUEST_HEADERS-à¦à¦° à¦ªà¦¾à¦¬à¦²à¦¿à¦• à¦®à¦¿à¦°à¦°)à¥¤
-// à¦†à¦—à§‡à¦° denylist-à¦®à¦¡à§‡à¦²à§‡ à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ-à¦¦à¦¾à¦¬à¦¿à¦•à§ƒà¦¤ à¦¯à§‡à¦•à§‹à¦¨à§‹ X-*-à¦¹à§‡à¦¡à¦¾à¦° (à¦¯à§‡à¦®à¦¨ `x-evil-header`) à¦“ edge-à¦¯à¦¾à¦šà¦¾à¦‡à¦•à§ƒà¦¤
-// `x-turnstile-token` upstream-à¦ à¦²à¦¿à¦• à¦•à¦°à¦¤, à¦†à¦° `x-forwarded-for` à¦šà§‡à¦‡à¦¨ à¦…à¦¬à¦¿à¦•à§ƒà¦¤ à¦¯à§‡à¦¤ â€” à¦à¦–à¦¨ à¦•à§‡à¦¬à¦²
-// à¦®à§à¦¯à¦¾à¦Ÿà§à¦°à¦¿à¦•à§à¦¸-à¦…à¦¨à§à¦®à§‹à¦¦à¦¿à¦¤ à¦¸à¦¾à¦°à¦«à§‡à¦¸ à¦¯à¦¾à¦¯à¦¼, à¦¬à¦¾à¦•à¦¿ à¦¸à¦¬ à¦à¦œ-à¦à¦‡ à¦¥à§‡à¦®à§‡ à¦¯à¦¾à¦¯à¦¼à¥¤ à¦Ÿà§‡à¦¸à§à¦Ÿ: functions/_lib/seamContract.test.tsà¥¤
+// বাংলা মন্তব্য (#810): seam-অনুমোদিত হেডার-তালিকা — `config/edge-backend-seam-contract.json`-এর
+// `hops.edge_to_gateway.forward_allowlist`-ই একমাত্র সত্য-সূত্র (প্রাইভেট এজ
+// `infrastructure/edge-gateway/src/lib/edgeRuntime.ts`-এর FORWARDED_REQUEST_HEADERS-এর পাবলিক মিরর)।
+// আগের denylist-মডেলে ক্লায়েন্ট-দাবিকৃত যেকোনো X-*-হেডার (যেমন `x-evil-header`) ও edge-যাচাইকৃত
+// `x-turnstile-token` upstream-এ লিক করত, আর `x-forwarded-for` চেইন অবিকৃত যেত — এখন কেবল
+// ম্যাট্রিক্স-অনুমোদিত সারফেস যায়, বাকি সব এজ-এই থেমে যায়। টেস্ট: functions/_lib/seamContract.test.ts।
 const SEAM_UPSTREAM_ALLOWLIST = [
   'accept',
   'accept-language',
@@ -39,18 +39,18 @@ const SEAM_UPSTREAM_ALLOWLIST = [
 /**
  * Build sanitized server-to-server headers for Cloudflare Pages -> edge gateway / Render core calls.
  *
- * à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯ (#810): à¦à¦‡ à¦«à¦¾à¦‚à¦¶à¦¨à¦‡ à¦ªà¦¾à¦¬à¦²à¦¿à¦• Pages relay-à¦à¦° edge_to_gateway seamà¥¤ à¦®à§à¦¯à¦¾à¦Ÿà§à¦°à¦¿à¦•à§à¦¸ à¦šà§à¦•à§à¦¤à¦¿:
- * (à§§) à¦•à§‡à¦¬à¦² allowlist-à¦¹à§‡à¦¡à¦¾à¦° à¦¯à¦¾à¦¯à¦¼ â€” à¦¡à§‡à¦¨à¦¿/à¦¸à§à¦Ÿà§à¦°à¦¿à¦ª-à¦¶à§à¦°à§‡à¦¨à¦¿à¦° à¦•à¦¿à¦›à§à¦‡ à¦«à¦¾à¦‚à¦¶à¦¨-à¦²à§‡à¦­à§‡à¦²à§‡à¦° à¦¬à¦¾à¦‡à¦°à§‡ à¦¯à¦¾à¦¯à¦¼ à¦¨à¦¾;
- * (à§¨) `X-Forwarded-For` à¦¸à§à¦Ÿà§à¦¯à¦¾à¦®à§à¦ª = `cf-connecting-ip`, à¦¨à¦¾ à¦¥à¦¾à¦•à¦²à§‡ à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ XFF-à¦à¦° à¦ªà§à¦°à¦¥à¦® à¦¹à¦ª â€”
- * à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ-à¦¦à¦¾à¦¬à¦¿à¦•à§ƒà¦¤ à¦šà§‡à¦‡à¦¨ à¦•à¦–à¦¨à§‹à¦‡ à¦…à¦¬à¦¿à¦•à§ƒà¦¤ upstream-à¦ à¦¯à¦¾à¦¯à¦¼ à¦¨à¦¾ (gateway-à¦à¦° "LAST hop of
- * x-forwarded-for" doctrine-à¦à¦° à¦¸à§à¦ªà§à¦«à¦¿à¦‚-à¦­à§‡à¦•à§à¦Ÿà¦° à¦à¦–à¦¾à¦¨à§‡à¦‡ à¦¬à¦¨à§à¦§; à¦ªà§à¦°à¦¾à¦‡à¦­à§‡à¦Ÿ à¦à¦œ edgeRuntime.ts:164-165
- * à¦ à¦¿à¦• à¦à¦­à¦¾à¦¬à§‡à¦‡ à¦¸à§à¦Ÿà§à¦¯à¦¾à¦®à§à¦ª à¦•à¦°à§‡); (à§©) Forwarded-Host/Proto à¦¸à§à¦Ÿà§à¦¯à¦¾à¦®à§à¦ª à¦¸à¦¬à¦¸à¦®à¦¯à¦¼ incoming URL à¦¥à§‡à¦•à§‡ â€”
- * à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ-à¦¦à¦¾à¦¬à¦¿ à¦•à¦–à¦¨à§‹ à¦¨à¦¯à¦¼à¥¤
+ * বাংলা মন্তব্য (#810): এই ফাংশনই পাবলিক Pages relay-এর edge_to_gateway seam। ম্যাট্রিক্স চুক্তি:
+ * (১) কেবল allowlist-হেডার যায় — ডেনি/স্ট্রিপ-শ্রেনির কিছুই ফাংশন-লেভেলের বাইরে যায় না;
+ * (২) `X-Forwarded-For` স্ট্যাম্প = `cf-connecting-ip`, না থাকলে ক্লায়েন্ট XFF-এর প্রথম হপ —
+ * ক্লায়েন্ট-দাবিকৃত চেইন কখনোই অবিকৃত upstream-এ যায় না (gateway-এর "LAST hop of
+ * x-forwarded-for" doctrine-এর স্পুফিং-ভেক্টর এখানেই বন্ধ; প্রাইভেট এজ edgeRuntime.ts:164-165
+ * ঠিক এভাবেই স্ট্যাম্প করে); (৩) Forwarded-Host/Proto স্ট্যাম্প সবসময় incoming URL থেকে —
+ * ক্লায়েন্ট-দাবি কখনো নয়।
  *
- * Exception (à¦ªà¦¾à¦¬à¦²à¦¿à¦•-à¦¨à¦¿à¦°à§à¦¦à¦¿à¦·à§à¦Ÿ, WAF-bot-management): à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ User-Agent à¦¹à§à¦¬à¦¹à§ à¦¯à¦¾à¦¯à¦¼ à¦¨à¦¾ â€”
- * à¦¨à¦¿à¦°à§à¦¦à¦¿à¦·à§à¦Ÿ proxy UA à¦¸à§à¦Ÿà§à¦¯à¦¾à¦®à§à¦ª à¦¹à¦¯à¦¼, à¦¨à¦‡à¦²à§‡ upstream Cloudflare WAF à¦¬à§à¦°à¦¾à¦‰à¦œà¦¾à¦°-à¦«à¦¿à¦™à§à¦—à¦¾à¦°à¦ªà§à¦°à¦¿à¦¨à§à¦Ÿà§‡
- * à¦®à¦¿à¦¥à§à¦¯à¦¾ 403 à¦šà§à¦¯à¦¾à¦²à§‡à¦žà§à¦œ à¦¦à§‡à¦¯à¦¼à¥¤ à¦®à§à¦¯à¦¾à¦Ÿà§à¦°à¦¿à¦•à§à¦¸à§‡à¦° user-agent à¦¸à¦¾à¦°à¦«à§‡à¦¸ à¦¤à¦¾à¦‡ edge-à¦¸à§à¦Ÿà§à¦¯à¦¾à¦®à§à¦ªà¦¡ à¦«à¦°à§à¦®à§‡à¦‡
- * à¦ªà§à¦°à¦¯à¦¼à§‹à¦— à¦¹à¦¯à¦¼ (à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ-à¦•à§à¦²à§‡à¦‡à¦®à¦¯à§‹à¦—à§à¦¯ à¦¨à¦¯à¦¼)à¥¤
+ * Exception (পাবলিক-নির্দিষ্ট, WAF-bot-management): ক্লায়েন্ট User-Agent হুবহু যায় না —
+ * নির্দিষ্ট proxy UA স্ট্যাম্প হয়, নইলে upstream Cloudflare WAF ব্রাউজার-ফিঙ্গারপ্রিন্টে
+ * মিথ্যা 403 চ্যালেঞ্জ দেয়। ম্যাট্রিক্সের user-agent সারফেস তাই edge-স্ট্যাম্পড ফর্মেই
+ * প্রয়োগ হয় (ক্লায়েন্ট-ক্লেইমযোগ্য নয়)।
  */
 export function buildUpstreamForwardHeaders(request: Request, incomingUrl: URL): Headers {
   const forwarded = new Headers();
@@ -58,7 +58,7 @@ export function buildUpstreamForwardHeaders(request: Request, incomingUrl: URL):
     const val = request.headers.get(name);
     if (val) forwarded.set(name, val);
   }
-  // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à¦¸à§à¦Ÿà§à¦¯à¦¾à¦®à§à¦ª-à¦¶à§à¦°à§‡à¦¨à¦¿ â€” cf-connecting-ip à¦…à¦—à§à¦°à¦¾à¦§à¦¿à¦•à¦¾à¦°, à¦¨à¦‡à¦²à§‡ à¦¶à§à¦§à§ à¦ªà§à¦°à¦¥à¦® à¦¹à¦ª (à¦²à§à¦ª-à¦¹à¦¾à¦°à§à¦¡à§‡à¦¨à¦¿à¦‚)à¥¤
+  // বাংলা মন্তব্য: স্ট্যাম্প-শ্রেনি — cf-connecting-ip অগ্রাধিকার, নইলে শুধু প্রথম হপ (লুপ-হার্ডেনিং)।
   const clientIp =
     request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for');
   if (clientIp) forwarded.set('X-Forwarded-For', clientIp.split(',')[0].trim());

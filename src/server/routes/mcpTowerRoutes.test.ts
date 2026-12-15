@@ -1,7 +1,7 @@
 // @vitest-environment node
-// à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯ (#2093): mcpTowerRoutes à¦—à§à¦°à§à¦ªà§‡à¦° à¦ªà§à¦°à¦¥à¦® à¦Ÿà§‡à¦¸à§à¦Ÿ à¦«à¦¾à¦‡à¦² â€”
-// (à§§) /probe à¦…à§à¦¯à¦¾à¦¡à¦®à¦¿à¦¨-à¦—à¦¾à¦°à§à¦¡ (reboot-à¦à¦° à¦¸à¦¾à¦¥à§‡ à¦ªà§à¦¯à¦¾à¦°à¦¿à¦Ÿà¦¿), (à§¨) /stream à¦¶à§‡à¦¯à¦¼à¦¾à¦°à§à¦¡ à¦¸à¦¿à¦™à§à¦—à¦²-à¦Ÿà¦¿à¦•à¦¾à¦°
-// (à¦ªà§à¦°à¦¤à¦¿-à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨ à¦ªà§à¦°à§‹à¦¬-à¦…à§à¦¯à¦¾à¦®à¦ªà§à¦²à¦¿à¦«à¦¿à¦•à§‡à¦¶à¦¨ à¦¬à¦¨à§à¦§ â€” N à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨à§‡à¦“ à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦® à¦ªà§à¦°à§‹à¦¬ à¦§à§à¦°à§à¦¬à¦•)à¥¤
+// বাংলা মন্তব্য (#2093): mcpTowerRoutes গ্রুপের প্রথম টেস্ট ফাইল —
+// (১) /probe অ্যাডমিন-গার্ড (reboot-এর সাথে প্যারিটি), (২) /stream শেয়ার্ড সিঙ্গল-টিকার
+// (প্রতি-কানেকশন প্রোব-অ্যামপ্লিফিকেশন বন্ধ — N কানেকশনেও আপস্ট্রিম প্রোব ধ্রুবক)।
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express, { type Request } from 'express';
@@ -15,7 +15,7 @@ vi.mock('../mcpHealthCollector', () => ({
 
 const probeMock = vi.mocked(getLiveMcpTowerServices);
 
-describe('src/server/routes/mcpTowerRoutes â€” probe admin guard & shared SSE ticker (#2093)', () => {
+describe('src/server/routes/mcpTowerRoutes — probe admin guard & shared SSE ticker (#2093)', () => {
   let server: http.Server;
   let baseUrl = '';
 
@@ -48,7 +48,7 @@ describe('src/server/routes/mcpTowerRoutes â€” probe admin guard & shared S
   it('probe rejects unauthenticated callers before any upstream sweep (parity with /reboot)', async () => {
     const res = await fetch(`${baseUrl}/api/mcp-tower/probe`, { method: 'POST' });
     expect(res.status).toBe(403);
-    // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à¦—à¦¾à¦°à§à¦¡ à¦¬à§à¦¯à¦°à§à¦¥ à¦¹à¦²à§‡ à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦® à¦«à§‹à¦°à§à¦¸-à¦¸à§‹à¦¯à¦¼à§‡à¦ª à¦†à¦¦à§Œ à¦šà¦²à¦¬à§‡ à¦¨à¦¾à¥¤
+    // বাংলা মন্তব্য: গার্ড ব্যর্থ হলে আপস্ট্রিম ফোর্স-সোয়েপ আদৌ চলবে না।
     expect(probeMock).not.toHaveBeenCalled();
   });
 
@@ -65,8 +65,8 @@ describe('src/server/routes/mcpTowerRoutes â€” probe admin guard & shared S
   });
 
   it('stream shares ONE upstream probe across multiple SSE subscribers (no per-connection amplification)', async () => {
-    // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à§¨à¦Ÿà¦¿ à¦…à§à¦¯à¦¾à¦¨à¦¿à¦®à¦¾à¦¸ à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨ â€” init à§¨à¦Ÿà¦¿ (à¦ªà§à¦°à¦¤à¦¿-à¦¸à¦¾à¦¬à¦¸à§à¦•à§à¦°à¦¾à¦‡à¦¬à¦¾à¦°, à¦•à§à¦¯à¦¾à¦¶-à¦¸à¦®à§à¦®à¦¤),
-    // à¦•à¦¿à¦¨à§à¦¤à§ à§¬ à¦¸à§‡à¦•à§‡à¦¨à§à¦¡à§‡à¦° à¦¶à§‡à¦¯à¦¼à¦¾à¦°à§à¦¡ à¦Ÿà¦¿à¦• à¦®à¦¾à¦¤à§à¦° à§§à¦Ÿà¦¿ à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦® à¦ªà§à¦°à§‹à¦¬ à¦•à¦°à¦¬à§‡ (à¦†à¦—à§‡à¦° à¦†à¦šà¦°à¦£à§‡ à¦¹à¦¤à§‹ à§¨à¦Ÿà¦¿)à¥¤
+    // বাংলা মন্তব্য: ২টি অ্যানিমাস কানেকশন — init ২টি (প্রতি-সাবস্ক্রাইবার, ক্যাশ-সম্মত),
+    // কিন্তু ৬ সেকেন্ডের শেয়ার্ড টিক মাত্র ১টি আপস্ট্রিম প্রোব করবে (আগের আচরণে হতো ২টি)।
     const acA = new AbortController();
     const acB = new AbortController();
     const resA = await fetch(`${baseUrl}/api/mcp-tower/stream`, { signal: acA.signal });
@@ -83,14 +83,14 @@ describe('src/server/routes/mcpTowerRoutes â€” probe admin guard & shared S
       const chunk = await reader.read();
       if (!chunk.done) sink(new TextDecoder().decode(chunk.value));
     };
-    // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à¦ªà§à¦°à¦¤à¦¿ à¦•à¦¾à¦¨à§‡à¦•à¦¶à¦¨à§‡à¦° à¦¨à¦¿à¦œà¦¸à§à¦¬ init à¦Ÿà¦¿à¦• à¦ªà¦¾à¦“à¦¯à¦¼à¦¾ à¦¯à¦¾à¦šà¦¾à¦‡à¥¤
+    // বাংলা মন্তব্য: প্রতি কানেকশনের নিজস্ব init টিক পাওয়া যাচাই।
     await consume(readerA, (t) => (textA += t));
     await consume(readerB, (t) => (textB += t));
     expect(textA).toContain('"type":"init"');
     expect(textB).toContain('"type":"init"');
     expect(probeMock).toHaveBeenCalledTimes(2);
 
-    // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à§¬-à¦¸à§‡à¦•à§‡à¦¨à§à¦¡ à¦¶à§‡à¦¯à¦¼à¦¾à¦°à§à¦¡ à¦Ÿà¦¿à¦• à¦…à¦¬à¦§à¦¿ à¦…à¦ªà§‡à¦•à§à¦·à¦¾ â†’ à¦¦à§à¦œà¦¨à§‡à¦‡ à¦à¦•à¦‡ live_tick à¦ªà¦¾à¦¬à§‡à¥¤
+    // বাংলা মন্তব্য: ৬-সেকেন্ড শেয়ার্ড টিক অবধি অপেক্ষা → দুজনেই একই live_tick পাবে।
     await new Promise((resolve) => setTimeout(resolve, 7200));
     let textATick = '';
     for (;;) {
@@ -108,7 +108,7 @@ describe('src/server/routes/mcpTowerRoutes â€” probe admin guard & shared S
     }
     expect(textATick).toContain('"type":"live_tick"');
     expect(textBTick).toContain('"type":"live_tick"');
-    // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à¦•à¦¾à¦ à¦¾à¦®à§‹à¦—à¦¤ à¦ªà§à¦°à¦®à¦¾à¦£ â€” à§¨ init + à§§ à¦¶à§‡à¦¯à¦¼à¦¾à¦°à§à¦¡ à¦Ÿà¦¿à¦• = à§© à¦†à¦ªà¦¸à§à¦Ÿà§à¦°à¦¿à¦® à¦ªà§à¦°à§‹à¦¬ à¦®à¦¾à¦¤à§à¦°à¥¤
+    // বাংলা মন্তব্য: কাঠামোগত প্রমাণ — ২ init + ১ শেয়ার্ড টিক = ৩ আপস্ট্রিম প্রোব মাত্র।
     expect(probeMock).toHaveBeenCalledTimes(3);
 
     acA.abort();
@@ -116,8 +116,8 @@ describe('src/server/routes/mcpTowerRoutes â€” probe admin guard & shared S
   }, 20000);
 
   it('stream ticker stops completely once every subscriber disconnects', async () => {
-    // à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯: à¦¸à§à¦¬à¦¯à¦¼à¦‚à¦¸à¦®à§à¦ªà§‚à¦°à§à¦£ à¦ªà§à¦°à¦®à¦¾à¦£ â€” à¦à¦•à¦®à¦¾à¦¤à§à¦° à¦¸à¦¾à¦¬à¦¸à§à¦•à§à¦°à¦¾à¦‡à¦¬à¦¾à¦° à¦–à§à¦²à§‡ à¦¤à§Žà¦•à§à¦·à¦£à¦¾à§Ž à¦¬à¦¨à§à¦§ à¦•à¦°à¦¾ à¦¹à¦²à§‹;
-    // à¦Ÿà¦¿à¦•à¦¾à¦° à¦¬à¦¾à¦à¦šà¦¿à¦¯à¦¼à§‡ à¦¥à¦¾à¦•à¦²à§‡ à§­+ à¦¸à§‡à¦•à§‡à¦¨à§à¦¡à§‡ live_tick-à¦ªà§à¦°à§‹à¦¬ à¦¯à§‹à¦— à¦¹à¦¯à¦¼à§‡ à¦•à¦¾à¦‰à¦¨à§à¦Ÿ à§¨ à¦¹à¦¤à§‹à¥¤
+    // বাংলা মন্তব্য: স্বয়ংসম্পূর্ণ প্রমাণ — একমাত্র সাবস্ক্রাইবার খুলে তৎক্ষণাৎ বন্ধ করা হলো;
+    // টিকার বাঁচিয়ে থাকলে ৭+ সেকেন্ডে live_tick-প্রোব যোগ হয়ে কাউন্ট ২ হতো।
     const ac = new AbortController();
     await fetch(`${baseUrl}/api/mcp-tower/stream`, { signal: ac.signal });
     ac.abort();

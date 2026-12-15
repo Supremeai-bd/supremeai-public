@@ -518,4 +518,14 @@ describe('W3.5 auth-fix — injected workspace guard on terminal + project-run',
     expect(res.status).toBe(401);
     expect(cp.spawn).not.toHaveBeenCalled();
   });
+
+  it('files: guard denial → 401 on Node', async () => {
+    const res = await buildGuardedApp(null).request('/api/workspace/files');
+    expect(res.status).toBe(401);
+  });
+
+  it('file: guard denial → 401 on Node', async () => {
+    const res = await buildGuardedApp(null).request('/api/workspace/file?path=package.json');
+    expect(res.status).toBe(401);
+  });
 });

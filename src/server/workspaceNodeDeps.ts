@@ -13,9 +13,12 @@
 import type { NextFunction, Request as ExpressRequest, Response as ExpressResponse } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
-import type { BrowserProxyDeps } from '../api/routes/browserProxy';
+import {
+  mintSignedAssetToken,
+  verifySignedAssetToken,
+  type BrowserProxyDeps,
+} from '../api/routes/browserProxy';
 import type { BrowserLiveDeps } from '../api/routes/browserLive';
 import {
   nodeValidateTargetUrl,
@@ -119,9 +122,25 @@ function adaptEmailResolver(
   };
 }
 
+/** Ensures a private app-local directory (0700) instead of predictable shared /tmp paths. */
+function ensurePrivateKeyFile(fileName: string): string {
+  const dir = path.join(process.cwd(), '.studio-data');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const keyFilePath = path.join(dir, fileName);
+  try {
+    const lst = fs.lstatSync(keyFilePath);
+    if (lst.isSymbolicLink()) {
+      throw new Error(`Refusing symlink key file: ${keyFilePath}`);
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+  }
+  return keyFilePath;
+}
+
 /**
- * gmail sealing secret — পুরোনো `registerWorkspaceGmailSessionRoutes` থেকে হুবহু:
- * env chain, নইলে tmpfile (0600, wx — atomic), নইলে ephemeral।
+ * gmail sealing secret: env chain first, otherwise atomic 0600 file in `.studio-data/`
+ * (gitignored and protected from workspace file routes), never shared `/tmp`.
  */
 function createGmailSealingSecret(): () => string {
   const fromEnv =
@@ -129,15 +148,22 @@ function createGmailSealingSecret(): () => string {
     process.env.ADMIN_JWT_SECRET?.trim() ||
     process.env.SESSION_SECRET?.trim();
   if (fromEnv) return () => fromEnv;
-  const keyFilePath = path.join(os.tmpdir(), 'supremeai_gmail_session_seal.key');
+  if (process.env.NODE_ENV === 'production') {
+    console.warn(
+      '[SECURITY] GMAIL_SESSION_SECRET is unset in production; using private local key file.'
+    );
+  }
   return () => {
+    let keyFilePath: string | null = null;
     try {
+      keyFilePath = ensurePrivateKeyFile('gmail_session_seal.key');
       const existing = fs.readFileSync(keyFilePath, 'utf8').trim();
       if (existing.length >= 32) return existing;
     } catch {
       // File does not exist yet or is unreadable — create atomically below
     }
     const generated = crypto.randomBytes(32).toString('hex');
+    if (!keyFilePath) return generated;
     try {
       fs.writeFileSync(keyFilePath, generated, { mode: 0o600, flag: 'wx' });
       return generated;
@@ -211,12 +237,48 @@ export function createNodeBrowserProxyDeps(opts: {
    */
   requireAuthMiddleware?: ExpressGuard;
 }): BrowserProxyDeps {
+  const nodeAssetSecret =
+    process.env.API_KEY_SIGNING_SECRET?.trim() ||
+    process.env.AUTH_TOKEN_SECRET?.trim() ||
+    process.env.SESSION_SECRET?.trim() ||
+    crypto.randomBytes(32).toString('hex');
+  const guard = opts.requireAuthMiddleware ? adaptExpressGuard(opts.requireAuthMiddleware) : null;
   return {
-    authenticate: (() => {
-      if (!opts.requireAuthMiddleware) return async () => null;
-      const guard = adaptExpressGuard(opts.requireAuthMiddleware);
-      return async (c: { req: { raw: Request } }) => guard(c.req.raw);
-    })(),
+    authenticate: guard
+      ? async (c: { req: { raw: Request } }) => guard(c.req.raw)
+      : async () => null,
+    issueAssetToken: async (_c, rawToken) =>
+      rawToken ? mintSignedAssetToken(nodeAssetSecret) : null,
+    authenticateAsset: async (c, atToken) => {
+      if (atToken.startsWith('pat1.')) {
+        const valid = await verifySignedAssetToken(nodeAssetSecret, atToken);
+        if (!valid) {
+          return new Response(
+            JSON.stringify({
+              error: 'Asset authentication token is invalid or expired.',
+              code: 'asset_token_invalid',
+            }),
+            { status: 401, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+          );
+        }
+        return null;
+      }
+      if (!guard) return null;
+      const cookieHeader = c.req.raw.headers.get('Cookie') || '';
+      if (!atToken && !cookieHeader) {
+        return new Response(JSON.stringify({ error: 'Asset authentication token is required.' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        });
+      }
+      const probe = new Request(c.req.raw.url, {
+        headers: {
+          ...(atToken ? { Authorization: `Bearer ${atToken}`, 'X-SupremeAI-Key': atToken } : {}),
+          ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+        },
+      });
+      return guard(probe);
+    },
     checkTarget: (parsed, isLocalRelative) => resolveAndCheckProxyTarget(parsed, isLocalRelative),
     checkRedirectTarget: (finalUrl) => {
       const check = isRestrictedProxyTargetForRedirect(finalUrl);

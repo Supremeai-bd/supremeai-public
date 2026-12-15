@@ -582,8 +582,29 @@ export function useBrowserTabController() {
         toast.error(t.wsAutofillTitle, t.wsVaultEmptyDomain);
         return;
       }
-      // বাংলা মন্তব্য: স্যান্ডবক্সড srcDoc iframe-এ window.postMessage(..., '*')-এ কখনোই ক্রেডেনশিয়াল
-      // পাঠানো হয় না; ডেডিকেটেড MessageChannel পোর্ট হস্তান্তর করে একান্ত চ্যানেলে পাঠানো হয়।
+      // Verify the active tab URL still matches the credential domain & uses HTTP(S) before posting.
+      let parsedTarget: URL;
+      let parsedActive: URL;
+      try {
+        parsedTarget = new URL(targetUrl);
+        parsedActive = new URL(browserUrl);
+      } catch {
+        toast.error(t.wsAutofillTitle, t.wsVaultEmptyDomain);
+        return;
+      }
+      const isAllowedScheme =
+        parsedTarget.protocol === 'https:' || parsedTarget.protocol === 'http:';
+      const expectedDomain = creds.entry.domain.trim().toLowerCase().replace(/^\*\./, '');
+      const targetHost = parsedTarget.hostname.trim().toLowerCase();
+      const activeHost = parsedActive.hostname.trim().toLowerCase();
+      const domainMatches =
+        Boolean(expectedDomain) &&
+        (targetHost === expectedDomain || targetHost.endsWith(`.${expectedDomain}`));
+      if (!isAllowedScheme || !domainMatches || targetHost !== activeHost) {
+        toast.error(t.wsAutofillTitle, t.wsVaultEmptyDomain);
+        return;
+      }
+      // Dedicated MessageChannel keeps credentials out of wildcard window.postMessage payloads.
       if (iframeRef.current?.contentWindow && typeof MessageChannel !== 'undefined') {
         const autofillChannel = new MessageChannel();
         iframeRef.current.contentWindow.postMessage(

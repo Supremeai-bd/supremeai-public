@@ -78,6 +78,41 @@ function json(body: unknown, status?: number): Response {
   return status ? Response.json(body, { status }) : Response.json(body);
 }
 
+/** Reads at most maxBytes from a regular file so large/special files cannot OOM Node. */
+function readBoundedRegularFile(
+  filePath: string,
+  maxBytes: number
+): { ok: true; text: string; truncatedByBytes: boolean } | { ok: false } {
+  let fd: number | null = null;
+  try {
+    const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0);
+    fd = fs.openSync(filePath, openFlags);
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) return { ok: false };
+    const probeLen = Math.min(Math.max(st.size, 0), maxBytes + 1);
+    const buf = Buffer.allocUnsafe(probeLen);
+    let offset = 0;
+    while (offset < probeLen) {
+      const read = fs.readSync(fd, buf, offset, probeLen - offset, offset);
+      if (read <= 0) break;
+      offset += read;
+    }
+    const truncatedByBytes = offset > maxBytes || st.size > maxBytes;
+    const slice = truncatedByBytes ? buf.subarray(0, maxBytes) : buf.subarray(0, offset);
+    return { ok: true, text: slice.toString('utf8'), truncatedByBytes };
+  } catch {
+    return { ok: false };
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+}
+
 /** sandboxed host shell — আগের terminal POST handler, Response-returning। */
 async function runShellCommand(
   c: ApiContext,
@@ -200,8 +235,14 @@ async function runShellCommand(
     if (resolved !== workspaceRealRoot && !resolved.startsWith(workspaceRealRoot + path.sep)) {
       return json({ exitCode: 1, stderr: 'Security guard: access outside workspace root denied.' });
     }
-    if (!fs.existsSync(resolved) || fs.statSync(resolved).isDirectory()) {
+    let targetStat: fs.Stats;
+    try {
+      targetStat = fs.statSync(resolved);
+    } catch {
       return json({ exitCode: 1, stderr: `cat: ${targetRel}: No such file` });
+    }
+    if (!targetStat.isFile()) {
+      return json({ exitCode: 1, stderr: `cat: ${targetRel}: Not a regular file` });
     }
     let realTarget: string;
     try {
@@ -222,10 +263,15 @@ async function runShellCommand(
         stderr: 'Security guard: access to protected environment or credential files is denied.',
       });
     }
-    const content = fs.readFileSync(realTarget, 'utf-8');
+    const bounded = readBoundedRegularFile(realTarget, 24_000);
+    if (!bounded.ok) {
+      return json({ exitCode: 1, stderr: `cat: ${targetRel}: Not a readable regular file` });
+    }
+    const content = bounded.text;
+    const truncated = bounded.truncatedByBytes || content.length > 6000;
     return json({
       exitCode: 0,
-      stdout: content.length > 6000 ? content.slice(0, 6000) + '\n... [truncated]' : content,
+      stdout: truncated ? content.slice(0, 6000) + '\n... [truncated]' : content,
     });
   }
 
@@ -366,8 +412,14 @@ function readWorkspaceFile(relPath: string): Response {
   if (resolved !== workspaceRealRoot && !resolved.startsWith(workspaceRealRoot + path.sep)) {
     return json({ error: 'Security guard: path outside workspace root denied.' }, 403);
   }
-  if (!fs.existsSync(resolved) || fs.statSync(resolved).isDirectory()) {
+  let targetStat: fs.Stats;
+  try {
+    targetStat = fs.statSync(resolved);
+  } catch {
     return json({ error: `File not found: ${relPath}` }, 404);
+  }
+  if (!targetStat.isFile()) {
+    return json({ error: `Not a regular file: ${relPath}` }, 400);
   }
   let realTarget: string;
   try {
@@ -381,13 +433,17 @@ function readWorkspaceFile(relPath: string): Response {
   if (isProtectedWorkspaceFile(path.relative(workspaceRealRoot, realTarget))) {
     return json({ error: 'Access to protected environment or credential files is blocked.' }, 403);
   }
-  const content = fs.readFileSync(realTarget, 'utf-8');
+  const bounded = readBoundedRegularFile(realTarget, 240_000);
+  if (!bounded.ok) {
+    return json({ error: `Not a readable regular file: ${relPath}` }, 400);
+  }
+  const content = bounded.text;
   const ext = path.extname(realTarget).replace(/^\./, '').toLowerCase() || 'text';
+  const truncated = bounded.truncatedByBytes || content.length > 60000;
   return json({
     path: relPath,
     lang: ext,
-    content:
-      content.length > 60000 ? content.slice(0, 60000) + '\n// [Truncated at 60KB]' : content,
+    content: truncated ? content.slice(0, 60000) + '\n// [Truncated at 60KB]' : content,
   });
 }
 

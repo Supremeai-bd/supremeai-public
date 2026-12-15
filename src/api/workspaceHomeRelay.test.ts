@@ -285,4 +285,57 @@ describe('/api/workspace/home-relay', () => {
       error: 'Could not enqueue Home-IP relay request.',
     });
   });
+
+  it('worker_complete surfaces 502 when Supabase PATCH fails', async () => {
+    stubSessionUser('complete-user-token');
+    const sbFetch = vi.fn(async () => new Response('db write failed', { status: 500 }));
+    const res = await onRequest(
+      {
+        env: { SUPABASE_SERVICE_ROLE_KEY: 'svc-role-key' },
+        request: new Request('https://example.test/api/workspace/home-relay', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer complete-user-token',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            action: 'worker_complete',
+            nodeId: 'node-1',
+            jobId: '22222222-3333-4444-5555-666666666666',
+            ok: true,
+            status: 200,
+          }),
+        }),
+      },
+      sbFetch as unknown as typeof fetch
+    );
+    expect(res.status).toBe(502);
+    await expect(res.json()).resolves.toMatchObject({
+      error: 'Failed to persist Home-IP relay job completion.',
+    });
+  });
+
+  it('enqueue_and_wait rejects unsupported HTTP methods with 400', async () => {
+    stubSessionUser('method-user-token');
+    const sbFetch = vi.fn(async () => Response.json([{ node_id: 'node-1' }]));
+    const res = await onRequest(
+      {
+        env: { SUPABASE_SERVICE_ROLE_KEY: 'svc-role-key' },
+        request: new Request('https://example.test/api/workspace/home-relay', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer method-user-token',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            action: 'enqueue_and_wait',
+            url: 'https://example.com/page',
+            method: 'TRACE',
+          }),
+        }),
+      },
+      sbFetch as unknown as typeof fetch
+    );
+    expect(res.status).toBe(400);
+  });
 });

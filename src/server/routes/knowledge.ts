@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { routeRateLimit } from '../routeRateLimit';
 
@@ -107,7 +108,7 @@ export function registerKnowledgeRoutes(app: Express, ctx: KnowledgeRoutesContex
       }
       const payload = (req.body || {}) as Partial<KnowledgeDocRecord>;
       const newDoc: KnowledgeDocRecord = {
-        id: `doc_${Date.now()}`,
+        id: `doc_${crypto.randomUUID()}`,
         title: String(payload.title || 'Untitled Document').slice(0, 200),
         type: String(payload.type || 'markdown').slice(0, 40),
         sizeBytes: Number(payload.sizeBytes) || 1024,

@@ -13,10 +13,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'text-summary', 'json-summary'],
-      // বাংলা: কভারেজ শুধু সেই কোডে মাপা হয় যেটা ইউনিট-টেস্ট করার কথা।
-      // বড় React ভিউ (src/components/**) ইচ্ছাকৃতভাবে বাদ — jsdom-এ ওগুলোর কভারেজ
-      // মাপলে সংখ্যাটা ২০%-এ নেমে যায় এবং গেট অর্থহীন হয়। (#590 #16: Playwright E2E
-      // এখনও নেই — #585 খোলা; ততক্ষণ components coverage একটি জ্ঞাত gap, সেটাই বাস্তবতা।
+      // Coverage targets unit-tested runtime modules; large React views (src/components/**)
+      // are excluded here and covered separately by Playwright E2E specs under e2e/.
       include: [
         'src/services/**/*.{ts,tsx}',
         'src/utils/**/*.{ts,tsx}',

@@ -124,20 +124,36 @@ export class SupremeAIChatViewProvider implements vscode.WebviewViewProvider {
         const webUrl = (cfg.get<string>('syncUrl', DEFAULT_GATEWAY_URL) || DEFAULT_GATEWAY_URL)
           .trim()
           .replace(/\/+$/, '');
-        await vscode.env.openExternal(vscode.Uri.parse(webUrl));
+        try {
+          const parsed = vscode.Uri.parse(webUrl, true);
+          if (parsed.scheme === 'https' || parsed.scheme === 'http') {
+            await vscode.env.openExternal(parsed);
+          } else {
+            this.post({ type: 'error', text: 'Refused to open unsupported URL scheme.' });
+          }
+        } catch {
+          this.post({ type: 'error', text: 'Invalid web Studio URL configured.' });
+        }
       } else if (
         msg.type === 'secure_get' ||
         msg.type === 'secure_set' ||
         msg.type === 'secure_remove'
       ) {
         const secretKey = String(msg.key || '');
+        const isAllowedSecretKey = /^supremeai\.webview\.[A-Za-z0-9._-]{1,64}$/.test(secretKey);
+        if (!isAllowedSecretKey) {
+          if (msg.type === 'secure_get') {
+            this.post({ type: 'secure_get_result', reqId: msg.reqId, value: null });
+          }
+          return;
+        }
         try {
           if (msg.type === 'secure_get') {
-            const value = secretKey ? await this.context.secrets.get(secretKey) : null;
+            const value = await this.context.secrets.get(secretKey);
             this.post({ type: 'secure_get_result', reqId: msg.reqId, value: value ?? null });
-          } else if (msg.type === 'secure_set' && secretKey) {
+          } else if (msg.type === 'secure_set') {
             await this.context.secrets.store(secretKey, String(msg.value ?? ''));
-          } else if (msg.type === 'secure_remove' && secretKey) {
+          } else if (msg.type === 'secure_remove') {
             await this.context.secrets.delete(secretKey);
           }
         } catch {

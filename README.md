@@ -66,8 +66,6 @@ immediately instead of waiting for the whole reply.
 
 ---
 
----
-
 <!-- ARCHITECTURE_GAP_MAP:START -->
 
 ### 🗺️ Live System Reality & Gap Map (Unified 2-Repo SSOT)

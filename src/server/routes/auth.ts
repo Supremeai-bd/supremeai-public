@@ -121,6 +121,39 @@ export interface AuthContext {
   ) => void;
 }
 
+function appendUpstreamSetCookies(upstreamHeaders: Headers, res: Response): void {
+  const getSetCookie = (upstreamHeaders as Headers & { getSetCookie?: () => string[] })
+    .getSetCookie;
+  const cookies = typeof getSetCookie === 'function' ? getSetCookie.call(upstreamHeaders) : [];
+  if (cookies.length > 0) {
+    for (const cookie of cookies) {
+      if (cookie) res.append('Set-Cookie', cookie);
+    }
+    return;
+  }
+  const single = upstreamHeaders.get('set-cookie');
+  if (single) res.append('Set-Cookie', single);
+}
+
+function setBoundedUpstreamTokenCache(
+  cache: AuthContext['upstreamTokenAdminCache'],
+  key: string,
+  value: { email: string; isAdmin: boolean; tier: PlanTier; userId?: string; expiresAt: number },
+  maxEntries = 2000
+): void {
+  const now = Date.now();
+  if (cache.size >= maxEntries) {
+    for (const [k, entry] of cache) {
+      if (entry.expiresAt <= now) cache.delete(k);
+    }
+    if (cache.size >= maxEntries) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey) cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+}
+
 export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
   // বাংলা মন্তব্য: P1 #588 #5 — সাইন করা সেশন TTL (DEFAULT_SESSION_TTL_MS = 7d) এর
   // সাথে ক্লায়েন্টকে দেওয়া expires_in একই হবে (আগে সবসময় ভুল 3600 যাচ্ছিল)।
@@ -330,7 +363,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
           };
 
           const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-          ctx.upstreamTokenAdminCache.set(tokenHash, {
+          setBoundedUpstreamTokenCache(ctx.upstreamTokenAdminCache, tokenHash, {
             email: cleanEmail,
             isAdmin: rbac.isAdminEligible,
             tier: safeUser.plan as PlanTier,
@@ -339,10 +372,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
           if (rbac.isAdminEligible) {
             ctx.setAdminSessionCookie(req, res, token);
           }
-          const upstreamSetCookie = upstreamRes.headers.get('set-cookie');
-          if (upstreamSetCookie) {
-            res.append('Set-Cookie', upstreamSetCookie);
-          }
+          appendUpstreamSetCookies(upstreamRes.headers, res);
           const upstreamRefreshToken =
             upstreamData.refresh_token || upstreamData.refreshToken || undefined;
           if (upstreamRefreshToken) {
@@ -774,8 +804,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
         signal: AbortSignal.timeout(4500),
       });
       if (upstreamRes.ok) {
-        const setCookie = upstreamRes.headers.get('set-cookie');
-        if (setCookie) res.setHeader('Set-Cookie', setCookie);
+        appendUpstreamSetCookies(upstreamRes.headers, res);
         const data = await upstreamRes.json().catch(() => null);
         if (data && typeof data === 'object' && (data.access_token || data.token)) {
           res.json(data);
@@ -837,8 +866,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
                 .json({ error: 'This account has been suspended by a platform administrator.' });
               return;
             }
-            const upstreamSetCookie = upstreamRes.headers.get('set-cookie');
-            if (upstreamSetCookie) res.append('Set-Cookie', upstreamSetCookie);
+            appendUpstreamSetCookies(upstreamRes.headers, res);
             const nextRefresh = upstreamData.refresh_token || upstreamData.refreshToken;
             if (nextRefresh) ctx.setRefreshTokenCookie(req, res, String(nextRefresh));
             res.json(upstreamData);
@@ -936,10 +964,16 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
       for (const candidate of presentedRefreshTokens) {
         if (candidate) ctx.activeRefreshTokens.delete(candidate);
       }
-      res.clearCookie('supremeai_refresh_token', { path: '/api' });
-      res.clearCookie('supremeai_refresh_token', { path: '/api/v1/auth' });
-      res.clearCookie('supremeai_admin_session', { path: '/api' });
-      res.clearCookie('supremeai_admin_session', { path: '/api/admin' });
+      const secure =
+        req.secure ||
+        String(req.headers['x-forwarded-proto'] || '')
+          .split(',')[0]
+          .trim() === 'https';
+      const clearOpts = { httpOnly: true, sameSite: 'lax' as const, secure };
+      res.clearCookie('supremeai_refresh_token', { ...clearOpts, path: '/api' });
+      res.clearCookie('supremeai_refresh_token', { ...clearOpts, path: '/api/v1/auth' });
+      res.clearCookie('supremeai_admin_session', { ...clearOpts, path: '/api' });
+      res.clearCookie('supremeai_admin_session', { ...clearOpts, path: '/api/admin' });
       res.json({ success: true });
     }
   );

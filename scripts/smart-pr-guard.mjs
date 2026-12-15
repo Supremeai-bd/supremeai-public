@@ -10,7 +10,7 @@
  * 4. Risk Classification (LOW, MEDIUM, HIGH)
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync, appendFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
@@ -53,14 +53,18 @@ const HIGH_RISK_PATHS = [
 
 function getChangedFiles(baseRef = 'origin/main') {
   try {
-    const output = execSync(`git diff --name-only ${baseRef}...HEAD`, { encoding: 'utf8' });
+    const output = execFileSync('git', ['diff', '--name-only', `${baseRef}...HEAD`], {
+      encoding: 'utf8',
+    });
     return output
       .split('\n')
       .map((f) => f.trim())
       .filter(Boolean);
   } catch {
     try {
-      const output = execSync('git diff --name-only HEAD~1...HEAD', { encoding: 'utf8' });
+      const output = execFileSync('git', ['diff', '--name-only', 'HEAD~1...HEAD'], {
+        encoding: 'utf8',
+      });
       return output
         .split('\n')
         .map((f) => f.trim())
@@ -133,7 +137,7 @@ function checkRuntimeParity(repoRoot) {
 function scanDiffForSecrets(baseRef = 'origin/main') {
   const leaks = [];
   try {
-    const diff = execSync(`git diff ${baseRef}...HEAD`, {
+    const diff = execFileSync('git', ['diff', `${baseRef}...HEAD`], {
       encoding: 'utf8',
       maxBuffer: 10 * 1024 * 1024,
     });
@@ -157,9 +161,11 @@ function scanDiffForSecrets(baseRef = 'origin/main') {
 function checkTestTampering(baseRef = 'origin/main') {
   const violations = [];
   try {
-    const deleted = execSync(`git diff --name-only --diff-filter=D ${baseRef}...HEAD`, {
-      encoding: 'utf8',
-    })
+    const deleted = execFileSync(
+      'git',
+      ['diff', '--name-only', '--diff-filter=D', `${baseRef}...HEAD`],
+      { encoding: 'utf8' }
+    )
       .split('\n')
       .map((f) => f.trim())
       .filter(Boolean);
@@ -169,9 +175,11 @@ function checkTestTampering(baseRef = 'origin/main') {
     // mirror-sync PR #758)। Net test loss (additions < deletions) এখনো forbidden;
     // replacement থাকলে move হিসেবে অনুমতি — anti-tamper উদ্দেশ্য (নীরব test
     // মুছে ফেলা) অক্ষত থাকে।
-    const added = execSync(`git diff --name-only --diff-filter=A ${baseRef}...HEAD`, {
-      encoding: 'utf8',
-    })
+    const added = execFileSync(
+      'git',
+      ['diff', '--name-only', '--diff-filter=A', `${baseRef}...HEAD`],
+      { encoding: 'utf8' }
+    )
       .split('\n')
       .map((f) => f.trim())
       .filter(Boolean);
@@ -201,7 +209,7 @@ function checkTestTampering(baseRef = 'origin/main') {
         });
       }
     }
-    const diff = execSync(`git diff ${baseRef}...HEAD -- '*.test.*' '*.spec.*'`, {
+    const diff = execFileSync('git', ['diff', `${baseRef}...HEAD`, '--', '*.test.*', '*.spec.*'], {
       encoding: 'utf8',
       maxBuffer: 10 * 1024 * 1024,
     });
@@ -227,7 +235,7 @@ function checkSecurityPatternsAndTestDateDrift(files, baseRef = 'origin/main') {
     if (file === 'scripts/smart-pr-guard.mjs') continue;
     if (/\.[cm]?[jt]sx?$/i.test(file) && !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(file)) {
       try {
-        const diff = execSync(`git diff ${baseRef}...HEAD -- ${JSON.stringify(file)}`, {
+        const diff = execFileSync('git', ['diff', `${baseRef}...HEAD`, '--', file], {
           encoding: 'utf8',
           maxBuffer: 4 * 1024 * 1024,
         });
@@ -278,8 +286,10 @@ function checkLockfileSync(files, baseRef = 'origin/main') {
   if (hasRootPkg && !hasRootLock) {
     // বাংলা মন্তব্য: কেবল ডিপেনডেন্সি বা ভার্সন বদলালেই package-lock.json আপডেট বাধ্যতামূলক; scripts/engines পরিবর্তনে নয়
     try {
-      const baseRaw = execSync(`git show ${baseRef}:package.json`, { encoding: 'utf8' });
-      const headRaw = execSync('git show HEAD:package.json', { encoding: 'utf8' });
+      const baseRaw = execFileSync('git', ['show', `${baseRef}:package.json`], {
+        encoding: 'utf8',
+      });
+      const headRaw = execFileSync('git', ['show', 'HEAD:package.json'], { encoding: 'utf8' });
       const basePkg = JSON.parse(baseRaw);
       const headPkg = JSON.parse(headRaw);
       const lockKeys = [
@@ -374,8 +384,12 @@ function main() {
 
   // 6. Canonical & Cross-Repo Contract Schema Verification + Rule-13 Secret-Free Lint (#346 P1.2)
   try {
-    execSync('node scripts/verify-cross-repo-contracts.mjs', { stdio: 'inherit' });
-    execSync('node scripts/ci/check-knowledge-share.mjs', { stdio: 'inherit' });
+    execFileSync(process.execPath, ['scripts/verify-cross-repo-contracts.mjs'], {
+      stdio: 'inherit',
+    });
+    execFileSync(process.execPath, ['scripts/ci/check-knowledge-share.mjs'], {
+      stdio: 'inherit',
+    });
   } catch {
     console.error(
       '\n❌ REJECTED: Canonical/cross-repo contract or knowledge-share schema verification failed.'

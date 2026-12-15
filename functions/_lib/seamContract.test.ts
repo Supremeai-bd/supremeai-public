@@ -1,10 +1,10 @@
 /**
  * functions/_lib/seamContract.test.ts
- * à¦¬à¦¾à¦‚à¦²à¦¾ à¦®à¦¨à§à¦¤à¦¬à§à¦¯ (#810): à¦ªà¦¾à¦¬à¦²à¦¿à¦• Pages relay-à¦à¦° edge_to_gateway seam à¦šà§à¦•à§à¦¤à¦¿-à¦Ÿà§‡à¦¸à§à¦Ÿ â€”
- * à¦ªà§à¦°à¦¾à¦‡à¦­à§‡à¦Ÿ à¦à¦œ `infrastructure/edge-gateway/src/seamContract.test.ts`-à¦à¦° à¦ªà¦¾à¦¬à¦²à¦¿à¦• à¦®à¦¿à¦°à¦°à¥¤
- * à¦à¦• à¦®à§à¦¯à¦¾à¦Ÿà§à¦°à¦¿à¦•à§à¦¸, à¦¦à§à¦‡ à¦ªà¦¾à¦¶à§‡ à¦…à§à¦¯à¦¾à¦¸à¦¾à¦°à§à¦Ÿ (#1872 doctrine): `config/edge-backend-seam-contract.json`
- * à¦¹à¦²à§‹ à¦à¦•à¦®à¦¾à¦¤à§à¦° à¦¸à¦¤à§à¦¯-à¦¸à§‚à¦¤à§à¦° â€” à¦à¦‡ à¦Ÿà§‡à¦¸à§à¦Ÿ à¦®à§à¦¯à¦¾à¦Ÿà§à¦°à¦¿à¦•à§à¦¸ à¦¥à§‡à¦•à§‡à¦‡ allow/deny/stamp/strip à¦ªà¦¡à¦¼à§‡;
- * à¦®à§à¦¯à¦¾à¦Ÿà§à¦°à¦¿à¦•à§à¦¸ à¦¬à¦¦à¦²à¦¾à¦²à§‡ à¦Ÿà§‡à¦¸à§à¦Ÿ-à¦•à§‹à¦¡ à¦¨à¦¯à¦¼, à¦šà§à¦•à§à¦¤à¦¿à¦‡ à¦¨à¦¤à§à¦¨ à¦¸à¦¤à§à¦¯à¥¤
+ * বাংলা মন্তব্য (#810): পাবলিক Pages relay-এর edge_to_gateway seam চুক্তি-টেস্ট —
+ * প্রাইভেট এজ `infrastructure/edge-gateway/src/seamContract.test.ts`-এর পাবলিক মিরর।
+ * এক ম্যাট্রিক্স, দুই পাশে অ্যাসার্ট (#1872 doctrine): `config/edge-backend-seam-contract.json`
+ * হলো একমাত্র সত্য-সূত্র — এই টেস্ট ম্যাট্রিক্স থেকেই allow/deny/stamp/strip পড়ে;
+ * ম্যাট্রিক্স বদলালে টেস্ট-কোড নয়, চুক্তিই নতুন সত্য।
  */
 
 import { readFileSync } from 'node:fs';
@@ -32,27 +32,27 @@ const seamContract = JSON.parse(
 
 const INCOMING = new URL('https://supremeai-studio.pages.dev/v1/chat/completions');
 
-describe('seam contract matrix â€” public Pages relay agrees with config/edge-backend-seam-contract.json', () => {
+describe('seam contract matrix — public Pages relay agrees with config/edge-backend-seam-contract.json', () => {
   it('forwards exactly the matrix allowlist and never a matrix-denied header', () => {
     const allow = seamContract.hops.edge_to_gateway.forward_allowlist;
     const deny = seamContract.hops.edge_to_gateway.deny;
 
-    // Given: à¦ªà§à¦°à¦¤à¦¿à¦Ÿà¦¿ allowlist à¦“ à¦ªà§à¦°à¦¤à¦¿à¦Ÿà¦¿ denied à¦¹à§‡à¦¡à¦¾à¦° à¦¬à¦¹à¦¨ à¦•à¦°à¦¾ à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ-à¦°à¦¿à¦•à§‹à¦¯à¦¼à§‡à¦¸à§à¦Ÿ
+    // Given: প্রতিটি allowlist ও প্রতিটি denied হেডার বহন করা ক্লায়েন্ট-রিকোয়েস্ট
     const headers: Record<string, string> = {};
     for (const name of allow) headers[name] = `val-${name}`;
     for (const name of deny) headers[name] = `spoof-${name}`;
-    headers['x-forwarded-host'] = 'spoofed.invalid'; // à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ-à¦¦à¦¾à¦¬à¦¿à¦•à§ƒà¦¤ stamp-à¦‡à¦¨à¦ªà§à¦Ÿ
+    headers['x-forwarded-host'] = 'spoofed.invalid'; // ক্লায়েন্ট-দাবিকৃত stamp-ইনপুট
 
     const out = buildUpstreamForwardHeaders(new Request(INCOMING, { headers }), INCOMING);
 
-    // Then: allowlist à¦¸à¦¾à¦°à¦«à§‡à¦¸ à¦•à§à¦°à¦¸ à¦•à¦°à§‡ â€” à¦¤à¦¬à§‡ user-agent à¦ªà¦¾à¦¬à¦²à¦¿à¦• WAF-exception-à¦ edge-à¦¸à§à¦Ÿà§à¦¯à¦¾à¦®à§à¦ªà¦¡
+    // Then: allowlist সারফেস ক্রস করে — তবে user-agent পাবলিক WAF-exception-এ edge-স্ট্যাম্পড
     for (const name of allow) {
-      if (name === 'user-agent') continue; // à¦¨à¦¿à¦šà§‡à¦° UA-à¦…à§à¦¯à¦¾à¦¸à¦¾à¦°à§à¦Ÿà§‡ à¦ªà¦¿à¦¨ à¦•à¦°à¦¾
+      if (name === 'user-agent') continue; // নিচের UA-অ্যাসার্টে পিন করা
       expect(out.get(name), `allowlist ${name}`).toBe(`val-${name}`);
     }
     expect(out.get('user-agent')).toBe('SupremeAI-Pages-Proxy/1.0');
 
-    // And: à¦•à§‹à¦¨à§‹ denied à¦¹à§‡à¦¡à¦¾à¦° (à¦¬à¦¾ à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ-à¦¸à§à¦ªà§à¦«à¦¡ stamp) à¦•à§à¦°à¦¸ à¦•à¦°à§‡ à¦¨à¦¾ â€” à¦•à§‹à¦¨à§‹ à¦²à¦¿à¦•, à¦•à§‹à¦¨à§‹ à¦¸à§à¦ªà§à¦« à¦¨à§‡à¦‡
+    // And: কোনো denied হেডার (বা ক্লায়েন্ট-স্পুফড stamp) ক্রস করে না — কোনো লিক, কোনো স্পুফ নেই
     for (const name of deny) {
       expect(out.get(name), `deny ${name}`).toBeNull();
     }
@@ -60,39 +60,39 @@ describe('seam contract matrix â€” public Pages relay agrees with config/ed
     expect(out.get('x-forwarded-proto')).toBe('https');
   });
 
-  it('stamps X-Forwarded-For from cf-connecting-ip first, else first hop of x-forwarded-for â€” client chains never cross raw', () => {
-    // Given: CF-Connecting-IP + à¦®à¦¾à¦²à§à¦Ÿà¦¿-à¦¹à¦ª X-Forwarded-For
+  it('stamps X-Forwarded-For from cf-connecting-ip first, else first hop of x-forwarded-for — client chains never cross raw', () => {
+    // Given: CF-Connecting-IP + মাল্টি-হপ X-Forwarded-For
     const withCf = new Request(INCOMING, {
       headers: { 'cf-connecting-ip': '9.9.9.9', 'x-forwarded-for': '1.1.1.1, 2.2.2.2' },
     });
-    // Then: CF à¦œà§‡à¦¤à§‡ à¦à¦¬à¦‚ à¦•à§‡à¦¬à¦² à¦à¦• à¦¹à¦ª à¦«à¦°à¦“à¦¯à¦¼à¦¾à¦°à§à¦¡ à¦¹à¦¯à¦¼
+    // Then: CF জেতে এবং কেবল এক হপ ফরওয়ার্ড হয়
     expect(buildUpstreamForwardHeaders(withCf, INCOMING).get('x-forwarded-for')).toBe('9.9.9.9');
 
-    // Given: CF à¦¹à§‡à¦¡à¦¾à¦° à¦¨à§‡à¦‡, à¦®à¦¾à¦²à§à¦Ÿà¦¿-à¦¹à¦ª à¦šà§‡à¦‡à¦¨
+    // Given: CF হেডার নেই, মাল্টি-হপ চেইন
     const withXff = new Request(INCOMING, {
       headers: { 'x-forwarded-for': '1.1.1.1, 2.2.2.2' },
     });
-    // Then: à¦•à§‡à¦¬à¦² à¦ªà§à¦°à¦¥à¦® à¦¹à¦ª à¦¯à¦¾à¦¯à¦¼ (loop-hardening; gateway-à¦à¦° LAST-hop doctrine à¦¸à§à¦ªà§à¦«-à¦ªà§à¦°à¦®à¦¾à¦£)
+    // Then: কেবল প্রথম হপ যায় (loop-hardening; gateway-এর LAST-hop doctrine স্পুফ-প্রমাণ)
     expect(buildUpstreamForwardHeaders(withXff, INCOMING).get('x-forwarded-for')).toBe('1.1.1.1');
 
-    // And: à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ XFF à¦¨à¦¾ à¦¦à¦¿à¦²à§‡ à¦¸à§à¦Ÿà§à¦¯à¦¾à¦®à§à¦ª-à¦‡ à¦¨à§‡à¦‡ (edge à¦¨à¦¿à¦œà§‡ à¦¥à§‡à¦•à§‡ à¦•à¦¿à¦›à§ à¦¬à¦¾à¦¨à¦¾à¦¯à¦¼ à¦¨à¦¾)
+    // And: ক্লায়েন্ট XFF না দিলে স্ট্যাম্প-ই নেই (edge নিজে থেকে কিছু বানায় না)
     expect(
       buildUpstreamForwardHeaders(new Request(INCOMING), INCOMING).get('x-forwarded-for')
     ).toBeNull();
   });
 
-  it('strips x-turnstile-token before upstream on every proxied request (#787 strip doctrine â€” matrix stripped class)', () => {
-    // Given: à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ-à¦ªà¦¾à¦ à¦¾à¦¨à§‹ à¦Ÿà¦¾à¦°à§à¦¨à¦¸à§à¦Ÿà¦¾à¦‡à¦² à¦Ÿà§‹à¦•à§‡à¦¨ (à¦à¦œ à¦ªà¦¡à¦¼à§‡; enforceAuthCaptcha à¦¯à¦¾à¦šà¦¾à¦‡ à¦•à¦°à§‡)
+  it('strips x-turnstile-token before upstream on every proxied request (#787 strip doctrine — matrix stripped class)', () => {
+    // Given: ক্লায়েন্ট-পাঠানো টার্নস্টাইল টোকেন (এজ পড়ে; enforceAuthCaptcha যাচাই করে)
     const out = buildUpstreamForwardHeaders(
       new Request(INCOMING, {
         headers: { 'x-turnstile-token': 'cf-token-raw', authorization: 'Bearer t', cookie: 'c=1' },
       }),
       INCOMING
     );
-    // Then: raw à¦Ÿà§‹à¦•à§‡à¦¨ à¦•à¦–à¦¨à§‹ à¦¸à§€à¦®à¦¾à¦¨à§à¦¤ à¦ªà¦¾à¦° à¦¹à¦¯à¦¼ à¦¨à¦¾ â€” allowlist-à¦‡ à¦à¦Ÿà¦¿ à¦¥à¦¾à¦®à¦¾à¦¯à¦¼
+    // Then: raw টোকেন কখনো সীমান্ত পার হয় না — allowlist-ই এটি থামায়
     expect(out.get('x-turnstile-token')).toBeNull();
     expect(out.get('authorization')).toBe('Bearer t');
-    // And: à¦®à§à¦¯à¦¾à¦Ÿà§à¦°à¦¿à¦•à§à¦¸ à¦¸à§à¦Ÿà§à¦°à¦¿à¦ª-à¦¶à§à¦°à§‡à¦¨à¦¿à¦Ÿà¦¿ à¦¨à¦¿à¦œà§‡à¦° à¦¶à§à¦°à§‡à¦£à¦¿à¦¤à§‡ à¦°à§‡à¦•à¦°à§à¦¡ à¦•à¦°à§‡
+    // And: ম্যাট্রিক্স স্ট্রিপ-শ্রেনিটি নিজের শ্রেণিতে রেকর্ড করে
     expect(seamContract.hops.edge_to_gateway.stripped_before_upstream.join(' ')).toContain(
       'x-turnstile-token'
     );
@@ -121,7 +121,7 @@ describe('seam contract matrix â€” public Pages relay agrees with config/ed
   });
 });
 
-describe('seam contract â€” relayed request as observed at the fetch boundary (2-hop smoke)', () => {
+describe('seam contract — relayed request as observed at the fetch boundary (2-hop smoke)', () => {
   it('sends the matrix allowlist upstream to the edge gateway and nothing else', async () => {
     // Given: capture-recording mock fetch
     let capturedUrl = '';
@@ -149,21 +149,21 @@ describe('seam contract â€” relayed request as observed at the fetch bounda
       env: { SUPREMEAI_EDGE_GATEWAY_URL: 'https://edge-gateway.example' },
     };
 
-    // When: relay à¦¸à§€à¦®à¦¾à¦¨à§à¦¤ à¦ªà¦¾à¦° à¦¹à¦¯à¦¼
+    // When: relay সীমান্ত পার হয়
     const res = await relayPagesToEdgeGateway(context, mockFetch);
     expect(res?.status).toBe(200);
     expect(capturedHeaders).not.toBeNull();
 
-    // Then: à¦Ÿà¦¾à¦°à§à¦—à§‡à¦Ÿ à¦°à¦¿à¦œà¦²à¦­à¦¡ à¦—à§‡à¦Ÿà¦“à¦¯à¦¼à§‡-à¦…à¦°à¦¿à¦œà¦¿à¦¨
+    // Then: টার্গেট রিজলভড গেটওয়ে-অরিজিন
     expect(new URL(capturedUrl).origin).toBe('https://edge-gateway.example');
 
-    // And: à¦¸à§€à¦®à¦¾à¦¨à§à¦¤à§‡ allowlist-à¦¸à¦¾à¦°à¦«à§‡à¦¸à¦‡ à¦—à§‡à¦›à§‡ (user-agent edge-à¦¸à§à¦Ÿà§à¦¯à¦¾à¦®à§à¦ªà¦¡)
+    // And: সীমান্তে allowlist-সারফেসই গেছে (user-agent edge-স্ট্যাম্পড)
     for (const name of allow) {
       if (name === 'user-agent') continue;
       expect(capturedHeaders!.get(name), `boundary allowlist ${name}`).toBe(`val-${name}`);
     }
     expect(capturedHeaders!.get('user-agent')).toBe('SupremeAI-Pages-Proxy/1.0');
-    // And: denied à¦¹à§‡à¦¡à¦¾à¦° à¦“ à¦•à§à¦²à¦¾à¦¯à¦¼à§‡à¦¨à§à¦Ÿ XFF-à¦šà§‡à¦‡à¦¨ à¦ªà§à¦°à¦¥à¦®-à¦¹à¦ª-à¦¸à§à¦Ÿà§à¦¯à¦¾à¦®à§à¦ª à¦›à¦¾à¦¡à¦¼à¦¾ à¦¯à¦¾à¦¯à¦¼ à¦¨à¦¾
+    // And: denied হেডার ও ক্লায়েন্ট XFF-চেইন প্রথম-হপ-স্ট্যাম্প ছাড়া যায় না
     for (const name of deny) {
       expect(capturedHeaders!.get(name), `boundary deny ${name}`).toBeNull();
     }
