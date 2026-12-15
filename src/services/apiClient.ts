@@ -7,6 +7,7 @@ import { nativeOrBrowserFetch } from '../bridge/platform';
 import { logger } from '../utils/logger';
 import { storedAuthUserIsAdmin } from '../utils/adminIdentity';
 import { safeStorage } from '../utils/safeStorage';
+import { getAuthToken as getStoredAuthToken } from './authToken';
 
 export interface ApiRequestOptions extends RequestInit {
   timeoutMs?: number;
@@ -160,19 +161,8 @@ class ApiClient {
   }
 
   private getAuthToken(): string | null {
-    try {
-      const directToken = safeStorage.getItem('supremeai_access_token');
-      if (directToken) return directToken;
-
-      const userRaw = safeStorage.getItem('supremeai_auth_user');
-      if (userRaw) {
-        const user = JSON.parse(userRaw);
-        return user.token || null;
-      }
-    } catch (error) {
-      logger.debug('apiClient: suppressed non-fatal error', error);
-    }
-    return null;
+    // বাংলা মন্তব্য (#2230 1B/A11): পড়ার নিয়ম এখন একটি helper-এ (authToken.ts)।
+    return getStoredAuthToken();
   }
 
   private getAdminToken(): string | null {

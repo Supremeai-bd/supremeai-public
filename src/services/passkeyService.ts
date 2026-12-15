@@ -11,6 +11,7 @@ import { nativeOrBrowserFetch } from '../bridge/platform';
 import { env, isEmbeddedAppOrigin } from '../config/env';
 import { DEFAULT_PUBLIC_API_PROXY_URL } from '../config/platformEndpoints';
 import { safeStorage } from '../utils/safeStorage';
+import { getAuthToken } from './authToken';
 
 export interface PasskeyDevice {
   credential_id: string;
@@ -74,12 +75,8 @@ async function fetchWithFallback(path: string, init?: RequestInit): Promise<Resp
 }
 
 function getStoredAccessToken(): string {
-  
-  return (
-    safeStorage.getItem('supremeai_access_token') ||
-    safeStorage.getItem('supremeai_token') ||
-    ''
-  );
+  // বাংলা মন্তব্য (#2230 1B/A11): একক টোকেন helper।
+  return getAuthToken() || '';
 }
 
 function bufferToBase64Url(buffer: ArrayBuffer): string {

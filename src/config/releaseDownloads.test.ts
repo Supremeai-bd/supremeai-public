@@ -20,9 +20,17 @@ describe('platformEndpoints SSOT & MCP Tower candidates', () => {
     expect(GITHUB_PUBLIC_REPO_SLUG).toBe('Supremeai-bd/supremeai-public');
   });
 
-  it('resolves both /agents/federated_bridge_agent/mcp and /mcp JSON-RPC candidates', () => {
+  // বাংলা মন্তব্য (#2230 1C/A6): agent key এখন config-only — key ছাড়া শুধু
+  // generic /mcp, key দিলে /agents/<key>/mcp + /mcp (hardcode default নেই)।
+  it('resolves config-only agent-key candidates (no hardcoded default key)', () => {
     expect(resolveMcpRpcCandidates('https://supremeai-mcp-tower-live.onrender.com/mcp')).toEqual([
-      'https://supremeai-mcp-tower-live.onrender.com/agents/federated_bridge_agent/mcp',
+      'https://supremeai-mcp-tower-live.onrender.com/mcp',
+    ]);
+
+    expect(
+      resolveMcpRpcCandidates('https://supremeai-mcp-tower-live.onrender.com/mcp', 'my_agent')
+    ).toEqual([
+      'https://supremeai-mcp-tower-live.onrender.com/agents/my_agent/mcp',
       'https://supremeai-mcp-tower-live.onrender.com/mcp',
     ]);
 

@@ -30,7 +30,7 @@ import {
   revokePasskeyDevice,
   type PasskeyDevice,
 } from '../../services/passkeyService';
-import { safeStorage } from '../../utils/safeStorage';
+import { getAuthToken } from '../../services/authToken';
 
 interface McpGatewayState {
   slug: string | null;
@@ -115,12 +115,8 @@ async function fetchMcpWithFallback(path: string, init?: RequestInit): Promise<R
 }
 
 function getToken(): string {
-  
-  return (
-    safeStorage.getItem('supremeai_access_token') ||
-    safeStorage.getItem('supremeai_token') ||
-    ''
-  );
+  // বাংলা মন্তব্য (#2230 1B/A11): একক টোকেন helper।
+  return getAuthToken() || '';
 }
 
 export const PersonalMcpHubCard: React.FC<PersonalMcpHubCardProps> = ({

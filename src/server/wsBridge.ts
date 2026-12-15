@@ -19,14 +19,11 @@ export interface WsBridgeContext {
   verifyBearerIdentity: (rawToken: string) => Promise<{ email: string; isAdmin: boolean } | null>;
 }
 
-const DEFAULT_WS_ALLOWED_ORIGINS = new Set([
-  'https://supremeai-studio.pages.dev',
-  'https://supremeai.studio',
-  'https://www.supremeai.studio',
-  'https://tauri.localhost',
-  'http://tauri.localhost',
-  'tauri://localhost',
-]);
+// বাংলা মন্তব্য (#2226 A7): WS origin allowlist এখন canonical contract
+// `packages/contracts/network-policy.json` থেকে (ঐচ্ছিক subset — আগের ৬টি অরিজিনই)।
+import networkPolicy from '../../packages/contracts/network-policy.json';
+
+const DEFAULT_WS_ALLOWED_ORIGINS = new Set<string>(networkPolicy.cors.wsAllowedOrigins);
 
 // বাংলা মন্তব্য: প্রক্সি হেডার ও সকেট অ্যাড্রেস থেকে প্রকৃত ক্লায়েন্ট IP বের করা হচ্ছে
 export function resolveWsClientIp(

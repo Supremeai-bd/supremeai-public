@@ -352,22 +352,73 @@ if (seamContract) {
   }
 }
 
-// 7b. প্রাইভেট sibling উপস্থিত থাকলে seam-কন্ট্রাক্টের 1:1 parity
+// 7b. seam-কন্ট্রাক্টের parity — #2226 F8: আগে শুধু local sibling থাকলে চলত
+// (public CI-তে sibling নেই → parity কখনোই চলত না)। এখন sibling না থাকলে GitHub
+// API থেকে private ফাইল fetch করে semantic (deep-sorted) compare হয়; token না
+// থাকলে loud warning (non-fatal — তবে CI env-এ token ম্যাপ করা আছে unified-pipeline-এ)।
 const privateSeamContractPath =
   process.env.PRIVATE_EDGE_SEAM_CONTRACT ||
   join(root, '../supremeai/config/edge-backend-seam-contract.json');
+
+function deepSortJson(value) {
+  if (Array.isArray(value)) return value.map(deepSortJson);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const key of Object.keys(value).sort()) out[key] = deepSortJson(value[key]);
+    return out;
+  }
+  return value;
+}
+
 let seamParityChecked = false;
-if (seamContract && existsSync(privateSeamContractPath)) {
-  const privSeam = readJson(
-    privateSeamContractPath,
-    '../supremeai/config/edge-backend-seam-contract.json'
-  );
-  if (privSeam && JSON.stringify(privSeam) !== JSON.stringify(seamContract)) {
+if (seamContract) {
+  let privSeam = null;
+  if (existsSync(privateSeamContractPath)) {
+    privSeam = readJson(privateSeamContractPath, '../supremeai/config/edge-backend-seam-contract.json');
+    seamParityChecked = true;
+  } else {
+    const seamToken =
+      process.env.PRIVATE_REPO_TOKEN ||
+      process.env.SELF_HEAL_PAT ||
+      process.env.GH_TOKEN ||
+      process.env.GITHUB_TOKEN ||
+      '';
+    if (seamToken) {
+      try {
+        const res = await fetch(
+          'https://api.github.com/repos/Supremeai-bd/supremeai/contents/config/edge-backend-seam-contract.json',
+          {
+            headers: {
+              Authorization: `Bearer ${seamToken}`,
+              Accept: 'application/vnd.github.raw',
+              'User-Agent': 'supremeai-contract-verify',
+            },
+          }
+        );
+        if (res.ok) {
+          privSeam = JSON.parse(await res.text());
+          seamParityChecked = true;
+        } else {
+          console.warn(
+            `⚠️ seam parity (#2226 F8): private fetch HTTP ${res.status} — parity NOT checked (token access?).`
+          );
+        }
+      } catch (err) {
+        console.warn(
+          `⚠️ seam parity (#2226 F8): private fetch failed (${err instanceof Error ? err.message : err}) — parity NOT checked.`
+        );
+      }
+    } else {
+      console.warn(
+        '⚠️ seam parity (#2226 F8): no private sibling and no token (PRIVATE_REPO_TOKEN/SELF_HEAL_PAT/GH_TOKEN/GITHUB_TOKEN) — parity NOT checked.'
+      );
+    }
+  }
+  if (privSeam && deepSortJson(privSeam) !== deepSortJson(seamContract)) {
     errors.push(
-      'Edge seam contract drift: config/edge-backend-seam-contract.json differs from the private sibling — copy the private file byte-for-byte.'
+      'Edge seam contract drift: config/edge-backend-seam-contract.json semantically differs from the private sibling (fetched via API) — sync both sides from one source.'
     );
   }
-  seamParityChecked = true;
 }
 
 let frontendReport;

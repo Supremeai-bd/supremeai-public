@@ -49,3 +49,29 @@ export function decodeBase32ToBytes(input: string): Uint8Array {
   }
   return new Uint8Array(bytes);
 }
+
+export function decodeBase32ToBytes(input: string): Uint8Array {
+  const normalized = String(input || '')
+    .toUpperCase()
+    .replace(/[\s-]+/g, '')
+    .replace(/=+$/, '');
+  if (!normalized) {
+    throw new Error('Base32 input cannot be empty.');
+  }
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (let i = 0; i < normalized.length; i++) {
+    const idx = BASE32_ALPHABET.indexOf(normalized[i]);
+    if (idx === -1) {
+      throw new Error(`Invalid Base32 character in secret: ${normalized[i]}`);
+    }
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(bytes);
+}

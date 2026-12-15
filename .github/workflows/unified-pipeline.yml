@@ -192,6 +192,11 @@ jobs:
       - name: Run Intelligent PR Guard Preflight
         id: guard
         shell: bash
+        env:
+          # বাংলা মন্তব্য (#2226 F8): verify-cross-repo-contracts.mjs এখন private
+          # seam-contract ফাইল API থেকে fetch করে semantic parity মাপে — সেটার জন্য
+          # cross-repo token দরকার (সেই token ছাড়া parity চলবে না বলে warning দেয়)।
+          GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.GH_TOKEN || github.token }}
         run: |
           node scripts/smart-pr-guard.mjs
           node scripts/sync-versions.mjs --check

@@ -19,7 +19,7 @@ import type {
   InboxListOptions,
 } from '../../../packages/contracts/inbox-adapter';
 import { DEFAULT_GATEWAY_URL } from '../../bridge/desktopBridge';
-import { safeStorage } from '../../utils/safeStorage';
+import { getAuthToken } from '../../services/authToken';
 
 export type GatewaySocialChannel = Exclude<ChannelType, 'gmail'>;
 
@@ -67,11 +67,8 @@ export function resolveInboxGatewayBase(): string {
 
 export function resolveAuthBearerToken(): string | null {
   try {
-    return (
-      safeStorage.getItem('supremeai_access_token') ||
-      safeStorage.getItem('supremeai_token') ||
-      null
-    );
+    // বাংলা মন্তব্য (#2230 1B/A11): একক টোকেন helper।
+    return getAuthToken();
   } catch {
     return null;
   }

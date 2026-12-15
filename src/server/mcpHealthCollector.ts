@@ -13,14 +13,11 @@ import type {
 } from '../types/controlCenter';
 import type { McpTowerService } from '../types';
 
-import {
-  DEFAULT_MCP_AGENT_KEY,
-  DEFAULT_MCP_TOWER_ORIGIN,
-  resolveMcpRpcCandidates,
-} from '../config/platformEndpoints';
+import { DEFAULT_MCP_TOWER_ORIGIN, resolveMcpRpcCandidates } from '../config/platformEndpoints';
 import { resolveBackendOrigin } from './backendOrigin';
 
-const MCP_AGENT_KEY = process.env.MCP_TOWER_AGENT_KEY?.trim() || DEFAULT_MCP_AGENT_KEY;
+// বাংলা মন্তব্য (#2230 1C/A6): agent key এখন শুধু config থেকে — default hardcode নেই।
+const MCP_AGENT_KEY = process.env.MCP_TOWER_AGENT_KEY?.trim() || undefined;
 
 const MCP_TOWER_ORIGIN = process.env.SUPREMEAI_MCP_TOWER_ORIGIN?.trim() || DEFAULT_MCP_TOWER_ORIGIN;
 

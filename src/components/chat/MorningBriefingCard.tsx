@@ -9,7 +9,7 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Sun, CheckCircle2, Bookmark, X } from 'lucide-react';
 import { DEFAULT_GATEWAY_URL } from '../../bridge/desktopBridge';
-import { safeStorage } from '../../utils/safeStorage';
+import { getAuthToken } from '../../services/authToken';
 
 interface RecentTask {
   value: string;
@@ -53,10 +53,7 @@ export const MorningBriefingCard: React.FC<MorningBriefingCardProps> = ({
 
     async function loadBriefing() {
       try {
-        const token =
-          safeStorage.getItem('supremeai_access_token') ||
-          safeStorage.getItem('supremeai_token') ||
-          '';
+        const token = getAuthToken() || '';
         const fromEnv =
           typeof import.meta !== 'undefined'
             ? (import.meta as { env?: Record<string, string | undefined> }).env

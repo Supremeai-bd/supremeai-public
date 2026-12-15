@@ -23,6 +23,8 @@ import { pickAutoRole } from '../utils/autoRole';
 import { SUPREMEAI_MODELS, normalizeConcreteModelId } from '../data/models';
 import { mergeSyncedSessions } from '../sync/realtimeSync';
 import { chatService, VisionRequestError } from '../services/chatService';
+import { getAuthToken } from '../services/authToken';
+import { guardMcpServerUrl, isTrustedMcpTarget, MCP_INVOKE_TIMEOUT_MS } from '../services/mcpInvokeGuard';
 import { conversationService } from '../services/conversationService';
 import { researchService } from '../services/researchService';
 import { useAuthStore } from './useAuthStore';
@@ -692,31 +694,47 @@ export const useChatStore = create<ChatState>((set, get) => {
               string,
               unknown
             >;
-            const token = safeStorage.getItem('supremeai_access_token') || '';
-            const mcpRes = await fetch(action.payload.serverUrl, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Accept: 'application/json',
-                ...(token ? { Authorization: `Bearer ${token}` } : {}),
-              },
-              body: JSON.stringify({
-                jsonrpc: '2.0',
-                id: `mcp_approved_${Date.now()}`,
-                method: 'tools/call',
-                params: {
-                  name: action.payload.toolName,
-                  arguments: parsedArgs,
+            // বাংলা মন্তব্য (#2230 1B/A10): সার্ভার-সাপ্লাইড MCP URL যাচাই (fail-closed),
+            // timeout বাধ্যতামূলক এবং Bearer শুধু trust-zone-এ (same-origin/loopback) —
+            // prompt-injection দিয়ে সেশন টোকেন চুরির পথ বন্ধ।
+            const target = guardMcpServerUrl(action.payload.serverUrl);
+            if (!target) {
+              executedSteps.push({
+                id: `approved_${action.id}`,
+                label: `Blocked MCP tool: ${action.payload.toolName}`,
+                tool: 'invoke_mcp',
+                status: 'error',
+                detail: 'Blocked: server URL failed allowlist (https required; http only for loopback)',
+              });
+            } else {
+              const token = getAuthToken() || '';
+              const sendToken = Boolean(token) && isTrustedMcpTarget(target);
+              const mcpRes = await fetch(target, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Accept: 'application/json',
+                  ...(sendToken ? { Authorization: `Bearer ${token}` } : {}),
                 },
-              }),
-            });
-            executedSteps.push({
-              id: `approved_${action.id}`,
-              label: `Executed MCP tool: ${action.payload.toolName}`,
-              tool: 'invoke_mcp',
-              status: mcpRes.ok ? 'done' : 'error',
-              detail: `HTTP ${mcpRes.status}`,
-            });
+                body: JSON.stringify({
+                  jsonrpc: '2.0',
+                  id: `mcp_approved_${Date.now()}`,
+                  method: 'tools/call',
+                  params: {
+                    name: action.payload.toolName,
+                    arguments: parsedArgs,
+                  },
+                }),
+                signal: AbortSignal.timeout(MCP_INVOKE_TIMEOUT_MS),
+              });
+              executedSteps.push({
+                id: `approved_${action.id}`,
+                label: `Executed MCP tool: ${action.payload.toolName}`,
+                tool: 'invoke_mcp',
+                status: mcpRes.ok ? 'done' : 'error',
+                detail: `HTTP ${mcpRes.status}`,
+              });
+            }
           } catch (err: unknown) {
             executedSteps.push({
               id: `approved_${action.id}`,

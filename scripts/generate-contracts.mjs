@@ -55,7 +55,8 @@ export const STUDIO_CONTRACTS_SPEC_SHA256 = ${quote(specSha)} as const;
 // ---------------------------------------------------------------------------
 
 export const DEFAULT_MCP_TOWER_ORIGIN = ${quote(ep.defaultMcpTowerOrigin)};
-export const DEFAULT_MCP_AGENT_KEY = ${quote(ep.defaultMcpAgentKey)};
+// বাংলা মন্তব্য (#2230 1C/A6): defaultMcpAgentKey আর নেই — agent key এখন
+// সম্পূর্ণ config-নির্ভর (MCP_TOWER_AGENT_KEY), hardcode default নয়।
 export const DEFAULT_BACKEND_ORIGIN = ${quote(ep.defaultBackendOrigin)};
 export const DEFAULT_PUBLIC_API_PROXY_URL = ${quote(ep.defaultPublicApiProxyUrl)};
 export const DEFAULT_WEB_STUDIO_URL = ${quote(ep.defaultWebStudioUrl)};
@@ -79,10 +80,12 @@ export const KNOWN_RENDER_SERVICE_IDS: Record<string, string> = ${JSON.stringify
 
 export function resolveMcpRpcCandidates(
   originOrUrl?: string,
-  agentKey: string = DEFAULT_MCP_AGENT_KEY
+  agentKey?: string
 ): string[] {
   const raw = (originOrUrl || DEFAULT_MCP_TOWER_ORIGIN).trim().replace(/\\/+$/, '');
-  const cleanAgent = (agentKey || DEFAULT_MCP_AGENT_KEY).trim();
+  // বাংলা মন্তব্য (#2230 1C/A6): agent key দিলেই /agents/<key>/mcp candidate;
+  // না দিলে generic /mcp — কোনো default key hardcode করা হয় না।
+  const cleanAgent = agentKey?.trim() || '';
 
   if (/\\/agents\\/[^/]+\\/mcp$/i.test(raw)) {
     const rootOrigin = raw.replace(/\\/agents\\/[^/]+\\/mcp$/i, '');
@@ -90,9 +93,13 @@ export function resolveMcpRpcCandidates(
   }
   if (/\\/mcp$/i.test(raw)) {
     const rootOrigin = raw.replace(/\\/mcp$/i, '');
-    return [\`\${rootOrigin}/agents/\${cleanAgent}/mcp\`, raw];
+    return cleanAgent
+      ? [\`\${rootOrigin}/agents/\${cleanAgent}/mcp\`, raw]
+      : [raw];
   }
-  return [\`\${raw}/agents/\${cleanAgent}/mcp\`, \`\${raw}/mcp\`];
+  return cleanAgent
+    ? [\`\${raw}/agents/\${cleanAgent}/mcp\`, \`\${raw}/mcp\`]
+    : [\`\${raw}/mcp\`];
 }
 
 export function extractMcpOriginFromUrl(url?: string): string {
@@ -455,9 +462,7 @@ function main() {
       for (const err of errors) console.error(`❌ ${err}`);
       process.exit(1);
     }
-    console.log(
-      `✅ Generated Studio contracts verified (spec sha256: ${specSha.slice(0, 12)}…)`
-    );
+    console.log(`✅ Generated Studio contracts verified (spec sha256: ${specSha.slice(0, 12)}…)`);
     return;
   }
 

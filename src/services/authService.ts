@@ -10,6 +10,7 @@ import { logger } from '../utils/logger';
 import { captchaHeaders } from '../utils/turnstile';
 import { isAuthorizedAdminEmail } from '../utils/adminIdentity';
 import { safeStorage } from '../utils/safeStorage';
+import { getAuthToken } from './authToken';
 
 export interface LoginResponse {
   success: boolean;
@@ -377,9 +378,8 @@ export const authService = {
       const status = errLike.status ?? errLike.response?.status;
       if (status !== 401 && status !== 403) {
         try {
-          const existing =
-            safeStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) ||
-            safeStorage.getItem('supremeai_token');
+          // বাংলা মন্তব্য (#2230 1B/A11): একক টোকেন helper।
+          const existing = getAuthToken();
           if (existing) return existing;
         } catch {
           // ignore storage errors
