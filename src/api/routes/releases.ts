@@ -77,6 +77,8 @@ async function fetchDirectRollingManifest(
   repoSlug: string
 ): Promise<ReleaseManifest | null> {
   const candidates = [
+    `https://github.com/${repoSlug}/releases/latest/download/latest-release.json`,
+    `https://github.com/${repoSlug}/releases/latest/download/latest-desktop.json`,
     `https://github.com/${repoSlug}/releases/download/latest/latest-release.json`,
     `https://github.com/${repoSlug}/releases/download/latest/latest-desktop.json`,
   ];

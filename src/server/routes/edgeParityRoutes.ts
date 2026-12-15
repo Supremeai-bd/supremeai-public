@@ -48,7 +48,9 @@ const EDGE_ADMIN_PREFIXES = [
 
 function isEdgeAdminRoute(path: string): boolean {
   return EDGE_ADMIN_PREFIXES.some((prefix) =>
-    prefix.endsWith('/') ? path.startsWith(prefix) : path === prefix || path.startsWith(`${prefix}/`)
+    prefix.endsWith('/')
+      ? path.startsWith(prefix)
+      : path === prefix || path.startsWith(`${prefix}/`)
   );
 }
 
@@ -76,12 +78,22 @@ function toWebRequest(req: ExpressRequest): Request {
 
 async function sendWebResponse(res: ExpressResponse, webRes: Response): Promise<void> {
   res.status(webRes.status);
+  const getSetCookie = (webRes.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
+  const setCookies = typeof getSetCookie === 'function' ? getSetCookie.call(webRes.headers) : [];
   webRes.headers.forEach((val, key) => {
     const lower = key.toLowerCase();
-    if (lower !== 'content-length' && lower !== 'transfer-encoding') {
+    if (lower !== 'content-length' && lower !== 'transfer-encoding' && lower !== 'set-cookie') {
       res.setHeader(key, val);
     }
   });
+  if (setCookies.length > 0) {
+    for (const cookie of setCookies) {
+      if (cookie) res.append('Set-Cookie', cookie);
+    }
+  } else {
+    const single = webRes.headers.get('set-cookie');
+    if (single) res.append('Set-Cookie', single);
+  }
   res.send(Buffer.from(await webRes.arrayBuffer()));
 }
 
@@ -142,10 +154,10 @@ async function tryDirectAdminDataFallback(
 
   if (path === '/api/admin/github/commits') {
     const target = resolveAllowedGithubRepo(req.query.repo);
-    const ghRes = await fetch(
-      `${target.baseUrl}/commits?per_page=15`,
-      { headers: buildGithubHeaders(), signal: AbortSignal.timeout(6000) }
-    ).catch(() => null);
+    const ghRes = await fetch(`${target.baseUrl}/commits?per_page=15`, {
+      headers: buildGithubHeaders(),
+      signal: AbortSignal.timeout(6000),
+    }).catch(() => null);
     if (!ghRes?.ok) return false;
     const rows = (await ghRes.json()) as Array<Record<string, unknown>>;
     const commits = (Array.isArray(rows) ? rows : []).map((c) => {
@@ -166,10 +178,10 @@ async function tryDirectAdminDataFallback(
 
   if (path === '/api/admin/github/actions') {
     const target = resolveAllowedGithubRepo(req.query.repo);
-    const ghRes = await fetch(
-      `${target.baseUrl}/actions/runs?per_page=15`,
-      { headers: buildGithubHeaders(), signal: AbortSignal.timeout(6000) }
-    ).catch(() => null);
+    const ghRes = await fetch(`${target.baseUrl}/actions/runs?per_page=15`, {
+      headers: buildGithubHeaders(),
+      signal: AbortSignal.timeout(6000),
+    }).catch(() => null);
     if (!ghRes?.ok) return false;
     const data = (await ghRes.json()) as { workflow_runs?: Array<Record<string, unknown>> };
     const runs = (Array.isArray(data.workflow_runs) ? data.workflow_runs : []).map((r) => ({
@@ -192,7 +204,9 @@ async function tryDirectAdminDataFallback(
 
   if (path === '/api/admin/connections') {
     const start = Date.now();
-    const sbCheck = await supabaseRestRequest('mcp_tenants?select=id&limit=1', 'GET').catch(() => null);
+    const sbCheck = await supabaseRestRequest('mcp_tenants?select=id&limit=1', 'GET').catch(
+      () => null
+    );
     res.json({
       provenance: 'live-supabase',
       connections: [
@@ -206,13 +220,17 @@ async function tryDirectAdminDataFallback(
         {
           id: 'github',
           name: 'GitHub API',
-          configured: Boolean(process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim()),
+          configured: Boolean(
+            process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim()
+          ),
           status: 'connected',
         },
         {
           id: 'infisical',
           name: 'Infisical Vault',
-          configured: Boolean(process.env.INFISICAL_TOKEN?.trim() && process.env.INFISICAL_PROJECT_ID?.trim()),
+          configured: Boolean(
+            process.env.INFISICAL_TOKEN?.trim() && process.env.INFISICAL_PROJECT_ID?.trim()
+          ),
           status: process.env.INFISICAL_TOKEN?.trim() ? 'connected' : 'not_configured',
         },
         {
@@ -233,15 +251,24 @@ async function tryDirectAdminDataFallback(
   }
 
   if (path === '/api/admin/packages') {
-    const rows = await supabaseRestRequest('credit_packages?select=*&order=sort_order.asc', 'GET').catch(() => []);
-    res.json({ configured: true, provenance: 'live-supabase', packages: Array.isArray(rows) ? rows : [] });
+    const rows = await supabaseRestRequest(
+      'credit_packages?select=*&order=sort_order.asc',
+      'GET'
+    ).catch(() => []);
+    res.json({
+      configured: true,
+      provenance: 'live-supabase',
+      packages: Array.isArray(rows) ? rows : [],
+    });
     return true;
   }
 
   if (path === '/api/admin/alerts') {
     const [channels, events] = await Promise.all([
       supabaseRestRequest('alert_channels?select=*&order=created_at.asc', 'GET').catch(() => []),
-      supabaseRestRequest('alert_events?select=*&order=created_at.desc&limit=50', 'GET').catch(() => []),
+      supabaseRestRequest('alert_events?select=*&order=created_at.desc&limit=50', 'GET').catch(
+        () => []
+      ),
     ]);
     res.json({
       configured: true,
@@ -253,19 +280,35 @@ async function tryDirectAdminDataFallback(
   }
 
   if (path === '/api/admin/team') {
-    const rows = await supabaseRestRequest('team_members?select=*&order=created_at.desc', 'GET').catch(() => []);
-    res.json({ configured: true, provenance: 'live-supabase', members: Array.isArray(rows) ? rows : [] });
+    const rows = await supabaseRestRequest(
+      'team_members?select=*&order=created_at.desc',
+      'GET'
+    ).catch(() => []);
+    res.json({
+      configured: true,
+      provenance: 'live-supabase',
+      members: Array.isArray(rows) ? rows : [],
+    });
     return true;
   }
 
   if (path === '/api/admin/sessions') {
-    const rows = await supabaseRestRequest('sso_sessions?select=*&order=created_at.desc&limit=100', 'GET').catch(() => []);
-    res.json({ configured: true, provenance: 'live-supabase', sessions: Array.isArray(rows) ? rows : [] });
+    const rows = await supabaseRestRequest(
+      'sso_sessions?select=*&order=created_at.desc&limit=100',
+      'GET'
+    ).catch(() => []);
+    res.json({
+      configured: true,
+      provenance: 'live-supabase',
+      sessions: Array.isArray(rows) ? rows : [],
+    });
     return true;
   }
 
   if (path === '/api/admin/finops') {
-    const rows = await supabaseRestRequest('finops_settings?select=*&limit=1', 'GET').catch(() => []);
+    const rows = await supabaseRestRequest('finops_settings?select=*&limit=1', 'GET').catch(
+      () => []
+    );
     res.json({
       configured: true,
       provenance: 'live-supabase',
@@ -275,8 +318,15 @@ async function tryDirectAdminDataFallback(
   }
 
   if (path === '/api/admin/model-router') {
-    const rows = await supabaseRestRequest('mcp_model_registry?select=*&order=created_at.asc', 'GET').catch(() => []);
-    res.json({ configured: true, provenance: 'live-supabase', models: Array.isArray(rows) ? rows : [] });
+    const rows = await supabaseRestRequest(
+      'mcp_model_registry?select=*&order=created_at.asc',
+      'GET'
+    ).catch(() => []);
+    res.json({
+      configured: true,
+      provenance: 'live-supabase',
+      models: Array.isArray(rows) ? rows : [],
+    });
     return true;
   }
 

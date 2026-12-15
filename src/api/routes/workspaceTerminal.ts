@@ -279,19 +279,21 @@ export function createWorkspaceTerminalRoutes(deps: WorkspaceTerminalDeps = {}):
 
   // ─── GET /api/workspace/files (Node only; Edge → 404) ────────────────────
   const filesPath = '/api/workspace/files';
-  app.get(filesPath, (c) => {
-    if (deps.listWorkspaceFiles) return deps.listWorkspaceFiles();
-    return c.json({ error: 'Not found.' }, 404, NO_STORE);
+  app.get(filesPath, async (c) => {
+    if (!deps.listWorkspaceFiles) return c.json({ error: 'Not found.' }, 404, NO_STORE);
+    const denied = await authenticate(c);
+    if (denied) return denied;
+    return deps.listWorkspaceFiles();
   });
   allowMethods(app, filesPath, 'GET', { error: 'Method not allowed' });
 
   // ─── GET /api/workspace/file (Node only; Edge → 404) ─────────────────────
   const filePath = '/api/workspace/file';
-  app.get(filePath, (c) => {
-    if (deps.readWorkspaceFile) {
-      return deps.readWorkspaceFile(String(c.req.query('path') || '').trim());
-    }
-    return c.json({ error: 'Not found.' }, 404, NO_STORE);
+  app.get(filePath, async (c) => {
+    if (!deps.readWorkspaceFile) return c.json({ error: 'Not found.' }, 404, NO_STORE);
+    const denied = await authenticate(c);
+    if (denied) return denied;
+    return deps.readWorkspaceFile(String(c.req.query('path') || '').trim());
   });
   allowMethods(app, filePath, 'GET', { error: 'Method not allowed' });
 

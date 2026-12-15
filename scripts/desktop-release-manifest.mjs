@@ -20,7 +20,9 @@ const normalizeAndRename = (dir, relativePath) => {
     renameSync(full, target);
   }
   const sha256 = createHash('sha256').update(readFileSync(target)).digest('hex');
-  return { cleanName, sha256 };
+  const sigPath = `${target}.sig`;
+  const rawSig = existsSync(sigPath) ? readFileSync(sigPath, 'utf8').trim() : '';
+  return { cleanName, sha256, ...(rawSig ? { signature: rawSig } : {}) };
 };
 
 const downloadUrlFor = (assetName) =>
@@ -78,7 +80,9 @@ const releasePageUrl =
 
 const checksums = {
   windowsExeSha256: exeMeta.sha256,
+  ...(exeMeta.signature ? { windowsExeSignature: exeMeta.signature } : {}),
   ...(msiMeta ? { windowsMsiSha256: msiMeta.sha256 } : {}),
+  ...(msiMeta?.signature ? { windowsMsiSignature: msiMeta.signature } : {}),
   ...(arm64Meta ? { androidApkSha256: arm64Meta.sha256 } : {}),
   ...(armv7Meta ? { androidArmv7ApkSha256: armv7Meta.sha256 } : {}),
   ...(vsixMeta ? { vscodeVsixSha256: vsixMeta.sha256 } : {}),
@@ -88,9 +92,16 @@ const platforms = {
   'windows-x86_64': {
     url: windowsExeUrl,
     sha256: exeMeta.sha256,
+    ...(exeMeta.signature ? { signature: exeMeta.signature } : {}),
   },
   ...(windowsMsiUrl && msiMeta
-    ? { 'windows-msi': { url: windowsMsiUrl, sha256: msiMeta.sha256 } }
+    ? {
+        'windows-msi': {
+          url: windowsMsiUrl,
+          sha256: msiMeta.sha256,
+          ...(msiMeta.signature ? { signature: msiMeta.signature } : {}),
+        },
+      }
     : {}),
   ...(androidApkUrl && arm64Meta
     ? {

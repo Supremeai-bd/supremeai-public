@@ -5,7 +5,11 @@
 // রিয়েল resolveAndCheckProxyTarget / isRestrictedProxyTarget ব্যবহার হয়; শুধু dns.lookup ও fetch মক।
 import dns from 'node:dns/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createBrowserProxyRoutes } from './routes/browserProxy';
+import {
+  createBrowserProxyRoutes,
+  mintSignedAssetToken,
+  verifySignedAssetToken,
+} from './routes/browserProxy';
 import {
   createNodeBrowserProxyDeps,
   type SafeFetchWithRedirectCheck,
@@ -520,5 +524,152 @@ describe('#1841 mode=sse (EventSource shim ইন্ধন — streaming passthr
     const res = await invokeProxy({ url: 'http://169.254.169.254/latest/meta-data', mode: 'sse' });
     expect(res.status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('browserProxy security hardening regressions', () => {
+  it('blocks active-document MIME types in asset mode with 415 + nosniff + sandbox CSP', async () => {
+    for (const mime of ['text/html; charset=utf-8', 'image/svg+xml', 'application/xhtml+xml']) {
+      fetchMock.mockResolvedValueOnce(
+        new Response('<html><script>alert(1)</script></html>', {
+          status: 200,
+          headers: { 'Content-Type': mime },
+        })
+      );
+      const app = createBrowserProxyRoutes(
+        createNodeBrowserProxyDeps({
+          PORT,
+          safeFetchWithRedirectCheck: fetchMock as unknown as SafeFetchWithRedirectCheck,
+        })
+      );
+      const res = await app.request(
+        `${BASE}?mode=asset&url=${encodeURIComponent('https://site.example/evil')}`
+      );
+      expect(res.status).toBe(415);
+      expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+      expect(res.headers.get('Content-Security-Policy')).toContain('sandbox');
+    }
+  });
+
+  it('sets X-Content-Type-Options: nosniff on allowed asset responses', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response('console.log(1);', {
+        status: 200,
+        headers: { 'Content-Type': 'application/javascript' },
+      })
+    );
+    const app = createBrowserProxyRoutes(
+      createNodeBrowserProxyDeps({
+        PORT,
+        safeFetchWithRedirectCheck: fetchMock as unknown as SafeFetchWithRedirectCheck,
+      })
+    );
+    const res = await app.request(
+      `${BASE}?mode=asset&url=${encodeURIComponent('https://site.example/app.js')}`
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  });
+
+  it('rejects unsupported HTTP methods with 400 and strips blocked auth/forwarding headers', async () => {
+    const app = createBrowserProxyRoutes(
+      createNodeBrowserProxyDeps({
+        PORT,
+        safeFetchWithRedirectCheck: fetchMock as unknown as SafeFetchWithRedirectCheck,
+      })
+    );
+    const badMethod = await app.request(BASE, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://site.example/', method: 'TRACE' }),
+    });
+    expect(badMethod.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValueOnce(
+      new Response('{"ok":true}', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    const rpcRes = await app.request(BASE, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: 'https://site.example/api',
+        method: 'GET',
+        mode: 'rpc',
+        headers: {
+          Authorization: 'Bearer spoofed',
+          'Proxy-Authorization': 'Basic evil',
+          'X-Forwarded-For': '127.0.0.1',
+          'CF-Connecting-IP': '10.0.0.1',
+          'X-Custom-Safe': 'ok',
+        },
+      }),
+    });
+    expect(rpcRes.status).toBe(200);
+    const sentHeaders = (fetchMock.mock.calls[0]?.[1] as { headers: Record<string, string> })
+      .headers;
+    expect(sentHeaders.Authorization).toBeUndefined();
+    expect(sentHeaders['Proxy-Authorization']).toBeUndefined();
+    expect(sentHeaders['X-Forwarded-For']).toBeUndefined();
+    expect(sentHeaders['CF-Connecting-IP']).toBeUndefined();
+    expect(sentHeaders['X-Custom-Safe']).toBe('ok');
+  });
+
+  it('mints short-lived pat1. asset tokens instead of embedding raw bearer tokens in HTML', async () => {
+    const rawBearer = 'super-secret-bearer-token-value';
+    fetchMock.mockResolvedValueOnce(
+      new Response('<html><body><img src="/logo.png"></body></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      })
+    );
+    const app = createBrowserProxyRoutes(
+      createNodeBrowserProxyDeps({
+        PORT,
+        safeFetchWithRedirectCheck: fetchMock as unknown as SafeFetchWithRedirectCheck,
+      })
+    );
+    const res = await app.request(`${BASE}?url=${encodeURIComponent('https://site.example/')}`, {
+      headers: { Authorization: `Bearer ${rawBearer}` },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { html: string };
+    expect(body.html).not.toContain(rawBearer);
+    expect(body.html).toContain('&at=pat1.');
+
+    const tampered = await app.request(
+      `${BASE}?mode=asset&url=${encodeURIComponent('https://site.example/logo.png')}&at=pat1.9999999999.bad`
+    );
+    expect(tampered.status).toBe(401);
+
+    const token = await mintSignedAssetToken('unit-secret', 1_000_000);
+    expect(await verifySignedAssetToken('unit-secret', token, 1_000_000)).toBe(true);
+    expect(await verifySignedAssetToken('wrong-secret', token, 1_000_000)).toBe(false);
+    expect(await verifySignedAssetToken('unit-secret', token, 1_000_000 + 20 * 60_000)).toBe(false);
+  });
+
+  it('fails with 502 when upstream body exceeds the bounded 5MB cap', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response('ok', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain',
+          'Content-Length': String(6 * 1024 * 1024),
+        },
+      })
+    );
+    const app = createBrowserProxyRoutes(
+      createNodeBrowserProxyDeps({
+        PORT,
+        safeFetchWithRedirectCheck: fetchMock as unknown as SafeFetchWithRedirectCheck,
+      })
+    );
+    const res = await app.request(`${BASE}?url=${encodeURIComponent('https://site.example/big')}`);
+    expect(res.status).toBe(502);
+    const payload = (await res.json()) as { error: string };
+    expect(payload.error).toContain('5MB limit');
   });
 });

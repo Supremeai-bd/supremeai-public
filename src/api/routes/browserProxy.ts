@@ -56,6 +56,168 @@ import {
 } from '../../shared/urlThreatFeed';
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
+const MAX_PROXY_BODY_BYTES = 5 * 1024 * 1024;
+const MAX_CSS_BODY_BYTES = 2 * 1024 * 1024;
+const ASSET_TOKEN_PREFIX = 'pat1.';
+const ASSET_TOKEN_TTL_SEC = 15 * 60;
+
+const ALLOWED_PROXY_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
+
+const BLOCKED_ASSET_MIMES = new Set([
+  'text/html',
+  'application/xhtml+xml',
+  'image/svg+xml',
+  'text/xml',
+  'application/xml',
+  'text/xml-external-parsed-entity',
+  'application/xml-external-parsed-entity',
+]);
+
+const BLOCKED_UPSTREAM_HEADERS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'host',
+  'cookie',
+  'content-length',
+  'origin',
+  'referer',
+  'authorization',
+  'proxy-authorization',
+  'x-forwarded-for',
+  'x-real-ip',
+  'cf-connecting-ip',
+  'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'te',
+  'upgrade',
+]);
+
+class ProxyBodyTooLargeError extends Error {
+  constructor(maxBytes: number) {
+    super(`Upstream response exceeded the ${Math.round(maxBytes / (1024 * 1024))}MB limit.`);
+    this.name = 'ProxyBodyTooLargeError';
+  }
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(input: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(input)) return null;
+  try {
+    const padded = input.replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(padded + '='.repeat((4 - (padded.length % 4)) % 4));
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+async function importHmacKey(secret: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign', 'verify']
+  );
+}
+
+/** Mints a short-lived opaque asset-proxy token so raw bearer tokens are never put in HTML. */
+export async function mintSignedAssetToken(secret: string, nowMs = Date.now()): Promise<string> {
+  const expSec = Math.floor(nowMs / 1000) + ASSET_TOKEN_TTL_SEC;
+  const payload = `${ASSET_TOKEN_PREFIX}${expSec}`;
+  const key = await importHmacKey(secret);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+  return `${payload}.${toBase64Url(new Uint8Array(sig))}`;
+}
+
+/** Verifies a signed asset token (constant-time HMAC + expiry check). */
+export async function verifySignedAssetToken(
+  secret: string,
+  token: string,
+  nowMs = Date.now()
+): Promise<boolean> {
+  if (!secret || !token.startsWith(ASSET_TOKEN_PREFIX)) return false;
+  const rest = token.slice(ASSET_TOKEN_PREFIX.length);
+  const dot = rest.indexOf('.');
+  if (dot <= 0) return false;
+  const expRaw = rest.slice(0, dot);
+  const sigRaw = rest.slice(dot + 1);
+  if (!/^\d+$/.test(expRaw)) return false;
+  const expSec = Number(expRaw);
+  if (!Number.isSafeInteger(expSec) || expSec <= Math.floor(nowMs / 1000)) return false;
+  const sigBytes = fromBase64Url(sigRaw);
+  if (!sigBytes) return false;
+  try {
+    const key = await importHmacKey(secret);
+    const payload = `${ASSET_TOKEN_PREFIX}${expRaw}`;
+    return await crypto.subtle.verify(
+      'HMAC',
+      key,
+      sigBytes as Uint8Array<ArrayBuffer>,
+      new TextEncoder().encode(payload)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function resolveEdgeAssetSecret(env: Record<string, string | undefined>): string {
+  return (
+    env.API_KEY_SIGNING_SECRET?.trim() ||
+    env.SUPREMEAI_MASTER_KEY?.trim() ||
+    env.SESSION_SECRET?.trim() ||
+    ''
+  );
+}
+
+/** Reads at most maxBytes of text from a Response stream without unbounded buffering. */
+async function readBoundedResponseText(response: Response, maxBytes: number): Promise<string> {
+  const declaredLen = Number(response.headers.get('content-length') || '');
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    throw new ProxyBodyTooLargeError(maxBytes);
+  }
+  if (!response.body) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      throw new ProxyBodyTooLargeError(maxBytes);
+    }
+    return text;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new ProxyBodyTooLargeError(maxBytes);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder('utf-8', { fatal: false }).decode(merged);
+}
 
 export interface ProxyTargetCheck {
   restricted: boolean;
@@ -97,6 +259,8 @@ export interface BrowserProxyDeps {
    * (ভেতরেই 60s/token-hash ক্যাশড)। Test runtime-এ `test-*` টোকেন সরাসরি valid।
    */
   authenticateAsset?: (c: ApiContext, atToken: string) => Promise<Response | null>;
+  /** Mints a short-lived asset query token so raw bearer tokens are not embedded in HTML. */
+  issueAssetToken?: (c: ApiContext, rawToken: string) => Promise<string | null>;
 }
 
 /** Audit 2026-11-24 (item 1.1): proxy renders arbitrary pages → session + abuse budget। */
@@ -230,6 +394,22 @@ async function defaultEdgeAuthenticateAsset(
     );
   }
 
+  // Signed opaque `pat1.` tokens are verified locally (fail-closed) without leaking bearer creds.
+  if (atToken.startsWith(ASSET_TOKEN_PREFIX)) {
+    const secret = resolveEdgeAssetSecret(env);
+    const valid = await verifySignedAssetToken(secret, atToken);
+    if (!valid) {
+      return new Response(
+        JSON.stringify({
+          error: 'Asset authentication token is invalid or expired.',
+          code: 'asset_token_invalid',
+        }),
+        { status: 401, headers: jsonHeaders }
+      );
+    }
+    return null;
+  }
+
   // বাংলা মন্তব্য: img/script/link রিকোয়েস্ট auth header বহন করে না — navigate
   // হাতে `at` টোকেন সই করে দেয়; না থাকলে asset request-এর নিজের Cookie চেষ্টা হয়।
   const cookieHeader = request.headers.get('Cookie') || '';
@@ -308,6 +488,14 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
     ((request: Request): string =>
       (request.headers.get('Origin') || '').trim() || new URL(request.url).origin);
   const authenticateAsset = deps.authenticateAsset ?? defaultEdgeAuthenticateAsset;
+  const issueAssetToken =
+    deps.issueAssetToken ??
+    (async (c: ApiContext, rawToken: string): Promise<string | null> => {
+      if (!rawToken) return null;
+      const secret = resolveEdgeAssetSecret((c.env ?? {}) as Record<string, string | undefined>);
+      if (!secret) return null;
+      return mintSignedAssetToken(secret);
+    });
   const localBaseOrigin =
     deps.localBaseOrigin ??
     ((c: ApiContext): string =>
@@ -432,14 +620,18 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
       return c.json({ ok: true, url: displayUrl }, 200, NO_STORE);
     }
     const startTime = Date.now();
-    const upstreamMethod = payload.method || 'GET';
+    const upstreamMethod = (payload.method || 'GET').toUpperCase();
+    if (!ALLOWED_PROXY_METHODS.has(upstreamMethod)) {
+      return c.json({ error: `Unsupported HTTP method: ${upstreamMethod}` }, 400, NO_STORE);
+    }
     const isRpc = payload.mode === 'rpc';
     const isAsset = payload.mode === 'asset';
     // বাংলা মন্তব্য (#1841): SSE স্ট্রিম মোড — সংযোগ দীর্ঘ-জীবী; হেডার-টাইমআউট বাড়ানো হয়
     const isSse = payload.mode === 'sse';
+    const requestTimeoutMs = isSse ? 120_000 : 14_000;
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 14000);
+    const timer = setTimeout(() => controller.abort(), requestTimeoutMs);
 
     try {
       const vaultCookieHeader = (
@@ -474,31 +666,19 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
         upstreamHeaders.Referer = `${parsed.origin}/`;
       }
 
-      // strictest header merge (পুরোনো Node): name regex + proto-pollution block + hop-by-hop।
+      // strictest header merge (পুরোনো Node): name regex + proto-pollution block + hop-by-hop/auth block।
       const headerMap = new Map<string, string>(Object.entries(upstreamHeaders));
+      let hasExplicitContentType = false;
       for (const [key, val] of Object.entries(payload.headers ?? {})) {
         const lower = key.toLowerCase();
-        if (
-          /^[A-Za-z0-9-]+$/.test(key) &&
-          lower !== '__proto__' &&
-          lower !== 'constructor' &&
-          lower !== 'prototype' &&
-          lower !== 'host' &&
-          lower !== 'cookie' &&
-          lower !== 'content-length' &&
-          lower !== 'origin' &&
-          lower !== 'referer'
-        ) {
+        if (/^[A-Za-z0-9-]+$/.test(key) && !BLOCKED_UPSTREAM_HEADERS.has(lower)) {
           headerMap.set(key, String(val));
+          if (lower === 'content-type') hasExplicitContentType = true;
         }
       }
       const mergedUpstreamHeaders: Record<string, string> = Object.fromEntries(headerMap);
 
-      if (
-        payload.contentType &&
-        !mergedUpstreamHeaders['Content-Type'] &&
-        !mergedUpstreamHeaders['content-type']
-      ) {
+      if (payload.contentType && !hasExplicitContentType) {
         mergedUpstreamHeaders['Content-Type'] = payload.contentType;
       }
 
@@ -519,7 +699,7 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
         // বডি streaming শেষ পর্যন্ত চলে (No Infinite Stalls: ১২০ সেকেন্ড ক্যাপ)
         {
           isLocalRelative,
-          timeoutMs: isSse ? 120000 : 14000,
+          timeoutMs: requestTimeoutMs,
           beforeRequest: (target, targetIsLocalRelative) =>
             assertTargetAllowed(target, targetIsLocalRelative),
         }
@@ -655,6 +835,18 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
         // CORP/CSP/XFO/set-cookie ফেলে দিয়ে CORS খুলে দেওয়া হয়, যাতে opaque-origin
         // srcdoc iframe-ও অ্যাসেট লোড করতে পারে (CORP-ব্লক = ভাঙা পেজের রুট-কজ)।
         const upstreamType = response.headers.get('content-type') || '';
+        const baseMime = upstreamType.split(';', 1)[0]?.trim().toLowerCase() || '';
+        if (BLOCKED_ASSET_MIMES.has(baseMime)) {
+          return c.json(
+            { error: `Refused active-document MIME type in asset mode: ${baseMime}` },
+            415,
+            {
+              ...NO_STORE,
+              'X-Content-Type-Options': 'nosniff',
+              'Content-Security-Policy': "default-src 'none'; sandbox",
+            }
+          );
+        }
         const assetAuthQuery = atToken ? `&at=${encodeURIComponent(atToken)}` : '';
         // বাংলা মন্তব্য: `private` ব্রাউজার-ক্যাশ — shared/CDN ক্যাশে সেশন-স্কোপড
         // কন্টেন্ট জমা হয় না, আবার একই পেজের পুনরায় লোড দ্রুত হয়।
@@ -662,12 +854,13 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
           'Access-Control-Allow-Origin': '*',
           'Cross-Origin-Resource-Policy': 'cross-origin',
           'Cache-Control': 'private, max-age=300',
+          'X-Content-Type-Options': 'nosniff',
           'X-SupremeAI-Asset': 'browser-proxy',
         };
         const etagVal = response.headers.get('etag');
         if (etagVal) permissiveHeaders['ETag'] = etagVal;
-        if (upstreamType.includes('text/css')) {
-          const cssText = await response.text();
+        if (baseMime === 'text/css') {
+          const cssText = await readBoundedResponseText(response, MAX_CSS_BODY_BYTES);
           return c.body(rewriteCssUrlTokens(cssText, finalUrl, assetAuthQuery), 200, {
             ...permissiveHeaders,
             'Content-Type': 'text/css; charset=utf-8',
@@ -684,7 +877,7 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
 
       const contentType = response.headers.get('content-type') || 'text/html';
       const capturedCookieHeader = extractCapturedCookieHeader(response.headers);
-      const rawBody = await response.text();
+      const rawBody = await readBoundedResponseText(response, MAX_PROXY_BODY_BYTES);
 
       if (isRpc) {
         const rpcHeaders: Record<string, string> = {};
@@ -777,12 +970,12 @@ export function createBrowserProxyRoutes(deps: BrowserProxyDeps = {}): Hono<ApiE
 
       // বাংলা মন্তব্য: postMessage targetOrigin প্যারেন্ট অরিজিনে লক (দুই runtime-এ একই যুক্তি)
       const parentOrigin = parentOriginOf(request);
-      // বাংলা মন্তব্য: রিরাইট করা subresource URL-এ navigate request-এর সেশন
-      // টোকেন `at` হিসেবে সই হয়ে যায় (Referer no-referrer — headInject-এ)।
+      // Mint a short-lived signed `pat1.` token so raw session credentials never leak into HTML.
       const navToken =
         (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim() ||
         (request.headers.get('x-supremeai-key') || '').trim();
-      const assetAuthQuery = navToken ? `&at=${encodeURIComponent(navToken)}` : '';
+      const signedAssetToken = navToken ? await issueAssetToken(c, navToken) : null;
+      const assetAuthQuery = signedAssetToken ? `&at=${encodeURIComponent(signedAssetToken)}` : '';
       const {
         title,
         html: cleanHtml,

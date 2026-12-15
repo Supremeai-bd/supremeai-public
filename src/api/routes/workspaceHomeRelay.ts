@@ -255,8 +255,8 @@ export async function onRequest(
           updated_at: new Date().toISOString(),
         };
 
-    // বাংলা মন্তব্য: রিপ্লে অ্যাটাক ও ভিন্ন ডিভাইস ওভাররাইট রোধে কেবল claimed এবং একই node_id-এর জব আপডেট করা যাবে (#377)
-    await fetchImpl(
+    // Only update a claimed job belonging to the same user and node_id (#377).
+    const patchRes = await fetchImpl(
       `${supabaseUrl}/rest/v1/home_ip_relay_jobs?id=eq.${encodeURIComponent(jobId)}&user_id=eq.${encodeURIComponent(userId)}&status=eq.claimed&node_id=eq.${encodeURIComponent(rawNodeId)}`,
       {
         method: 'PATCH',
@@ -264,6 +264,15 @@ export async function onRequest(
         body: JSON.stringify(patchPayload),
       }
     );
+    if (!patchRes.ok) {
+      return jsonEdgeResponse(
+        { error: 'Failed to persist Home-IP relay job completion.', status: patchRes.status },
+        502,
+        request,
+        undefined,
+        env
+      );
+    }
     return jsonEdgeResponse({ ok: true }, 200, request, undefined, env);
   }
 
@@ -366,6 +375,15 @@ export async function onRequest(
       .trim()
       .toUpperCase()
       .slice(0, 12);
+    if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].includes(method)) {
+      return jsonEdgeResponse(
+        { error: `Unsupported HTTP method: ${method}` },
+        400,
+        request,
+        undefined,
+        env
+      );
+    }
     const insertRes = await fetchImpl(`${supabaseUrl}/rest/v1/home_ip_relay_jobs`, {
       method: 'POST',
       headers: sbHeaders({ Prefer: 'return=representation' }),

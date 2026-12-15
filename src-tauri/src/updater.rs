@@ -18,9 +18,9 @@ const MIN_BINARY_BYTES: u64 = 100 * 1024;
 const MAX_REDIRECT_HOPS: usize = 5;
 const PENDING_UPDATE_FILE: &str = "pending_update.json";
 
-// বাংলা মন্তব্য: `src-tauri/tauri.conf.json`-এর `plugins.updater.pubkey`-এর সাথে সংযুক্ত অফলাইন Ed25519 (Minisign) পাবলিক কী (Issue #303)।
+// Matches `src-tauri/tauri.conf.json` `plugins.updater.pubkey` (key id 7737150C6DD07250).
 const DEFAULT_UPDATER_PUBKEY_B64: &str =
-    "dW50cnVzdGVkIGNvbW1lbnQ6IFN1cHJlbWVBSSBEZXNrdG9wIEVkMjU1MTkgUmVsZWFzZSBTaWduaW5nIFB1YmxpYyBLZXkKUldSVFZWQlNSVTFGTVg5QTJXUE8yb2RKYjVTWGd5Tk5YM08rYXg5bUVIRHFFTUd5UHdjKzV3YVAK";
+    "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc3MzcxNTBDNkREMDcyNTAKUldSUWN0QnREQlUzZHlMbStZL0gzVng2V2tZTWpPTkd4b2x3N0dGcksvUVJTbmszRzltQWcxY3MK";
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -909,6 +909,11 @@ mod tests {
         assert!(normalize_sha256_hex(Some("")).is_err());
         assert!(normalize_sha256_hex(Some("not-hex")).is_err());
         assert!(parse_minisign_public_key(DEFAULT_UPDATER_PUBKEY_B64).is_ok());
+
+        let tauri_conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let conf_pubkey = tauri_conf["plugins"]["updater"]["pubkey"].as_str().unwrap();
+        assert_eq!(DEFAULT_UPDATER_PUBKEY_B64, conf_pubkey);
 
         let tmp = std::env::temp_dir().join("supremeai_updater_sig_test.bin");
         fs::write(&tmp, b"test").unwrap();
