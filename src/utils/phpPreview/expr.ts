@@ -1,6 +1,8 @@
 import type { ExecState, PhpVal, ReturnSignal, StatementExecutor } from './values';
 import {
+  advanceTopLevelScan,
   escapeHtml,
+  findMatchingDelim,
   isPhpArray,
   isReturnSignal,
   jsJsonToPhp,
@@ -34,30 +36,7 @@ function executePhpStatements(
 function stripOuterParens(expr: string): string {
   let s = expr.trim();
   while (s.startsWith('(') && s.endsWith(')')) {
-    let depth = 0;
-    let inStr: string | null = null;
-    let matchesOuter = true;
-    for (let i = 0; i < s.length; i++) {
-      const ch = s[i];
-      if (inStr) {
-        if (ch === '\\') {
-          i++;
-          continue;
-        }
-        if (ch === inStr) inStr = null;
-      } else {
-        if (ch === '"' || ch === "'") inStr = ch;
-        else if (ch === '(') depth++;
-        else if (ch === ')') {
-          depth--;
-          if (depth === 0 && i < s.length - 1) {
-            matchesOuter = false;
-            break;
-          }
-        }
-      }
-    }
-    if (matchesOuter) {
+    if (findMatchingDelim(s, 0, '(', ')') === s.length - 1) {
       s = s.slice(1, -1).trim();
     } else {
       break;
@@ -68,36 +47,16 @@ function stripOuterParens(expr: string): string {
 
 export function splitTopLevel(input: string, sepChar: string): string[] {
   const out: string[] = [];
-  let depthParen = 0;
-  let depthBracket = 0;
-  let depthBrace = 0;
-  let inStr: string | null = null;
+  const scan = { depthParen: 0, depthBracket: 0, depthBrace: 0, inStr: null as string | null };
   let start = 0;
 
   for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
-    if (inStr) {
-      if (ch === '\\') {
-        i++;
-        continue;
-      }
-      if (ch === inStr) inStr = null;
+    const { skip, isTopLevel } = advanceTopLevelScan(scan, input, i);
+    if (skip) {
+      i += skip;
       continue;
     }
-    if (ch === '"' || ch === "'") {
-      inStr = ch;
-    } else if (ch === '(') depthParen++;
-    else if (ch === ')') depthParen--;
-    else if (ch === '[') depthBracket++;
-    else if (ch === ']') depthBracket--;
-    else if (ch === '{') depthBrace++;
-    else if (ch === '}') depthBrace--;
-    else if (
-      depthParen === 0 &&
-      depthBracket === 0 &&
-      depthBrace === 0 &&
-      input.slice(i, i + sepChar.length) === sepChar
-    ) {
+    if (isTopLevel && input.slice(i, i + sepChar.length) === sepChar) {
       out.push(input.slice(start, i));
       start = i + sepChar.length;
       i += sepChar.length - 1;
@@ -112,33 +71,16 @@ function findTopLevelBinary(
   operators: string[],
   rightToLeft = false
 ): { idx: number; op: string } | null {
-  let depthParen = 0;
-  let depthBracket = 0;
-  let depthBrace = 0;
-  let inStr: string | null = null;
+  const scan = { depthParen: 0, depthBracket: 0, depthBrace: 0, inStr: null as string | null };
   let lastFound: { idx: number; op: string } | null = null;
 
   for (let i = 0; i < expr.length; i++) {
-    const ch = expr[i];
-    if (inStr) {
-      if (ch === '\\') {
-        i++;
-        continue;
-      }
-      if (ch === inStr) inStr = null;
+    const { skip, isTopLevel } = advanceTopLevelScan(scan, expr, i);
+    if (skip) {
+      i += skip;
       continue;
     }
-    if (ch === '"' || ch === "'") {
-      inStr = ch;
-      continue;
-    }
-    if (ch === '(') depthParen++;
-    else if (ch === ')') depthParen--;
-    else if (ch === '[') depthBracket++;
-    else if (ch === ']') depthBracket--;
-    else if (ch === '{') depthBrace++;
-    else if (ch === '}') depthBrace--;
-    else if (depthParen === 0 && depthBracket === 0 && depthBrace === 0) {
+    if (isTopLevel) {
       for (const op of operators) {
         if (expr.slice(i, i + op.length) === op) {
           // Ensure '.' doesn't match decimal numbers like 3.14
@@ -675,29 +617,7 @@ export function evalExpr(
       let val: PhpVal = name in scope ? scope[name] : name in state.vars ? state.vars[name] : null;
       let cursor = rest.trim();
       while (cursor.startsWith('[')) {
-        let depth = 0;
-        let endIdx = -1;
-        let inStr: string | null = null;
-        for (let i = 0; i < cursor.length; i++) {
-          const ch = cursor[i];
-          if (inStr) {
-            if (ch === '\\') {
-              i++;
-              continue;
-            }
-            if (ch === inStr) inStr = null;
-          } else {
-            if (ch === '"' || ch === "'") inStr = ch;
-            else if (ch === '[') depth++;
-            else if (ch === ']') {
-              depth--;
-              if (depth === 0) {
-                endIdx = i;
-                break;
-              }
-            }
-          }
-        }
+        const endIdx = findMatchingDelim(cursor, 0, '[', ']');
         if (endIdx < 0) break;
         const keyExpr = cursor.slice(1, endIdx);
         const keyVal = evalExpr(keyExpr, state, scope, currentFile);

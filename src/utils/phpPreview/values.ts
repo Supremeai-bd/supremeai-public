@@ -1,5 +1,7 @@
 import type { VirtualProjectFile } from '../artifactStreamParser';
 
+import { normalizePosixPath } from '../projectBundler';
+
 export interface PhpExecutionOptions {
   files: VirtualProjectFile[];
   entryPath: string;
@@ -145,17 +147,73 @@ export function unescapeHtml(text: string): string {
     .replace(/&amp;/g, '&');
 }
 
-export function normalizePath(p: string): string {
-  const parts: string[] = [];
-  for (const seg of p.replace(/\\/g, '/').replace(/^\/+/, '').split('/')) {
-    if (!seg || seg === '.') continue;
-    if (seg === '..') {
-      parts.pop();
-    } else {
-      parts.push(seg);
+export const normalizePath = normalizePosixPath;
+
+export function findMatchingDelim(
+  str: string,
+  openIdx: number,
+  openCh: string,
+  closeCh: string
+): number {
+  let depth = 0;
+  let inStr: string | null = null;
+  for (let i = openIdx; i < str.length; i++) {
+    const ch = str[i];
+    if (inStr) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === inStr) inStr = null;
+    } else if (ch === '"' || ch === "'") {
+      inStr = ch;
+    } else if (ch === openCh) {
+      depth++;
+    } else if (ch === closeCh) {
+      depth--;
+      if (depth === 0) return i;
     }
   }
-  return parts.join('/');
+  return -1;
+}
+
+export interface TopLevelScanState {
+  depthParen: number;
+  depthBracket: number;
+  depthBrace: number;
+  inStr: string | null;
+}
+
+/**
+ * Advances string-literal and bracket-depth tracking by one character.
+ * Returns the next loop index offset (1 to skip an escaped char, 0 otherwise)
+ * and whether the caller is currently at top level outside strings/brackets.
+ */
+export function advanceTopLevelScan(
+  scan: TopLevelScanState,
+  input: string,
+  i: number
+): { skip: number; isTopLevel: boolean } {
+  const ch = input[i];
+  if (scan.inStr) {
+    if (ch === '\\') return { skip: 1, isTopLevel: false };
+    if (ch === scan.inStr) scan.inStr = null;
+    return { skip: 0, isTopLevel: false };
+  }
+  if (ch === '"' || ch === "'") {
+    scan.inStr = ch;
+    return { skip: 0, isTopLevel: false };
+  }
+  if (ch === '(') scan.depthParen++;
+  else if (ch === ')') scan.depthParen--;
+  else if (ch === '[') scan.depthBracket++;
+  else if (ch === ']') scan.depthBracket--;
+  else if (ch === '{') scan.depthBrace++;
+  else if (ch === '}') scan.depthBrace--;
+  else if (scan.depthParen === 0 && scan.depthBracket === 0 && scan.depthBrace === 0) {
+    return { skip: 0, isTopLevel: true };
+  }
+  return { skip: 0, isTopLevel: false };
 }
 
 export function resolveRelativeFilePath(baseFile: string, target: string): string {

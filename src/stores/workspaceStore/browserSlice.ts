@@ -5,7 +5,6 @@ import {
   remoteHomeBrowserFetch,
   type LocalBrowserFetchResult,
 } from '../../bridge/desktopBridge';
-import {} from '../../shared/browserProxyHtml';
 import { resolveDomainSessionCookieHeader } from '../../services/browserVaultService';
 import {
   getDomainLiveCookies,
@@ -35,6 +34,129 @@ type WorkspaceSet = (
   replace?: false
 ) => void;
 type WorkspaceGet = () => WorkspaceState;
+
+async function resolveOutboundProxyCookies(
+  formattedUrl: string,
+  get: WorkspaceGet
+): Promise<{ targetTabId: string; mergedOutboundCookies: string | null }> {
+  const targetTabId = get().activeBrowserTabId;
+  const targetVaultId =
+    get().browserTabs.find((t) => t.id === targetTabId)?.activeVaultId ??
+    get().browserActiveVaultId;
+
+  let vaultCookieHeader: string | null;
+  try {
+    vaultCookieHeader = await resolveDomainSessionCookieHeader(formattedUrl, targetVaultId);
+  } catch {
+    vaultCookieHeader = null;
+  }
+  const mergedOutboundCookies = mergeCookieHeaders(
+    vaultCookieHeader,
+    getDomainLiveCookies(formattedUrl)
+  );
+  return { targetTabId, mergedOutboundCookies };
+}
+
+function commitLoadedBrowserPage(
+  set: WorkspaceSet,
+  get: WorkspaceGet,
+  opts: {
+    targetTabId: string;
+    formattedUrl: string;
+    data: Record<string, unknown>;
+    resolvedHtml: string;
+    startedAt: number;
+    pushHistory: boolean;
+    logIdPrefix: string;
+    logAction: (statusCode: number) => string;
+    logTarget: (url: string, linksCount: number, latencyMs: number) => string;
+  }
+): void {
+  const {
+    targetTabId,
+    formattedUrl,
+    data,
+    resolvedHtml,
+    startedAt,
+    pushHistory,
+    logIdPrefix,
+    logAction,
+    logTarget,
+  } = opts;
+  const resolvedUrl = typeof data.url === 'string' && data.url.trim() ? data.url : formattedUrl;
+  const resolvedStatusCode =
+    typeof data.statusCode === 'number'
+      ? data.statusCode
+      : typeof data.status === 'number'
+        ? data.status
+        : 200;
+  const resolvedLatencyMs =
+    typeof data.latencyMs === 'number' ? data.latencyMs : Date.now() - startedAt;
+  const resolvedLinks = Array.isArray(data.extractedLinks)
+    ? (data.extractedLinks as BrowserLink[])
+    : [];
+  const resolvedTitle = (typeof data.title === 'string' && data.title) || resolvedUrl;
+  const resolvedRawSource = (typeof data.rawSource === 'string' && data.rawSource) || resolvedHtml;
+  const resolvedContentType =
+    (typeof data.contentType === 'string' && data.contentType) || 'text/html';
+  const resolvedHeaders =
+    data.headers && typeof data.headers === 'object'
+      ? (data.headers as Record<string, string>)
+      : {};
+  const resolvedTextPreview = typeof data.textPreview === 'string' ? data.textPreview : '';
+  const resolvedCapturedCookies =
+    typeof data.capturedCookieHeader === 'string' ? data.capturedCookieHeader : '';
+  const updatedJarCookies = setDomainLiveCookies(resolvedUrl, resolvedCapturedCookies);
+  const combinedTabCookies = mergeCookieHeaders(updatedJarCookies, resolvedCapturedCookies);
+
+  set((s) => {
+    let updatedTargetTab: BrowserTabSession | null = null;
+    const nextTabs = s.browserTabs.map((t) => {
+      if (t.id !== targetTabId) return t;
+      const nextStack = pushHistory
+        ? [...t.historyStack.slice(0, t.historyIndex + 1), resolvedUrl]
+        : t.historyStack;
+      const nextIndex = pushHistory ? nextStack.length - 1 : t.historyIndex;
+      updatedTargetTab = {
+        ...t,
+        url: resolvedUrl,
+        title: resolvedTitle,
+        status: 'loaded',
+        html: resolvedHtml,
+        rawSource: resolvedRawSource,
+        contentType: resolvedContentType,
+        headers: resolvedHeaders,
+        error: null,
+        latencyMs: resolvedLatencyMs,
+        statusCode: resolvedStatusCode,
+        links: resolvedLinks,
+        textPreview: resolvedTextPreview,
+        capturedCookies: combinedTabCookies,
+        historyStack: nextStack,
+        historyIndex: nextIndex,
+      };
+      return updatedTargetTab;
+    });
+
+    return {
+      browserTabs: nextTabs,
+      ...(s.activeBrowserTabId === targetTabId && updatedTargetTab
+        ? mirrorTabToTopLevel(updatedTargetTab)
+        : {}),
+      browserAgentLogs: [
+        {
+          id: `${logIdPrefix}-${Date.now()}`,
+          timestamp: new Date().toLocaleTimeString(),
+          action: logAction(resolvedStatusCode),
+          target: logTarget(resolvedUrl, resolvedLinks.length, resolvedLatencyMs),
+          status: 'ok',
+        },
+        ...s.browserAgentLogs.slice(0, 19),
+      ],
+    };
+  });
+  persistWorkspaceBrowserState(get());
+}
 
 type BrowserSliceKeys =
   | 'createBrowserTab'
@@ -288,81 +410,17 @@ export function createBrowserSlice(
               .replace(/&/g, '&amp;')
               .replace(/</g, '&lt;')}</pre></body></html>`;
 
-        const resolvedUrl =
-          typeof data.url === 'string' && data.url.trim() ? data.url : formattedUrl;
-        const resolvedStatusCode =
-          typeof data.statusCode === 'number'
-            ? data.statusCode
-            : typeof data.status === 'number'
-              ? data.status
-              : 200;
-        const resolvedLatencyMs =
-          typeof data.latencyMs === 'number' ? data.latencyMs : Date.now() - startedAt;
-        const resolvedLinks = Array.isArray(data.extractedLinks)
-          ? (data.extractedLinks as BrowserLink[])
-          : [];
-        const resolvedTitle = (typeof data.title === 'string' && data.title) || resolvedUrl;
-        const resolvedRawSource =
-          (typeof data.rawSource === 'string' && data.rawSource) || fallbackHtml;
-        const resolvedContentType =
-          (typeof data.contentType === 'string' && data.contentType) || 'text/html';
-        const resolvedHeaders =
-          data.headers && typeof data.headers === 'object'
-            ? (data.headers as Record<string, string>)
-            : {};
-        const resolvedTextPreview = typeof data.textPreview === 'string' ? data.textPreview : '';
-        const resolvedCapturedCookies =
-          typeof data.capturedCookieHeader === 'string' ? data.capturedCookieHeader : '';
-        const updatedJarCookies = setDomainLiveCookies(resolvedUrl, resolvedCapturedCookies);
-        const combinedTabCookies = mergeCookieHeaders(updatedJarCookies, resolvedCapturedCookies);
-
-        set((s) => {
-          let updatedTargetTab: BrowserTabSession | null = null;
-          const nextTabs = s.browserTabs.map((t) => {
-            if (t.id !== targetTabId) return t;
-            const nextStack = pushHistory
-              ? [...t.historyStack.slice(0, t.historyIndex + 1), resolvedUrl]
-              : t.historyStack;
-            const nextIndex = pushHistory ? nextStack.length - 1 : t.historyIndex;
-            updatedTargetTab = {
-              ...t,
-              url: resolvedUrl,
-              title: resolvedTitle,
-              status: 'loaded',
-              html: fallbackHtml,
-              rawSource: resolvedRawSource,
-              contentType: resolvedContentType,
-              headers: resolvedHeaders,
-              error: null,
-              latencyMs: resolvedLatencyMs,
-              statusCode: resolvedStatusCode,
-              links: resolvedLinks,
-              textPreview: resolvedTextPreview,
-              capturedCookies: combinedTabCookies,
-              historyStack: nextStack,
-              historyIndex: nextIndex,
-            };
-            return updatedTargetTab;
-          });
-
-          return {
-            browserTabs: nextTabs,
-            ...(s.activeBrowserTabId === targetTabId && updatedTargetTab
-              ? mirrorTabToTopLevel(updatedTargetTab)
-              : {}),
-            browserAgentLogs: [
-              {
-                id: `ba-ok-${Date.now()}`,
-                timestamp: new Date().toLocaleTimeString(),
-                action: `DOM_SYNC (${resolvedStatusCode})`,
-                target: `${resolvedLinks.length} links · ${resolvedLatencyMs}ms`,
-                status: 'ok',
-              },
-              ...s.browserAgentLogs.slice(0, 19),
-            ],
-          };
+        commitLoadedBrowserPage(set, get, {
+          targetTabId,
+          formattedUrl,
+          data,
+          resolvedHtml: fallbackHtml,
+          startedAt,
+          pushHistory,
+          logIdPrefix: 'ba-ok',
+          logAction: (statusCode) => `DOM_SYNC (${statusCode})`,
+          logTarget: (_url, linksCount, latencyMs) => `${linksCount} links · ${latencyMs}ms`,
         });
-        persistWorkspaceBrowserState(get());
       } catch (err: unknown) {
         const errMsg = err instanceof Error ? err.message : 'Failed to load URL';
         set((s) => {
@@ -469,79 +527,17 @@ export function createBrowserSlice(
           }
         }
 
-        const resolvedUrl =
-          typeof data.url === 'string' && data.url.trim() ? data.url : formattedUrl;
-        const resolvedStatusCode =
-          typeof data.statusCode === 'number'
-            ? data.statusCode
-            : typeof data.status === 'number'
-              ? data.status
-              : 200;
-        const resolvedLatencyMs =
-          typeof data.latencyMs === 'number' ? data.latencyMs : Date.now() - startedAt;
-        const resolvedLinks = Array.isArray(data.extractedLinks)
-          ? (data.extractedLinks as BrowserLink[])
-          : [];
-        const resolvedTitle = (typeof data.title === 'string' && data.title) || resolvedUrl;
-        const resolvedHtml = typeof data.html === 'string' ? data.html : '';
-        const resolvedRawSource =
-          (typeof data.rawSource === 'string' && data.rawSource) || resolvedHtml;
-        const resolvedContentType =
-          (typeof data.contentType === 'string' && data.contentType) || 'text/html';
-        const resolvedHeaders =
-          data.headers && typeof data.headers === 'object'
-            ? (data.headers as Record<string, string>)
-            : {};
-        const resolvedTextPreview = typeof data.textPreview === 'string' ? data.textPreview : '';
-        const resolvedCapturedCookies =
-          typeof data.capturedCookieHeader === 'string' ? data.capturedCookieHeader : '';
-        const updatedJarCookies = setDomainLiveCookies(resolvedUrl, resolvedCapturedCookies);
-        const combinedTabCookies = mergeCookieHeaders(updatedJarCookies, resolvedCapturedCookies);
-
-        set((s) => {
-          let updatedTargetTab: BrowserTabSession | null = null;
-          const nextTabs = s.browserTabs.map((t) => {
-            if (t.id !== targetTabId) return t;
-            const nextStack = [...t.historyStack.slice(0, t.historyIndex + 1), resolvedUrl];
-            updatedTargetTab = {
-              ...t,
-              url: resolvedUrl,
-              title: resolvedTitle,
-              status: 'loaded',
-              html: resolvedHtml,
-              rawSource: resolvedRawSource,
-              contentType: resolvedContentType,
-              headers: resolvedHeaders,
-              error: null,
-              latencyMs: resolvedLatencyMs,
-              statusCode: resolvedStatusCode,
-              links: resolvedLinks,
-              textPreview: resolvedTextPreview,
-              capturedCookies: combinedTabCookies,
-              historyStack: nextStack,
-              historyIndex: nextStack.length - 1,
-            };
-            return updatedTargetTab;
-          });
-
-          return {
-            browserTabs: nextTabs,
-            ...(s.activeBrowserTabId === targetTabId && updatedTargetTab
-              ? mirrorTabToTopLevel(updatedTargetTab)
-              : {}),
-            browserAgentLogs: [
-              {
-                id: `ba-post-${Date.now()}`,
-                timestamp: new Date().toLocaleTimeString(),
-                action: `FORM_${(method || 'POST').toUpperCase()} (${resolvedStatusCode})`,
-                target: `${resolvedUrl} · ${resolvedLatencyMs}ms`,
-                status: 'ok',
-              },
-              ...s.browserAgentLogs.slice(0, 19),
-            ],
-          };
+        commitLoadedBrowserPage(set, get, {
+          targetTabId,
+          formattedUrl,
+          data,
+          resolvedHtml: typeof data.html === 'string' ? data.html : '',
+          startedAt,
+          pushHistory: true,
+          logIdPrefix: 'ba-post',
+          logAction: (statusCode) => `FORM_${(method || 'POST').toUpperCase()} (${statusCode})`,
+          logTarget: (url, _linksCount, latencyMs) => `${url} · ${latencyMs}ms`,
         });
-        persistWorkspaceBrowserState(get());
       } catch (err: unknown) {
         const errMsg = err instanceof Error ? err.message : 'Form submission failed';
         set((s) => ({
@@ -569,20 +565,9 @@ export function createBrowserSlice(
         };
       }
 
-      const targetTabId = get().activeBrowserTabId;
-      const targetVaultId =
-        get().browserTabs.find((t) => t.id === targetTabId)?.activeVaultId ??
-        get().browserActiveVaultId;
-
-      let vaultCookieHeader: string | null;
-      try {
-        vaultCookieHeader = await resolveDomainSessionCookieHeader(formattedUrl, targetVaultId);
-      } catch {
-        vaultCookieHeader = null;
-      }
-      const mergedOutboundCookies = mergeCookieHeaders(
-        vaultCookieHeader,
-        getDomainLiveCookies(formattedUrl)
+      const { targetTabId, mergedOutboundCookies } = await resolveOutboundProxyCookies(
+        formattedUrl,
+        get
       );
 
       const res = await fetch(resolveApiUrl('/api/workspace/browser-proxy'), {
@@ -641,21 +626,7 @@ export function createBrowserSlice(
         return;
       }
 
-      const targetTabId = get().activeBrowserTabId;
-      const targetVaultId =
-        get().browserTabs.find((t) => t.id === targetTabId)?.activeVaultId ??
-        get().browserActiveVaultId;
-
-      let vaultCookieHeader: string | null;
-      try {
-        vaultCookieHeader = await resolveDomainSessionCookieHeader(formattedUrl, targetVaultId);
-      } catch {
-        vaultCookieHeader = null;
-      }
-      const mergedOutboundCookies = mergeCookieHeaders(
-        vaultCookieHeader,
-        getDomainLiveCookies(formattedUrl)
-      );
+      const { mergedOutboundCookies } = await resolveOutboundProxyCookies(formattedUrl, get);
 
       let res: Response;
       try {

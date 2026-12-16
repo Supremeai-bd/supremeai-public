@@ -2,6 +2,7 @@ import type { VirtualProjectFile } from '../artifactStreamParser';
 import { replaceExternalScriptTags } from '../projectBundler';
 import type { ExecState, PhpVal, ReturnSignal } from './values';
 import {
+  findMatchingDelim,
   isPhpArray,
   isReturnSignal,
   MAX_EXEC_STEPS,
@@ -92,29 +93,6 @@ function splitPhpStatements(code: string): string[] {
 
   if (buf.trim()) stmts.push(buf.trim());
   return stmts.filter(Boolean);
-}
-
-function findMatchingDelim(str: string, openIdx: number, openCh: string, closeCh: string): number {
-  let depth = 0;
-  let inStr: string | null = null;
-  for (let i = openIdx; i < str.length; i++) {
-    const ch = str[i];
-    if (inStr) {
-      if (ch === '\\') {
-        i++;
-        continue;
-      }
-      if (ch === inStr) inStr = null;
-    } else {
-      if (ch === '"' || ch === "'") inStr = ch;
-      else if (ch === openCh) depth++;
-      else if (ch === closeCh) {
-        depth--;
-        if (depth === 0) return i;
-      }
-    }
-  }
-  return -1;
 }
 
 export function executePhpStatements(

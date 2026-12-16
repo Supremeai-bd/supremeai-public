@@ -65,6 +65,46 @@ export function useTtsFallbackPlayback({
   stopAllPlayback,
   ensureUnlockedOutputContext,
 }: TtsPlaybackDeps) {
+  const restoreVoiceStatusAfterTts = useCallback(
+    (genId: number) => {
+      if (genId !== ttsGenerationRef.current) return;
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        setStatus(isMutedRef.current ? 'muted' : 'listening');
+      } else {
+        setStatus('idle');
+      }
+    },
+    [isMutedRef, setStatus, ttsGenerationRef, wsRef]
+  );
+
+  const attachHtmlAudioPulse = useCallback(
+    (
+      audio: HTMLAudioElement,
+      base: number,
+      amp1: number,
+      amp2: number,
+      onExtraCleanup?: () => void
+    ) => {
+      const t0 = performance.now();
+      if (ttsPulseTimerRef.current) clearInterval(ttsPulseTimerRef.current);
+      ttsPulseTimerRef.current = setInterval(() => {
+        const s = (performance.now() - t0) / 1000;
+        levelsRef.current.output = base + amp1 * Math.sin(s * 12) + amp2 * Math.cos(s * 19);
+      }, 55);
+      return () => {
+        if (ttsPulseTimerRef.current) {
+          clearInterval(ttsPulseTimerRef.current);
+          ttsPulseTimerRef.current = null;
+        }
+        levelsRef.current.output = 0;
+        if (activeHtmlAudioRef.current === audio) {
+          activeHtmlAudioRef.current = null;
+        }
+        onExtraCleanup?.();
+      };
+    },
+    [activeHtmlAudioRef, levelsRef, ttsPulseTimerRef]
+  );
   // Tier 1 (Default / $0 Cost / 0ms Latency): Browser Native Web Speech API
   const speakTier1Native = useCallback(
     (
@@ -221,29 +261,14 @@ export function useTtsFallbackPlayback({
           activeHtmlAudioRef.current = audio;
 
           setStatus('speaking');
-          const t0 = performance.now();
-          if (ttsPulseTimerRef.current) clearInterval(ttsPulseTimerRef.current);
-          ttsPulseTimerRef.current = setInterval(() => {
-            const s = (performance.now() - t0) / 1000;
-            levelsRef.current.output = 0.4 + 0.28 * Math.sin(s * 12) + 0.16 * Math.cos(s * 19);
-          }, 55);
-
-          const cleanupChunk = () => {
-            if (ttsPulseTimerRef.current) {
-              clearInterval(ttsPulseTimerRef.current);
-              ttsPulseTimerRef.current = null;
-            }
-            levelsRef.current.output = 0;
-            if (activeHtmlAudioRef.current === audio) {
-              activeHtmlAudioRef.current = null;
-            }
+          const cleanupChunk = attachHtmlAudioPulse(audio, 0.4, 0.28, 0.16, () => {
             activeBlobUrlsRef.current.delete(blobUrl);
             try {
               URL.revokeObjectURL(blobUrl);
             } catch (error) {
               logger.debug('useLiveVoiceSession: suppressed non-fatal error', error);
             }
-          };
+          });
 
           audio.onended = () => {
             cleanupChunk();
@@ -336,16 +361,10 @@ export function useTtsFallbackPlayback({
         if (ok) playedAny = true;
       }
 
-      if (genId === ttsGenerationRef.current) {
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
-          setStatus(isMutedRef.current ? 'muted' : 'listening');
-        } else {
-          setStatus('idle');
-        }
-      }
+      restoreVoiceStatusAfterTts(genId);
       return playedAny;
     },
-    [ensureUnlockedOutputContext]
+    [ensureUnlockedOutputContext, restoreVoiceStatusAfterTts]
   );
 
   // Client-side direct <audio> fail-safe when both OS voice AND edge endpoint are unavailable
@@ -381,23 +400,7 @@ export function useTtsFallbackPlayback({
           activeHtmlAudioRef.current = audio;
 
           setStatus('speaking');
-          const t0 = performance.now();
-          if (ttsPulseTimerRef.current) clearInterval(ttsPulseTimerRef.current);
-          ttsPulseTimerRef.current = setInterval(() => {
-            const s = (performance.now() - t0) / 1000;
-            levelsRef.current.output = 0.38 + 0.26 * Math.sin(s * 12) + 0.14 * Math.cos(s * 19);
-          }, 55);
-
-          const cleanup = () => {
-            if (ttsPulseTimerRef.current) {
-              clearInterval(ttsPulseTimerRef.current);
-              ttsPulseTimerRef.current = null;
-            }
-            levelsRef.current.output = 0;
-            if (activeHtmlAudioRef.current === audio) {
-              activeHtmlAudioRef.current = null;
-            }
-          };
+          const cleanup = attachHtmlAudioPulse(audio, 0.38, 0.26, 0.14);
 
           audio.onended = () => {
             cleanup();
@@ -419,16 +422,10 @@ export function useTtsFallbackPlayback({
         playedAny = true;
       }
 
-      if (genId === ttsGenerationRef.current) {
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
-          setStatus(isMutedRef.current ? 'muted' : 'listening');
-        } else {
-          setStatus('idle');
-        }
-      }
+      restoreVoiceStatusAfterTts(genId);
       return playedAny;
     },
-    []
+    [restoreVoiceStatusAfterTts]
   );
 
   const fetchAndPlayTtsEndpoint = useCallback(

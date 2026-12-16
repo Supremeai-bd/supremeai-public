@@ -1,5 +1,6 @@
 import { env, isEmbeddedAppOrigin } from '../../config/env';
 import { DEFAULT_BACKEND_ORIGIN } from '../../config/platformEndpoints';
+import { encodeBytesToBase64 } from '../../services/gitExportService';
 import { logger } from '../../utils/logger';
 import { clampMicInputGain } from '../../utils/speechUtils';
 import type { AppLanguage } from '../../types';
@@ -103,13 +104,7 @@ export function float32ToBase64Pcm16(samples: Float32Array): string {
     const clamped = Math.max(-1, Math.min(1, samples[i]));
     view.setInt16(i * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
   }
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
+  return encodeBytesToBase64(new Uint8Array(buffer));
 }
 
 export function base64Pcm16ToFloat32(base64: string): Float32Array {
