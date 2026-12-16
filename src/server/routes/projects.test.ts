@@ -290,4 +290,67 @@ describe('src/server/routes/projects — auth gates, owner scoping & GitHub toke
     // বাংলা মন্তব্য: ভাষা অনিশ্চিত হলে খালি — "TypeScript" জোর করে বসানো হয় না
     expect(data.project.language).toBe('');
   });
+
+  it('scopes server GITHUB_TOKEN strictly to trusted org repos and never uses it on fork', async () => {
+    process.env.GITHUB_TOKEN = 'ghp_server_secret_token';
+    const seenHeaders: Array<{ url: string; auth: string | null }> = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const auth = new Headers(init?.headers).get('Authorization');
+      seenHeaders.push({ url, auth });
+      if (url.includes('/actions/runs')) {
+        return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+      }
+      if (url.endsWith('/languages')) {
+        return new Response(JSON.stringify({ TypeScript: 1000 }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          name: 'demo',
+          full_name: 'demo/demo',
+          default_branch: 'main',
+          owner: { login: 'demo' },
+        }),
+        { status: 200 }
+      );
+    }) as unknown as typeof fetch;
+
+    // Untrusted external repo MUST NOT receive server GITHUB_TOKEN
+    await realFetch(
+      `${baseUrl}/api/v1/projects/github-status?repoUrl=${encodeURIComponent('https://github.com/acme/private-repo')}`,
+      { headers: { 'x-test-user': 'alice@example.com' } }
+    );
+    await realFetch(
+      `${baseUrl}/api/v1/projects/repo-metadata?repoUrl=${encodeURIComponent('https://github.com/acme/private-repo')}`,
+      { headers: { 'x-test-user': 'alice@example.com' } }
+    );
+
+    const externalCalls = seenHeaders.filter((h) => h.url.includes('/repos/acme/private-repo'));
+    expect(externalCalls.length).toBeGreaterThanOrEqual(2);
+    for (const call of externalCalls) {
+      expect(call.auth).toBeNull();
+    }
+
+    // Trusted org repo MAY use server GITHUB_TOKEN fallback
+    await realFetch(
+      `${baseUrl}/api/v1/projects/github-status?repoUrl=${encodeURIComponent('https://github.com/Supremeai-bd/supremeai-public')}`,
+      { headers: { 'x-test-user': 'alice@example.com' } }
+    );
+    const trustedCalls = seenHeaders.filter((h) =>
+      h.url.includes('/repos/Supremeai-bd/supremeai-public')
+    );
+    expect(trustedCalls.length).toBeGreaterThanOrEqual(1);
+    expect(trustedCalls[0].auth).toBe('Bearer ghp_server_secret_token');
+
+    // Fork endpoint MUST NOT call GitHub with server GITHUB_TOKEN when caller omits x-github-token
+    const forkRes = await realFetch(`${baseUrl}/api/v1/projects/fork`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': 'alice@example.com' },
+      body: JSON.stringify({ repoUrl: 'https://github.com/acme/private-repo' }),
+    });
+    expect(forkRes.status).toBe(201);
+    const forkBody = (await forkRes.json()) as { remoteForked?: boolean };
+    expect(forkBody.remoteForked).toBe(false);
+    expect(seenHeaders.some((h) => h.url.endsWith('/forks'))).toBe(false);
+  });
 });

@@ -34,6 +34,7 @@ import {
   fetchWithTimeout,
   resolveUpstreamOrigin,
   safeEdgeFetch,
+  verifyUpstreamSession,
 } from '../../../functions/_lib/edgeHelpers';
 import { allowMethods, runShellBuiltins } from '../../shared/honoWorkspaceCommon';
 import { getKnownThreatUrlCommandFailure } from '../../shared/workspaceTerminalErrors';
@@ -77,14 +78,32 @@ export interface WorkspaceTerminalDeps {
   runProject?: (request: Request, body: ProjectRunBody) => Promise<Response>;
 }
 
-/** Edge terminal auth — শুধু presence (audit guard `tok_valid_edge` দিয়ে pin করা)। */
+/** Edge terminal auth — presence check followed by upstream `/api/v1/auth/me` verification. */
 async function defaultEdgeAuthenticate(c: ApiContext): Promise<Response | null> {
   const request = c.req.raw;
+  const env = (c.env ?? {}) as Record<string, string | undefined>;
   const authHeader = (request.headers.get('Authorization') || '').trim();
   const keyHeader = (request.headers.get('X-SupremeAI-Key') || '').trim();
   if (!authHeader.startsWith('Bearer ') && !keyHeader) {
     return Response.json(
       { error: 'Authentication is required.', exitCode: 1 },
+      { status: 401, headers: NO_STORE }
+    );
+  }
+  const session = await verifyUpstreamSession(request, resolveUpstreamOrigin(env));
+  if (session.unavailable) {
+    return Response.json(
+      {
+        error: 'Session check is temporarily unavailable. Please retry.',
+        code: 'session_check_unavailable',
+        exitCode: 1,
+      },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+  if (!session.valid || session.isGuest) {
+    return Response.json(
+      { error: 'Authentication is required.', code: 'session_unverified', exitCode: 1 },
       { status: 401, headers: NO_STORE }
     );
   }

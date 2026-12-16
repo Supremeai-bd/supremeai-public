@@ -5,16 +5,18 @@
 ## কীভাবে শুরু করবেন
 
 1. Node.js 24 ব্যবহার করুন (`.nvmrc` অনুযায়ী; `npm ci` চালান)।
-2. রিপোজিটরিটি ফর্ক (Fork) করুন এবং ক্লোন করুন।
-3. নতুন ফিচার বা বাগ ফিক্সের জন্য একটি ব্রাঞ্চ তৈরি করুন: `git checkout -b feature/my-feature`.
-4. কোড লেখার পর ৩-স্তর যাচাই (Verify First) নিশ্চিত করুন:
+2. লোকাল রানটাইম প্যারিটি, সিকিউরিটি এনভায়রনমেন্ট ভেরিয়েবল (`API_KEY_SIGNING_SECRET`/`pat1.`, `REDIS_URL`, `GITHUB_TOKEN`, `TAURI_SIGNING_PRIVATE_KEY`) ও ব্রাউজার ভল্ট মোড সম্পর্কে জানতে `docs/LOCAL-DEV-ARCHITECTURE.md` দেখুন।
+3. রিপোজিটরিটি ফর্ক (Fork) করুন এবং ক্লোন করুন।
+4. নতুন ফিচার বা বাগ ফিক্সের জন্য একটি ব্রাঞ্চ তৈরি করুন: `git checkout -b feature/my-feature`.
+5. কোড লেখার পর ৩-স্তর যাচাই (Verify First) নিশ্চিত করুন:
    - `npm run typecheck`
    - `npm run typecheck:edge`
    - `npm run test:security`
    - `npx vitest run`
+   - `cd packages/vscode-extension && npm ci && npm run compile && npm test` (VS Code এক্সটেনশন পরিবর্তন করলে)
    - `python3 -m unittest discover -s scripts/ci -p 'test_*.py'`
-5. পরিবর্তন কমিট করুন এবং স্পষ্ট কমিট মেসেজ লিখুন।
-6. একটি Pull Request (PR) তৈরি করুন।
+6. পরিবর্তন কমিট করুন এবং স্পষ্ট কমিট মেসেজ লিখুন।
+7. একটি Pull Request (PR) তৈরি করুন।
 
 ## CI যাচাই (PR-তে স্বয়ংক্রিয়, #590 #18/#19)
 

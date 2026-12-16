@@ -70,7 +70,8 @@ describe('Batch 2 Audit Guardrails (#296 CSP Nonce & Sucrase, #299 Code Hygiene,
     expect(formatCspNonceAttr('ValidNonce123456')).toBe(' nonce="ValidNonce123456"');
     expect(formatCspNonceAttr('')).toBe('');
 
-    const html = '<html><head><style>body{margin:0}</style></head><body><script type="module">1</script><script nonce="existing">2</script></body></html>';
+    const html =
+      '<html><head><style>body{margin:0}</style></head><body><script type="module">1</script><script nonce="existing">2</script></body></html>';
     const stamped = injectCspNonceIntoHtmlTags(html, 'NonceAbc12345678');
     expect(stamped).toContain('<style nonce="NonceAbc12345678">');
     expect(stamped).toContain('<script nonce="NonceAbc12345678" type="module">');
@@ -129,9 +130,9 @@ describe('Batch 2 Audit Guardrails (#296 CSP Nonce & Sucrase, #299 Code Hygiene,
     expect(warnSpy).toHaveBeenCalledWith('warn-check');
     expect(errSpy).toHaveBeenCalledWith('err-check');
 
-    expect(resolveServerBackendOrigin({ SUPREMEAI_BACKEND_URL: 'https://edge.example.com///' })).toBe(
-      'https://edge.example.com'
-    );
+    expect(
+      resolveServerBackendOrigin({ SUPREMEAI_BACKEND_URL: 'https://edge.example.com///' })
+    ).toBe('https://edge.example.com');
     expect(resolveCanonicalMcpTowerUrl()).toMatch(/\/mcp$/);
     expect(resolveMeshServiceOrigin('supremeai-worker-node')).toContain('supremeai-worker-node');
     expect(typeof ENDPOINTS.webStudio).toBe('string');
@@ -151,10 +152,7 @@ describe('Batch 2 Audit Guardrails (#296 CSP Nonce & Sucrase, #299 Code Hygiene,
         if (entry.isDirectory()) {
           if (entry.name === 'generated' || entry.name === '__tests__') continue;
           out.push(...walkTsFiles(full));
-        } else if (
-          /\.(ts|tsx)$/.test(entry.name) &&
-          !/\.(test|spec)\.(ts|tsx)$/.test(entry.name)
-        ) {
+        } else if (/\.(ts|tsx)$/.test(entry.name) && !/\.(test|spec)\.(ts|tsx)$/.test(entry.name)) {
           out.push(full);
         }
       }
@@ -178,15 +176,19 @@ describe('Batch 2 Audit Guardrails (#296 CSP Nonce & Sucrase, #299 Code Hygiene,
       'Build React API with JWT'
     );
     expect(
-      generateHeuristicChatTitle('Hey SupremeAI, can you please help me optimize PostgreSQL indexes for JSON?')
+      generateHeuristicChatTitle(
+        'Hey SupremeAI, can you please help me optimize PostgreSQL indexes for JSON?'
+      )
     ).toContain('PostgreSQL');
     expect(generateHeuristicChatTitle('```ts\nconst x = 1;\n```')).toBe('TS Code Snippet');
     expect(
       generateHeuristicChatTitle('', { name: 'architecture_diagram_v2.png', mimeType: 'image/png' })
     ).toContain('Image:');
-    expect(generateHeuristicChatTitle('Check https://www.github.com/Supremeai-bd/supremeai-public issues')).toContain(
-      'Github.com'
-    );
+    expect(
+      generateHeuristicChatTitle(
+        'Check https://www.github.com/Supremeai-bd/supremeai-public issues'
+      )
+    ).toContain('Github.com');
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify({ title: 'Title: Secure Edge CSP Nonce' }), {
@@ -223,7 +225,39 @@ describe('Batch 2 Audit Guardrails (#296 CSP Nonce & Sucrase, #299 Code Hygiene,
     });
     expect(unauthRes.status).toBe(401);
 
-    for (const cmd of ['help', 'pwd', 'whoami', 'date', 'echo hello edge', 'ping ftp://bad', 'htop']) {
+    const forgedSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    const forgedRes = await onEdgeTerminal({
+      request: new Request('https://supremeai-studio.pages.dev/api/workspace/terminal', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok_forged_edge', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: 'pwd' }),
+      }),
+    });
+    expect(forgedRes.status).toBe(401);
+    forgedSpy.mockRestore();
+
+    const sessionSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ id: 'usr_edge_1', email: 'edge@supremeai.bd', role: 'user' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+    for (const cmd of [
+      'help',
+      'pwd',
+      'whoami',
+      'date',
+      'echo hello edge',
+      'ping ftp://bad',
+      'htop',
+    ]) {
       const cmdRes = await onEdgeTerminal({
         request: new Request('https://supremeai-studio.pages.dev/api/workspace/terminal', {
           method: 'POST',
@@ -233,6 +267,7 @@ describe('Batch 2 Audit Guardrails (#296 CSP Nonce & Sucrase, #299 Code Hygiene,
       });
       expect(cmdRes.status).toBe(200);
     }
+    sessionSpy.mockRestore();
 
     // 2. Edge Intent Analyzer
     const badIntent = await onEdgeIntent({
@@ -283,7 +318,9 @@ describe('Batch 2 Audit Guardrails (#296 CSP Nonce & Sucrase, #299 Code Hygiene,
 
     // 3. Edge TTS Handler (OPTIONS, 405, 400, MP3 fallback)
     const ttsOpt = await onEdgeTts({
-      request: new Request('https://supremeai-studio.pages.dev/api/tts/edge', { method: 'OPTIONS' }),
+      request: new Request('https://supremeai-studio.pages.dev/api/tts/edge', {
+        method: 'OPTIONS',
+      }),
     });
     expect(ttsOpt.status).toBe(204);
 
@@ -341,7 +378,14 @@ describe('Batch 2 Audit Guardrails (#296 CSP Nonce & Sucrase, #299 Code Hygiene,
         return [{ email: 'admin@supremeai.test', tier: 'enterprise', id: 'c1' }];
       },
       get usersDb() {
-        return [{ id: 'u_admin', email: 'admin@supremeai.test', isAdminEligible: true, rbacRole: 'super_admin' }];
+        return [
+          {
+            id: 'u_admin',
+            email: 'admin@supremeai.test',
+            isAdminEligible: true,
+            rbacRole: 'super_admin',
+          },
+        ];
       },
       verifyLocalSessionToken: () => null,
       resolveRbacUserProfile: (_email, matchedUser) => ({

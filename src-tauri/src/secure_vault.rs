@@ -28,7 +28,39 @@ pub fn write_restricted_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
         Ok(())
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        fs::write(path, bytes)?;
+        // Restrict file ACL to the current Windows user (removes inherited ACEs).
+        if let Ok(user) = std::env::var("USERNAME") {
+            let trimmed_user = user.trim();
+            if !trimmed_user.is_empty() {
+                let principal = match std::env::var("USERDOMAIN") {
+                    Ok(domain) if !domain.trim().is_empty() => {
+                        format!("{}\\{}", domain.trim(), trimmed_user)
+                    }
+                    _ => trimmed_user.to_string(),
+                };
+                let status = std::process::Command::new("icacls")
+                    .arg(path)
+                    .arg("/inheritance:r")
+                    .arg("/grant:r")
+                    .arg(format!("{}:(F)", principal))
+                    .status();
+                if let Ok(s) = status {
+                    if !s.success() {
+                        eprintln!(
+                            "[secure_vault] warning: icacls returned {} for {}",
+                            s,
+                            path.display()
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         fs::write(path, bytes)
     }

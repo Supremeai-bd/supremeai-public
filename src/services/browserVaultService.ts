@@ -5,8 +5,23 @@ import { safeStorage } from '../utils/safeStorage';
 
 export const BROWSER_VAULT_STORAGE_KEY = 'supremeai_browser_vault_v1';
 export const BROWSER_VAULT_KEY_STORAGE = 'supremeai_browser_vault_key_v1';
+export const BROWSER_VAULT_KDF_META_STORAGE = 'supremeai_browser_vault_kdf_v1';
 export const BROWSER_VAULT_CLOUD_SYNC_KEY = 'supremeai_browser_vault_cloud_sync_v1';
 export const BROWSER_SCHEDULES_STORAGE_KEY = 'supremeai_browser_schedules_v1';
+
+const VAULT_PBKDF2_ITERATIONS = 210_000;
+const VAULT_VERIFIER_PLAINTEXT = 'supremeai-vault-kdf-check-v1';
+
+interface VaultKdfMeta {
+  version: 1;
+  saltB64: string;
+  iterations: number;
+  verifierIvB64: string;
+  verifierCipherB64: string;
+}
+
+// Memory-only key when opt-in passphrase mode is active (never persisted to storage).
+let memoryPassphraseVaultKey: CryptoKey | null = null;
 
 export type VaultEntryMode = 'session' | 'credentials';
 
@@ -143,9 +158,166 @@ function getSubtleCrypto(): SubtleCrypto | null {
   return null;
 }
 
+function readVaultKdfMeta(): VaultKdfMeta | null {
+  try {
+    const raw = safeStorage.getItem(BROWSER_VAULT_KDF_META_STORAGE);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<VaultKdfMeta>;
+    if (
+      parsed.version !== 1 ||
+      typeof parsed.saltB64 !== 'string' ||
+      typeof parsed.iterations !== 'number' ||
+      parsed.iterations < 100_000 ||
+      typeof parsed.verifierIvB64 !== 'string' ||
+      typeof parsed.verifierCipherB64 !== 'string'
+    ) {
+      return null;
+    }
+    return parsed as VaultKdfMeta;
+  } catch {
+    return null;
+  }
+}
+
+async function derivePassphraseVaultKey(
+  passphrase: string,
+  salt: Uint8Array,
+  iterations: number
+): Promise<CryptoKey> {
+  const subtle = getSubtleCrypto();
+  if (!subtle) {
+    throw new Error('WebCrypto PBKDF2 is unavailable in this environment.');
+  }
+  const baseKey = await subtle.importKey(
+    'raw',
+    new TextEncoder().encode(passphrase),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveKey']
+  );
+  const saltBuf = salt.buffer.slice(
+    salt.byteOffset,
+    salt.byteOffset + salt.byteLength
+  ) as ArrayBuffer;
+  return await subtle.deriveKey(
+    { name: 'PBKDF2', salt: new Uint8Array(saltBuf), iterations, hash: 'SHA-256' },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+/** Returns true when opt-in passphrase protection is enabled for the browser vault. */
+export function isVaultPassphraseEnabled(): boolean {
+  return Boolean(readVaultKdfMeta());
+}
+
+/** Returns true when the vault can currently encrypt/decrypt without prompting for a passphrase. */
+export function isVaultUnlocked(): boolean {
+  return !isVaultPassphraseEnabled() || memoryPassphraseVaultKey !== null;
+}
+
+/** Clears the in-memory passphrase-derived key immediately (no-op in legacy mode). */
+export function lockVault(): void {
+  memoryPassphraseVaultKey = null;
+}
+
+/**
+ * Enables PBKDF2-SHA256 passphrase protection, re-encrypts any existing entries under
+ * the new memory-only key, and deletes the raw key stored alongside ciphertext.
+ */
+export async function enableVaultPassphrase(passphrase: string): Promise<void> {
+  if (!passphrase || passphrase.length < 8) {
+    throw new Error('Vault passphrase must be at least 8 characters.');
+  }
+  const subtle = getSubtleCrypto();
+  if (!subtle) {
+    throw new Error('WebCrypto AES-256-GCM encryption is unavailable in this environment.');
+  }
+  const existingEntries = loadVaultEntries();
+  const decryptedPairs: Array<{ entry: BrowserVaultEntry; payload: VaultSecretPayload }> = [];
+  if (existingEntries.length > 0) {
+    for (const entry of existingEntries) {
+      const payload = await decryptVaultPayload(entry);
+      decryptedPairs.push({ entry, payload });
+    }
+  }
+
+  const salt = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(salt);
+  const derivedKey = await derivePassphraseVaultKey(passphrase, salt, VAULT_PBKDF2_ITERATIONS);
+
+  const verifierIv = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(verifierIv);
+  const verifierCipher = await subtle.encrypt(
+    { name: 'AES-GCM', iv: verifierIv },
+    derivedKey,
+    new TextEncoder().encode(VAULT_VERIFIER_PLAINTEXT)
+  );
+  const meta: VaultKdfMeta = {
+    version: 1,
+    saltB64: bytesToBase64(salt),
+    iterations: VAULT_PBKDF2_ITERATIONS,
+    verifierIvB64: bytesToBase64(verifierIv),
+    verifierCipherB64: bytesToBase64(new Uint8Array(verifierCipher)),
+  };
+
+  memoryPassphraseVaultKey = derivedKey;
+  safeStorage.setItem(BROWSER_VAULT_KDF_META_STORAGE, JSON.stringify(meta));
+  safeStorage.removeItem(BROWSER_VAULT_KEY_STORAGE);
+
+  if (decryptedPairs.length > 0) {
+    const reEncrypted: BrowserVaultEntry[] = [];
+    for (const { entry, payload } of decryptedPairs) {
+      const enc = await encryptVaultPayload(payload);
+      reEncrypted.push({ ...entry, encryptedPayload: enc.encryptedPayload, iv: enc.iv });
+    }
+    persistVaultEntries(reEncrypted);
+  }
+}
+
+/** Verifies the passphrase against stored KDF metadata and unlocks the vault in memory. */
+export async function unlockVaultWithPassphrase(passphrase: string): Promise<boolean> {
+  const meta = readVaultKdfMeta();
+  const subtle = getSubtleCrypto();
+  if (!meta || !subtle || !passphrase) return false;
+  try {
+    const salt = base64ToBytes(meta.saltB64);
+    const candidateKey = await derivePassphraseVaultKey(passphrase, salt, meta.iterations);
+    const ivBytes = base64ToBytes(meta.verifierIvB64);
+    const ivBuf = ivBytes.buffer.slice(
+      ivBytes.byteOffset,
+      ivBytes.byteOffset + ivBytes.byteLength
+    ) as ArrayBuffer;
+    const cipherBytes = base64ToBytes(meta.verifierCipherB64);
+    const cipherBuf = cipherBytes.buffer.slice(
+      cipherBytes.byteOffset,
+      cipherBytes.byteOffset + cipherBytes.byteLength
+    ) as ArrayBuffer;
+    const plain = await subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(ivBuf) },
+      candidateKey,
+      cipherBuf
+    );
+    if (new TextDecoder().decode(plain) !== VAULT_VERIFIER_PLAINTEXT) return false;
+    memoryPassphraseVaultKey = candidateKey;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function getOrCreateVaultMasterKey(): Promise<CryptoKey | null> {
   const subtle = getSubtleCrypto();
   if (!subtle) return null;
+
+  if (isVaultPassphraseEnabled()) {
+    if (!memoryPassphraseVaultKey) {
+      throw new Error('Browser vault is locked. Unlock with your passphrase first.');
+    }
+    return memoryPassphraseVaultKey;
+  }
 
   const rawKeyB64 = safeStorage.getItem(BROWSER_VAULT_KEY_STORAGE) || '';
 
@@ -167,13 +339,13 @@ async function getOrCreateVaultMasterKey(): Promise<CryptoKey | null> {
 
   const rawKey = new Uint8Array(32);
   globalThis.crypto.getRandomValues(rawKey);
-  
-    try {
-      safeStorage.setItem(BROWSER_VAULT_KEY_STORAGE, bytesToBase64(rawKey));
-    } catch {
-      // Ignore quota errors
-    }
-  
+
+  try {
+    safeStorage.setItem(BROWSER_VAULT_KEY_STORAGE, bytesToBase64(rawKey));
+  } catch {
+    // Ignore quota errors
+  }
+
   const keyBuf = rawKey.buffer.slice(
     rawKey.byteOffset,
     rawKey.byteOffset + rawKey.byteLength
@@ -227,7 +399,6 @@ export async function decryptVaultPayload(
 }
 
 export function loadVaultEntries(): BrowserVaultEntry[] {
-  
   try {
     const raw = safeStorage.getItem(BROWSER_VAULT_STORAGE_KEY);
     if (!raw) return [];
@@ -248,7 +419,6 @@ export function loadVaultEntries(): BrowserVaultEntry[] {
 }
 
 function persistVaultEntries(entries: BrowserVaultEntry[]): void {
-  
   try {
     safeStorage.setItem(BROWSER_VAULT_STORAGE_KEY, JSON.stringify(entries));
   } catch {
@@ -269,8 +439,7 @@ export function getVaultEntriesForUrl(
 async function syncEncryptedEntryToBackend(entry: BrowserVaultEntry): Promise<boolean> {
   if (typeof fetch === 'undefined') return false;
   try {
-    const token =
-      safeStorage.getItem('supremeai_access_token');
+    const token = safeStorage.getItem('supremeai_access_token');
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetch(resolveApiUrl('/api/workspace/browser-vault'), {
@@ -391,8 +560,7 @@ export async function deleteVaultEntry(id: string): Promise<BrowserVaultEntry[]>
   persistVaultEntries(next);
   if (typeof fetch !== 'undefined') {
     try {
-      const token =
-        safeStorage.getItem('supremeai_access_token');
+      const token = safeStorage.getItem('supremeai_access_token');
       await fetch(resolveApiUrl(`/api/workspace/browser-vault?id=${encodeURIComponent(id)}`), {
         method: 'DELETE',
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
@@ -452,7 +620,6 @@ export async function resolveDomainCredentialsForAutofill(
 export const BROWSER_NEVER_SAVE_DOMAINS_KEY = 'supremeai_browser_never_save_v1';
 
 export function loadNeverSaveDomains(): string[] {
-  
   try {
     const raw = safeStorage.getItem(BROWSER_NEVER_SAVE_DOMAINS_KEY);
     if (!raw) return [];
@@ -476,26 +643,26 @@ export function markDomainNeverSave(urlOrDomain: string): string[] {
   const current = loadNeverSaveDomains();
   if (!domain || current.includes(domain)) return current;
   const next = [...current, domain];
-  
-    try {
-      safeStorage.setItem(BROWSER_NEVER_SAVE_DOMAINS_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota errors
-    }
-  
+
+  try {
+    safeStorage.setItem(BROWSER_NEVER_SAVE_DOMAINS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+
   return next;
 }
 
 export function clearDomainNeverSave(urlOrDomain: string): string[] {
   const domain = extractVaultDomain(urlOrDomain);
   const next = loadNeverSaveDomains().filter((d) => d !== domain);
-  
-    try {
-      safeStorage.setItem(BROWSER_NEVER_SAVE_DOMAINS_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota errors
-    }
-  
+
+  try {
+    safeStorage.setItem(BROWSER_NEVER_SAVE_DOMAINS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+
   return next;
 }
 
@@ -531,7 +698,6 @@ export async function shouldPromptSaveSubmittedPassword(params: {
 }
 
 export function loadVaultCloudSyncEnabled(): boolean {
-  
   try {
     return safeStorage.getItem(BROWSER_VAULT_CLOUD_SYNC_KEY) === 'true';
   } catch {
@@ -540,7 +706,6 @@ export function loadVaultCloudSyncEnabled(): boolean {
 }
 
 export function setVaultCloudSyncEnabled(enabled: boolean): void {
-  
   try {
     safeStorage.setItem(BROWSER_VAULT_CLOUD_SYNC_KEY, enabled ? 'true' : 'false');
   } catch {
@@ -672,8 +837,7 @@ export async function syncVaultWithCloud(): Promise<{
   }
 
   try {
-    const token =
-      safeStorage.getItem('supremeai_access_token');
+    const token = safeStorage.getItem('supremeai_access_token');
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetch(resolveApiUrl('/api/workspace/browser-vault?includeEncrypted=1'), {
@@ -732,7 +896,6 @@ export function getDefaultCronForCadence(cadence: ScheduleCadence): string {
 }
 
 export function loadScheduledTasks(): BrowserScheduledTask[] {
-  
   try {
     const raw = safeStorage.getItem(BROWSER_SCHEDULES_STORAGE_KEY);
     if (!raw) return [];
@@ -751,13 +914,12 @@ export function loadScheduledTasks(): BrowserScheduledTask[] {
 }
 
 function persistScheduledTasks(tasks: BrowserScheduledTask[]): void {
-  
-    try {
-      safeStorage.setItem(BROWSER_SCHEDULES_STORAGE_KEY, JSON.stringify(tasks));
-    } catch {
-      // Ignore storage quota errors
-    }
-  
+  try {
+    safeStorage.setItem(BROWSER_SCHEDULES_STORAGE_KEY, JSON.stringify(tasks));
+  } catch {
+    // Ignore storage quota errors
+  }
+
   if (typeof window !== 'undefined') {
     try {
       window.dispatchEvent(new CustomEvent('supremeai-schedules-updated'));
@@ -768,8 +930,7 @@ function persistScheduledTasks(tasks: BrowserScheduledTask[]): void {
 }
 
 function scheduledTaskHeaders(): Record<string, string> {
-  const token =
-    safeStorage.getItem('supremeai_access_token');
+  const token = safeStorage.getItem('supremeai_access_token');
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}`, 'X-SupremeAI-Key': token } : {}),
@@ -777,7 +938,6 @@ function scheduledTaskHeaders(): Record<string, string> {
 }
 
 function getAuthenticatedScheduleToken(): string | null {
-  
   try {
     const token = safeStorage.getItem('supremeai_access_token');
     if (!token || token.startsWith('tok_guest_') || token.startsWith('sk-supreme-guest')) {
@@ -1017,7 +1177,8 @@ export async function executeScheduledTaskOnce(task: BrowserScheduledTask): Prom
     };
     if (res.ok) {
       const summary = `HTTP ${data.statusCode ?? res.status} · ${data.title || task.domain}`;
-      const preview = typeof data.textPreview === 'string' ? data.textPreview.trim().slice(0, 600) : undefined;
+      const preview =
+        typeof data.textPreview === 'string' ? data.textPreview.trim().slice(0, 600) : undefined;
       const tasks = await markScheduledTaskRun(task.id, 'ok', summary, preview);
       return { ok: true, summary, ...(preview ? { aiReport: preview } : {}), tasks };
     }
