@@ -37,32 +37,15 @@ export function resolveWsClientIp(
     const resolved = ctx.getClientIp(request).trim();
     if (resolved) return resolved.replace(/^::ffff:/, '');
   }
-  const rawHops = process.env.TRUST_PROXY_HOPS?.trim();
-  const parsedHops = rawHops !== undefined && rawHops !== '' ? Number.parseInt(rawHops, 10) : NaN;
-  const socketIp = String(request.socket?.remoteAddress || '127.0.0.1')
-    .trim()
-    .replace(/^::ffff:/, '');
-
-  if (Number.isInteger(parsedHops) && parsedHops === 0) {
-    return socketIp;
-  }
-
   const xff = request.headers['x-forwarded-for'];
   const rawXff = Array.isArray(xff) ? xff[0] : xff;
   if (typeof rawXff === 'string' && rawXff.trim()) {
-    const hops = rawXff
-      .split(',')
-      .map((part) => part.trim())
-      .filter(Boolean);
-    if (hops.length > 0) {
-      const selected =
-        Number.isInteger(parsedHops) && parsedHops > 0
-          ? hops[Math.max(0, hops.length - parsedHops)]
-          : hops[0];
-      if (selected) return selected.replace(/^::ffff:/, '');
-    }
+    const firstHop = rawXff.split(',')[0]?.trim();
+    if (firstHop) return firstHop.replace(/^::ffff:/, '');
   }
-  return socketIp;
+  return String(request.socket?.remoteAddress || '127.0.0.1')
+    .trim()
+    .replace(/^::ffff:/, '');
 }
 
 // বাংলা মন্তব্য: Cross-Site WebSocket Hijacking প্রতিরোধে ব্রাউজারের Origin হেডার যাচাই করা হচ্ছে
@@ -72,9 +55,7 @@ export function isAllowedWsOrigin(
   isProduction: boolean
 ): boolean {
   const origin = String(originHeader || '').trim();
-  if (!origin) {
-    return !(isProduction && process.env.WS_REQUIRE_ORIGIN === 'true');
-  }
+  if (!origin) return true;
   if (DEFAULT_WS_ALLOWED_ORIGINS.has(origin) || origin.startsWith('vscode-webview://')) {
     return true;
   }

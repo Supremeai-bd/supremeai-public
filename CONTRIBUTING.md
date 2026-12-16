@@ -5,7 +5,7 @@
 ## কীভাবে শুরু করবেন
 
 1. Node.js 24 ব্যবহার করুন (`.nvmrc` অনুযায়ী; `npm ci` চালান)।
-2. লোকাল রানটাইম প্যারিটি, সিকিউরিটি এনভায়রনমেন্ট ভেরিয়েবল (`API_KEY_SIGNING_SECRET`/`pat1.`, `REDIS_URL`, `TRUST_PROXY_HOPS`, `WS_REQUIRE_ORIGIN`) ও ব্রাউজার ভল্ট মোড সম্পর্কে জানতে `docs/LOCAL-DEV-ARCHITECTURE.md` দেখুন।
+2. লোকাল রানটাইম প্যারিটি, সিকিউরিটি এনভায়রনমেন্ট ভেরিয়েবল (`API_KEY_SIGNING_SECRET`/`pat1.`, `REDIS_URL`, `GITHUB_TOKEN`, `TAURI_SIGNING_PRIVATE_KEY`) ও ব্রাউজার ভল্ট মোড সম্পর্কে জানতে `docs/LOCAL-DEV-ARCHITECTURE.md` দেখুন।
 3. রিপোজিটরিটি ফর্ক (Fork) করুন এবং ক্লোন করুন।
 4. নতুন ফিচার বা বাগ ফিক্সের জন্য একটি ব্রাঞ্চ তৈরি করুন: `git checkout -b feature/my-feature`.
 5. কোড লেখার পর ৩-স্তর যাচাই (Verify First) নিশ্চিত করুন:
