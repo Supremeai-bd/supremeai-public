@@ -342,17 +342,22 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
     86_400 * 30,
     true
   );
+  const revokedSessionTokenHashes = new PersistentSessionMap<number>(
+    'supremeai:revoked_tok:',
+    86_400 * 7,
+    false
+  );
   void Promise.all([
     activeAdminSessions.hydrateFromRedis(),
     activeAuthSessions.hydrateFromRedis(),
     activeRefreshTokens.hydrateFromRedis(),
+    revokedSessionTokenHashes.hydrateFromRedis(),
   ]).catch(() => {});
 
   const upstreamTokenAdminCache = new Map<
     string,
     { email: string; isAdmin: boolean; tier: PlanTier; userId?: string; expiresAt: number }
   >();
-  const revokedSessionTokenHashes = new Map<string, number>();
 
   const revokeLocalSessionToken = (rawToken: string) => {
     if (!rawToken) return;
@@ -469,7 +474,8 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
       role,
       isDeveloperEligible,
       adminUserId: user?.adminUserId || (isAdminEligible ? 'admin_root_001' : undefined),
-      adminEmails: Array.from(adminEmails),
+      // Do not expose operator email addresses to non-admin accounts.
+      adminEmails: isAdminEligible ? Array.from(adminEmails) : [],
     };
   };
 

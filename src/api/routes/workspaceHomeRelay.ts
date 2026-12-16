@@ -412,8 +412,11 @@ export async function onRequest(
     }
 
     const deadline = Date.now() + 14_000;
+    let pollDelayMs = 200;
     while (Date.now() < deadline) {
-      await sleep(350);
+      const remainingMs = deadline - Date.now();
+      await sleep(Math.min(pollDelayMs, Math.max(remainingMs, 1)));
+      pollDelayMs = Math.min(Math.round(pollDelayMs * 1.75), 1000);
       const checkRes = await fetchImpl(
         `${supabaseUrl}/rest/v1/home_ip_relay_jobs?id=eq.${encodeURIComponent(createdJob.id)}&user_id=eq.${encodeURIComponent(userId)}&limit=1`,
         { headers: sbHeaders() }

@@ -72,6 +72,29 @@ describe('WebSocket bridge security hardening (wsBridge)', () => {
     );
   });
 
+  it('honors TRUST_PROXY_HOPS and WS_REQUIRE_ORIGIN env hardening flags', () => {
+    const fakeReq = {
+      headers: { 'x-forwarded-for': '198.51.100.9, 203.0.113.42, 10.0.0.1' },
+      socket: { remoteAddress: '::ffff:192.0.2.5' },
+    } as unknown as http.IncomingMessage;
+
+    process.env.TRUST_PROXY_HOPS = '0';
+    expect(resolveWsClientIp(fakeReq)).toBe('192.0.2.5');
+
+    process.env.TRUST_PROXY_HOPS = '1';
+    expect(resolveWsClientIp(fakeReq)).toBe('10.0.0.1');
+
+    process.env.TRUST_PROXY_HOPS = '2';
+    expect(resolveWsClientIp(fakeReq)).toBe('203.0.113.42');
+
+    delete process.env.WS_REQUIRE_ORIGIN;
+    expect(isAllowedWsOrigin(undefined, 'supremeai.studio', true)).toBe(true);
+
+    process.env.WS_REQUIRE_ORIGIN = 'true';
+    expect(isAllowedWsOrigin(undefined, 'supremeai.studio', true)).toBe(false);
+    expect(isAllowedWsOrigin(undefined, 'supremeai.studio', false)).toBe(true);
+  });
+
   it('blocks cross-site Origins, WAF-blocked X-Forwarded-For IPs, and production tok_guest_* tokens, while allowing authenticated /ws clients', async () => {
     delete process.env.ALLOW_PUBLIC_LIVE_VOICE;
 

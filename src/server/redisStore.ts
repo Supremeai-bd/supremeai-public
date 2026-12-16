@@ -219,10 +219,31 @@ export class PersistentSessionMap<V> extends Map<string, V> {
 
   async hydrateFromRedis(maxEntries: number = 500): Promise<number> {
     if (!process.env.REDIS_URL?.trim()) return 0;
-    const keysRes = await runRedisCommand(['KEYS', `${this.prefix}*`]);
-    if (!keysRes.ok || !Array.isArray(keysRes.value)) return 0;
+    const matchedKeys: string[] = [];
+    let cursor = '0';
+    // Use bounded SCAN iterations instead of blocking KEYS on large Redis keyspaces.
+    for (let step = 0; step < 50 && matchedKeys.length < maxEntries; step++) {
+      const scanRes = await runRedisCommand([
+        'SCAN',
+        cursor,
+        'MATCH',
+        `${this.prefix}*`,
+        'COUNT',
+        100,
+      ]);
+      if (!scanRes.ok || !Array.isArray(scanRes.value) || scanRes.value.length < 2) break;
+      cursor = String(scanRes.value[0] ?? '0');
+      const batch = Array.isArray(scanRes.value[1]) ? scanRes.value[1] : [];
+      for (const k of batch) {
+        if (typeof k === 'string') {
+          matchedKeys.push(k);
+          if (matchedKeys.length >= maxEntries) break;
+        }
+      }
+      if (cursor === '0') break;
+    }
     let restored = 0;
-    for (const redisKey of keysRes.value.slice(0, maxEntries)) {
+    for (const redisKey of matchedKeys.slice(0, maxEntries)) {
       const valRes = await runRedisCommand(['GET', redisKey]);
       if (valRes.ok && typeof valRes.value === 'string') {
         try {

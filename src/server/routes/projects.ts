@@ -44,6 +44,9 @@ export interface ProjectsContext {
 export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void {
   const projectsRateLimit = routeRateLimit(120);
   const SAFE_GH_PART = /^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,99})$/;
+  const TRUSTED_SERVER_GITHUB_ORGS = new Set(['supremeai-bd']);
+  const canUseServerGithubToken = (owner: string): boolean =>
+    TRUSTED_SERVER_GITHUB_ORGS.has(owner.trim().toLowerCase());
   let userProjectsStore: Array<{
     id: string;
     name: string;
@@ -108,8 +111,9 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
         typeof req.headers['x-github-token'] === 'string'
           ? req.headers['x-github-token'].trim()
           : '';
-      const serverToken =
-        process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim() || '';
+      const serverToken = canUseServerGithubToken(parsed.owner)
+        ? process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim() || ''
+        : '';
       const token = clientToken || serverToken;
       const headers: Record<string, string> = {
         Accept: 'application/vnd.github+json',
@@ -194,9 +198,9 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
           : '';
       const token =
         clientToken ||
-        process.env.GITHUB_TOKEN?.trim() ||
-        process.env.GITHUB_READONLY_TOKEN?.trim() ||
-        '';
+        (canUseServerGithubToken(parsed.owner)
+          ? process.env.GITHUB_TOKEN?.trim() || process.env.GITHUB_READONLY_TOKEN?.trim() || ''
+          : '');
       const headers: Record<string, string> = {
         Accept: 'application/vnd.github+json',
         'User-Agent': 'SupremeAI-Studio-Projects',
@@ -366,7 +370,8 @@ export function registerProjectsRoutes(app: Express, ctx: ProjectsContext): void
     const githubForkUrl = buildGitHubForkUrl(sourceProject.repoUrl);
     const clientToken =
       typeof req.headers['x-github-token'] === 'string' ? req.headers['x-github-token'].trim() : '';
-    const token = clientToken || process.env.GITHUB_TOKEN?.trim() || '';
+    // Never fork arbitrary repositories using the server's GITHUB_TOKEN; require caller OAuth token.
+    const token = clientToken;
 
     let remoteForked = false;
     let remoteForkHtmlUrl = '';
