@@ -60,7 +60,6 @@ const sessionGitSettings: GitTokenSettings = {
 };
 
 export function loadGitTokens(): GitTokenSettings {
-  
   try {
     const raw = safeStorage.getItem(GIT_TOKENS_STORAGE_KEY);
     if (!raw) {
@@ -107,15 +106,15 @@ export function saveGitTokens(partial: Partial<GitTokenSettings>): GitTokenSetti
   sessionGitSettings.gitlabHost = next.gitlabHost;
   sessionGitSettings.defaultGithubRepo = next.defaultGithubRepo;
   sessionGitSettings.defaultGitlabProject = next.defaultGitlabProject;
-  
-    try {
-      // বাংলা মন্তব্য: OAuth/PAT টোকেন ও সংযুক্ত সেশন তথ্য কখনোই localStorage-এ সংরক্ষণ করা হয় না;
-      // লিগ্যাসি প্লেইনটেক্সট এন্ট্রি থাকলে তা মুছে ফেলা হয়।
-      safeStorage.removeItem(GIT_TOKENS_STORAGE_KEY);
-    } catch {
-      // Ignore storage access errors
-    }
-  
+
+  try {
+    // বাংলা মন্তব্য: OAuth/PAT টোকেন ও সংযুক্ত সেশন তথ্য কখনোই localStorage-এ সংরক্ষণ করা হয় না;
+    // লিগ্যাসি প্লেইনটেক্সট এন্ট্রি থাকলে তা মুছে ফেলা হয়।
+    safeStorage.removeItem(GIT_TOKENS_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+
   return { ...sessionGitSettings };
 }
 
@@ -304,14 +303,17 @@ export function buildProjectExportFiles(params: {
   return files;
 }
 
-function encodeUtf8Base64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
+export function encodeBytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   const chunkSize = 0x8000;
   for (let i = 0; i < bytes.length; i += chunkSize) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
   return btoa(binary);
+}
+
+function encodeUtf8Base64(text: string): string {
+  return encodeBytesToBase64(new TextEncoder().encode(text));
 }
 
 function normalizeGitHubRepo(rawRepo: string): { owner: string; repo: string } {

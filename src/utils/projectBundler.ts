@@ -25,7 +25,7 @@ export interface ProjectRenderPlan {
   extraCss?: string;
 }
 
-function normalizePosixPath(raw: string): string {
+export function normalizePosixPath(raw: string): string {
   const parts: string[] = [];
   for (const seg of raw.replace(/\\/g, '/').replace(/^\/+/, '').split('/')) {
     if (!seg || seg === '.') continue;
