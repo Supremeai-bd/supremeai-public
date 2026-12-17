@@ -20,6 +20,7 @@ import {
 } from '../types';
 import { SYSTEM_ROLES } from '../data/roles';
 import { pickAutoRole } from '../utils/autoRole';
+import { buildMcpHeaders } from '../utils/mcpHostPolicy';
 import { SUPREMEAI_MODELS, normalizeConcreteModelId } from '../data/models';
 import { mergeSyncedSessions } from '../sync/realtimeSync';
 import { chatService, VisionRequestError } from '../services/chatService';
@@ -693,13 +694,11 @@ export const useChatStore = create<ChatState>((set, get) => {
               unknown
             >;
             const token = safeStorage.getItem('supremeai_access_token') || '';
+            // বাংলা মন্তব্য: fail-closed হোস্ট-ট্রাস্ট গেট — অবিশ্বস্ত হোস্টে টোকেন withhold (issue #953)।
+            const gate = buildMcpHeaders(action.payload.serverUrl, token);
             const mcpRes = await fetch(action.payload.serverUrl, {
               method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Accept: 'application/json',
-                ...(token ? { Authorization: `Bearer ${token}` } : {}),
-              },
+              headers: gate.headers,
               body: JSON.stringify({
                 jsonrpc: '2.0',
                 id: `mcp_approved_${Date.now()}`,
@@ -715,7 +714,9 @@ export const useChatStore = create<ChatState>((set, get) => {
               label: `Executed MCP tool: ${action.payload.toolName}`,
               tool: 'invoke_mcp',
               status: mcpRes.ok ? 'done' : 'error',
-              detail: `HTTP ${mcpRes.status}`,
+              detail: gate.trusted
+                ? `HTTP ${mcpRes.status}`
+                : `HTTP ${mcpRes.status}; token withheld: ${gate.reason}`,
             });
           } catch (err: unknown) {
             executedSteps.push({
