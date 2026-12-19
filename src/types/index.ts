@@ -275,7 +275,9 @@ export interface ApiKeyItem {
   createdAt: string;
   lastUsed: string;
   rateLimitRpm: number;
-  status: 'active' | 'revoked';
+  status: 'active' | 'revoked' | 'expired';
+  expiresAt?: number | null;
+  hasSecret?: boolean;
   healthStatus?: 'healthy' | 'degraded' | 'unhealthy' | 'untested';
   lastChecked?: string;
   permissions: ('chat:write' | 'models:read' | 'knowledge:read' | 'agents:invoke')[];

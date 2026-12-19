@@ -101,7 +101,15 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
         </span>
       );
     }
-    const h = key.healthStatus || 'healthy';
+    if (key.status === 'expired') {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-mono text-[11px]">
+          <AlertTriangle className="w-3.5 h-3.5" />
+          <span>Expired</span>
+        </span>
+      );
+    }
+    const h = key.healthStatus || 'untested';
     if (h === 'healthy') {
       return (
         <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-mono text-[11px]">
@@ -221,6 +229,8 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
               ) : (
                 apiKeys.map((key) => {
                   const isRevoked = key.status === 'revoked';
+                  const isExpired = key.status === 'expired';
+                  const isInactive = isRevoked || isExpired;
                   const providerId = key.provider || 'supremeai';
                   const gatewayMetric = latencies[providerId];
                   const avgMs = gatewayMetric?.avgLatencyMs;
@@ -238,7 +248,7 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
                     <tr
                       key={key.id}
                       className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors ${
-                        isRevoked ? 'opacity-65 bg-slate-50/40 dark:bg-slate-950/40' : ''
+                        isInactive ? 'opacity-65 bg-slate-50/40 dark:bg-slate-950/40' : ''
                       }`}
                     >
                       <td className="py-3.5 px-4">
@@ -247,6 +257,9 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
                         </div>
                         <div className="text-[11px] text-slate-400 font-mono mt-0.5">
                           Created {key.createdAt} · Last used {key.lastUsed}
+                          {typeof key.expiresAt === 'number' && (
+                            <> · Expires {new Date(key.expiresAt * 1000).toLocaleDateString()}</>
+                          )}
                         </div>
                       </td>
 
@@ -313,6 +326,11 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
                             <XCircle className="w-3.5 h-3.5" />
                             <span>Revoked</span>
                           </span>
+                        ) : isExpired ? (
+                          <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-mono text-[11px]">
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            <span>Expired</span>
+                          </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-mono text-[11px]">
                             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -323,7 +341,7 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
 
                       <td className="py-3.5 px-4 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
-                          {!isRevoked && onProbeApiKey && (
+                          {!isInactive && onProbeApiKey && (
                             <button
                               type="button"
                               onClick={() => handleProbe(key.id)}
@@ -340,7 +358,7 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
                             </button>
                           )}
 
-                          {onEditApiKey && (
+                          {onEditApiKey && !isInactive && (
                             <button
                               type="button"
                               onClick={() => onEditApiKey(key)}
@@ -352,7 +370,7 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
                             </button>
                           )}
 
-                          {!isRevoked && (
+                          {!isInactive && (
                             <button
                               type="button"
                               onClick={() => onRevokeApiKey(key.id)}
