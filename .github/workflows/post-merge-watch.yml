@@ -45,7 +45,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT || 'supremeai-studio' }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL || vars.VITE_SUPABASE_URL || 'https://xtvkltzmberxekoamala.supabase.co' }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || secrets.SUPREMEAI_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          # #1050/#2382: secrets-এর পর repo variables-ও fallback — anon key শুধু
+          # variables-এ থাকলেও প্রিফ্লাইট আনব্লক হয়; সব ফাঁকা হলে hint-সহ BLOCKED।
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || secrets.SUPREMEAI_SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || vars.VITE_SUPABASE_ANON_KEY || '' }}
           RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 scripts/ci/public_release_preflight.py --upsert-alert
 
