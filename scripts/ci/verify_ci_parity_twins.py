@@ -56,7 +56,8 @@ def verify_manifest(private_root: Path | None = None) -> list[str]:
             continue
 
         actual_norm = normalized_sha256(target)
-        if actual_norm != expected_norm:
+        # বাংলা মন্তব্য: directional-twin এন্ট্রিতে normalized_lf_sha256 না থাকলে অযথা Digest drift দেবে না।
+        if expected_norm and actual_norm != expected_norm:
             errors.append(
                 f"Digest drift in {rel}: expected {expected_norm[:12]}…, got {actual_norm[:12]}…. "
                 "Coordinate twin updates across both repos and update packages/contracts/ci-parity-twins.json."

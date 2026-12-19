@@ -144,10 +144,72 @@ describe('authService.login cross-platform normalization & Tauri native relay', 
     expect(result.token).toBe('exe-apk-token');
     expect(result.user.email).toBe('member@supremeai.bd');
     expect(map.get('supremeai_access_token')).toBe('exe-apk-token');
-    expect(map.get('supremeai_refresh_token')).toBe('exe-apk-refresh');
+    // XSS hardening: the long-lived refresh token must NEVER land in
+    // JS-readable localStorage — the server keeps it in an httpOnly cookie.
+    expect(map.get('supremeai_refresh_token')).toBeUndefined();
+    expect(map.has('supremeai_refresh_token')).toBe(false);
     const sentBody = JSON.parse(invokeMock.mock.calls[0][1].request.body);
     expect(sentBody.email).toBe('member@supremeai.bd');
     expect(sentBody.username).toBe('member@supremeai.bd');
     expect(sentBody.password).toBe('MyExact Password ');
+  });
+});
+
+describe('authService.refreshAccessToken httpOnly-cookie-only flow', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('sends an empty JSON body with credentials include and never reads/writes the refresh token from storage', async () => {
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+      clear: () => map.clear(),
+    } as Storage;
+    // Simulate a stale legacy refresh token left by an older build: the
+    // cookie-only client must ignore it (never read it into a request body).
+    map.set('supremeai_refresh_token', 'legacy-stale-refresh');
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          success: true,
+          access_token: 'rotated-access-token',
+          // The rotated refresh token rides back via Set-Cookie; any body copy
+          // must NOT be persisted to localStorage.
+          refresh_token: 'rotated-refresh-cookie-only',
+          user: {
+            id: 'usr_refresh_1',
+            email: 'member@supremeai.bd',
+            name: 'Member',
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+
+    vi.stubGlobal('localStorage', storage);
+    vi.stubGlobal('sessionStorage', storage);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const token = await authService.refreshAccessToken();
+
+    expect(token).toBe('rotated-access-token');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(String(url)).toContain('/auth/refresh');
+    expect(init.credentials).toBe('include');
+    expect(init.body).toBe('{}');
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('refresh_token');
+    // Access token is refreshed in storage; the refresh token never is.
+    expect(map.get('supremeai_access_token')).toBe('rotated-access-token');
+    expect(map.get('supremeai_refresh_token')).toBe('legacy-stale-refresh');
+    expect(map.get('supremeai_refresh_token')).not.toBe('rotated-refresh-cookie-only');
   });
 });
