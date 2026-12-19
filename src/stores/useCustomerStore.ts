@@ -21,8 +21,10 @@ import { INITIAL_PLUGINS, INITIAL_USER_PROJECTS, DEFAULT_USER_SETTINGS } from '.
 import { toast } from './useToastStore';
 import { knowledgeService } from '../services/knowledgeService';
 import { apiKeyService } from '../services/apiKeyService';
+import type { CreateApiKeyInput, CreateApiKeyResult } from '../services/apiKeyService';
 import { webhookService } from '../services/webhookService';
 import { billingService } from '../services/billingService';
+import type { TopUpCheckout } from '../services/billingService';
 import { projectService } from '../services/projectService';
 import { loadGitTokens } from '../services/gitExportService';
 import { teamService } from '../services/teamService';
@@ -56,9 +58,7 @@ interface CustomerState {
 
   // API Key Actions
   fetchApiKeys: () => Promise<void>;
-  addApiKey: (
-    newKey: Omit<ApiKeyItem, 'id' | 'createdAt' | 'lastUsed'> & { rawSecret?: string }
-  ) => Promise<void> | void;
+  addApiKey: (newKey: CreateApiKeyInput) => Promise<CreateApiKeyResult | null>;
   updateApiKey: (
     id: string,
     updates: Partial<ApiKeyItem> & { rawSecret?: string }
@@ -92,7 +92,7 @@ interface CustomerState {
 
   // Billing Actions
   fetchInvoices: () => Promise<void>;
-  topUpTokens: (addedTokens: number, costUsd: number) => Promise<void> | void;
+  topUpTokens: (addedTokens: number, costUsd: number) => Promise<TopUpCheckout | null>;
 
   // Project Actions
   fetchProjects: () => Promise<void>;
@@ -230,18 +230,26 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
 
     addApiKey: async (newKey) => {
       try {
-        const keyItem = await apiKeyService.createApiKey(newKey);
+        const created = await apiKeyService.createApiKey(newKey);
         set((state) => {
-          const updated = [keyItem, ...state.apiKeys.filter((k) => k.id !== keyItem.id)];
+          const updated = [
+            created.key,
+            ...state.apiKeys.filter((key) => key.id !== created.key.id),
+          ];
           return { apiKeys: updated };
         });
-        toast.success('API Key Added', `Configured key ${keyItem.name} (${keyItem.keyPrefix})`);
+        toast.success(
+          'API Key Added',
+          `Configured key ${created.key.name} (${created.key.keyPrefix})`
+        );
+        return created;
       } catch (err) {
         console.error('Error generating API key:', err);
         toast.error(
           'API Key Failed',
           err instanceof Error ? err.message : 'Unable to save API key to server.'
         );
+        return null;
       }
     },
 
@@ -528,34 +536,21 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
       }
     },
 
-    topUpTokens: async (addedTokens: number, costUsd: number) => {
+    topUpTokens: async (_addedTokens: number, costUsd: number) => {
       try {
-        const res = await billingService.createTopUp(addedTokens, costUsd);
-        const newInv = res.invoice;
-
-        set((state) => {
-          const updatedSettings = {
-            ...state.userSettings,
-            monthlyTokensLimit: state.userSettings.monthlyTokensLimit + addedTokens,
-          };
-          const updatedInvoices = [newInv, ...state.invoices];
-          safeStorage.setItem(SETTINGS_KEY, JSON.stringify(updatedSettings));
-          safeStorage.setItem(INVOICES_KEY, JSON.stringify(updatedInvoices));
-          return {
-            userSettings: updatedSettings,
-            invoices: updatedInvoices,
-          };
-        });
-        toast.success(
-          'Tokens Recharged',
-          `Added ${(addedTokens / 1000000).toFixed(1)}M tokens to your balance.`
+        const checkout = await billingService.createTopUp(costUsd);
+        toast.info(
+          'Payment Pending',
+          'Credits are not added until the payment provider confirms settlement.'
         );
+        return checkout;
       } catch (err) {
-        console.error('Error recharging tokens:', err);
+        console.error('Error creating top-up checkout:', err);
         toast.error(
           'Top-Up Failed',
-          err instanceof Error ? err.message : 'Unable to process credit top-up right now.'
+          err instanceof Error ? err.message : 'Unable to create a secure checkout right now.'
         );
+        return null;
       }
     },
 

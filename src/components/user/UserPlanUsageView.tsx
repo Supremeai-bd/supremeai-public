@@ -11,6 +11,7 @@ import {
   TrendingUp,
   Sparkles,
   Loader2,
+  ExternalLink,
 } from 'lucide-react';
 import { BillingInvoice, ChatSession, PlanTier } from '../../types';
 import { SUPREMEAI_MODELS } from '../../data/models';
@@ -29,6 +30,7 @@ import {
 } from '../../services/usageService';
 import { toast } from '../../stores/useToastStore';
 import { useI18n } from '../../utils/i18n';
+import { validateStripeCheckoutUrl, type TopUpCheckout } from '../../services/billingService';
 
 interface UserPlanUsageViewProps {
   planTier: PlanTier;
@@ -37,7 +39,7 @@ interface UserPlanUsageViewProps {
   tokensLimit: number;
   sessions: ChatSession[];
   darkMode?: boolean;
-  onTopUpTokens: (addedTokens: number, costUsd: number) => void;
+  onTopUpTokens: (addedTokens: number, costUsd: number) => Promise<TopUpCheckout | null>;
 }
 
 interface DayActivity {
@@ -93,7 +95,9 @@ export const UserPlanUsageView: React.FC<UserPlanUsageViewProps> = ({
       alive = false;
     };
   }, [isTopUpModalOpen, topUpPackages]);
-  const [topUpSuccess, setTopUpSuccess] = useState(false);
+  const [topUpCheckout, setTopUpCheckout] = useState<TopUpCheckout | null>(null);
+  const [topUpError, setTopUpError] = useState<string | null>(null);
+  const [isTopUpSubmitting, setIsTopUpSubmitting] = useState(false);
 
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [analytics, setAnalytics] = useState<BillingAnalytics | null>(null);
@@ -210,14 +214,31 @@ export const UserPlanUsageView: React.FC<UserPlanUsageViewProps> = ({
         )
       : undefined;
 
-  const handleTopUpConfirm = () => {
-    if (!selectedTopUpTier) return;
-    onTopUpTokens(selectedTopUpTier.tokens, selectedTopUpTier.cost);
-    setTopUpSuccess(true);
-    setTimeout(() => {
-      setTopUpSuccess(false);
-      setIsTopUpModalOpen(false);
-    }, 1200);
+  const openTopUpModal = () => {
+    setTopUpCheckout(null);
+    setTopUpError(null);
+    setIsTopUpModalOpen(true);
+  };
+
+  const handleTopUpConfirm = async () => {
+    if (!selectedTopUpTier || isTopUpSubmitting) return;
+    setTopUpError(null);
+    setIsTopUpSubmitting(true);
+    try {
+      const checkout = await onTopUpTokens(selectedTopUpTier.tokens, selectedTopUpTier.cost);
+      if (!checkout || checkout.status !== 'pending') {
+        setTopUpError('Checkout was not confirmed. No credits have been added.');
+        return;
+      }
+      setTopUpCheckout({
+        ...checkout,
+        checkoutUrl: validateStripeCheckoutUrl(checkout.checkoutUrl),
+      });
+    } catch (err) {
+      setTopUpError(err instanceof Error ? err.message : 'Unable to start secure checkout.');
+    } finally {
+      setIsTopUpSubmitting(false);
+    }
   };
 
   const handleDownloadReceipt = (inv: BillingInvoice) => {
@@ -291,7 +312,8 @@ export const UserPlanUsageView: React.FC<UserPlanUsageViewProps> = ({
 
         <button
           type="button"
-          onClick={() => setIsTopUpModalOpen(true)}
+          data-testid="open-topup-modal"
+          onClick={openTopUpModal}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold theme-btn-primary cursor-pointer shrink-0 whitespace-nowrap"
         >
           <Zap className="w-4 h-4" />
@@ -398,7 +420,7 @@ export const UserPlanUsageView: React.FC<UserPlanUsageViewProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setIsTopUpModalOpen(true)}
+                  onClick={openTopUpModal}
                   className="theme-accent-text font-semibold hover:underline cursor-pointer"
                 >
                   {t.addPayAsYouGo}
@@ -705,20 +727,49 @@ export const UserPlanUsageView: React.FC<UserPlanUsageViewProps> = ({
               </button>
             </div>
 
-            {topUpSuccess ? (
-              <div className="py-6 text-center space-y-2">
-                <CheckCircle className="w-10 h-10 text-emerald-500 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                  {t.creditsAddedTitle}
-                </h4>
-                <p className="text-xs text-slate-500 font-mono">
-                  +{(selectedTopUpTier?.tokens ?? 0).toLocaleString()} {t.tokensWord}{' '}
-                  {t.creditsAddedSub}
-                </p>
+            {topUpCheckout ? (
+              <div data-testid="topup-checkout-pending" className="py-5 space-y-4">
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-1">
+                  <h4 className="text-sm font-bold text-amber-700 dark:text-amber-300">
+                    Payment pending
+                  </h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    Checkout for ${topUpCheckout.amountUsd.toFixed(2)} is ready. Credits are not
+                    added until the payment provider confirms settlement.
+                  </p>
+                  <p className="text-[10px] font-mono text-slate-500 break-all">
+                    Reference: {topUpCheckout.checkoutId}
+                  </p>
+                </div>
+                <a
+                  data-testid="topup-checkout-link"
+                  href={topUpCheckout.checkoutUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  Continue to secure checkout
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setIsTopUpModalOpen(false)}
+                  className="w-full px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Close
+                </button>
               </div>
             ) : (
               <div className="space-y-4">
                 <p className="text-xs text-slate-600 dark:text-slate-300">{t.topUpNeverExpire}</p>
+                {topUpError && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400"
+                  >
+                    {topUpError}
+                  </p>
+                )}
 
                 <div className="space-y-2.5" data-testid="topup-packages">
                   {topUpPackages === null && (
@@ -774,18 +825,22 @@ export const UserPlanUsageView: React.FC<UserPlanUsageViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsTopUpModalOpen(false)}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    disabled={isTopUpSubmitting}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
                   >
                     {t.cancelBtn}
                   </button>
                   <button
                     type="button"
+                    data-testid="confirm-topup"
                     onClick={handleTopUpConfirm}
-                    disabled={!selectedTopUpTier}
+                    disabled={!selectedTopUpTier || isTopUpSubmitting}
                     className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    {t.confirmChargeBtn}{' '}
-                    {selectedTopUpTier ? formatPrice(selectedTopUpTier.cost) : ''}
+                    {isTopUpSubmitting ? 'Creating secure checkout…' : t.confirmChargeBtn}{' '}
+                    {!isTopUpSubmitting && selectedTopUpTier
+                      ? formatPrice(selectedTopUpTier.cost)
+                      : ''}
                   </button>
                 </div>
               </div>

@@ -29,7 +29,7 @@ import type {
   FinOpsMeshService,
   McpHealthMonitorSnapshot,
   ProactiveHealthThresholds,
-  GatewayTrafficPoint,
+  GatewayTrafficSummary,
   EcosystemDiagnosticsReport,
 } from '../types/controlCenter';
 
@@ -399,13 +399,7 @@ interface ControlCenterState {
 
   // Real-Time MCP Resource & Latency Health Monitor
   healthSnapshot: McpHealthMonitorSnapshot | null;
-  trafficSummary: {
-    rpm: number;
-    avgLatencyMs: number;
-    errorRatePercent: number;
-    totalRequests: number;
-    history: GatewayTrafficPoint[];
-  } | null;
+  trafficSummary: GatewayTrafficSummary | null;
   isLoadingHealth: boolean;
   isProbingHealth: boolean;
   ecosystemDiagnostics: EcosystemDiagnosticsReport | null;

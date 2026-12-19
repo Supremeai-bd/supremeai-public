@@ -4,6 +4,32 @@ import { PLAN_CATALOG, TOPUP_PACKAGES } from '../config/plans';
 import { BillingInvoice } from '../types';
 import { INITIAL_INVOICES } from '../data/customerWorkspaceData';
 
+export interface TopUpCheckout {
+  status: 'pending';
+  checkoutId: string;
+  checkoutUrl: string;
+  amountUsd: number;
+}
+
+export function validateStripeCheckoutUrl(value: unknown): string {
+  if (typeof value !== 'string') throw new Error('Payment service did not return a checkout URL.');
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error('Payment service returned an invalid checkout URL.');
+  }
+  if (
+    url.protocol !== 'https:' ||
+    url.hostname !== 'checkout.stripe.com' ||
+    url.username ||
+    url.password
+  ) {
+    throw new Error('Payment service returned an untrusted checkout URL.');
+  }
+  return url.toString();
+}
+
 export const billingService = {
   async fetchInvoices(): Promise<BillingInvoice[]> {
     if (env.isMockEnabled) {
@@ -37,38 +63,39 @@ export const billingService = {
     return { balanceUsd: Number.isFinite(Number(bal)) ? Number(bal) : 0 };
   },
 
-  async createTopUp(
-    addedTokens: number,
-    costUsd: number
-  ): Promise<{ success: boolean; invoice: BillingInvoice; balanceUsd?: number }> {
-    const fallbackInvoice: BillingInvoice = {
-      id: `inv_topup_${Date.now()}`,
-      invoiceNumber: `TOP-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
-      date: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: '2-digit',
-        year: 'numeric',
-      }),
-      amountUsd: costUsd,
-      status: 'paid',
-      planName: `Pay-As-You-Go Credits (${(addedTokens / 1000000).toFixed(2)}M Tokens)`,
-    };
-
-    if (env.isMockEnabled) {
-      return { success: true, invoice: fallbackInvoice };
+  async createTopUp(costUsd: number): Promise<TopUpCheckout> {
+    if (
+      !Number.isFinite(costUsd) ||
+      costUsd <= 0 ||
+      costUsd > 10_000 ||
+      Number(costUsd.toFixed(2)) !== costUsd
+    ) {
+      throw new Error(
+        'Top-up amount must be a positive value with at most two decimals, up to $10,000.'
+      );
     }
-    const res = await apiClient.post<{
-      success: boolean;
-      invoice?: BillingInvoice;
-      balance_usd?: number;
-    }>('/api/billing/add-funds', {
-      amount: costUsd,
-      tokens: addedTokens,
-    });
+    if (env.isMockEnabled) {
+      throw new Error('Secure payment checkout is unavailable while mock mode is enabled.');
+    }
+
+    const query = new URLSearchParams({ amount: costUsd.toFixed(2) });
+    const response = (await apiClient.post<unknown>(
+      `/api/billing/add-funds?${query.toString()}`
+    )) as { status?: unknown; checkout_id?: unknown; checkout_url?: unknown } | null;
+    if (
+      !response ||
+      response.status !== 'pending' ||
+      typeof response.checkout_id !== 'string' ||
+      !response.checkout_id.trim()
+    ) {
+      throw new Error('Payment service did not confirm a pending checkout. No credit was added.');
+    }
+
     return {
-      success: Boolean(res?.success ?? true),
-      invoice: res?.invoice || fallbackInvoice,
-      balanceUsd: res?.balance_usd,
+      status: 'pending',
+      checkoutId: response.checkout_id,
+      checkoutUrl: validateStripeCheckoutUrl(response.checkout_url),
+      amountUsd: costUsd,
     };
   },
 

@@ -371,7 +371,7 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
               <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                 {host
                   ? `${host.cpuCores} vCPU · 1m load ${host.loadAvg1m}`
-                  : 'Measuring CPU load...'}
+                  : 'Host metrics unavailable from Edge runtime'}
               </div>
             </div>
 
@@ -386,7 +386,7 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
               <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                 {host
                   ? `Host RAM ${host.systemMemUsedPct}% (${host.totalMemMb - host.freeMemMb}/${host.totalMemMb} MB)`
-                  : 'Sampling process RSS...'}
+                  : 'Host metrics unavailable from Edge runtime'}
               </div>
             </div>
 
@@ -400,7 +400,7 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
               </div>
               <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                 {summary
-                  ? `P95: ${summary.p95LatencyMs} ms across ${summary.total} services`
+                  ? `P95: ${summary.p95LatencyMs === null ? 'not measured' : `${summary.p95LatencyMs} ms`} across ${summary.total} services`
                   : 'Collecting probes...'}
               </div>
             </div>
@@ -558,7 +558,9 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
                   </ResponsiveContainer>
                 ) : (
                   <div className="h-full flex items-center justify-center text-xs text-slate-500">
-                    Waiting for first live probe sample...
+                    {host
+                      ? 'Waiting for first live probe sample...'
+                      : 'History unavailable from Edge runtime.'}
                   </div>
                 )}
               </div>
@@ -571,11 +573,12 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
                     Host Runtime CPU & Memory Utilization (%)
                   </h2>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Live OS load average, process CPU ticks, and RAM pressure
+                    Live OS load average, process CPU ticks, and RAM pressure when exposed by the
+                    runtime
                   </p>
                 </div>
                 <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                  {host?.hostname || 'localhost'}
+                  {host?.hostname || 'Unavailable on Edge runtime'}
                 </span>
               </div>
 
@@ -627,7 +630,9 @@ export const ControlCenterHealthMonitorView: React.FC = () => {
                   </ResponsiveContainer>
                 ) : (
                   <div className="h-full flex items-center justify-center text-xs text-slate-500">
-                    Waiting for host runtime samples...
+                    {host
+                      ? 'Waiting for host runtime samples...'
+                      : 'Host telemetry unavailable from Edge runtime.'}
                   </div>
                 )}
               </div>
