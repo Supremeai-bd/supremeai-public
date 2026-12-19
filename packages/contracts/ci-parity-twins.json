@@ -32,11 +32,9 @@
     },
     {
       "path": "scripts/ci/test_apply_cross_repo_patch.py",
-      "mode": "exact-twin",
-      "rationale": "Rule 10 patch lifecycle unit test suite shared byte-identically across both repositories",
-      "required_symbols": ["unittest"],
-      "sha256": "6591e8c9d8abece0313cdd0bb5700d2dca57d051e25c0e7a68d68f3626a2409d",
-      "normalized_lf_sha256": "6591e8c9d8abece0313cdd0bb5700d2dca57d051e25c0e7a68d68f3626a2409d"
+      "mode": "directional-twin",
+      "rationale": "Rule 10 patch lifecycle test suite — public side grew B2 pre-push gate (prepare_sync_before_push/source_sha) which the private script generation intentionally lacks (the script itself is directional-twin); each side's test pins its own generation's contract",
+      "required_symbols": ["unittest"]
     },
     {
       "path": "scripts/ci/workflow_annotation_summary.py",
