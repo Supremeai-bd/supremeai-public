@@ -28,7 +28,6 @@ export interface Verify2FAResponse {
 }
 
 const ACCESS_TOKEN_STORAGE_KEY = 'supremeai_access_token';
-const REFRESH_TOKEN_STORAGE_KEY = 'supremeai_refresh_token';
 const AUTH_USER_STORAGE_KEY = 'supremeai_auth_user';
 const GUEST_TOKEN_STORAGE_KEY = 'supremeai_guest_token';
 const GUEST_TOKEN_EXP_STORAGE_KEY = 'supremeai_guest_token_exp';
@@ -207,7 +206,7 @@ export const authService = {
     }
 
     if (token) {
-      authService.persistSession(token, data.refresh_token || data.refreshToken);
+      authService.persistSession(token);
     }
 
     return {
@@ -273,7 +272,7 @@ export const authService = {
     };
 
     if (token) {
-      authService.persistSession(token, data.refresh_token || data.refreshToken);
+      authService.persistSession(token);
     }
 
     return {
@@ -320,18 +319,18 @@ export const authService = {
       logger.debug('authService: suppressed non-fatal error', error);
     }
     safeStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
-    safeStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
     safeStorage.removeItem(AUTH_USER_STORAGE_KEY);
     authService.clearGuestToken();
   },
 
-  /** Stores a freshly issued access token (and rotated refresh token). */
-  persistSession(accessToken: string, refreshToken?: string | null): void {
+  /**
+   * Stores a freshly issued access token. The long-lived refresh token is
+   * NEVER written to JS-readable storage: the server rotates it exclusively
+   * via the httpOnly `supremeai_refresh_token` cookie (XSS hardening).
+   */
+  persistSession(accessToken: string): void {
     try {
       safeStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, accessToken);
-      if (refreshToken) {
-        safeStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, String(refreshToken));
-      }
       const userRaw = safeStorage.getItem(AUTH_USER_STORAGE_KEY);
       if (userRaw) {
         const user = JSON.parse(userRaw);
@@ -348,28 +347,24 @@ export const authService = {
   },
 
   /**
-   * Exchanges the stored refresh token (or the httpOnly session cookie) for a
-   * new access token. Returns null when the session cannot be recovered.
+   * Exchanges the httpOnly `supremeai_refresh_token` session cookie for a new
+   * access token. Returns null when the session cannot be recovered.
    */
   async refreshAccessToken(): Promise<string | null> {
     if (env.isMockEnabled) return null;
 
-    let refreshToken: string | null;
     try {
-      refreshToken = safeStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
-    } catch {
-      refreshToken = null;
-    }
-
-    try {
+      // বাংলা মন্তব্য: রিফ্রেশ টোকেন কখনো localStorage-এ রাখা/পড়া হয় না (XSS ঝুঁকি) —
+      // সার্ভার সেটি httpOnly cookie (`supremeai_refresh_token`) দিয়ে রোটেট করে, তাই
+      // খালি JSON body + credentials:'include' দিয়েই cookie-based refresh সম্পন্ন হয়।
       const data = await apiClient.post<AuthTokenPayload>(
         '/api/v1/auth/refresh',
-        refreshToken ? { refresh_token: refreshToken } : {},
+        {},
         { skipAuth: true, skipRefresh: true, credentials: 'include', timeoutMs: 10000 }
       );
       const token = data?.access_token || data?.token || '';
       if (!token) return null;
-      authService.persistSession(token, data?.refresh_token || data?.refreshToken);
+      authService.persistSession(token);
       return token;
     } catch (err: unknown) {
       // বাংলা মন্তব্য: রিফ্রেশ এন্ডপয়েন্ট অনুপস্থিত (404), রেট-লিমিটেড (429) বা সাময়িক অনুপলব্ধ (502/503/504/0) হলে বিদ্যমান অ্যাক্সেস টোকেন রেখে দেওয়া হবে যাতে ব্রাউজার রিফ্রেশে লগআউট না হয়
