@@ -3,14 +3,12 @@ import { X, Key, Copy, Check, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { ApiKeyItem, AiProviderId } from '../../../types';
 import { AI_PROVIDER_DEFINITIONS } from '../../../constants/aiProviders';
 import { validateApiKeyForm } from '../../../utils/validation';
-import { secureRandomToken } from '../../../utils/secureRandom';
+import type { CreateApiKeyInput, CreateApiKeyResult } from '../../../services/apiKeyService';
 
 interface CreateKeyModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAddApiKey: (
-    newKey: Omit<ApiKeyItem, 'id' | 'createdAt' | 'lastUsed'> & { rawSecret?: string }
-  ) => void;
+  onAddApiKey: (newKey: CreateApiKeyInput) => Promise<CreateApiKeyResult | null>;
   onUpdateApiKey?: (id: string, updates: Partial<ApiKeyItem> & { rawSecret?: string }) => void;
   editingKey?: ApiKeyItem | null;
   defaultProvider?: AiProviderId | string;
@@ -36,11 +34,15 @@ export const CreateKeyModal: React.FC<CreateKeyModalProps> = ({
   const [generatedKeySecret, setGeneratedKeySecret] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setGeneratedKeySecret(null);
     setFormErrors({});
+    setSubmitError(null);
+    setIsSubmitting(false);
     setShowSecret(false);
 
     if (editingKey) {
@@ -73,18 +75,32 @@ export const CreateKeyModal: React.FC<CreateKeyModalProps> = ({
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
 
     const validation = validateApiKeyForm({
       name: keyName,
       rpm: keyRpm,
       permissions: selectedPermissions,
     });
-
     const trimmedSecret = rawSecretInput.trim();
-    if (trimmedSecret && trimmedSecret.length < 8) {
+    const editingManagedKey = isEditing && editingKey?.provider === 'supremeai';
+    const providerChanged = Boolean(
+      editingKey && provider !== (editingKey.provider || 'supremeai')
+    );
+
+    if (!isEditing && provider !== 'supremeai' && !trimmedSecret) {
+      validation.errors.secret = 'A provider API secret is required for BYOK credentials.';
+      validation.isValid = false;
+    } else if (trimmedSecret && trimmedSecret.length < 8) {
       validation.errors.secret = 'Provided API secret must be at least 8 characters.';
+      validation.isValid = false;
+    } else if (editingManagedKey && trimmedSecret) {
+      validation.errors.secret = 'Managed Gateway keys are rotated by creating a replacement key.';
+      validation.isValid = false;
+    } else if (providerChanged && !trimmedSecret) {
+      validation.errors.secret = 'Enter the new provider secret when changing providers.';
       validation.isValid = false;
     }
 
@@ -94,6 +110,7 @@ export const CreateKeyModal: React.FC<CreateKeyModalProps> = ({
     }
 
     setFormErrors({});
+    setSubmitError(null);
 
     if (isEditing && editingKey && onUpdateApiKey) {
       onUpdateApiKey(editingKey.id, {
@@ -107,33 +124,33 @@ export const CreateKeyModal: React.FC<CreateKeyModalProps> = ({
       return;
     }
 
-    // বাংলা মন্তব্য: নিরাপদ র‍্যান্ডম (Math.random অনুমানযোগ্য ছিল)
-    const fullSecret =
-      trimmedSecret ||
-      `sk-${provider === 'supremeai' ? 'supreme' : provider.slice(0, 4)}-live-${secureRandomToken(32)}`;
-    const prefix = fullSecret.substring(0, Math.min(14, fullSecret.length));
-    const masked =
-      fullSecret.length > 10
-        ? `${fullSecret.slice(0, 10)}••••••••••••••••${fullSecret.slice(-4)}`
-        : '••••••••••••';
-
-    onAddApiKey({
-      name: keyName.trim(),
-      provider,
-      keyPrefix: prefix,
-      secretMasked: masked,
-      rateLimitRpm: keyRpm,
-      status: 'active',
-      healthStatus: 'healthy',
-      lastChecked: 'Just now',
-      permissions: selectedPermissions,
-      rawSecret: fullSecret,
-    });
-
-    if (trimmedSecret) {
+    setIsSubmitting(true);
+    try {
+      const created = await onAddApiKey({
+        name: keyName.trim(),
+        provider,
+        rateLimitRpm: keyRpm,
+        permissions: selectedPermissions,
+        ...(provider !== 'supremeai' ? { rawSecret: trimmedSecret } : {}),
+      });
+      if (!created) {
+        setSubmitError('The server did not confirm API-key creation. No secret was issued.');
+        return;
+      }
+      setRawSecretInput('');
+      if (provider === 'supremeai') {
+        if (!created.secret) {
+          setSubmitError('The server did not return the one-time Gateway key secret.');
+          return;
+        }
+        setGeneratedKeySecret(created.secret);
+        return;
+      }
       onClose();
-    } else {
-      setGeneratedKeySecret(fullSecret);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Unable to save the API key.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -149,6 +166,7 @@ export const CreateKeyModal: React.FC<CreateKeyModalProps> = ({
     setKeyName('');
     setRawSecretInput('');
     setFormErrors({});
+    setSubmitError(null);
     onClose();
   };
 
@@ -220,6 +238,15 @@ export const CreateKeyModal: React.FC<CreateKeyModalProps> = ({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="pt-4 space-y-4">
+            {submitError && (
+              <p
+                role="alert"
+                className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400"
+              >
+                {submitError}
+              </p>
+            )}
+
             {/* AI Provider Select */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -227,11 +254,22 @@ export const CreateKeyModal: React.FC<CreateKeyModalProps> = ({
               </label>
               <select
                 value={provider}
-                onChange={(e) => setProvider(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 focus:border-cyan-500 text-slate-900 dark:text-white outline-none transition-colors"
+                disabled={isEditing && editingKey?.provider === 'supremeai'}
+                onChange={(e) => {
+                  setProvider(e.target.value);
+                  setRawSecretInput('');
+                  setFormErrors({});
+                }}
+                className="w-full px-3 py-2 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 focus:border-cyan-500 text-slate-900 dark:text-white outline-none transition-colors disabled:opacity-60"
               >
                 {AI_PROVIDER_DEFINITIONS.map((prov) => (
-                  <option key={prov.id} value={prov.id}>
+                  <option
+                    key={prov.id}
+                    value={prov.id}
+                    disabled={
+                      isEditing && prov.id === 'supremeai' && editingKey?.provider !== 'supremeai'
+                    }
+                  >
                     {prov.label}
                   </option>
                 ))}
@@ -265,53 +303,60 @@ export const CreateKeyModal: React.FC<CreateKeyModalProps> = ({
               )}
             </div>
 
-            {/* Optional Provider Secret / Rotation */}
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  {isEditing
-                    ? 'Rotate API Key Secret (Optional)'
-                    : 'Provider API Key Secret (Optional)'}
-                </label>
-                <span className="text-[11px] font-mono text-slate-400">
-                  {isEditing ? 'Leave blank to keep existing' : 'Leave blank to auto-generate'}
-                </span>
+            {/* Provider credentials are entered only for BYOK; managed keys come from the Gateway. */}
+            {provider !== 'supremeai' ? (
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {isEditing
+                      ? 'Rotate Provider Secret (Optional)'
+                      : 'Provider API Key Secret (Required)'}
+                  </label>
+                  <span className="text-[11px] font-mono text-slate-400">
+                    {isEditing ? 'Leave blank to keep existing' : 'Encrypted by the server'}
+                  </span>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showSecret ? 'text' : 'password'}
+                    placeholder={selectedProviderMeta.keyHint}
+                    value={rawSecretInput}
+                    onChange={(e) => {
+                      setRawSecretInput(e.target.value);
+                      if (formErrors.secret) setFormErrors((prev) => ({ ...prev, secret: '' }));
+                    }}
+                    className={`w-full pl-3 pr-9 py-2 text-xs font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border ${
+                      formErrors.secret
+                        ? 'border-rose-500 focus:border-rose-500'
+                        : 'border-slate-200 dark:border-slate-800 focus:border-cyan-500'
+                    } text-slate-900 dark:text-white outline-none transition-colors`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSecret((prev) => !prev)}
+                    aria-label={showSecret ? 'Hide secret' : 'Show secret'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    {showSecret ? (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+                {formErrors.secret && (
+                  <p className="mt-1 text-[11px] text-rose-500 flex items-center gap-1">
+                    <AlertCircle className="w-3 h-3" />
+                    {formErrors.secret}
+                  </p>
+                )}
               </div>
-              <div className="relative">
-                <input
-                  type={showSecret ? 'text' : 'password'}
-                  placeholder={selectedProviderMeta.keyHint}
-                  value={rawSecretInput}
-                  onChange={(e) => {
-                    setRawSecretInput(e.target.value);
-                    if (formErrors.secret) setFormErrors((prev) => ({ ...prev, secret: '' }));
-                  }}
-                  className={`w-full pl-3 pr-9 py-2 text-xs font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border ${
-                    formErrors.secret
-                      ? 'border-rose-500 focus:border-rose-500'
-                      : 'border-slate-200 dark:border-slate-800 focus:border-cyan-500'
-                  } text-slate-900 dark:text-white outline-none transition-colors`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowSecret((prev) => !prev)}
-                  aria-label={showSecret ? 'Hide secret' : 'Show secret'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                >
-                  {showSecret ? (
-                    <EyeOff className="w-3.5 h-3.5" />
-                  ) : (
-                    <Eye className="w-3.5 h-3.5" />
-                  )}
-                </button>
+            ) : (
+              <div className="p-3 rounded-lg border border-cyan-500/30 bg-cyan-500/5 text-xs text-slate-600 dark:text-slate-300">
+                SupremeAI will issue and store a managed Gateway key. The complete secret is shown
+                once only after the server confirms it has been saved.
               </div>
-              {formErrors.secret && (
-                <p className="mt-1 text-[11px] text-rose-500 flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3" />
-                  {formErrors.secret}
-                </p>
-              )}
-            </div>
+            )}
 
             {/* Rate Limit Slider */}
             <div>
@@ -402,9 +447,10 @@ export const CreateKeyModal: React.FC<CreateKeyModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-950 hover:opacity-90 transition-opacity cursor-pointer"
+                disabled={isSubmitting}
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-950 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60 disabled:cursor-wait"
               >
-                {isEditing ? 'Save Changes' : 'Add Credential'}
+                {isSubmitting ? 'Saving…' : isEditing ? 'Save Changes' : 'Add Credential'}
               </button>
             </div>
           </form>

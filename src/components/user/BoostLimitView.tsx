@@ -42,6 +42,7 @@ import {
   formatPrice,
 } from '../../services/creditPackageService';
 import { toast } from '../../stores/useToastStore';
+import { validateStripeCheckoutUrl, type TopUpCheckout } from '../../services/billingService';
 import { useI18n } from '../../utils/i18n';
 import { isBanglaAppLanguage } from '../../utils/appLanguage';
 import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap';
@@ -63,7 +64,7 @@ interface BoostLimitViewProps {
    * Part 2 (paid): buy a plan or credit package that the admin configured in the DB.
    * Not passed → the paid cards are still shown, the button opens nothing.
    */
-  onBuyPackage?: (pkg: CreditPackage) => Promise<void> | void;
+  onBuyPackage?: (pkg: CreditPackage) => Promise<TopUpCheckout | null>;
 }
 
 const formatTokens = (n: number): string =>
@@ -111,6 +112,8 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
   const [packagesFailed, setPackagesFailed] = useState(false);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [buyingId, setBuyingId] = useState<string | null>(null);
+  const [topUpCheckout, setTopUpCheckout] = useState<TopUpCheckout | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   const loadPackages = useCallback(async () => {
     try {
@@ -158,20 +161,49 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
   });
 
   const handleBuy = async (pkg: CreditPackage) => {
+    if (pkg.kind !== 'topup') {
+      setCheckoutError(
+        L('প্ল্যান checkout এখনো কনফিগার করা নেই।', 'Plan checkout is not configured.')
+      );
+      return;
+    }
     if (!onBuyPackage) return;
     if (confirmingId !== pkg.id) {
       setConfirmingId(pkg.id);
+      setTopUpCheckout(null);
+      setCheckoutError(null);
       return;
     }
     setConfirmingId(null);
     setBuyingId(pkg.id);
+    setTopUpCheckout(null);
+    setCheckoutError(null);
     try {
-      await onBuyPackage(pkg);
-    } catch (err: unknown) {
-      toast.error(
-        L('কেনা যায়নি', 'Purchase failed'),
-        err instanceof Error ? err.message : undefined
+      const checkout = await onBuyPackage(pkg);
+      if (!checkout || checkout.status !== 'pending') {
+        setCheckoutError(
+          L(
+            'সার্ভার pending checkout নিশ্চিত করেনি। কোনো ক্রেডিট যোগ হয়নি।',
+            'The server did not confirm a pending checkout. No credits were added.'
+          )
+        );
+        return;
+      }
+      setTopUpCheckout({
+        ...checkout,
+        checkoutUrl: validateStripeCheckoutUrl(checkout.checkoutUrl),
+      });
+      toast.info(
+        L('পেমেন্ট অপেক্ষমাণ', 'Payment pending'),
+        L('পেমেন্ট নিশ্চিত হলে ক্রেডিট যোগ হবে।', 'Credits are added only after payment is confirmed.')
       );
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : L('নিরাপদ checkout শুরু করা যায়নি।', 'Unable to start secure checkout.');
+      setCheckoutError(message);
+      toast.error(L('কেনা যায়নি', 'Checkout failed'), message);
     } finally {
       setBuyingId(null);
     }
@@ -737,6 +769,41 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
               {L('পেইড প্ল্যান ও ক্রেডিট প্যাকেজ', 'Paid plans & credit packages')}
             </h3>
           </div>
+          {topUpCheckout && (
+            <div
+              data-testid="boost-checkout-pending"
+              role="status"
+              className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2"
+            >
+              <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">
+                {L('পেমেন্ট অপেক্ষমাণ', 'Payment pending')}
+              </p>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                {L(
+                  `Checkout তৈরি হয়েছে ($${topUpCheckout.amountUsd.toFixed(2)})। পেমেন্ট নিশ্চিত না হওয়া পর্যন্ত কোনো ক্রেডিট যোগ হবে না।`,
+                  `Checkout is ready for $${topUpCheckout.amountUsd.toFixed(2)}. Credits are not added until payment is confirmed.`
+                )}
+              </p>
+              <a
+                data-testid="boost-checkout-link"
+                href={topUpCheckout.checkoutUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-700"
+              >
+                {L('নিরাপদ checkout-এ যান', 'Continue to secure checkout')}
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          )}
+          {checkoutError && (
+            <p
+              role="alert"
+              className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400"
+            >
+              {checkoutError}
+            </p>
+          )}
           {packages === null && !packagesFailed ? (
             <div className="text-xs text-slate-500 flex items-center gap-2">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -795,7 +862,7 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
                   )}
                   <button
                     type="button"
-                    disabled={!onBuyPackage || buyingId !== null}
+                    disabled={pkg.kind !== 'topup' || !onBuyPackage || buyingId !== null}
                     onClick={() => void handleBuy(pkg)}
                     data-testid={`boost-buy-${pkg.id}`}
                     className={`mt-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
@@ -809,14 +876,14 @@ export const BoostLimitView: React.FC<BoostLimitViewProps> = ({
                     ) : (
                       <ShoppingCart className="w-3.5 h-3.5" />
                     )}
-                    {confirmingId === pkg.id
-                      ? L(
-                          `নিশ্চিত করুন · ${formatPrice(pkg.priceUsd)}`,
-                          `Confirm · ${formatPrice(pkg.priceUsd)}`
-                        )
-                      : pkg.kind === 'plan'
-                        ? L('এই প্ল্যান নিন', 'Choose plan')
-                        : L('কিনুন', 'Buy')}
+                    {pkg.kind === 'plan'
+                      ? L('প্ল্যান checkout নেই', 'Plan checkout unavailable')
+                      : confirmingId === pkg.id
+                        ? L(
+                            `নিশ্চিত করুন · ${formatPrice(pkg.priceUsd)}`,
+                            `Confirm · ${formatPrice(pkg.priceUsd)}`
+                          )
+                        : L('নিরাপদ checkout', 'Secure checkout')}
                   </button>
                 </div>
               ))}

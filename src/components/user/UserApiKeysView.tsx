@@ -15,6 +15,7 @@ import {
 import { ApiKeyItem, WebhookItem, GatewayProviderLatency, AiProviderId } from '../../types';
 import { AI_PROVIDER_DEFINITIONS } from '../../constants/aiProviders';
 import { apiKeyService } from '../../services/apiKeyService';
+import type { CreateApiKeyInput, CreateApiKeyResult } from '../../services/apiKeyService';
 import { ApiKeysTable } from './api-keys/ApiKeysTable';
 import { CreateKeyModal } from './api-keys/CreateKeyModal';
 import { WebhooksTable } from './api-keys/WebhooksTable';
@@ -24,9 +25,7 @@ import { useI18n } from '../../utils/i18n';
 
 interface UserApiKeysViewProps {
   apiKeys: ApiKeyItem[];
-  onAddApiKey: (
-    newKey: Omit<ApiKeyItem, 'id' | 'createdAt' | 'lastUsed'> & { rawSecret?: string }
-  ) => void;
+  onAddApiKey: (newKey: CreateApiKeyInput) => Promise<CreateApiKeyResult | null>;
   onUpdateApiKey?: (id: string, updates: Partial<ApiKeyItem> & { rawSecret?: string }) => void;
   onRevokeApiKey: (id: string) => void;
   onDeleteApiKey?: (id: string) => void;
@@ -278,6 +277,7 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
                     const boundKeys = apiKeys.filter(
                       (k) => (k.provider || 'supremeai') === prov.id
                     );
+                    const activeBoundKeys = boundKeys.filter((key) => key.status === 'active');
                     const primaryKey = boundKeys.find((k) => k.status === 'active') || boundKeys[0];
 
                     return (
@@ -295,7 +295,7 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
                         </td>
 
                         <td className="py-3.5 px-4">
-                          {renderProviderHealth(metric?.status || 'healthy')}
+                          {renderProviderHealth(metric?.status || 'untested')}
                         </td>
 
                         <td className="py-3.5 px-4 font-mono tabular-nums">
@@ -332,6 +332,9 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
                             </span>
                           ) : (
                             <div className="space-y-1">
+                              <div className="text-[10px] text-slate-400 font-mono">
+                                {activeBoundKeys.length} active · {boundKeys.length} total
+                              </div>
                               {boundKeys.map((bk) => (
                                 <div
                                   key={bk.id}
@@ -341,6 +344,11 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
                                     {bk.name}
                                   </span>
                                   <span className="text-slate-400">({bk.secretMasked})</span>
+                                  {bk.status !== 'active' && (
+                                    <span className="text-amber-600 dark:text-amber-400 uppercase">
+                                      {bk.status}
+                                    </span>
+                                  )}
                                 </div>
                               ))}
                             </div>
@@ -378,14 +386,16 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
                                   </button>
                                 )}
 
-                                <button
-                                  type="button"
-                                  onClick={() => openEditModal(primaryKey)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] cursor-pointer"
-                                >
-                                  <Pencil className="w-3 h-3" />
-                                  <span>{t.editBtn}</span>
-                                </button>
+                                {primaryKey.status === 'active' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditModal(primaryKey)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] cursor-pointer"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                    <span>{t.editBtn}</span>
+                                  </button>
+                                )}
 
                                 {onDeleteApiKey &&
                                   (confirmDeleteKeyId === primaryKey.id ? (

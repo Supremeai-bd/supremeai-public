@@ -31,7 +31,7 @@ import type {
   DataProvenance,
   McpHealthMonitorSnapshot,
   ProactiveHealthThresholds,
-  GatewayTrafficPoint,
+  GatewayTrafficSummary,
 } from '../types/controlCenter';
 import { safeStorage } from '../utils/safeStorage';
 
@@ -191,13 +191,7 @@ export const controlCenterService = {
       activeTakeoversCount: number;
       unclaimedBridgeCount: number;
       serviceHealthSummary?: McpHealthMonitorSnapshot['summary'] | null;
-      trafficSummary?: {
-        rpm: number;
-        avgLatencyMs: number;
-        errorRatePercent: number;
-        totalRequests: number;
-        history: GatewayTrafficPoint[];
-      };
+      trafficSummary?: GatewayTrafficSummary | null;
     }>('/api/admin/control-plane/overview');
   },
 
@@ -459,26 +453,14 @@ export const controlCenterService = {
   async fetchServiceHealth(refresh: boolean = false) {
     return requestJson<{
       snapshot: McpHealthMonitorSnapshot;
-      traffic: {
-        rpm: number;
-        avgLatencyMs: number;
-        errorRatePercent: number;
-        totalRequests: number;
-        history: GatewayTrafficPoint[];
-      };
+      traffic: GatewayTrafficSummary;
     }>(`/api/admin/control-plane/service-health${refresh ? '?refresh=1' : ''}`);
   },
 
   async probeServiceHealth(actor?: string) {
     return requestJson<{
       snapshot: McpHealthMonitorSnapshot;
-      traffic: {
-        rpm: number;
-        avgLatencyMs: number;
-        errorRatePercent: number;
-        totalRequests: number;
-        history: GatewayTrafficPoint[];
-      };
+      traffic: GatewayTrafficSummary;
     }>('/api/admin/control-plane/service-health/probe', {
       method: 'POST',
       body: JSON.stringify({ actor }),

@@ -190,8 +190,13 @@ describe('BoostLimitView — লিমিট বাড়ান ট্যাব'
     expect(screen.queryByTestId('boost-tips-modal')).toBeNull();
   });
 
-  it('Part 2 lists DB packages; buying needs a second confirm click', async () => {
-    const buy = vi.fn();
+  it('Part 2 lists DB packages and only offers top-up after server confirms a pending checkout', async () => {
+    const buy = vi.fn().mockResolvedValue({
+      status: 'pending',
+      checkoutId: 'cs_test_12345',
+      checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_12345',
+      amountUsd: 50,
+    });
     render(<BoostLimitView onBuyPackage={buy} />);
     fireEvent.click(screen.getByTestId('boost-mode-paid'));
     const card = await screen.findByTestId('boost-package-p-growth');
@@ -205,6 +210,27 @@ describe('BoostLimitView — লিমিট বাড়ান ট্যাব'
     expect(screen.getByTestId('boost-buy-p-growth').textContent).toMatch(/Confirm|নিশ্চিত/);
     fireEvent.click(screen.getByTestId('boost-buy-p-growth'));
     await waitFor(() => expect(buy).toHaveBeenCalledWith(PACK));
+    const pending = await screen.findByTestId('boost-checkout-pending');
+    expect(pending).toHaveTextContent('Payment pending');
+    expect(pending).toHaveTextContent('Credits are not added until payment is confirmed');
+    expect(screen.getByTestId('boost-checkout-link')).toHaveAttribute(
+      'href',
+      'https://checkout.stripe.com/c/pay/cs_test_12345'
+    );
+    expect(screen.getByTestId('boost-buy-p-pro')).toBeDisabled();
+  });
+
+  it('shows an error rather than success or a checkout link when checkout is not confirmed', async () => {
+    const buy = vi.fn().mockResolvedValue(null);
+    render(<BoostLimitView onBuyPackage={buy} />);
+    fireEvent.click(screen.getByTestId('boost-mode-paid'));
+    await screen.findByTestId('boost-package-p-growth');
+    fireEvent.click(screen.getByTestId('boost-buy-p-growth'));
+    fireEvent.click(screen.getByTestId('boost-buy-p-growth'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('No credits were added');
+    expect(screen.queryByTestId('boost-checkout-pending')).toBeNull();
+    expect(screen.queryByTestId('boost-checkout-link')).toBeNull();
   });
 
   it('Part 2 is honest when there are no packages or the list fails', async () => {
