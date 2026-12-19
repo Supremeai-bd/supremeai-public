@@ -68,7 +68,8 @@ def evaluate(env: dict[str, str], transport: Transport = http_get) -> dict[str, 
 
     probe("cloudflare", ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"), cloudflare)
     raw_url = env.get("SUPABASE_URL") or env.get("VITE_SUPABASE_URL") or ""
-    key = env.get("SUPABASE_ANON_KEY") or env.get("SUPREMEAI_SUPABASE_ANON_KEY") or ""
+    key = (env.get("SUPABASE_ANON_KEY") or env.get("SUPREMEAI_SUPABASE_ANON_KEY")
+           or env.get("VITE_SUPABASE_ANON_KEY") or "")
     try:
         parsed = urllib.parse.urlsplit(raw_url)
         host = (parsed.hostname or "").lower()
@@ -79,7 +80,17 @@ def evaluate(env: dict[str, str], transport: Transport = http_get) -> dict[str, 
         safe_url = False
     if not safe_url or not key:
         reason = "invalid_or_missing_url" if not safe_url else "missing:SUPABASE_ANON_KEY"
-        checks.append({"provider": "supabase", "status": "BLOCKED", "reason": reason})
+        # #1050/#2382: reason/fingerprint স্ট্রিং অপরিবর্তিত (ডেডুপ চুক্তি); মানুষের
+        # জন্য কনফিগ-মেরামত নির্দেশনা আলাদা hint ফিল্ডে — মান কখনো এখানে আসে না।
+        hint = ""
+        if not safe_url:
+            hint = "repair: set SUPABASE_URL or VITE_SUPABASE_URL to the https project URL (https://<ref>.supabase.co)"
+        else:
+            hint = ("repair: add any one repo secret — SUPABASE_ANON_KEY, SUPREMEAI_SUPABASE_ANON_KEY "
+                    "or VITE_SUPABASE_ANON_KEY (anon/publishable key, never service-role)")
+        check: dict[str, object] = {"provider": "supabase", "status": "BLOCKED", "reason": reason}
+        check["hint"] = hint
+        checks.append(check)
     else:
         probe("supabase", (), lambda: transport(raw_url.rstrip("/") + "/rest/v1/",
               {"apikey": key, "Authorization": f"Bearer {key}"}))
@@ -102,8 +113,12 @@ def reconcile_alert(report: dict[str, object], token: str, run_url: str, api: Gi
     else:
         raise RuntimeError("alert history cap; refusing duplicate")
     fp = str(report["fingerprint"])
-    lines = [f"- **{c['provider']}**: `{c['status']}` ({c.get('reason', 'HTTP ' + str(c.get('http')))})"
-             for c in report["checks"]]  # redacted: no env value/response body
+    lines = []
+    for c in report["checks"]:
+        line = f"- **{c['provider']}**: `{c['status']}` ({c.get('reason', 'HTTP ' + str(c.get('http')))})"
+        if c.get("hint"):
+            line += f" — {c['hint']}"
+        lines.append(line)  # redacted: no env value/response body
     title = f"🔴 Release preflight {report['status']} — Public circuit breaker"
     body = (f"{MARKER}\n<!-- fp={fp} -->\n\n**Release circuit breaker:** `{report['status']}`\n\n"
             + "\n".join(lines) + f"\n\nEvidence run: {run_url}\n\n"

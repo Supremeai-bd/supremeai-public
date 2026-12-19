@@ -94,6 +94,32 @@ class ReleasePreflightTests(unittest.TestCase):
             raise urllib.error.URLError("offline secret must not serialize")
         self.assertEqual(evaluate(ENV, offline)["status"], "UNKNOWN")
 
+    def test_vite_alias_accepted_and_missing_key_hint_is_actionable(self):
+        # #1050/#2382: VITE_SUPABASE_ANON_KEY-ও বৈধ alias — এটা দিলেই প্রিফ্লাইট PASS।
+        urls = []
+        vite_env = {**ENV, "SUPREMEAI_SUPABASE_ANON_KEY": "", "VITE_SUPABASE_ANON_KEY": "vite-anon"}
+        self.assertEqual(evaluate(vite_env, lambda u, _h: urls.append(u) or 200)["status"], "PASS")
+        self.assertEqual(len(urls), 4)
+        encoded = json.dumps(evaluate(vite_env, lambda _u, _h: 200))
+        self.assertNotIn("vite-anon", encoded)
+        # মিসিং-কি BLOCKED-এ কারণ-স্ট্রিং অপরিবর্তিত (fingerprint dedup চুক্তি),
+        # কিন্তু hint-এ মেরামত-নির্দেশনা থাকবে এবং কোনো মান/রেসপন্স-বডি নয়।
+        no_key = evaluate({**ENV, "SUPREMEAI_SUPABASE_ANON_KEY": ""},
+                          lambda u, _h: self.fail(f"unexpected {u}") if "supabase" in u else 200)
+        self.assertEqual(no_key["checks"][-1]["reason"], "missing:SUPABASE_ANON_KEY")
+        hint = no_key["checks"][-1]["hint"]
+        for alias in ("SUPABASE_ANON_KEY", "SUPREMEAI_SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY"):
+            self.assertIn(alias, hint)
+        self.assertIn("anon/publishable", hint)
+        bad_url = evaluate({**ENV, "VITE_SUPABASE_URL": "https://[", },
+                           lambda u, _h: self.fail(f"must not probe {u}") if "supabase" in u else 200)
+        self.assertIn("SUPABASE_URL", bad_url["checks"][-1]["hint"])
+        # hint অ্যালার্ট বডিতেও পৌঁছায় — মানুষ ইস্যু থেকেই মেরামত করতে পারে।
+        api = FakeAlertApi()
+        reconcile_alert(no_key, "token", "run/hint", api=api)
+        created = next(i for i in api.issues if i["number"] == 77)
+        self.assertIn("repair: add any one repo secret", created["body"])
+
     def test_redirect_is_not_followed(self):
         opener = mock.Mock()
         opener.open.side_effect = urllib.error.HTTPError("https://api.github.com", 302, "redirect", {}, None)
