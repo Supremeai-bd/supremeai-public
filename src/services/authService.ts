@@ -1,10 +1,7 @@
 import { apiClient, ApiError } from './apiClient';
 import { AuthUser } from '../types';
 import { env, resolveApiUrl } from '../config/env';
-import {
-  DEFAULT_BACKEND_ORIGIN,
-  DEFAULT_PUBLIC_API_PROXY_URL,
-} from '../config/platformEndpoints';
+import { DEFAULT_BACKEND_ORIGIN, DEFAULT_PUBLIC_API_PROXY_URL } from '../config/platformEndpoints';
 import { nativeOrBrowserFetch } from '../bridge/platform';
 import { logger } from '../utils/logger';
 import { captchaHeaders } from '../utils/turnstile';
@@ -117,7 +114,10 @@ export function normalizeAuthUser(
     data.role === 'super_admin'
   );
 
-  const role: 'admin' | 'user' = isAdminEligible || rbacCandidate === 'admin' || raw.role === 'admin' || data.role === 'admin' ? 'admin' : 'user';
+  const role: 'admin' | 'user' =
+    isAdminEligible || rbacCandidate === 'admin' || raw.role === 'admin' || data.role === 'admin'
+      ? 'admin'
+      : 'user';
   const normalizedRbacRole: AuthUser['rbacRole'] = isAdminEligible
     ? rbacCandidate === 'super_admin' || rbacCandidate === 'superadmin'
       ? 'super_admin'
@@ -127,12 +127,11 @@ export function normalizeAuthUser(
       : 'user';
 
   const resolvedPlan = raw.plan || raw.tier || (isAdminEligible ? 'Enterprise' : 'Free');
-  const plan: AuthUser['plan'] =
-    isAdminEligible
-      ? 'Enterprise'
-      : resolvedPlan === 'Enterprise' || resolvedPlan === 'Free' || resolvedPlan === 'Pro'
-        ? resolvedPlan
-        : 'Free';
+  const plan: AuthUser['plan'] = isAdminEligible
+    ? 'Enterprise'
+    : resolvedPlan === 'Enterprise' || resolvedPlan === 'Free' || resolvedPlan === 'Pro'
+      ? resolvedPlan
+      : 'Free';
 
   const resolvedEmail = email || String(raw.email || '').trim();
   const resolvedName =
@@ -373,8 +372,7 @@ export const authService = {
       if (status !== 401 && status !== 403) {
         try {
           const existing =
-            safeStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) ||
-            safeStorage.getItem('supremeai_token');
+            safeStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) || safeStorage.getItem('supremeai_token');
           if (existing) return existing;
         } catch {
           // ignore storage errors
