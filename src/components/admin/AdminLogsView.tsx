@@ -28,9 +28,7 @@ import {
   AdminChartTooltip,
 } from './AdminChartTooltip';
 import { DataSourceBadge } from '../common/DataSourceBadge';
-import { combineDataSources, useDataSource } from '../../hooks/useDataSource';
-import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
-import { useControlCenterDomainSource } from '../../hooks/useControlCenterDomainSource';
+import { useAdminDataProvenance } from '../../hooks/useAdminDataProvenance';
 
 /**
  * বাংলা মন্তব্য: সব প্রোভাইডার ও সার্ভিসের লগ এক জায়গায় — লেভেল (Error/Warning/Info), সোর্স,
@@ -71,39 +69,9 @@ export const AdminLogsView: React.FC<AdminLogsViewProps> = ({ onNavigateTab }) =
   const { providers, deployments, isRefreshing, refreshAll, lastRefreshedAt } =
     useAdminHealthStore();
 
-  // বাংলা মন্তব্য (#582): এই ভিউ ৭টা আলাদা উৎস মিলিয়ে বানানো। প্রতিটার নিজস্ব সত্য
-  // (admin কালেকশন সিঙ্ক, control-plane serviceHealth, health store) আলাদা করে মেপে
-  // "সবচেয়ে খারাপটা জেতে" নিয়মে একটা ব্যাজ — আংশিক লাইভকে পুরো LIVE বলা হয় না।
-  const mcpSource = useAdminCollectionSource('mcpServices');
-  const securitySource = useAdminCollectionSource('security');
-  const auditSource = useAdminCollectionSource('audit');
-  const swarmSource = useAdminCollectionSource('swarm');
-  const alertSource = useControlCenterDomainSource('serviceHealth');
-  const healthRefreshed = lastRefreshedAt !== null;
-  // health store ব্যর্থতায় null রাখে (ফলব্যাক নয়) — রিফ্রেশের পরও null মানে ওই উৎস আসেনি
-  const providerSource = useDataSource({
-    loaded: healthRefreshed && providers !== null,
-    lastUpdatedMs: lastRefreshedAt ?? undefined,
-    error: healthRefreshed && providers === null ? 'AI provider key status unavailable' : null,
-  });
-  const deploySource = useDataSource({
-    loaded: healthRefreshed && deployments !== null,
-    lastUpdatedMs: lastRefreshedAt ?? undefined,
-    error: healthRefreshed && deployments === null ? 'deployment status unavailable' : null,
-  });
-  const dataSource = useMemo(
-    () =>
-      combineDataSources([
-        { label: 'Service logs', state: mcpSource },
-        { label: 'Health alerts', state: alertSource },
-        { label: 'Deploys', state: deploySource },
-        { label: 'AI provider keys', state: providerSource },
-        { label: 'Security', state: securitySource },
-        { label: 'Audit trail', state: auditSource },
-        { label: 'Agent workers', state: swarmSource },
-      ]),
-    [mcpSource, alertSource, deploySource, providerSource, securitySource, auditSource, swarmSource]
-  );
+  // বাংলা মন্তব্য (#582): ৭টি উৎসের সামষ্টিক প্রোভিন্যান্স এখন shared হুক থেকে —
+  // "সবচেয়ে খারাপটা জেতে" নিয়মে একটা ব্যাজ, আংশিক লাইভকে পুরো LIVE বলা হয় না।
+  const dataSource = useAdminDataProvenance();
 
   const [level, setLevel] = useState<AdminLogLevel | 'all'>('all');
   const [source, setSource] = useState<AdminLogSource | 'all'>('all');

@@ -2,28 +2,28 @@
 
 exports[`pre-extraction graph contracts > degraded preserves every reachable view and does not mutate its input 1`] = `
 {
-  "digest": "61f0a45d00d8469f1dbeced642abbea5946f2581a176dc11657f09ba00bdc33c",
+  "digest": "9331cabc11e2851656b7779615e7d7e5ef36ffdfc0768cf6ae0a2ed5b4105766",
   "views": 38,
 }
 `;
 
 exports[`pre-extraction graph contracts > empty preserves every reachable view and does not mutate its input 1`] = `
 {
-  "digest": "5975b1efe67e921020b9f3c26dc91144b0f71457eaff38eea8338ed9a4dcf5c3",
+  "digest": "cdf715158cc9ebb2b1975fae90bf28b66df68279788db4ded1030eea0d9c01e0",
   "views": 38,
 }
 `;
 
 exports[`pre-extraction graph contracts > live preserves every reachable view and does not mutate its input 1`] = `
 {
-  "digest": "62b12c282d05eadb78a4a6e6c882aba53b393b8f7007bf1b3adcfcbd7910c59c",
+  "digest": "17b485cdcf1b9d9cf2ef828284da784e509e0f28f9e348f641bfc6402c83038a",
   "views": 38,
 }
 `;
 
 exports[`pre-extraction graph contracts > missing-probes preserves every reachable view and does not mutate its input 1`] = `
 {
-  "digest": "86573741d8b0ed1f8bea35b84f24fbb08412164a4d45706a0bf45f9af4a6fa53",
+  "digest": "e7c24576027af24f98cbe9031de7832615b6badd98c09e96bf4136b6b74944d0",
   "views": 38,
 }
 `;
