@@ -1,5 +1,5 @@
 import type { BackdropLayerProps } from './useBackdropRenderer';
-import { SCRIM_OPACITY_MAP } from './scenes';
+import { CHAT_SCRIM_OPACITY_MAP, SCRIM_OPACITY_MAP } from './scenes';
 
 export function BackdropOverlays({
   backdropConfig,
@@ -80,18 +80,20 @@ export function BackdropOverlays({
           opacity: !isChatView
             ? SCRIM_OPACITY_MAP[scrimIntensity]
             : !isEmpty
-              ? scrimIntensity === 'subtle'
-                ? 0.04
+              ? CHAT_SCRIM_OPACITY_MAP[scrimIntensity]
+              : scrimIntensity === 'subtle'
+                ? 0
                 : scrimIntensity === 'focus'
-                  ? 0.36
-                  : 0.12
-              : isDark
-                ? 0.1
-                : 0.04,
+                  ? isDark
+                    ? 0.28
+                    : 0.18
+                  : isDark
+                    ? 0.1
+                    : 0.04,
           backdropFilter:
             !isChatView && scrimIntensity !== 'subtle'
               ? 'blur(2px)'
-              : isChatView && !isEmpty && scrimIntensity === 'focus'
+              : isChatView && scrimIntensity === 'focus'
                 ? 'blur(2px)'
                 : 'none',
         }}
