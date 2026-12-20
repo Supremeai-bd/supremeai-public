@@ -220,7 +220,6 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
     updateApiKey,
     revokeApiKey,
     deleteApiKey,
-    probeApiKey,
     addWebhook,
     deleteWebhook,
     testWebhook,
@@ -391,7 +390,6 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
                         onUpdateApiKey={updateApiKey}
                         onRevokeApiKey={revokeApiKey}
                         onDeleteApiKey={deleteApiKey}
-                        onProbeApiKey={probeApiKey}
                         webhooks={webhooks}
                         onAddWebhook={addWebhook}
                         onDeleteWebhook={deleteWebhook}

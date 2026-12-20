@@ -24,9 +24,8 @@ export const INITIAL_API_KEYS: ApiKeyItem[] = [
     createdAt: '2026-04-01',
     lastUsed: '5 minutes ago',
     rateLimitRpm: 360,
-    status: 'active',
-    healthStatus: 'healthy',
-    lastChecked: 'Just now',
+    status: 'unsupported',
+    healthStatus: 'untested',
     permissions: ['chat:write', 'models:read', 'knowledge:read'],
   },
   {
@@ -38,9 +37,8 @@ export const INITIAL_API_KEYS: ApiKeyItem[] = [
     createdAt: '2026-04-08',
     lastUsed: '18 minutes ago',
     rateLimitRpm: 240,
-    status: 'active',
-    healthStatus: 'healthy',
-    lastChecked: '12 mins ago',
+    status: 'unsupported',
+    healthStatus: 'untested',
     permissions: ['chat:write', 'models:read'],
   },
   {
@@ -52,9 +50,8 @@ export const INITIAL_API_KEYS: ApiKeyItem[] = [
     createdAt: '2026-04-12',
     lastUsed: '1 hour ago',
     rateLimitRpm: 120,
-    status: 'active',
-    healthStatus: 'degraded',
-    lastChecked: '1 hour ago',
+    status: 'unsupported',
+    healthStatus: 'untested',
     permissions: ['chat:write', 'agents:invoke'],
   },
   {
@@ -66,9 +63,8 @@ export const INITIAL_API_KEYS: ApiKeyItem[] = [
     createdAt: '2026-04-20',
     lastUsed: '25 minutes ago',
     rateLimitRpm: 480,
-    status: 'active',
-    healthStatus: 'healthy',
-    lastChecked: '4 mins ago',
+    status: 'unsupported',
+    healthStatus: 'untested',
     permissions: ['chat:write', 'models:read'],
   },
   {
@@ -350,4 +346,3 @@ export const INITIAL_WEBHOOK_DELIVERIES = [
     success: false,
   },
 ];
-

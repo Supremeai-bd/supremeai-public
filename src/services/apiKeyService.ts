@@ -12,16 +12,14 @@ export interface GatewayLatencyResponse {
 
 export interface CreateApiKeyInput {
   name: string;
-  provider: string;
   rateLimitRpm: number;
   permissions: ApiKeyItem['permissions'];
-  rawSecret?: string;
 }
 
 export interface CreateApiKeyResult {
   key: ApiKeyItem;
-  /** Only populated for a Gateway-issued SupremeAI key; shown once after persistence. */
-  secret: string | null;
+  /** One-time Gateway-issued secret, returned only after key persistence succeeds. */
+  secret: string;
 }
 
 const ALLOWED_PERMISSIONS = new Set<ApiKeyItem['permissions'][number]>([
@@ -30,7 +28,12 @@ const ALLOWED_PERMISSIONS = new Set<ApiKeyItem['permissions'][number]>([
   'knowledge:read',
   'agents:invoke',
 ]);
-const API_KEY_STATUSES = new Set<ApiKeyItem['status']>(['active', 'revoked', 'expired']);
+const API_KEY_STATUSES = new Set<ApiKeyItem['status']>([
+  'active',
+  'revoked',
+  'expired',
+  'unsupported',
+]);
 const HEALTH_STATUSES = new Set<NonNullable<ApiKeyItem['healthStatus']>>([
   'healthy',
   'degraded',
@@ -124,80 +127,42 @@ export const apiKeyService = {
       throw new Error('API-key issuance is unavailable while mock mode is enabled.');
     }
 
-    const provider = newKey.provider || 'supremeai';
+    const provider = 'supremeai';
     const payload: Record<string, unknown> = {
       name: newKey.name,
       provider,
       rateLimitRpm: newKey.rateLimitRpm,
       scopes: newKey.permissions,
     };
-    if (newKey.rawSecret) payload.secret = newKey.rawSecret;
 
     const response = asRecord(await apiClient.post<unknown>('/api/api-keys/create', payload));
     if (!response) throw new Error('Unexpected API-key creation response from server');
-    const key = parseApiKeyItem(response.key);
-    if (key.provider !== provider) {
-      throw new Error('The server created a key for a different provider than requested.');
+    const rawKey = asRecord(response.key);
+    if (!rawKey || rawKey.provider !== provider) {
+      throw new Error('The server created a key for an unexpected provider.');
     }
+    const key = parseApiKeyItem(rawKey);
 
-    const secret = typeof response.secret === 'string' && response.secret ? response.secret : null;
-    if (key.provider === 'supremeai' && !secret) {
+    if (typeof response.secret !== 'string' || !response.secret) {
       throw new Error('The server did not return the one-time Gateway key secret.');
     }
-    if (key.provider !== 'supremeai' && secret) {
-      throw new Error('The server returned an unexpected provider secret.');
-    }
-    return { key, secret };
+    return { key, secret: response.secret };
   },
 
-  async updateApiKey(
-    id: string,
-    updates: Partial<ApiKeyItem> & { rawSecret?: string }
-  ): Promise<ApiKeyItem | null> {
+  async updateApiKey(id: string, updates: Partial<ApiKeyItem>): Promise<ApiKeyItem | null> {
     if (env.isMockEnabled) {
       return null;
     }
     const payload: Record<string, unknown> = {};
     if (typeof updates.name === 'string') payload.name = updates.name;
-    if (typeof updates.provider === 'string') payload.provider = updates.provider;
     if (typeof updates.rateLimitRpm === 'number') payload.rateLimitRpm = updates.rateLimitRpm;
     if (updates.permissions) payload.scopes = updates.permissions;
-    if (updates.rawSecret) payload.secret = updates.rawSecret;
 
     const response = asRecord(
       await apiClient.patch<unknown>(`/api/api-keys/${encodeURIComponent(id)}`, payload)
     );
     if (response?.success !== true) throw new Error('Server did not confirm the API-key update.');
     return parseApiKeyItem(response.key);
-  },
-
-  async probeApiKey(
-    id: string
-  ): Promise<{ success: boolean; latencyMs: number; message: string; key?: ApiKeyItem }> {
-    if (env.isMockEnabled) {
-      return {
-        success: false,
-        latencyMs: 0,
-        message: 'Provider probes are unavailable while mock mode is enabled.',
-      };
-    }
-    const response = asRecord(
-      await apiClient.post<unknown>(`/api/api-keys/${encodeURIComponent(id)}/probe`, {})
-    );
-    if (
-      !response ||
-      typeof response.success !== 'boolean' ||
-      typeof response.latencyMs !== 'number' ||
-      typeof response.message !== 'string'
-    ) {
-      throw new Error('Unexpected API-key probe response from server');
-    }
-    return {
-      success: response.success,
-      latencyMs: response.latencyMs,
-      message: response.message,
-      ...(response.key ? { key: parseApiKeyItem(response.key) } : {}),
-    };
   },
 
   async revokeApiKey(id: string): Promise<boolean> {

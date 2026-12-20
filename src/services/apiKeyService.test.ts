@@ -46,11 +46,20 @@ describe('apiKeyService', () => {
     expect(key).not.toHaveProperty('secret');
   });
 
+  it('keeps legacy BYOK DTOs explicitly unsupported', async () => {
+    vi.spyOn(apiClient, 'get').mockResolvedValue({
+      keys: [dto({ provider: 'openai', status: 'unsupported' })],
+    } as never);
+
+    const [key] = await apiKeyService.fetchApiKeys();
+
+    expect(key).toMatchObject({ provider: 'openai', status: 'unsupported' });
+  });
+
   it('sends creation to the server and returns only its persisted DTO plus one-time secret', async () => {
     const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ key: dto(), secret } as never);
     const result = await apiKeyService.createApiKey({
       name: 'Production key',
-      provider: 'supremeai',
       rateLimitRpm: 120,
       permissions: ['chat:write'],
     });
@@ -66,17 +75,41 @@ describe('apiKeyService', () => {
     expect(result).toEqual({ key: expect.objectContaining({ id: 'key-1' }), secret });
   });
 
+  it('rejects an incomplete creation envelope without the managed provider DTO', async () => {
+    vi.spyOn(apiClient, 'post').mockResolvedValue({
+      key: dto({ provider: undefined }),
+      secret,
+    } as never);
+
+    await expect(
+      apiKeyService.createApiKey({
+        name: 'Production key',
+        rateLimitRpm: 120,
+        permissions: ['chat:write'],
+      })
+    ).rejects.toThrow('unexpected provider');
+  });
+
   it('does not accept a managed key without a server-issued one-time secret', async () => {
     vi.spyOn(apiClient, 'post').mockResolvedValue({ key: dto() } as never);
 
     await expect(
       apiKeyService.createApiKey({
         name: 'Production key',
-        provider: 'supremeai',
         rateLimitRpm: 120,
         permissions: ['chat:write'],
       })
     ).rejects.toThrow('one-time Gateway key secret');
+  });
+
+  it('does not label mock BYOK samples as active credentials', async () => {
+    env.isMockEnabled = true;
+
+    const keys = await apiKeyService.fetchApiKeys();
+
+    expect(
+      keys.filter((key) => key.provider !== 'supremeai').every((key) => key.status !== 'active')
+    ).toBe(true);
   });
 
   it('refuses to issue keys in mock mode without making a request', async () => {
@@ -86,7 +119,6 @@ describe('apiKeyService', () => {
     await expect(
       apiKeyService.createApiKey({
         name: 'Production key',
-        provider: 'supremeai',
         rateLimitRpm: 120,
         permissions: ['chat:write'],
       })

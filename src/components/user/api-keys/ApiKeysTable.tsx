@@ -22,7 +22,6 @@ interface ApiKeysTableProps {
   onRevokeApiKey: (id: string) => void;
   onEditApiKey?: (key: ApiKeyItem) => void;
   onDeleteApiKey?: (id: string) => void;
-  onProbeApiKey?: (id: string) => Promise<void> | void;
   onOpenCreateModal: () => void;
   gatewayLatencies?: Record<string, GatewayProviderLatency>;
   onLatenciesLoaded?: (
@@ -36,13 +35,11 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
   onRevokeApiKey,
   onEditApiKey,
   onDeleteApiKey,
-  onProbeApiKey,
   onOpenCreateModal,
   gatewayLatencies: externalLatencies,
   onLatenciesLoaded,
 }) => {
   const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
-  const [probingKeyId, setProbingKeyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [internalLatencies, setInternalLatencies] = useState<
     Record<string, GatewayProviderLatency>
@@ -81,17 +78,6 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
     setTimeout(() => setCopiedKeyId(null), 2000);
   };
 
-  const handleProbe = async (id: string) => {
-    if (!onProbeApiKey) return;
-    setProbingKeyId(id);
-    try {
-      await onProbeApiKey(id);
-      await loadGatewayLatencies();
-    } finally {
-      setProbingKeyId(null);
-    }
-  };
-
   const renderHealthStatus = (key: ApiKeyItem) => {
     if (key.status === 'revoked') {
       return (
@@ -106,6 +92,14 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
         <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-mono text-[11px]">
           <AlertTriangle className="w-3.5 h-3.5" />
           <span>Expired</span>
+        </span>
+      );
+    }
+    if (key.status === 'unsupported') {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-mono text-[11px]">
+          <AlertTriangle className="w-3.5 h-3.5" />
+          <span>BYOK unsupported</span>
         </span>
       );
     }
@@ -149,11 +143,12 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
         <div>
           <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
             <Key className="w-4 h-4 text-cyan-500" />
-            Active Multi-Provider API Credentials
+            SupremeAI Gateway API Keys
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Add, edit, probe, or remove provider keys. Average response latency is streamed live
-            from the LLM Gateway.
+            Create managed SupremeAI Gateway keys, adjust scopes, revoke, or remove them. BYOK
+            credentials and selected-key probes are unsupported; Gateway telemetry does not validate
+            an individual key.
           </p>
         </div>
 
@@ -222,15 +217,16 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
                     colSpan={8}
                     className="py-10 text-center text-slate-500 dark:text-slate-400 text-xs"
                   >
-                    No API keys configured. Click &ldquo;Add API Key&rdquo; to register a provider
-                    credential.
+                    No API keys configured. Click &ldquo;Add API Key&rdquo; to create a managed
+                    Gateway credential.
                   </td>
                 </tr>
               ) : (
                 apiKeys.map((key) => {
                   const isRevoked = key.status === 'revoked';
                   const isExpired = key.status === 'expired';
-                  const isInactive = isRevoked || isExpired;
+                  const isUnsupported = key.status === 'unsupported';
+                  const isInactive = isRevoked || isExpired || isUnsupported;
                   const providerId = key.provider || 'supremeai';
                   const gatewayMetric = latencies[providerId];
                   const avgMs = gatewayMetric?.avgLatencyMs;
@@ -331,6 +327,11 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
                             <AlertTriangle className="w-3.5 h-3.5" />
                             <span>Expired</span>
                           </span>
+                        ) : isUnsupported ? (
+                          <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-mono text-[11px]">
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            <span>Unsupported BYOK</span>
+                          </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-mono text-[11px]">
                             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -341,23 +342,6 @@ export const ApiKeysTable: React.FC<ApiKeysTableProps> = ({
 
                       <td className="py-3.5 px-4 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
-                          {!isInactive && onProbeApiKey && (
-                            <button
-                              type="button"
-                              onClick={() => handleProbe(key.id)}
-                              disabled={probingKeyId === key.id}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50"
-                              title="Probe provider health"
-                            >
-                              <RefreshCw
-                                className={`w-3 h-3 ${
-                                  probingKeyId === key.id ? 'animate-spin text-cyan-500' : ''
-                                }`}
-                              />
-                              <span>Probe</span>
-                            </button>
-                          )}
-
                           {onEditApiKey && !isInactive && (
                             <button
                               type="button"
