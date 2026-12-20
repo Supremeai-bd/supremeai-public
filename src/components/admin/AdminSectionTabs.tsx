@@ -25,7 +25,7 @@ import { useAdminStore } from '../../stores/useAdminStore';
 import { useAdminInspectorStore, type AdminTimeRange } from '../../stores/useAdminInspectorStore';
 import { OPEN_COMMAND_PALETTE_EVENT } from '../../utils/commandPalette';
 import { TONE_TEXT } from './AdminDataVizPrimitives';
-import type { AdminAreaStatus } from '../../utils/adminHealthSummary';
+import { sumIssuesForSections, type AdminAreaStatus } from '../../utils/adminHealthSummary';
 
 /**
  * বাংলা মন্তব্য: একক ৫২px অ্যাডমিন কমান্ড হেডার (ডবল টপ-বার সংঘর্ষ নির্মূল)।
@@ -95,17 +95,7 @@ export const AdminSectionTabs: React.FC<AdminSectionTabsProps> = ({
   const getGroupIssueCounts = (groupId: AdminPrimaryGroupId) => {
     const grp = ADMIN_PRIMARY_GROUPS.find((g) => g.id === groupId);
     if (!grp) return { critical: 0, warning: 0 };
-    return grp.sectionIds.reduce(
-      (acc, secId) => {
-        const c = issuesBySection[secId];
-        if (c) {
-          acc.critical += c.critical;
-          acc.warning += c.warning;
-        }
-        return acc;
-      },
-      { critical: 0, warning: 0 }
-    );
+    return sumIssuesForSections(issuesBySection, grp.sectionIds);
   };
 
   const handleJump = (tabId: string, subViewId?: string) => {

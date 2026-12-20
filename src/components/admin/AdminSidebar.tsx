@@ -17,6 +17,7 @@ import {
   type AdminPrimaryGroupId,
 } from '../../config/adminSections';
 import { useAdminHealthSummary } from '../../hooks/useAdminHealthSummary';
+import { sumIssuesForSections } from '../../utils/adminHealthSummary';
 
 // বাংলা মন্তব্য: Dedicated Admin Shell-এর বামপাশের persistent sidebar। Studio Sidebar-এর
 // বদলে admin scope-এ এটি দেখানো হয় — Control Center → Domain → Feature (সর্বোচ্চ ৩ স্তর)।
@@ -42,19 +43,7 @@ const OVERVIEW_ICON = Gauge;
 const groupIssueCounts = (
   group: AdminPrimaryGroup,
   issuesBySection: Partial<Record<string, { critical: number; warning: number }>>
-) => {
-  return group.sectionIds.reduce(
-    (acc, secId) => {
-      const c = issuesBySection[secId];
-      if (c) {
-        acc.critical += c.critical;
-        acc.warning += c.warning;
-      }
-      return acc;
-    },
-    { critical: 0, warning: 0 }
-  );
-};
+) => sumIssuesForSections(issuesBySection, group.sectionIds);
 
 export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   isOpen,

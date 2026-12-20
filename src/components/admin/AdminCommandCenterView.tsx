@@ -14,11 +14,9 @@ import {
 } from 'lucide-react';
 import { useAdminVisualMap } from '../../hooks/useAdminVisualMap';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
-import { useControlCenterDomainSource } from '../../hooks/useControlCenterDomainSource';
-import { combineDataSources, useDataSource } from '../../hooks/useDataSource';
+import { useAdminDataProvenance } from '../../hooks/useAdminDataProvenance';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminStore } from '../../stores/useAdminStore';
-import { useAdminHealthStore } from '../../stores/useAdminHealthStore';
 import { useControlCenterStore } from '../../stores/useControlCenterStore';
 import { formatRelativeTime } from './mission-control/missionControlHelpers';
 import type { AdminAreaStatus } from '../../utils/adminHealthSummary';
@@ -71,53 +69,12 @@ export const AdminCommandCenterView: React.FC<AdminCommandCenterViewProps> = ({
   const { overall, counts, issues, areas } = summary;
 
   const swarmWorkers = useAdminStore((s) => s.swarmWorkers);
-  const lastRefreshedAt = useAdminHealthStore((s) => s.lastRefreshedAt);
-  const providers = useAdminHealthStore((s) => s.providers);
-  const deployments = useAdminHealthStore((s) => s.deployments);
   const releaseGate = useControlCenterStore((s) => s.latestDiagnose?.releaseGate ?? null);
 
-  // বাংলা মন্তব্য (#582 parity contract): Command Center সবচেয়ে বেশি উৎস মিশ্রিত ভিউ — তাই
-  // একটাই সৎ প্রোভিন্যান্স ব্যাজ। "সবচেয়ে খারাপটা জেতে" নিয়ম: আংশিক লাইভকে কখনো LIVE বলা হয় না।
+  // বাংলা মন্তব্য (#582 parity contract): Command Center সবচেয়ে বেশি উৎস মিশ্রিত ভিউ —
+  // ৭টি সাধারণ উৎস shared হুক থেকে, এখানে নিজস্ব Customers উৎস সবার আগে বসে।
   const customersSource = useAdminCollectionSource('customers');
-  const mcpSource = useAdminCollectionSource('mcpServices');
-  const securitySource = useAdminCollectionSource('security');
-  const auditSource = useAdminCollectionSource('audit');
-  const swarmSource = useAdminCollectionSource('swarm');
-  const alertSource = useControlCenterDomainSource('serviceHealth');
-  const healthRefreshed = lastRefreshedAt !== null;
-  const providerSource = useDataSource({
-    loaded: healthRefreshed && providers !== null,
-    lastUpdatedMs: lastRefreshedAt ?? undefined,
-    error: healthRefreshed && providers === null ? 'AI provider key status unavailable' : null,
-  });
-  const deploySource = useDataSource({
-    loaded: healthRefreshed && deployments !== null,
-    lastUpdatedMs: lastRefreshedAt ?? undefined,
-    error: healthRefreshed && deployments === null ? 'deployment status unavailable' : null,
-  });
-  const provenance = useMemo(
-    () =>
-      combineDataSources([
-        { label: 'Customers', state: customersSource },
-        { label: 'Service logs', state: mcpSource },
-        { label: 'Health alerts', state: alertSource },
-        { label: 'Deploys', state: deploySource },
-        { label: 'AI provider keys', state: providerSource },
-        { label: 'Security', state: securitySource },
-        { label: 'Audit trail', state: auditSource },
-        { label: 'Agent workers', state: swarmSource },
-      ]),
-    [
-      customersSource,
-      mcpSource,
-      alertSource,
-      deploySource,
-      providerSource,
-      securitySource,
-      auditSource,
-      swarmSource,
-    ]
-  );
+  const provenance = useAdminDataProvenance([{ label: 'Customers', state: customersSource }]);
 
   const attention = useMemo(
     () =>

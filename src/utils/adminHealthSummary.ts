@@ -806,3 +806,24 @@ export function countIssuesBySection(
   }
   return out;
 }
+
+/**
+ * Sums a group's navigation-section issue counts (sidebar/domain badges).
+ * Shared by AdminSectionTabs and AdminSidebar so the tally logic lives in one place.
+ */
+export function sumIssuesForSections(
+  issuesBySection: Partial<Record<string, { critical: number; warning: number }>>,
+  sectionIds: readonly string[]
+): { critical: number; warning: number } {
+  return sectionIds.reduce(
+    (acc, secId) => {
+      const c = issuesBySection[secId];
+      if (c) {
+        acc.critical += c.critical;
+        acc.warning += c.warning;
+      }
+      return acc;
+    },
+    { critical: 0, warning: 0 }
+  );
+}
