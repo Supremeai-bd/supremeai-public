@@ -90,9 +90,11 @@ export function resolveMcpRpcCandidates(
   }
   if (/\\/mcp$/i.test(raw)) {
     const rootOrigin = raw.replace(/\\/mcp$/i, '');
-    return [\`\${rootOrigin}/agents/\${cleanAgent}/mcp\`, raw];
+    return cleanAgent ? [\`\${rootOrigin}/agents/\${cleanAgent}/mcp\`, raw] : [raw];
   }
-  return [\`\${raw}/agents/\${cleanAgent}/mcp\`, \`\${raw}/mcp\`];
+  return cleanAgent
+    ? [\`\${raw}/agents/\${cleanAgent}/mcp\`, \`\${raw}/mcp\`]
+    : [\`\${raw}/mcp\`];
 }
 
 export function extractMcpOriginFromUrl(url?: string): string {

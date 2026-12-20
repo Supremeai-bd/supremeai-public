@@ -396,7 +396,7 @@ export const GraphNodeActions: React.FC<GraphNodeActionsProps> = ({
           'cust-toggle',
           isSuspended ? `Reactivate ${cust.email}?` : `Suspend ${cust.email}?`,
           async () => {
-            updateCustomer(cust.id, { status: isSuspended ? 'active' : 'suspended' });
+            await updateCustomer(cust.id, { status: isSuspended ? 'active' : 'suspended' });
             return isSuspended ? 'Customer reactivated' : 'Customer suspended';
           }
         )

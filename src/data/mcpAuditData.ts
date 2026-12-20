@@ -1,4 +1,4 @@
-import { DEFAULT_MCP_TOWER_ORIGIN, DEFAULT_MCP_AGENT_KEY } from '../config/platformEndpoints';
+import { DEFAULT_MCP_TOWER_ORIGIN, resolveMcpRpcCandidates } from '../config/platformEndpoints';
 
 export const REPO = 'Supremeai-bd/supremeai';
 export const REPO_URL = `https://github.com/${REPO}`;
@@ -7,7 +7,7 @@ export const SHORT_REVISION = REVISION.slice(0, 7);
 export const SNAPSHOT_DATE = 'Nov 17, 2026';
 export const SNAPSHOT_TIME = '22:21 UTC';
 export const TOWER_URL = DEFAULT_MCP_TOWER_ORIGIN;
-const TOWER_ENDPOINT = `${TOWER_URL}/agents/${DEFAULT_MCP_AGENT_KEY}/mcp`;
+const TOWER_ENDPOINT = resolveMcpRpcCandidates(TOWER_URL)[0];
 const MCP_PROTOCOL = '2025-11-25';
 const MCP_REFERENCE = `https://modelcontextprotocol.io/specification/${MCP_PROTOCOL}/basic/transports`;
 

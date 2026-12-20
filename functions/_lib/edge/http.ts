@@ -14,6 +14,47 @@ export function resolveUpstreamOrigin(env?: Record<string, string | undefined>):
     .replace(/\/+$/, '');
 }
 
+export type BlueGreenBackendRole = 'api' | 'worker' | 'mcp';
+
+const BLUE_GREEN_KV_KEYS: Record<BlueGreenBackendRole, string> = {
+  api: 'ACTIVE_API_BACKEND',
+  worker: 'ACTIVE_WORKER_BACKEND',
+  mcp: 'ACTIVE_MCP_BACKEND',
+};
+
+interface KvNamespaceLike {
+  get(key: string): Promise<string | null>;
+}
+
+/**
+ * Resolve active Blue/Green backend origin from Cloudflare KV (`SUPREMEAI_KV` or `BLUE_GREEN_KV`),
+ * falling back to environment variables / `DEFAULT_UPSTREAM_ORIGIN`.
+ */
+export async function resolveActiveBackendOrigin(
+  env: Record<string, unknown> | undefined,
+  role: BlueGreenBackendRole = 'api'
+): Promise<string> {
+  const kv = (env?.SUPREMEAI_KV || env?.BLUE_GREEN_KV) as KvNamespaceLike | undefined;
+  if (kv && typeof kv.get === 'function') {
+    try {
+      const val = await kv.get(BLUE_GREEN_KV_KEYS[role]);
+      if (val && /^https:\/\/[a-z0-9.-]+$/i.test(val.trim())) {
+        return val.trim().replace(/\/+$/, '');
+      }
+    } catch {
+      // KV unavailable: fall back to static env/default
+    }
+  }
+  const strEnv = env as Record<string, string | undefined> | undefined;
+  if (role === 'worker') {
+    return (strEnv?.SUPREMEAI_WORKER_URL || resolveUpstreamOrigin(strEnv)).trim().replace(/\/+$/, '');
+  }
+  if (role === 'mcp') {
+    return (strEnv?.MCP_TOWER_URL || resolveUpstreamOrigin(strEnv)).trim().replace(/\/+$/, '');
+  }
+  return resolveUpstreamOrigin(strEnv);
+}
+
 export function resolveUnifiedApiKey(env?: Record<string, string | undefined>): string {
   return String(env?.SUPREMEAI_API_KEY || env?.SUPREMEAI_API_TOKEN || '').trim();
 }
