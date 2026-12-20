@@ -63,5 +63,7 @@ describe('backdrop scene/preset data', () => {
     expect(SCRIM_OPACITY_MAP.subtle).toBeLessThan(SCRIM_OPACITY_MAP.balanced);
     expect(SCRIM_OPACITY_MAP.balanced).toBeLessThan(SCRIM_OPACITY_MAP.focus);
     expect(SCRIM_OPACITY_MAP.focus).toBeLessThanOrEqual(1);
+    // non-chat tabs-এ scenic theme দৃশ্যমান থাকবে — default (balanced) অতিরিক্ত ঘন নয়।
+    expect(SCRIM_OPACITY_MAP.balanced).toBeLessThanOrEqual(0.35);
   });
 });
