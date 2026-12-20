@@ -58,3 +58,12 @@ export const SCRIM_OPACITY_MAP: Record<ScrimIntensity, number> = {
   balanced: 0.3,
   focus: 0.58,
 };
+
+// বাংলা মন্তব্য: chat view-এর scrim — transparent feel বজায় রেখেও Backdrop Clarity
+// toggle অনুভবযোগ্য হবে। subtle = পুরোপুরি transparent (scenic নির্বিঘ্ন), balanced
+// (default) = হালকা veil (আগের ডিফল্ট লুক অপরিবর্তিত), focus = স্পষ্ট veil + blur।
+export const CHAT_SCRIM_OPACITY_MAP: Record<ScrimIntensity, number> = {
+  subtle: 0,
+  balanced: 0.12,
+  focus: 0.36,
+};

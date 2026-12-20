@@ -3,6 +3,7 @@ import { DEFAULT_THEME_OPTIONS, LIVE_THEMES } from '../../../data/themePresets';
 import { MIST_PRESETS } from './presets';
 import {
   AURORA_PALETTES,
+  CHAT_SCRIM_OPACITY_MAP,
   MATRIX_GLYPHS,
   MATRIX_PALETTES,
   SCRIM_OPACITY_MAP,
@@ -65,5 +66,10 @@ describe('backdrop scene/preset data', () => {
     expect(SCRIM_OPACITY_MAP.focus).toBeLessThanOrEqual(1);
     // non-chat tabs-এ scenic theme দৃশ্যমান থাকবে — default (balanced) অতিরিক্ত ঘন নয়।
     expect(SCRIM_OPACITY_MAP.balanced).toBeLessThanOrEqual(0.35);
+    // chat clarity toggle অনুভবযোগ্য: subtle পুরো transparent, balanced ডিফল্ট লুক
+    // (0.12) অপরিবর্তিত, focus স্পষ্টভাবে ঘন।
+    expect(CHAT_SCRIM_OPACITY_MAP.subtle).toBe(0);
+    expect(CHAT_SCRIM_OPACITY_MAP.balanced).toBe(0.12);
+    expect(CHAT_SCRIM_OPACITY_MAP.balanced).toBeLessThan(CHAT_SCRIM_OPACITY_MAP.focus);
   });
 });
