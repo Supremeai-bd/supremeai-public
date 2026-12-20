@@ -18,9 +18,7 @@
       "path": "scripts/ci/create_cross_repo_patch.py",
       "mode": "exact-twin",
       "rationale": "Rule 10 patch generator shared byte-identically across both repositories",
-      "required_symbols": [
-        "def main"
-      ],
+      "required_symbols": ["def main"],
       "sha256": "40995722f6049cf9cc6e8e1fad636b3a145689724e0ebd89a3af4f42d9e6ff4e",
       "normalized_lf_sha256": "40995722f6049cf9cc6e8e1fad636b3a145689724e0ebd89a3af4f42d9e6ff4e"
     },
@@ -28,9 +26,7 @@
       "path": "scripts/ci/detect_new_duplicates.py",
       "mode": "directional-twin",
       "rationale": "Issue #990 zero-new-clone PR gate with per-repo ignore surface",
-      "required_symbols": [
-        "def main"
-      ],
+      "required_symbols": ["def main"],
       "sha256": "b7fa1ea492c020a808657fe355d2d41c54c5e58ca62f9b5581c6f902091ea66c",
       "normalized_lf_sha256": "b7fa1ea492c020a808657fe355d2d41c54c5e58ca62f9b5581c6f902091ea66c"
     },
@@ -38,17 +34,13 @@
       "path": "scripts/ci/test_apply_cross_repo_patch.py",
       "mode": "directional-twin",
       "rationale": "Rule 10 patch lifecycle test suite \u2014 public side grew B2 pre-push gate (prepare_sync_before_push/source_sha) which the private script generation intentionally lacks (the script itself is directional-twin); each side's test pins its own generation's contract",
-      "required_symbols": [
-        "unittest"
-      ]
+      "required_symbols": ["unittest"]
     },
     {
       "path": "scripts/ci/workflow_annotation_summary.py",
       "mode": "exact-twin",
       "rationale": "Issue #996 P0.5 GitHub Actions workflow warning/annotation aggregator",
-      "required_symbols": [
-        "def main"
-      ],
+      "required_symbols": ["def main"],
       "sha256": "2920d22cc6d24a3aae67be5e7a85130e78b548cd596560e14e6ebc601340cd7c",
       "normalized_lf_sha256": "2920d22cc6d24a3aae67be5e7a85130e78b548cd596560e14e6ebc601340cd7c"
     }
