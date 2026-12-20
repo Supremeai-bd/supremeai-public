@@ -499,6 +499,22 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
             }
           })
           .catch(() => {});
+      } else if (parsed?.type === 'vision_frame' && typeof parsed.data === 'string') {
+        // বাংলা মন্তব্য: স্ক্রিন/ক্যামেরা শেয়ারের ফ্রেম (ক্লায়েন্ট ২.৫s অন্তর পাঠায়) এখন
+        // Live API-তে পাঠানো হয় — আগে এই টাইপ সাইলেন্টলি বাদ যেত। ~1.4MB পর বাতিল
+        // (৭৬৮px JPEG সাধারণত ~৫০KB; অ্যাবিউজ-প্রোটোকল হিসেবে সীমা)।
+        const frameData = parsed.data;
+        if (frameData.length > 0 && frameData.length <= 1_400_000) {
+          const frameMime =
+            typeof parsed.mimeType === 'string' && parsed.mimeType ? parsed.mimeType : 'image/jpeg';
+          sessionPromise
+            ?.then((session) => {
+              if (!isClientClosed) {
+                session.sendRealtimeInput({ media: { data: frameData, mimeType: frameMime } });
+              }
+            })
+            .catch(() => {});
+        }
       }
     });
 

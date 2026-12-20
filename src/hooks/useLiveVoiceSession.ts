@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { ensureAndroidMicrophonePermission } from '../utils/voiceMessageRecorder';
+import { useSpeechHighlightStore } from '../stores/useSpeechHighlightStore';
 import { ttsService } from '../services/ttsService';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import {
@@ -216,6 +217,7 @@ export function useLiveVoiceSession({
   }, []);
 
   const stopAllPlayback = useCallback(() => {
+    useSpeechHighlightStore.getState().clear();
     ttsGenerationRef.current += 1;
     if (ttsAbortRef.current) {
       try {

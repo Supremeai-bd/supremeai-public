@@ -1,9 +1,10 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ChatMessageItem } from './ChatMessageItem';
 import { ChatThread } from '../ChatThread';
 import type { ChatMessage, ModelDetail, RolePersona } from '../../types';
+import { useSpeechHighlightStore } from '../../stores/useSpeechHighlightStore';
 
 afterEach(() => cleanup());
 
@@ -94,5 +95,50 @@ describe('ChatMessageItem & ChatThread (#430)', () => {
       />
     );
     expect(viewport.scrollTop).toBe(100);
+  });
+});
+
+describe('read-aloud paragraph highlight', () => {
+  it('marks the paragraph matching the spoken segment as active', () => {
+    const content =
+      'First paragraph talks about alpha beta gamma.\n\nSecond paragraph talks about gamma delta epsilon.';
+    const msg: ChatMessage = { id: 'r-1', role: 'assistant', timestamp: Date.now(), content };
+    render(<ChatMessageItem message={msg} activeRole={ROLE} activeModel={MODEL} />);
+    expect(screen.queryByTestId('reading-block')).toBeNull();
+
+    act(() => {
+      useSpeechHighlightStore.getState().beginReading(content);
+      useSpeechHighlightStore.getState().setSegment('Second paragraph talks about');
+    });
+
+    expect(screen.getByTestId('reading-paragraph-1').getAttribute('data-active')).toBe('true');
+    expect(screen.getByTestId('reading-paragraph-0').getAttribute('data-active')).toBe('false');
+
+    act(() => {
+      useSpeechHighlightStore.getState().clear();
+    });
+    expect(screen.queryByTestId('reading-block')).toBeNull();
+    const md = document.querySelector('.markdown-body');
+    expect(md?.getAttribute('data-active')).toBe('false');
+  });
+
+  it('stays untouched while another message is being read', () => {
+    const mine: ChatMessage = {
+      id: 'r-2',
+      role: 'assistant',
+      timestamp: Date.now(),
+      content: 'My own paragraph one.\n\nMy own paragraph two.',
+    };
+    render(<ChatMessageItem message={mine} activeRole={ROLE} activeModel={MODEL} />);
+    act(() => {
+      useSpeechHighlightStore.getState().beginReading('Some other message entirely.');
+      useSpeechHighlightStore.getState().setSegment('Some other message');
+    });
+    expect(screen.queryByTestId('reading-block')).toBeNull();
+    const md = document.querySelector('.markdown-body');
+    expect(md?.getAttribute('data-active')).toBe('false');
+    act(() => {
+      useSpeechHighlightStore.getState().clear();
+    });
   });
 });
