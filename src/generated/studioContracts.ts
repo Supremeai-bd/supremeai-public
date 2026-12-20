@@ -50,10 +50,10 @@ export const KNOWN_RENDER_SERVICE_IDS: Record<string, string> = {
 
 export function resolveMcpRpcCandidates(
   originOrUrl?: string,
-  agentKey: string = DEFAULT_MCP_AGENT_KEY
+  agentKey: string = DEFAULT_MCP_AGENT_KEY ?? ''
 ): string[] {
   const raw = (originOrUrl || DEFAULT_MCP_TOWER_ORIGIN).trim().replace(/\/+$/, '');
-  const cleanAgent = (agentKey || DEFAULT_MCP_AGENT_KEY).trim();
+  const cleanAgent = (agentKey || DEFAULT_MCP_AGENT_KEY || '').trim();
 
   if (/\/agents\/[^/]+\/mcp$/i.test(raw)) {
     const rootOrigin = raw.replace(/\/agents\/[^/]+\/mcp$/i, '');
