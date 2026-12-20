@@ -49,6 +49,7 @@ import { createWorkspaceRoutes, type WorkspaceDeps } from './routes/workspace';
 import { createBrowserProxyRoutes, type BrowserProxyDeps } from './routes/browserProxy';
 import { createBrowserSchedulesRoutes, type BrowserSchedulesDeps } from './routes/browserSchedules';
 import { createBrowserLiveRoutes, type BrowserLiveDeps } from './routes/browserLive';
+import { createVscodeDeviceAuthRoutes } from './routes/vscodeDeviceAuth';
 import {
   createWorkspaceTerminalRoutes,
   type WorkspaceTerminalDeps,
@@ -255,6 +256,7 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   app.route('/', createBrowserProxyRoutes(deps.browserProxy));
   app.route('/', createBrowserSchedulesRoutes(deps.browserSchedules));
   app.route('/', createBrowserLiveRoutes(deps.browserLive));
+  app.route('/', createVscodeDeviceAuthRoutes());
   app.route('/', createWorkspaceTerminalRoutes(deps.terminal));
   app.route('/', createWorkspaceHomeRelayRoutes());
 
