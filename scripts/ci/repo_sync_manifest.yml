@@ -1,0 +1,71 @@
+# SupremeAI 3-Zone Folder-Wise Sync Manifest (SSOT — Refs #2555, #2371)
+# বাংলা মন্তব্য: এই একটিমাত্র ফাইলই `supremeai` (Private Full Monorepo) এবং
+# `supremeai-public` (Public Thin Client)-এর মধ্যে ফোল্ডার-ভিত্তিক সিঙ্কের
+# একমাত্র সত্য (SSOT)। সার্কুলার লুপ বন্ধে `[skip-mirror-sync]` + tree-hash
+# সমতা যাচাই বাধ্যতামূলক।
+
+schema: repo-sync-manifest/1
+private_repo: Supremeai-bd/supremeai
+public_repo: Supremeai-bd/supremeai-public
+private_mirror_root: public-mirror
+
+# Zone 3 — Shared Frontend/Client (2-Way Folder Sync: public-mirror/<path> <-> <path>)
+two_way:
+  dirs:
+    - src
+    - src-tauri
+    - functions
+    - packages
+    - e2e
+    - public
+  files:
+    - index.html
+    - server.ts
+    - package.json
+    - vite.config.ts
+    - vitest.config.ts
+    - playwright.config.ts
+    - tsconfig.json
+    - tsconfig.edge.json
+    - eslint.config.js
+    - .prettierrc.json
+    - version.json
+
+# Zone 1 — Public-Only (No Sync; stays strictly in supremeai-public)
+public_only:
+  - .github/**
+  - package-lock.json
+  - knowledge-share/**
+  - graphify-out/**
+  - deploy/**
+  - ADMIN_DASHBOARD.md
+  - MONOREPO_ARCHITECTURE.md
+  - TASK_LIST_SUPREMEAI_PUBLIC.md
+  - firebase-applet-config.json
+
+# Zone 2 — Private-Only (1-Way Eviction: if added/changed in public, sync to private and delete from public)
+private_only:
+  - core/**
+  - gateway/**
+  - browser/**
+  - infrastructure/**
+  - .patches/**
+
+# Zone 4 — Ignored from Both Repos (never synced in either direction)
+ignore_both:
+  - .git/**
+  - "**/node_modules/**"
+  - "**/__pycache__/**"
+  - "**/dist/**"
+  - "**/build/**"
+  - "**/target/**"
+  - ".wrangler/**"
+  - "graphify-out/**"
+  - ".venv/**"
+  - "ci-reports/**"
+  - "reports/**"
+
+loop_protection:
+  skip_tag: "[skip-mirror-sync]"
+  require_owner_repo_title: true
+  require_tree_hash_noop: true
