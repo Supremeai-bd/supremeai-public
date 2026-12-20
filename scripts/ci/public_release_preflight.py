@@ -92,8 +92,8 @@ def evaluate(env: dict[str, str], transport: Transport = http_get) -> dict[str, 
         check["hint"] = hint
         checks.append(check)
     else:
-        probe("supabase", (), lambda: transport(raw_url.rstrip("/") + "/rest/v1/",
-              {"apikey": key, "Authorization": f"Bearer {key}"}))
+        probe("supabase", (), lambda: transport(raw_url.rstrip("/") + "/auth/v1/health",
+              {"apikey": key}))
     states = {str(c["status"]) for c in checks}
     overall = "BLOCKED" if "BLOCKED" in states else "UNKNOWN" if "UNKNOWN" in states else "PASS"
     material = "|".join(f"{c['provider']}:{c['status']}:{c.get('reason', c.get('http'))}" for c in checks)
