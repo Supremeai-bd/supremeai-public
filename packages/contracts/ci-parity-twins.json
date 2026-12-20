@@ -33,7 +33,7 @@
     {
       "path": "scripts/ci/test_apply_cross_repo_patch.py",
       "mode": "directional-twin",
-      "rationale": "Rule 10 patch lifecycle test suite — public side grew B2 pre-push gate (prepare_sync_before_push/source_sha) which the private script generation intentionally lacks (the script itself is directional-twin); each side's test pins its own generation's contract",
+      "rationale": "Rule 10 patch lifecycle test suite \u2014 public side grew B2 pre-push gate (prepare_sync_before_push/source_sha) which the private script generation intentionally lacks (the script itself is directional-twin); each side's test pins its own generation's contract",
       "required_symbols": ["unittest"]
     },
     {
@@ -41,8 +41,8 @@
       "mode": "exact-twin",
       "rationale": "Issue #996 P0.5 GitHub Actions workflow warning/annotation aggregator",
       "required_symbols": ["def main"],
-      "sha256": "4dfaf8ffaf1ecec661887f3e78e06b8122428e1657bc16d33865b75703471285",
-      "normalized_lf_sha256": "4dfaf8ffaf1ecec661887f3e78e06b8122428e1657bc16d33865b75703471285"
+      "sha256": "2920d22cc6d24a3aae67be5e7a85130e78b548cd596560e14e6ebc601340cd7c",
+      "normalized_lf_sha256": "2920d22cc6d24a3aae67be5e7a85130e78b548cd596560e14e6ebc601340cd7c"
     }
   ]
 }

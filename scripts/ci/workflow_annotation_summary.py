@@ -159,9 +159,10 @@ def report(repo: str, run: str, attempt: str, sha: str, token: str, fetch=pages,
                     if check.get("status") != "completed":
                         pending_codeql += 1
 
-    lines = ["## Warning and failure annotations", "",
+    lines = ["## Error, warning, and hint annotations", "",
              f"Source: [run {run}, attempt {attempt}](https://github.com/{repo}/actions/runs/{run}/attempts/{attempt}) · SHA `{sha[:12]}`", "",
-             "| Source | Warning annotations | Failure annotations | Details |", "| --- | ---: | ---: | --- |"]
+             "| Source | Error (failure) annotations | Warning annotations | Hint (notice) annotations | Details |",
+             "| --- | ---: | ---: | ---: | --- |"]
     totals = Counter()
     seen = set()
     for cid, kind, job_id in checks:
@@ -172,7 +173,7 @@ def report(repo: str, run: str, attempt: str, sha: str, token: str, fetch=pages,
         for page in fetch(f"{root}/check-runs/{cid}/annotations", token):
             for annotation in page:
                 level = annotation.get("annotation_level")
-                if level in ("warning", "failure"):
+                if level in ("failure", "warning", "notice"):
                     counts[level] += 1
         totals.update(counts)
         if counts:
@@ -180,18 +181,19 @@ def report(repo: str, run: str, attempt: str, sha: str, token: str, fetch=pages,
             # branch names, or titles into a summary where secrets may be exposed.
             check_url = (f"https://github.com/{repo}/actions/runs/{run}/job/{job_id}"
                          if kind == "Actions job" else f"https://github.com/{repo}/runs/{cid}")
-            lines.append(f"| {kind} `{cid}` | {counts['warning']} | {counts['failure']} | [Open original check]({check_url}) |")
+            lines.append(f"| {kind} `{cid}` | {counts['failure']} | {counts['warning']} | {counts['notice']} | [Open original check]({check_url}) |")
     if missing_checks:
         lines += ["", f"**INCOMPLETE ANNOTATIONS:** {missing_checks} job(s) had no valid check-run URL; their annotation counts are unknown."]
     if pending_jobs or pending_codeql:
         lines += ["", f"**INCOMPLETE SNAPSHOT:** {pending_jobs} job(s) and {pending_codeql} CodeQL check(s) were not completed. "
                   "This includes the reporter itself when it runs inside the source workflow; later warnings may be missing."]
-    lines += ["", f"**Total:** {totals['warning']} warning, {totals['failure']} failure annotations in the sources above.",
+    lines += ["", f"**Total:** {totals['failure']} error, {totals['warning']} warning, {totals['notice']} hint annotations in the sources above.",
               f"Source jobs: {len(jobs)}; skipped: {job_statuses['skipped']}, cancelled: {job_statuses['cancelled']}. "
               f"Same-SHA CodeQL checks found: {codeql_count}; not completed: {pending_codeql}.",
               "Counts are a snapshot; checks still running may add annotations later.", "",
               "Coverage: source-run job annotations visible at snapshot time and same-SHA CodeQL checks only. "
               "Dependabot, other commits and inaccessible checks are not included. "
+              "Hint = GitHub `notice`-level annotation (advisory, never blocking). "
               "Open the original checks for individual messages; this summary does not copy potentially sensitive text."]
     if log_fetch is not None:
         lines.extend(log_report(repo, jobs, token, log_fetch))
