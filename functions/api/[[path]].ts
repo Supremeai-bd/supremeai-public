@@ -13,6 +13,7 @@ import {
   resolveEdgeGatewayOrigin,
   resolveUpstreamOrigin,
 } from '../_lib/edgeHelpers';
+import { resolveActiveBackendOrigin } from '../_lib/edge/http';
 import { enforceAuthCaptcha } from '../_lib/turnstile';
 import { isLoginSessionRoute, stampLoginSession } from '../_lib/loginSessionStamp';
 
@@ -40,7 +41,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   }
 
   const edgeGatewayOrigin = resolveEdgeGatewayOrigin(env);
-  const coreOrigin = resolveUpstreamOrigin(env);
+  const coreOrigin = await resolveActiveBackendOrigin(env, 'api');
   const upstreamOrigin = edgeGatewayOrigin || coreOrigin;
   const targetUrl = `${upstreamOrigin}${incomingUrl.pathname}${incomingUrl.search}`;
 

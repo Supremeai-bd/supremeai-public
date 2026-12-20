@@ -1,9 +1,8 @@
 {
-  "schemaVersion": "2.5.0",
+  "schemaVersion": "3.0.0",
   "description": "Canonical Studio & Edge shared contract specification for SupremeAI Public Studio",
   "endpoints": {
     "defaultMcpTowerOrigin": "https://supremeai-mcp-tower-live.onrender.com",
-    "defaultMcpAgentKey": "federated_bridge_agent",
     "defaultBackendOrigin": "https://supremeai-api-ulw0.onrender.com",
     "defaultPublicApiProxyUrl": "https://supremeai-studio.pages.dev",
     "defaultWebStudioUrl": "https://supremeai-studio.pages.dev",
@@ -173,52 +172,31 @@
   "controlPlane": {
     "toolCategoryRules": [
       {
-        "prefixes": [
-          "memory_"
-        ],
+        "prefixes": ["memory_"],
         "category": "memory"
       },
       {
-        "prefixes": [
-          "bridge_",
-          "work_"
-        ],
+        "prefixes": ["bridge_", "work_"],
         "category": "bridge"
       },
       {
-        "prefixes": [
-          "github_"
-        ],
+        "prefixes": ["github_"],
         "category": "github"
       },
       {
-        "prefixes": [
-          "qdrant_",
-          "supabase_"
-        ],
+        "prefixes": ["qdrant_", "supabase_"],
         "category": "qdrant"
       },
       {
-        "prefixes": [
-          "devtools_",
-          "firecrawl_",
-          "graphify_",
-          "codebase_"
-        ],
+        "prefixes": ["devtools_", "firecrawl_", "graphify_", "codebase_"],
         "category": "devtools"
       },
       {
-        "prefixes": [
-          "misc_kaggle",
-          "harness_",
-          "misc_"
-        ],
+        "prefixes": ["misc_kaggle", "harness_", "misc_"],
         "category": "compute"
       },
       {
-        "prefixes": [
-          "notify_"
-        ],
+        "prefixes": ["notify_"],
         "category": "notifications"
       }
     ],
