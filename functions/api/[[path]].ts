@@ -11,7 +11,6 @@ import {
   buildUpstreamForwardHeaders,
   FALLBACK_UPSTREAM_ORIGIN,
   resolveEdgeGatewayOrigin,
-  resolveUpstreamOrigin,
 } from '../_lib/edgeHelpers';
 import { resolveActiveBackendOrigin } from '../_lib/edge/http';
 import { enforceAuthCaptcha } from '../_lib/turnstile';

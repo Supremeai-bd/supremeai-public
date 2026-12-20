@@ -20,18 +20,30 @@ describe('platformEndpoints SSOT & MCP Tower candidates', () => {
     expect(GITHUB_PUBLIC_REPO_SLUG).toBe('Supremeai-bd/supremeai-public');
   });
 
-  it('resolves both /agents/federated_bridge_agent/mcp and /mcp JSON-RPC candidates', () => {
+  it('resolves /mcp only when no agent key is configured (no hardcoded agent)', () => {
     expect(resolveMcpRpcCandidates('https://supremeai-mcp-tower-live.onrender.com/mcp')).toEqual([
-      'https://supremeai-mcp-tower-live.onrender.com/agents/federated_bridge_agent/mcp',
+      'https://supremeai-mcp-tower-live.onrender.com/mcp',
+    ]);
+    expect(
+      resolveMcpRpcCandidates('https://supremeai-mcp-tower-live.onrender.com')
+    ).toEqual(['https://supremeai-mcp-tower-live.onrender.com/mcp']);
+  });
+
+  it('prefers /agents/<key>/mcp then /mcp when an explicit agent key is configured', () => {
+    expect(
+      resolveMcpRpcCandidates('https://supremeai-mcp-tower-live.onrender.com/mcp', 'bridge_agent')
+    ).toEqual([
+      'https://supremeai-mcp-tower-live.onrender.com/agents/bridge_agent/mcp',
       'https://supremeai-mcp-tower-live.onrender.com/mcp',
     ]);
 
     expect(
       resolveMcpRpcCandidates(
-        'https://supremeai-mcp-tower-live.onrender.com/agents/federated_bridge_agent/mcp'
+        'https://supremeai-mcp-tower-live.onrender.com/agents/bridge_agent/mcp',
+        'bridge_agent'
       )
     ).toEqual([
-      'https://supremeai-mcp-tower-live.onrender.com/agents/federated_bridge_agent/mcp',
+      'https://supremeai-mcp-tower-live.onrender.com/agents/bridge_agent/mcp',
       'https://supremeai-mcp-tower-live.onrender.com/mcp',
     ]);
   });
