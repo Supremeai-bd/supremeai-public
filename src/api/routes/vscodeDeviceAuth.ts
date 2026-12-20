@@ -10,7 +10,11 @@ const DEVICE_TTL_SECONDS = 600;
 const POLL_INTERVAL_SECONDS = 5;
 const USER_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ALLOWED_SCOPES = new Set(['chat:write', 'models:read', 'agents:invoke']);
-const limiter = createSlidingWindowRateLimiter({ maxEvents: 20, windowMs: 60_000, maxTrackedKeys: 4000 });
+const limiter = createSlidingWindowRateLimiter({
+  maxEvents: 20,
+  windowMs: 60_000,
+  maxTrackedKeys: 4000,
+});
 
 interface Grant {
   id: string;
@@ -58,7 +62,7 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function fromBase64(value: string): Uint8Array {
+function fromBase64(value: string): Uint8Array<ArrayBuffer> {
   const binary = atob(value);
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
@@ -77,13 +81,18 @@ async function encryptionKey(env: Record<string, string | undefined>): Promise<C
 
 async function encryptCredential(secret: string, key: CryptoKey): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(secret));
+  const encrypted = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(secret)
+  );
   return `v1.${toBase64(iv)}.${toBase64(new Uint8Array(encrypted))}`;
 }
 
 async function decryptCredential(value: string, key: CryptoKey): Promise<string> {
   const [version, ivText, encryptedText] = value.split('.');
-  if (version !== 'v1' || !ivText || !encryptedText) throw new Error('Invalid encrypted device grant.');
+  if (version !== 'v1' || !ivText || !encryptedText)
+    throw new Error('Invalid encrypted device grant.');
   const clear = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: fromBase64(ivText) },
     key,
@@ -100,7 +109,9 @@ async function tableRequest(
   prefer?: string
 ): Promise<{ ok: boolean; status: number; data: unknown }> {
   const env = envOf(c);
-  const base = String(env.SUPABASE_URL || env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const base = String(env.SUPABASE_URL || env.VITE_SUPABASE_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
   const serviceKey = String(env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || '').trim();
   if (!base || !serviceKey) return { ok: false, status: 503, data: null };
   try {
@@ -116,27 +127,41 @@ async function tableRequest(
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(7000),
     });
-    return { ok: response.ok, status: response.status, data: await response.json().catch(() => null) };
+    return {
+      ok: response.ok,
+      status: response.status,
+      data: await response.json().catch(() => null),
+    };
   } catch {
     return { ok: false, status: 502, data: null };
   }
 }
 
-async function lookupUser(c: ApiContext, bearer: string): Promise<{ id: string; email: string } | null> {
+async function lookupUser(
+  c: ApiContext,
+  bearer: string
+): Promise<{ id: string; email: string } | null> {
   const origin = resolveUpstreamOrigin(envOf(c));
   try {
     const response = await fetch(`${origin}/api/v1/auth/me`, {
-      headers: { Authorization: `Bearer ${bearer}`, 'X-SupremeAI-Key': bearer, Accept: 'application/json' },
+      headers: {
+        Authorization: `Bearer ${bearer}`,
+        'X-SupremeAI-Key': bearer,
+        Accept: 'application/json',
+      },
       signal: AbortSignal.timeout(7000),
       redirect: 'error',
     });
     if (!response.ok) return null;
     const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
-    const user = data && typeof data.user === 'object' && data.user !== null
-      ? (data.user as Record<string, unknown>)
-      : data;
+    const user =
+      data && typeof data.user === 'object' && data.user !== null
+        ? (data.user as Record<string, unknown>)
+        : data;
     const id = String(user?.id || user?.user_id || '').trim();
-    const email = String(user?.email || '').trim().toLowerCase();
+    const email = String(user?.email || '')
+      .trim()
+      .toLowerCase();
     return id && email ? { id, email } : null;
   } catch {
     return null;
@@ -167,11 +192,19 @@ function originAllowed(c: ApiContext): boolean {
   const rawOrigin = c.req.header('Origin');
   if (!rawOrigin) return true; // Native VS Code clients do not send Origin.
   let origin: string;
-  try { origin = new URL(rawOrigin).origin; } catch { return false; }
+  try {
+    origin = new URL(rawOrigin).origin;
+  } catch {
+    return false;
+  }
   const env = envOf(c);
   const allowed = String(env.BROWSER_LIVE_ALLOWED_ORIGINS || env.ALLOWED_ORIGINS || '')
-    .split(',').map((item) => item.trim()).filter(Boolean);
-  const studio = String(env.SUPREMEAI_STUDIO_URL || 'https://supremeai-studio.pages.dev').trim().replace(/\/+$/, '');
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const studio = String(env.SUPREMEAI_STUDIO_URL || 'https://supremeai-studio.pages.dev')
+    .trim()
+    .replace(/\/+$/, '');
   return origin === studio || allowed.includes(origin);
 }
 
@@ -183,36 +216,53 @@ export function createVscodeDeviceAuthRoutes(): Hono<ApiEnv> {
     if (!rate.allowed) return noStoreJson(c, { error: 'Too many device sign-in requests.' }, 429);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const scopes = allowedScopes(body.scopes ?? ['chat:write', 'models:read']);
-    if (!scopes) return noStoreJson(c, { error: 'Requested device scopes are not supported.' }, 400);
-    const deviceName = String(body.device_name || 'VS Code').trim().slice(0, 100) || 'VS Code';
+    if (!scopes)
+      return noStoreJson(c, { error: 'Requested device scopes are not supported.' }, 400);
+    const deviceName =
+      String(body.device_name || 'VS Code')
+        .trim()
+        .slice(0, 100) || 'VS Code';
     const env = envOf(c);
-    if (!await encryptionKey(env)) {
+    if (!(await encryptionKey(env))) {
       return noStoreJson(c, { error: 'VS Code device authorization is not configured.' }, 503);
     }
     const deviceCode = randomBase64Url(32);
     const userCode = randomUserCode();
     const now = Date.now();
     const expiresAt = new Date(now + DEVICE_TTL_SECONDS * 1000).toISOString();
-    const inserted = await tableRequest(c, GRANTS, 'POST', {
-      device_code_hash: await sha256(deviceCode),
-      user_code: userCode,
-      device_name: deviceName,
-      scopes,
-      status: 'pending',
-      created_at: new Date(now).toISOString(),
-      expires_at: expiresAt,
-    }, 'return=minimal');
-    if (!inserted.ok) return noStoreJson(c, { error: 'Could not start device authorization.' }, 503);
-    const studio = String(env.SUPREMEAI_STUDIO_URL || 'https://supremeai-studio.pages.dev').trim().replace(/\/+$/, '');
-    return noStoreJson(c, {
-      device_code: deviceCode,
-      user_code: userCode,
-      verification_uri: `${studio}/?vscode_device=${encodeURIComponent(userCode)}`,
-      expires_in: DEVICE_TTL_SECONDS,
-      interval: POLL_INTERVAL_SECONDS,
-      device_name: deviceName,
-      scopes,
-    }, 201);
+    const inserted = await tableRequest(
+      c,
+      GRANTS,
+      'POST',
+      {
+        device_code_hash: await sha256(deviceCode),
+        user_code: userCode,
+        device_name: deviceName,
+        scopes,
+        status: 'pending',
+        created_at: new Date(now).toISOString(),
+        expires_at: expiresAt,
+      },
+      'return=minimal'
+    );
+    if (!inserted.ok)
+      return noStoreJson(c, { error: 'Could not start device authorization.' }, 503);
+    const studio = String(env.SUPREMEAI_STUDIO_URL || 'https://supremeai-studio.pages.dev')
+      .trim()
+      .replace(/\/+$/, '');
+    return noStoreJson(
+      c,
+      {
+        device_code: deviceCode,
+        user_code: userCode,
+        verification_uri: `${studio}/?vscode_device=${encodeURIComponent(userCode)}`,
+        expires_in: DEVICE_TTL_SECONDS,
+        interval: POLL_INTERVAL_SECONDS,
+        device_name: deviceName,
+        scopes,
+      },
+      201
+    );
   });
 
   app.get(`${ROOT}/info`, async (c) => {
@@ -246,26 +296,48 @@ export function createVscodeDeviceAuthRoutes(): Hono<ApiEnv> {
     const approve = body.approve === true;
     if (!validUserCode(code)) return noStoreJson(c, { error: 'Enter a valid device code.' }, 400);
     const grant = await findGrantByUserCode(c, code);
-    if (!grant || grant.status !== 'pending') return noStoreJson(c, { error: 'This device request is no longer pending.' }, 409);
+    if (!grant || grant.status !== 'pending')
+      return noStoreJson(c, { error: 'This device request is no longer pending.' }, 409);
     if (isExpired(grant)) {
-      await tableRequest(c, `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.pending`, 'PATCH', { status: 'expired' }, 'return=minimal');
+      await tableRequest(
+        c,
+        `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.pending`,
+        'PATCH',
+        { status: 'expired' },
+        'return=minimal'
+      );
       return noStoreJson(c, { error: 'This device request has expired.' }, 410);
     }
     if (!approve) {
-      const denied = await tableRequest(c, `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.pending`, 'PATCH', { status: 'denied' }, 'return=representation');
+      const denied = await tableRequest(
+        c,
+        `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.pending`,
+        'PATCH',
+        { status: 'denied' },
+        'return=representation'
+      );
       if (!denied.ok) return noStoreJson(c, { error: 'Could not deny device request.' }, 503);
       return noStoreJson(c, { status: 'denied' });
     }
     const key = await encryptionKey(envOf(c));
-    if (!key) return noStoreJson(c, { error: 'Device authorization encryption is not configured.' }, 503);
+    if (!key)
+      return noStoreJson(c, { error: 'Device authorization encryption is not configured.' }, 503);
     let encrypted: string;
-    try { encrypted = await encryptCredential(bearer, key); }
-    catch { return noStoreJson(c, { error: 'Could not protect the approval credential.' }, 503); }
+    try {
+      encrypted = await encryptCredential(bearer, key);
+    } catch {
+      return noStoreJson(c, { error: 'Could not protect the approval credential.' }, 503);
+    }
     const updated = await tableRequest(
       c,
       `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.pending&expires_at=gt.${encodeURIComponent(new Date().toISOString())}`,
       'PATCH',
-      { status: 'approved', credential_ciphertext: encrypted, approved_user_id: user.id, approved_email: user.email },
+      {
+        status: 'approved',
+        credential_ciphertext: encrypted,
+        approved_user_id: user.id,
+        approved_email: user.email,
+      },
       'return=representation'
     );
     if (!updated.ok || !Array.isArray(updated.data) || updated.data.length !== 1) {
@@ -279,20 +351,38 @@ export function createVscodeDeviceAuthRoutes(): Hono<ApiEnv> {
     if (!rate.allowed) return noStoreJson(c, { error: 'Too many device polls.' }, 429);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const deviceCode = typeof body.device_code === 'string' ? body.device_code.trim() : '';
-    if (!/^[A-Za-z0-9_-]{40,60}$/.test(deviceCode)) return noStoreJson(c, { error: 'Invalid device authorization code.' }, 400);
+    if (!/^[A-Za-z0-9_-]{40,60}$/.test(deviceCode))
+      return noStoreJson(c, { error: 'Invalid device authorization code.' }, 400);
     const codeHash = await sha256(deviceCode);
-    const lookup = await tableRequest(c, `${GRANTS}?select=id,status,expires_at,credential_ciphertext,scopes,device_name&device_code_hash=eq.${codeHash}&limit=1`, 'GET');
+    const lookup = await tableRequest(
+      c,
+      `${GRANTS}?select=id,status,expires_at,credential_ciphertext,scopes,device_name&device_code_hash=eq.${codeHash}&limit=1`,
+      'GET'
+    );
     const grant = Array.isArray(lookup.data) ? (lookup.data[0] as Grant | undefined) : undefined;
-    if (!lookup.ok || !grant) return noStoreJson(c, { error: 'Device authorization request not found.' }, 404);
+    if (!lookup.ok || !grant)
+      return noStoreJson(c, { error: 'Device authorization request not found.' }, 404);
     if (grant.status === 'pending') {
       if (isExpired(grant)) {
-        await tableRequest(c, `${GRANTS}?device_code_hash=eq.${codeHash}&status=eq.pending`, 'PATCH', { status: 'expired' }, 'return=minimal');
+        await tableRequest(
+          c,
+          `${GRANTS}?device_code_hash=eq.${codeHash}&status=eq.pending`,
+          'PATCH',
+          { status: 'expired' },
+          'return=minimal'
+        );
         return noStoreJson(c, { error: 'Device authorization expired.' }, 410);
       }
-      return noStoreJson(c, { error: 'Authorization is still pending.', interval: POLL_INTERVAL_SECONDS }, 428);
+      return noStoreJson(
+        c,
+        { error: 'Authorization is still pending.', interval: POLL_INTERVAL_SECONDS },
+        428
+      );
     }
-    if (grant.status === 'denied') return noStoreJson(c, { error: 'Device authorization was denied.' }, 403);
-    if (grant.status !== 'approved' || !grant.credential_ciphertext) return noStoreJson(c, { error: 'Device authorization is no longer available.' }, 410);
+    if (grant.status === 'denied')
+      return noStoreJson(c, { error: 'Device authorization was denied.' }, 403);
+    if (grant.status !== 'approved' || !grant.credential_ciphertext)
+      return noStoreJson(c, { error: 'Device authorization is no longer available.' }, 410);
     if (isExpired(grant)) return noStoreJson(c, { error: 'Device authorization expired.' }, 410);
 
     // Atomic status claim ensures a device code can issue at most one key, even under concurrent polls.
@@ -303,14 +393,22 @@ export function createVscodeDeviceAuthRoutes(): Hono<ApiEnv> {
       { status: 'issuing' },
       'return=representation'
     );
-    if (!claim.ok || !Array.isArray(claim.data) || claim.data.length !== 1) return noStoreJson(c, { error: 'Device authorization is already being completed.' }, 409);
+    if (!claim.ok || !Array.isArray(claim.data) || claim.data.length !== 1)
+      return noStoreJson(c, { error: 'Device authorization is already being completed.' }, 409);
 
     const key = await encryptionKey(envOf(c));
     if (!key) return noStoreJson(c, { error: 'Device authorization is not configured.' }, 503);
     let approverToken: string;
-    try { approverToken = await decryptCredential(grant.credential_ciphertext, key); }
-    catch {
-      await tableRequest(c, `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.issuing`, 'PATCH', { status: 'failed', credential_ciphertext: null }, 'return=minimal');
+    try {
+      approverToken = await decryptCredential(grant.credential_ciphertext, key);
+    } catch {
+      await tableRequest(
+        c,
+        `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.issuing`,
+        'PATCH',
+        { status: 'failed', credential_ciphertext: null },
+        'return=minimal'
+      );
       return noStoreJson(c, { error: 'Could not unlock the approved device grant.' }, 503);
     }
     const origin = resolveUpstreamOrigin(envOf(c));
@@ -318,29 +416,68 @@ export function createVscodeDeviceAuthRoutes(): Hono<ApiEnv> {
     try {
       keyResponse = await fetch(`${origin}/api/api-keys/create`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${approverToken}`, 'X-SupremeAI-Key': approverToken, 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ name: `SupremeAI VS Code · ${grant.device_name}`, provider: 'supremeai', rateLimitRpm: 120, scopes: grant.scopes }),
+        headers: {
+          Authorization: `Bearer ${approverToken}`,
+          'X-SupremeAI-Key': approverToken,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          name: `SupremeAI VS Code · ${grant.device_name}`,
+          provider: 'supremeai',
+          rateLimitRpm: 120,
+          scopes: grant.scopes,
+        }),
         signal: AbortSignal.timeout(12_000),
         redirect: 'error',
       });
     } catch {
-      await tableRequest(c, `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.issuing`, 'PATCH', { status: 'failed', credential_ciphertext: null }, 'return=minimal');
+      await tableRequest(
+        c,
+        `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.issuing`,
+        'PATCH',
+        { status: 'failed', credential_ciphertext: null },
+        'return=minimal'
+      );
       return noStoreJson(c, { error: 'Could not issue an extension credential.' }, 502);
     }
     const keyData = (await keyResponse.json().catch(() => null)) as Record<string, unknown> | null;
-    const issuedKey = keyData && typeof keyData.key === 'object' && keyData.key !== null ? keyData.key as Record<string, unknown> : null;
+    const issuedKey =
+      keyData && typeof keyData.key === 'object' && keyData.key !== null
+        ? (keyData.key as Record<string, unknown>)
+        : null;
     const secret = typeof issuedKey?.secret === 'string' ? issuedKey.secret.trim() : '';
     if (!keyResponse.ok || !secret) {
-      await tableRequest(c, `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.issuing`, 'PATCH', { status: 'failed', credential_ciphertext: null }, 'return=minimal');
-      return noStoreJson(c, { error: 'The gateway could not issue a scoped extension key.' }, keyResponse.status >= 400 && keyResponse.status < 600 ? keyResponse.status : 502);
+      await tableRequest(
+        c,
+        `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.issuing`,
+        'PATCH',
+        { status: 'failed', credential_ciphertext: null },
+        'return=minimal'
+      );
+      return noStoreJson(
+        c,
+        { error: 'The gateway could not issue a scoped extension key.' },
+        keyResponse.status >= 400 && keyResponse.status < 600 ? keyResponse.status : 502
+      );
     }
-    await tableRequest(c, `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.issuing`, 'PATCH', { status: 'consumed', credential_ciphertext: null, consumed_at: new Date().toISOString() }, 'return=minimal');
-    return noStoreJson(c, { access_token: secret, token_type: 'bearer', scopes: grant.scopes }, 200);
+    await tableRequest(
+      c,
+      `${GRANTS}?id=eq.${encodeURIComponent(grant.id)}&status=eq.issuing`,
+      'PATCH',
+      { status: 'consumed', credential_ciphertext: null, consumed_at: new Date().toISOString() },
+      'return=minimal'
+    );
+    return noStoreJson(
+      c,
+      { access_token: secret, token_type: 'bearer', scopes: grant.scopes },
+      200
+    );
   });
 
-  allowMethods(app, `${ROOT}/start`, 'POST');
-  allowMethods(app, `${ROOT}/info`, 'GET');
-  allowMethods(app, `${ROOT}/approve`, 'POST');
-  allowMethods(app, `${ROOT}/poll`, 'POST');
+  allowMethods(app, `${ROOT}/start`, 'POST', { error: 'Method not allowed' });
+  allowMethods(app, `${ROOT}/info`, 'GET', { error: 'Method not allowed' });
+  allowMethods(app, `${ROOT}/approve`, 'POST', { error: 'Method not allowed' });
+  allowMethods(app, `${ROOT}/poll`, 'POST', { error: 'Method not allowed' });
   return app;
 }
