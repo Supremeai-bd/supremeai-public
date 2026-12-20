@@ -16,6 +16,7 @@ import {
   type TtsAudioChunk,
 } from '../../utils/speechUtils';
 import { logger } from '../../utils/logger';
+import { useSpeechHighlightStore } from '../../stores/useSpeechHighlightStore';
 import {
   TTS_INTL_VOICES,
   isIntlTtsLanguage,
@@ -23,6 +24,18 @@ import {
 } from '../../shared/ttsLanguages';
 import type { AppLanguage } from '../../types';
 import { waitForBrowserVoices, type LiveSessionStatus, type LiveVoiceName } from './audioGraph';
+
+/**
+ * Server TTS responses carry audio only — reconstruct the same client-side split
+ * to map each audio chunk back to its source text (read-aloud highlighting).
+ * Returns null entries when the split cannot be trusted (chunk-count mismatch).
+ */
+function mapServerChunkSegments(clean: string, chunkCount: number): Array<string | null> {
+  if (chunkCount <= 1) return [clean];
+  const pieces = splitByScriptSegments(clean).flatMap((seg) => chunkSpeechSegment(seg.text, 175));
+  if (pieces.length === chunkCount) return pieces;
+  return Array.from({ length: chunkCount }, () => null);
+}
 
 export interface TtsPlaybackDeps {
   wsRef: React.MutableRefObject<WebSocket | null>;
@@ -169,10 +182,15 @@ export function useTtsFallbackPlayback({
 
       const speakNext = () => {
         if (genId !== ttsGenerationRef.current || idx >= utteranceQueue.length) {
+          // প্রাকৃতিক সমাপ্তি (genId অপরিবর্তিত) — নতুন speak/stop নিজে clear করেছে।
+          if (genId === ttsGenerationRef.current) {
+            useSpeechHighlightStore.getState().clear();
+          }
           finishPulse();
           return;
         }
         const seg = utteranceQueue[idx++];
+        useSpeechHighlightStore.getState().setSegment(seg.text);
         // Re-read browser voices dynamically on every chunk in case voices loaded asynchronously
         const liveVoices = window.speechSynthesis.getVoices?.();
         const availableVoices = liveVoices && liveVoices.length > 0 ? liveVoices : voices;
@@ -237,7 +255,8 @@ export function useTtsFallbackPlayback({
     async (
       chunks: TtsAudioChunk[],
       genId: number,
-      pitchAppliedServerSide: boolean = false
+      pitchAppliedServerSide: boolean = false,
+      segments: Array<string | null> | null = null
     ): Promise<boolean> => {
       if (!chunks || chunks.length === 0 || genId !== ttsGenerationRef.current) return false;
 
@@ -339,9 +358,11 @@ export function useTtsFallbackPlayback({
       };
 
       let playedAny = false;
-      for (const chunk of chunks) {
+      for (let i = 0; i < chunks.length; i++) {
+        const chunk = chunks[i];
         if (genId !== ttsGenerationRef.current) break;
         if (!chunk?.audioBase64) continue;
+        useSpeechHighlightStore.getState().setSegment(segments?.[i] ?? null);
 
         const binary = atob(chunk.audioBase64);
         const bytes = new Uint8Array(binary.length);
@@ -361,6 +382,9 @@ export function useTtsFallbackPlayback({
         if (ok) playedAny = true;
       }
 
+      if (genId === ttsGenerationRef.current) {
+        useSpeechHighlightStore.getState().clear();
+      }
       restoreVoiceStatusAfterTts(genId);
       return playedAny;
     },
@@ -387,8 +411,10 @@ export function useTtsFallbackPlayback({
       if (items.length === 0) return false;
 
       let playedAny = false;
-      for (const item of items) {
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
         if (genId !== ttsGenerationRef.current) break;
+        useSpeechHighlightStore.getState().setSegment(item.text);
         const ok = await new Promise<boolean>((resolve) => {
           const audio = new Audio(buildClientDirectTtsUrl(item.text, item.lang));
           try {
@@ -417,11 +443,17 @@ export function useTtsFallbackPlayback({
         });
 
         if (!ok) {
+          if (genId === ttsGenerationRef.current) {
+            useSpeechHighlightStore.getState().clear();
+          }
           return playedAny;
         }
         playedAny = true;
       }
 
+      if (genId === ttsGenerationRef.current) {
+        useSpeechHighlightStore.getState().clear();
+      }
       restoreVoiceStatusAfterTts(genId);
       return playedAny;
     },
@@ -455,7 +487,12 @@ export function useTtsFallbackPlayback({
         const pitchAppliedServerSide = Boolean(data.pitchAppliedServerSide);
 
         if (Array.isArray(data.chunks) && data.chunks.length > 0) {
-          return await playEncodedTtsChunks(data.chunks, genId, pitchAppliedServerSide);
+          return await playEncodedTtsChunks(
+            data.chunks,
+            genId,
+            pitchAppliedServerSide,
+            mapServerChunkSegments(clean, data.chunks.length)
+          );
         }
 
         const base64Audio = typeof data.audioBase64 === 'string' ? data.audioBase64 : '';
@@ -469,7 +506,8 @@ export function useTtsFallbackPlayback({
             },
           ],
           genId,
-          pitchAppliedServerSide
+          pitchAppliedServerSide,
+          mapServerChunkSegments(clean, 1)
         );
       } catch (err: unknown) {
         if (err instanceof Error && err.name === 'AbortError') throw err;
@@ -492,6 +530,7 @@ export function useTtsFallbackPlayback({
       stopAllPlayback();
       // Unlock AudioContext synchronously on user click BEFORE any await
       ensureUnlockedOutputContext();
+      useSpeechHighlightStore.getState().beginReading(text);
 
       const genId = ttsGenerationRef.current;
       const controller = new AbortController();
@@ -555,11 +594,17 @@ export function useTtsFallbackPlayback({
           return;
         }
 
-        await playRemoteOrDirectFallback();
+        const played = await playRemoteOrDirectFallback();
+        if (!played && genId === ttsGenerationRef.current) {
+          useSpeechHighlightStore.getState().clear();
+        }
       } catch (err: unknown) {
         if (err instanceof Error && err.name === 'AbortError') return;
         const voices = window.speechSynthesis?.getVoices?.() || [];
-        speakTier1Native(clean, genId, voices);
+        const tier1FallbackOk = speakTier1Native(clean, genId, voices);
+        if (!tier1FallbackOk && genId === ttsGenerationRef.current) {
+          useSpeechHighlightStore.getState().clear();
+        }
       }
     },
     [

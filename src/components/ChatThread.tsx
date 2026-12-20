@@ -25,7 +25,6 @@ import { ChatMessageItem } from './chat/ChatMessageItem';
 import { useWorkspaceStore } from '../stores/useWorkspaceStore';
 import { useChatStore } from '../stores/useChatStore';
 import { useI18n } from '../utils/i18n';
-import { formatChatTimestampWithMs } from '../utils/chatTimestamp';
 import { formatElapsedDuration } from '../utils/longTaskRuntime';
 import { getMessageAttachments, isImageAttachment } from '../utils/imageAttachmentUtils';
 import {
@@ -531,7 +530,6 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
                         data-testid="streaming-elapsed-timer"
                         className="text-[10px] chat-theme-text-muted font-mono tabular-nums"
                       >
-                        {formatChatTimestampWithMs(streamingStartedAt)} ·{' '}
                         {formatElapsedDuration(streamingElapsedMs)}
                       </span>
                     )}

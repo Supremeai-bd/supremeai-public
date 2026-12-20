@@ -21,6 +21,7 @@ interface LiveVoicePanelProps {
   levelsRef: React.MutableRefObject<{ input: number; output: number }>;
   isMuted?: boolean;
   visionMode?: LiveVisionMode;
+  latestVisionDataUrl?: string | null;
   onToggleMute?: () => void;
   onToggleVision?: (mode: 'screen' | 'camera') => void;
   onClose?: () => void;
@@ -39,6 +40,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
   levelsRef,
   isMuted = false,
   visionMode = 'off',
+  latestVisionDataUrl = null,
   onToggleMute,
   onToggleVision,
   onClose,
@@ -155,6 +157,29 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
         data-testid="live-voice-divider"
         className="hidden sm:block pointer-events-none absolute left-0 top-[12%] bottom-[12%] w-px bg-gradient-to-b from-transparent via-slate-200/70 to-transparent dark:via-slate-700/50"
       />
+
+      {/* বাংলা মন্তব্য: শেয়ার চলাকালে লাইভ প্রিভিয়ো — কী পাঠানো হচ্ছে তা ব্যবহারকারী
+          নিজে দেখতে পান (আগে শুধু বাটন সবুজ হত, কোনো ফিডব্যাক ছিল না)। */}
+      {visionMode !== 'off' && latestVisionDataUrl && (
+        <div
+          data-testid="live-voice-vision-preview"
+          className="absolute top-2 right-2 z-20 w-24 sm:w-28 md:w-32 rounded-lg overflow-hidden border border-emerald-500/50 shadow-lg bg-slate-900/70"
+        >
+          <img
+            src={latestVisionDataUrl}
+            alt=""
+            className="block w-full h-auto"
+            aria-hidden="true"
+          />
+          <div className="flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300">
+            <span
+              className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"
+              aria-hidden="true"
+            />
+            {visionMode === 'screen' ? t.voiceScreen : t.voiceCamera}
+          </div>
+        </div>
+      )}
       <div className="flex-1 w-full h-full min-h-[240px] relative bg-transparent overflow-hidden">
         <LiveVoiceAvatarCanvas
           status={status}

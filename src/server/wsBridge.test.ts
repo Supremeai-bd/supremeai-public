@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { attachWebSocketBridges, isAllowedWsOrigin, resolveWsClientIp } from './wsBridge';
 
-const liveConnect = vi.hoisted(() => vi.fn(async () => ({ close: vi.fn() })));
+const liveConnect = vi.hoisted(() =>
+  vi.fn(async () => ({ close: vi.fn(), sendRealtimeInput: vi.fn() }))
+);
 vi.mock('@google/genai', () => ({
   Modality: { AUDIO: 'AUDIO' },
   GoogleGenAI: class {
@@ -179,4 +181,69 @@ describe('live avatar selected language', () => {
       }
     }
   );
+});
+
+// বাংলা মন্তব্য: স্ক্রিন/ক্যামেরা শেয়ারের ফ্রেম আগে সাইলেন্টলি বাদ যেত — এখন Live API-তে
+// realtime media হিসেবে যায়, আর মাত্রার বেশি payload কাটা হয়।
+describe('live vision share (vision_frame)', () => {
+  it('forwards vision frames as realtime media and drops oversized payloads', async () => {
+    const previousKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = 'fixture-only-not-a-real-key';
+    liveConnect.mockClear();
+    try {
+      await withWsServer(
+        {
+          isProduction: false,
+          blockedIps: [],
+          platformConfig: { maintenanceMode: false },
+          verifyBearerIdentity: async () => ({ email: 'fixture@example.test', isAdmin: false }),
+        },
+        async (port) => {
+          const ws = new WebSocket(`ws://127.0.0.1:${port}/api/live`, {
+            headers: { Authorization: 'Bearer fixture-token' },
+          });
+          try {
+            await new Promise<void>((resolve, reject) => {
+              ws.once('open', resolve);
+              ws.once('error', reject);
+            });
+            ws.send(JSON.stringify({ type: 'init', voiceName: 'Kore' }));
+            await vi.waitFor(() => expect(liveConnect).toHaveBeenCalledOnce());
+            const session = await (liveConnect.mock.results[0].value as Promise<{
+              sendRealtimeInput: ReturnType<typeof vi.fn>;
+            }>);
+
+            ws.send(
+              JSON.stringify({
+                type: 'vision_frame',
+                mimeType: 'image/jpeg',
+                source: 'screen',
+                data: 'AAAA',
+              })
+            );
+            await vi.waitFor(() =>
+              expect(session.sendRealtimeInput).toHaveBeenCalledWith({
+                media: { data: 'AAAA', mimeType: 'image/jpeg' },
+              })
+            );
+
+            ws.send(
+              JSON.stringify({
+                type: 'vision_frame',
+                mimeType: 'image/jpeg',
+                data: 'x'.repeat(1_500_000),
+              })
+            );
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            expect(session.sendRealtimeInput).toHaveBeenCalledTimes(1);
+          } finally {
+            ws.close();
+          }
+        }
+      );
+    } finally {
+      if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = previousKey;
+    }
+  });
 });
