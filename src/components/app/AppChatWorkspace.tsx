@@ -586,6 +586,7 @@ export const AppChatWorkspace: React.FC<AppChatWorkspaceProps> = ({
               levelsRef={liveVoice.levelsRef}
               isMuted={liveVoice.isMuted}
               visionMode={liveVoice.visionMode}
+              latestVisionDataUrl={liveVoice.latestVisionDataUrl}
               onToggleMute={liveVoice.toggleMute}
               onToggleVision={liveVoice.toggleVisionShare}
               onClose={() => onToggleJarvis(false)}

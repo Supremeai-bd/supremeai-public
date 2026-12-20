@@ -85,3 +85,31 @@ it('localizes avatar controls from the selected dictionary, not a Bengali/Englis
     useAppPreferencesStore.setState({ language });
   }
 });
+
+it('shows a live vision preview while screen share is active and hides it when off', () => {
+  const baseProps = {
+    isOpen: true,
+    status: 'idle' as const,
+    voiceName: 'Kore' as const,
+    liveModelText: '',
+    levelsRef: { current: { input: 0, output: 0 } },
+  };
+  const { rerender } = render(
+    <LiveVoicePanel
+      {...baseProps}
+      visionMode="screen"
+      latestVisionDataUrl="data:image/jpeg;base64,AAAA"
+    />
+  );
+  const preview = screen.getByTestId('live-voice-vision-preview');
+  expect(preview.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
+
+  rerender(
+    <LiveVoicePanel
+      {...baseProps}
+      visionMode="off"
+      latestVisionDataUrl="data:image/jpeg;base64,AAAA"
+    />
+  );
+  expect(screen.queryByTestId('live-voice-vision-preview')).toBeNull();
+});

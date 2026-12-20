@@ -44,6 +44,8 @@ import {
   isImageAttachment,
 } from '../../utils/imageAttachmentUtils';
 import { extractVirtualProject } from '../../utils/artifactStreamParser';
+import { useSpeechHighlightStore } from '../../stores/useSpeechHighlightStore';
+import { findActiveParagraph, splitReadingParagraphs } from '../../utils/readingParagraphs';
 import { downloadProjectZip } from '../../utils/projectZipExport';
 import {
   extractInlineChartsFromMarkdown,
@@ -73,6 +75,11 @@ function escapeHtml(str: string): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 }
+
+const MARKDOWN_SANITIZE_OPTIONS = {
+  ADD_ATTR: ['target', 'rel', 'display'],
+  ADD_TAGS: ['math', 'mrow', 'mi', 'mn', 'mo', 'mfrac', 'msup', 'msub', 'msqrt', 'mtext'],
+};
 
 const MARKDOWN_PROCESSOR_CACHE = new Map<string, Marked>();
 
@@ -184,7 +191,6 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
   message,
   previousUserTimestamp,
   activeRole,
-  activeModel,
   onSpeakText,
   onRegenerateMessage,
   onContinueMessage,
@@ -209,6 +215,27 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
     [isUser, message.timestamp, previousUserTimestamp]
   );
 
+  // বাংলা মন্তব্য: রিড-অ্যালাউড/ভয়েস চলাকালে এই মেসেজ পড়া হলে সক্রিয় অনুচ্ছেদ highlight।
+  // selector: অন্য মেসেজ পড়া হলেও এই কম্পোনেন্ট re-render হয় না (null স্থির থাকে)।
+  const readingSegment = useSpeechHighlightStore((s) =>
+    !isUser && s.fullText === message.content ? (s.segment ?? '') : null
+  );
+  const isBeingRead = readingSegment !== null;
+  const readingParagraphs = useMemo(
+    () => (isBeingRead ? splitReadingParagraphs(message.content) : []),
+    [isBeingRead, message.content]
+  );
+  const activeParagraph = useMemo(
+    () => (isBeingRead ? findActiveParagraph(readingParagraphs, readingSegment) : -1),
+    [isBeingRead, readingParagraphs, readingSegment]
+  );
+  const activeParagraphRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (isBeingRead && activeParagraph >= 0) {
+      activeParagraphRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [isBeingRead, activeParagraph]);
+
   const handleCopyMessage = () => {
     void navigator.clipboard.writeText(message.content).catch(() => {});
     setCopied(true);
@@ -232,31 +259,29 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
   );
 
   // Convert markdown to HTML for assistant responses
-  const renderedContent = React.useMemo(() => {
-    if (isUser) return message.content;
-    try {
-      const processor = getOrCreateMarkdownProcessor({
-        savedTitle: t.wsScheduleChatCardTitle,
-        openTabLabel: t.wsScheduleViewInTab,
-        codeLabel: t.dockCode,
-        copyLabel: t.copyBtn,
-      });
-      const prepared = renderMathFormulasInMarkdown(
-        normalizeAssistantMarkdownLinks(message.content)
-      );
-      const parsed = processor.parse(prepared);
-      return typeof parsed === 'string' ? parsed : '';
-    } catch {
-      return message.content;
-    }
-  }, [
-    message.content,
-    isUser,
-    t.wsScheduleChatCardTitle,
-    t.wsScheduleViewInTab,
-    t.dockCode,
-    t.copyBtn,
-  ]);
+  const renderAssistantHtml = React.useCallback(
+    (src: string): string => {
+      try {
+        const processor = getOrCreateMarkdownProcessor({
+          savedTitle: t.wsScheduleChatCardTitle,
+          openTabLabel: t.wsScheduleViewInTab,
+          codeLabel: t.dockCode,
+          copyLabel: t.copyBtn,
+        });
+        const prepared = renderMathFormulasInMarkdown(normalizeAssistantMarkdownLinks(src));
+        const parsed = processor.parse(prepared);
+        return typeof parsed === 'string' ? parsed : '';
+      } catch {
+        return src;
+      }
+    },
+    [t.wsScheduleChatCardTitle, t.wsScheduleViewInTab, t.dockCode, t.copyBtn]
+  );
+
+  const renderedContent = React.useMemo(
+    () => (isUser ? message.content : renderAssistantHtml(message.content)),
+    [isUser, message.content, renderAssistantHtml]
+  );
 
   return (
     <div
@@ -282,9 +307,6 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
             <span className="text-xs font-semibold chat-theme-text font-sans">
               {isUser ? t.youLabel : message.roleName || activeRole.name}
             </span>
-            {!isUser && (
-              <span className="text-[10px] theme-accent-text font-medium">{activeModel.name}</span>
-            )}
             {!isUser && message.agentSteps?.some((s) => s.tool === 'vision_inspect') && (
               <span
                 data-testid="message-vision-mode-tag"
@@ -296,69 +318,27 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
             )}
             {!isUser &&
               message.routeMeta &&
-              (() => {
-                const poolLabel =
-                  message.routeMeta.poolType === 'webhook'
-                    ? t.routeWebhookLabel
-                    : message.routeMeta.poolType === 'local'
-                      ? t.routeLocalEngineLabel
-                      : message.routeMeta.poolType === 'api-pool'
-                        ? t.routeApiPoolLabel
-                        : null;
-                if (!poolLabel && !message.routeMeta.thinkingLevel) return null;
-                return (
-                  <>
-                    {poolLabel && (
-                      <span
-                        data-testid="message-route-provenance"
-                        className="text-[10px] font-medium chat-theme-text-muted tabular-nums"
-                      >
-                        · {poolLabel}
-                        {message.routeMeta.servedModel
-                          ? ` (${message.routeMeta.servedModel}${
-                              message.routeMeta.requestedBrand &&
-                              message.routeMeta.requestedBrand !== message.routeMeta.servedModel
-                                ? ` ← ${message.routeMeta.requestedBrand}`
-                                : ''
-                            })`
-                          : ''}
-                        {typeof message.routeMeta.firstTokenMs === 'number'
-                          ? ` · ${message.routeMeta.firstTokenMs}ms`
-                          : ''}
-                      </span>
-                    )}
-                    {(message.routeMeta.thinkingLevel === 'HIGH' ||
-                      message.routeMeta.thinkingLevel === 'XHIGH') && (
-                      <span
-                        data-testid="message-high-thinking-tag"
-                        className="inline-flex items-center gap-1 text-[10px] font-medium text-purple-600 dark:text-purple-400"
-                      >
-                        <Brain className="w-3 h-3 shrink-0" />
-                        <span>{t.smartHighThinkingTitle}</span>
-                      </span>
-                    )}
-                  </>
-                );
-              })()}
-            <span className="text-[10px] chat-theme-text-muted font-mono tabular-nums">
-              {formattedTimestamp}
-            </span>
+              (message.routeMeta.thinkingLevel === 'HIGH' ||
+                message.routeMeta.thinkingLevel === 'XHIGH') && (
+                <span
+                  data-testid="message-high-thinking-tag"
+                  className="inline-flex items-center gap-1 text-[10px] font-medium text-purple-600 dark:text-purple-400"
+                >
+                  <Brain className="w-3 h-3 shrink-0" />
+                  <span>{t.smartHighThinkingTitle}</span>
+                </span>
+              )}
+            {isUser && (
+              <span className="text-[10px] chat-theme-text-muted font-mono tabular-nums">
+                {formattedTimestamp}
+              </span>
+            )}
             {responseDelta && (
               <span
                 className="text-[10px] font-mono tabular-nums text-emerald-600 dark:text-emerald-400/90"
                 title={`${responseDelta.diffMs.toLocaleString('en-US')} ms`}
               >
                 {responseDelta.label}
-              </span>
-            )}
-            {!isUser && message.tokenUsage && message.tokenUsage.totalTokens > 0 && (
-              <span
-                data-testid="message-token-usage"
-                className="text-[10px] font-mono tabular-nums text-slate-400 dark:text-slate-500"
-              >
-                · {message.tokenUsage.promptTokens.toLocaleString('en-US')} {t.wbTokenUsageIn} ·{' '}
-                {message.tokenUsage.candidateTokens.toLocaleString('en-US')} {t.wbTokenUsageOut}{' '}
-                {t.wbTokensEstSuffix}
               </span>
             )}
           </div>
@@ -497,26 +477,42 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
         ) : (
           <>
             {message.researchReport && <ResearchReportViewer report={message.researchReport} />}
-            <div
-              className="markdown-body chat-theme-text font-sans"
-              dangerouslySetInnerHTML={{
-                __html: DOMPurify.sanitize(renderedContent, {
-                  ADD_ATTR: ['target', 'rel', 'display'],
-                  ADD_TAGS: [
-                    'math',
-                    'mrow',
-                    'mi',
-                    'mn',
-                    'mo',
-                    'mfrac',
-                    'msup',
-                    'msub',
-                    'msqrt',
-                    'mtext',
-                  ],
-                }),
-              }}
-            />
+            {isBeingRead && readingParagraphs.length > 1 ? (
+              <div className="markdown-body chat-theme-text font-sans" data-testid="reading-block">
+                {readingParagraphs.map((para, pIdx) => {
+                  const isActive = pIdx === activeParagraph;
+                  return (
+                    <div
+                      key={pIdx}
+                      ref={isActive ? activeParagraphRef : null}
+                      data-testid={`reading-paragraph-${pIdx}`}
+                      data-active={isActive ? 'true' : 'false'}
+                      className={`transition-colors rounded-md ${
+                        isActive
+                          ? 'bg-cyan-500/10 ring-1 ring-cyan-500/30 -mx-1.5 px-1.5 py-0.5'
+                          : ''
+                      }`}
+                      dangerouslySetInnerHTML={{
+                        __html: DOMPurify.sanitize(
+                          renderAssistantHtml(para),
+                          MARKDOWN_SANITIZE_OPTIONS
+                        ),
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            ) : (
+              <div
+                className={`markdown-body chat-theme-text font-sans${
+                  isBeingRead ? ' bg-cyan-500/[0.07] ring-1 ring-cyan-500/25 rounded-lg' : ''
+                }`}
+                data-active={isBeingRead ? 'true' : 'false'}
+                dangerouslySetInnerHTML={{
+                  __html: DOMPurify.sanitize(renderedContent, MARKDOWN_SANITIZE_OPTIONS),
+                }}
+              />
+            )}
             {inlineCharts.map((chart, cIdx) => {
               const maxVal = Math.max(1, ...chart.points.map((p) => Math.abs(p.value)));
               return (
