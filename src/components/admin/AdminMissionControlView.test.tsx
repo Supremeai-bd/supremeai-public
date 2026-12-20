@@ -94,7 +94,9 @@ describe('AdminMissionControlView (Single-Tab 4-Level Hierarchical Swimlane Grap
     expect(screen.getByTestId('graph-node-grp-security')).toBeTruthy();
     expect(screen.getByTestId('graph-node-grp-control-runtime')).toBeTruthy();
     expect(screen.getByTestId('graph-node-grp-agents-queue')).toBeTruthy();
-    expect(screen.getByTestId('graph-node-grp-ai-vault').getAttribute('data-node-status')).toBe('error');
+    expect(screen.getByTestId('graph-node-grp-ai-vault').getAttribute('data-node-status')).toBe(
+      'error'
+    );
     expect(screen.getByTestId('graph-node-grp-data-ops')).toBeTruthy();
 
     // Failing OpenAI provider automatically turns Control -> AI connection RED
@@ -150,19 +152,17 @@ describe('AdminMissionControlView (Single-Tab 4-Level Hierarchical Swimlane Grap
     expect(screen.getByTestId('graph-node-grp-clients')).toBeTruthy();
   });
 
-  it('renders unified 52px header with 4-group switcher, slim Level-2 sibling tabs, and global Ctrl+K trigger', () => {
+  it('renders unified 52px header with breadcrumb, slim Level-2 sibling tabs, and global Ctrl+K trigger', () => {
     const onSelect = vi.fn();
     const paletteSpy = vi.fn();
     window.addEventListener(OPEN_COMMAND_PALETTE_EVENT, paletteSpy);
 
     render(<AdminSectionTabs activeTab="llm-gateway" onSelectTab={onSelect} />);
 
-    const aiNav = screen.getByTestId('admin-group-nav-ai');
-    expect(aiNav.getAttribute('aria-current')).toBe('page');
-    expect(within(aiNav).getByTitle(/critical/)).toBeTruthy();
-
-    fireEvent.click(screen.getByTestId('admin-group-nav-govern'));
-    expect(onSelect).toHaveBeenCalledWith('admin-group-govern');
+    // Domain switcher lives in the dedicated AdminSidebar now; the header keeps the
+    // 3-level breadcrumb (Overview › AI & Agents › Routing & Pricing).
+    expect(screen.getByTestId('admin-breadcrumb-overview')).toBeTruthy();
+    expect(screen.getByTestId('admin-breadcrumb-group-ai')).toBeTruthy();
 
     // Level-2 slim sibling tab strip
     expect(
@@ -198,8 +198,12 @@ describe('AdminMissionControlView (Single-Tab 4-Level Hierarchical Swimlane Grap
     // 1. Verify Top-Level Errors & Warnings Strip displays BOTH critical errors and warnings with severity filters
     const alertsStrip = screen.getByTestId('top-alerts-strip');
     expect(alertsStrip).toBeTruthy();
-    expect(within(alertsStrip).getByTestId('alert-filter-critical').textContent).toMatch(/Errors \([1-9]/);
-    expect(within(alertsStrip).getByTestId('alert-filter-warning').textContent).toMatch(/Warnings \([1-9]/);
+    expect(within(alertsStrip).getByTestId('alert-filter-critical').textContent).toMatch(
+      /Errors \([1-9]/
+    );
+    expect(within(alertsStrip).getByTestId('alert-filter-warning').textContent).toMatch(
+      /Warnings \([1-9]/
+    );
 
     // Filter to Warnings only -> only warning rows shown; filter to Errors only -> only critical rows shown
     fireEvent.click(screen.getByTestId('alert-filter-warning'));
@@ -258,7 +262,9 @@ describe('AdminMissionControlView (Single-Tab 4-Level Hierarchical Swimlane Grap
     // 5. Verify Canvas edge label toggle & expand toggle
     fireEvent.click(screen.getByTestId('toggle-edge-labels-btn'));
     fireEvent.click(screen.getByTestId('toggle-canvas-expand-btn'));
-    expect(screen.getByTestId('toggle-canvas-expand-btn').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('toggle-canvas-expand-btn').getAttribute('aria-pressed')).toBe(
+      'true'
+    );
 
     // 6. Verify Blast Radius highlight action from GraphLeafInspector (via right-click quick-inspect)
     fireEvent.contextMenu(screen.getByTestId('graph-node-grp-control-runtime'));
@@ -272,7 +278,9 @@ describe('AdminMissionControlView (Single-Tab 4-Level Hierarchical Swimlane Grap
     render(<AdminMissionControlView onNavigateTab={onNavigate} />);
 
     // 1. Default Overview layout is Central Radial Hub with central core + outer sub-groups
-    expect(screen.getByTestId('swimlane-graph-canvas').getAttribute('data-layout-mode')).toBe('radial');
+    expect(screen.getByTestId('swimlane-graph-canvas').getAttribute('data-layout-mode')).toBe(
+      'radial'
+    );
     expect(screen.getByTestId('radial-central-hub')).toBeTruthy();
     expect(screen.getByTestId('radial-subgroup-l2-provider-keys')).toBeTruthy();
 
@@ -377,5 +385,3 @@ describe('AdminMissionControlView (Single-Tab 4-Level Hierarchical Swimlane Grap
     expect(formatRelativeTime(now - 3 * 3600_000, now)).toBe('3h ago');
   });
 });
-
-

@@ -44,8 +44,10 @@ const UserTeamView = React.lazy(() =>
 const UserPlanUsageView = React.lazy(() =>
   import('../user/UserPlanUsageView').then((m) => ({ default: m.UserPlanUsageView }))
 );
-const AdminMissionControlView = React.lazy(() =>
-  import('../admin/AdminMissionControlView').then((m) => ({ default: m.AdminMissionControlView }))
+// বাংলা মন্তব্য: admin-overview এখন action-first Command Center; Topology Cockpit
+// (সাবেক Mission Control) ওই ভিউয়ের ভেতরেই এক ক্লিক দূরে থাকে।
+const AdminCommandCenterView = React.lazy(() =>
+  import('../admin/AdminCommandCenterView').then((m) => ({ default: m.AdminCommandCenterView }))
 );
 const AdminLogsView = React.lazy(() =>
   import('../admin/AdminLogsView').then((m) => ({ default: m.AdminLogsView }))
@@ -65,6 +67,11 @@ const AdminGitHubPipelineView = React.lazy(() =>
 );
 const AdminCustomersView = React.lazy(() =>
   import('../admin/AdminCustomersView').then((m) => ({ default: m.AdminCustomersView }))
+);
+const AdminBusinessOverviewView = React.lazy(() =>
+  import('../admin/AdminBusinessOverviewView').then((m) => ({
+    default: m.AdminBusinessOverviewView,
+  }))
 );
 const AdminTeamAccessView = React.lazy(() =>
   import('../admin/AdminTeamAccessView').then((m) => ({ default: m.AdminTeamAccessView }))
@@ -445,7 +452,7 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
                 {isProjectAdmin && (
                   <>
                     {activeTab === 'admin-overview' && (
-                      <AdminMissionControlView onNavigateTab={onSelectTab} />
+                      <AdminCommandCenterView onNavigateTab={onSelectTab} />
                     )}
                     {activeTab === 'admin-group-monitor' && (
                       <AdminGroupHubView groupId="monitor" onNavigateTab={onSelectTab} />
@@ -458,6 +465,9 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
                     )}
                     {activeTab === 'admin-group-govern' && (
                       <AdminGroupHubView groupId="govern" onNavigateTab={onSelectTab} />
+                    )}
+                    {activeTab === 'admin-group-delivery' && (
+                      <AdminGroupHubView groupId="delivery" onNavigateTab={onSelectTab} />
                     )}
                     {activeTab === 'admin-logs' && <AdminLogsView onNavigateTab={onSelectTab} />}
                     {activeTab === 'platform-settings' && (
@@ -512,6 +522,9 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
                     )}
                     {activeTab === 'system-audit' && (
                       <AdminSystemAuditView auditRecords={auditRecords} />
+                    )}
+                    {activeTab === 'business-overview' && (
+                      <AdminBusinessOverviewView customers={customers} onNavigate={onSelectTab} />
                     )}
                     {activeTab === 'customers' && (
                       <AdminCustomersView

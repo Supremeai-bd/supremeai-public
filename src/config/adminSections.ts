@@ -7,25 +7,14 @@
 export type AdminSectionId =
   'overview' | 'services' | 'logs' | 'users' | 'ai' | 'agents' | 'security' | 'deploy' | 'settings';
 
-export type AdminSectionGroup = 'Monitor' | 'Manage' | 'Protect & Ship' | 'Configure';
-
-export const ADMIN_SECTION_GROUPS: readonly AdminSectionGroup[] = [
-  'Monitor',
-  'Manage',
-  'Protect & Ship',
-  'Configure',
-] as const;
-
-export interface AdminPillarMeta {
-  group: AdminSectionGroup;
-  slug: 'monitor' | 'manage' | 'protect' | 'configure';
-  summary: string;
-}
-
-export type AdminPrimaryGroupId = 'monitor' | 'users' | 'ai' | 'govern';
+export type AdminPrimaryGroupId = 'monitor' | 'users' | 'ai' | 'govern' | 'delivery';
 
 export type AdminPrimaryGroupTabId =
-  'admin-group-monitor' | 'admin-group-users' | 'admin-group-ai' | 'admin-group-govern';
+  | 'admin-group-monitor'
+  | 'admin-group-users'
+  | 'admin-group-ai'
+  | 'admin-group-govern'
+  | 'admin-group-delivery';
 
 export interface AdminPrimaryGroup {
   id: AdminPrimaryGroupId;
@@ -49,9 +38,9 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
   {
     id: 'monitor',
     tabId: 'admin-group-monitor',
-    label: 'Infrastructure & Health',
-    shortLabel: 'Monitor',
-    kicker: 'Monitor',
+    label: 'Infrastructure & Runtime',
+    shortLabel: 'Infrastructure',
+    kicker: 'Runtime & Health',
     summary: 'Service probes, MCP Tower & Model Registry, topology, alerts & unified logs',
     sectionIds: ['services', 'logs'],
     childTabs: [
@@ -96,12 +85,18 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
   {
     id: 'users',
     tabId: 'admin-group-users',
-    label: 'Users, Team & Revenue',
-    shortLabel: 'Users & Billing',
-    kicker: 'People & Billing',
+    label: 'People & Business',
+    shortLabel: 'People',
+    kicker: 'Customers & Revenue',
     summary: 'Customers, MRR ledger, live RBAC team, active sessions & credit packages',
     sectionIds: ['users'],
     childTabs: [
+      {
+        tabId: 'business-overview',
+        label: 'Business Overview',
+        subtitle: 'Customer totals, plan mix & recorded MRR',
+        sectionId: 'users',
+      },
       {
         tabId: 'customers',
         label: 'Customers & MRR',
@@ -131,9 +126,9 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
   {
     id: 'ai',
     tabId: 'admin-group-ai',
-    label: 'AI, Providers & Agents',
+    label: 'AI & Agent Operations',
     shortLabel: 'AI & Agents',
-    kicker: 'Intelligence & Ops',
+    kicker: 'Providers, Routing & Fleet',
     summary: 'Provider keys, LLM routing, usage limits, task queue, swarm, memory & compute',
     sectionIds: ['ai', 'agents'],
     childTabs: [
@@ -198,11 +193,11 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
   {
     id: 'govern',
     tabId: 'admin-group-govern',
-    label: 'Security, Deploy & Settings',
-    shortLabel: 'Govern & Ship',
-    kicker: 'Govern & Ship',
-    summary: 'Threats & firewall, HITL policies, audits, CI/CD, schema, backups & settings',
-    sectionIds: ['security', 'deploy', 'settings'],
+    label: 'Security & Governance',
+    shortLabel: 'Security',
+    kicker: 'Protect & Approve',
+    summary: 'Threats & firewall, HITL approvals, tool access policy & audit trail',
+    sectionIds: ['security'],
     childTabs: [
       {
         tabId: 'security',
@@ -228,6 +223,17 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
         subtitle: 'Admin audit trail, federation & Tower Audit',
         sectionId: 'security',
       },
+    ],
+  },
+  {
+    id: 'delivery',
+    tabId: 'admin-group-delivery',
+    label: 'Platform & Delivery',
+    shortLabel: 'Delivery',
+    kicker: 'Ship & Configure',
+    summary: 'GitHub CI/CD, release gate, database schema, backups, settings & integrations',
+    sectionIds: ['deploy', 'settings'],
+    childTabs: [
       {
         tabId: 'github-pipeline',
         label: 'GitHub CI/CD',
@@ -312,6 +318,8 @@ export const ADMIN_USE_CASE_GROUPS: Record<AdminPrimaryGroupId, readonly AdminUs
       label: 'Security & approvals',
       tabIds: ['security', 'hitl-policies', 'tool-access', 'system-audit'],
     },
+  ],
+  delivery: [
     { id: 'release', label: 'Delivery & releases', tabIds: ['github-pipeline', 'release-gate'] },
     { id: 'data', label: 'Database & backups', tabIds: ['schema-parity', 'backups'] },
     {
@@ -331,29 +339,6 @@ export function getAdminUseCaseGroups(group: AdminPrimaryGroup) {
     }),
   }));
 }
-
-export const ADMIN_PILLAR_META: readonly AdminPillarMeta[] = [
-  {
-    group: 'Monitor',
-    slug: 'monitor',
-    summary: 'Service health, MCP mesh, topology, alerts & unified logs',
-  },
-  {
-    group: 'Manage',
-    slug: 'manage',
-    summary: 'Customers, team RBAC, AI keys & routing, task queue & swarm',
-  },
-  {
-    group: 'Protect & Ship',
-    slug: 'protect',
-    summary: 'Firewall threats, HITL policies, audit trail, CI/CD & backups',
-  },
-  {
-    group: 'Configure',
-    slug: 'configure',
-    summary: 'Integrations, governance lock, feature flags & model access',
-  },
-] as const;
 
 export interface AdminSubView {
   /** Internal sub-sub-sub-tab identifier inside a parent admin view */
@@ -376,7 +361,6 @@ export interface AdminSection {
   label: string;
   /** One-line plain description shown under the page title */
   description: string;
-  group: AdminSectionGroup;
   tabs: AdminSubTab[];
 }
 
@@ -385,7 +369,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     id: 'overview',
     label: 'Overview',
     description: 'Everything at a glance — red means it needs you.',
-    group: 'Monitor',
     tabs: [
       {
         id: 'admin-overview',
@@ -398,7 +381,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     id: 'services',
     label: 'Services & Health',
     description: 'Live status, latency, resources and where alerts are sent.',
-    group: 'Monitor',
     tabs: [
       {
         id: 'health-monitor',
@@ -438,7 +420,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     id: 'logs',
     label: 'Logs',
     description: 'One timeline of logs from every provider and service.',
-    group: 'Monitor',
     tabs: [
       {
         id: 'admin-logs',
@@ -451,8 +432,12 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     id: 'users',
     label: 'Users',
     description: 'Customers, team roles, sign-in sessions, plans and account actions.',
-    group: 'Manage',
     tabs: [
+      {
+        id: 'business-overview',
+        label: 'Business Overview',
+        dataListLabel: 'Customer totals, package catalog and recorded MRR overview',
+      },
       {
         id: 'customers',
         label: 'Customers',
@@ -479,7 +464,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     id: 'ai',
     label: 'AI & Providers',
     description: 'Provider keys, health, routing, failover, pricing and usage limits.',
-    group: 'Manage',
     tabs: [
       {
         id: 'provider-keys',
@@ -516,7 +500,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     id: 'agents',
     label: 'Agents & Queue',
     description: 'Background jobs, failed tasks and agent workers.',
-    group: 'Manage',
     tabs: [
       {
         id: 'task-queue',
@@ -539,7 +522,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     id: 'security',
     label: 'Security & Audit',
     description: 'Threats, blocked IPs, approvals and the audit trail.',
-    group: 'Protect & Ship',
     tabs: [
       {
         id: 'security',
@@ -572,7 +554,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     id: 'deploy',
     label: 'Deploy & CI',
     description: 'GitHub pipelines, release gate and database schema.',
-    group: 'Protect & Ship',
     tabs: [
       {
         id: 'github-pipeline',
@@ -600,7 +581,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     id: 'settings',
     label: 'Platform Settings',
     description: 'Maintenance lock, announcements, signups, features and model access.',
-    group: 'Configure',
     tabs: [
       {
         id: 'platform-settings',
@@ -658,6 +638,7 @@ const LEGACY_TAB_SECTION: Record<string, AdminSectionId> = {
   'admin-group-users': 'users',
   'admin-group-ai': 'ai',
   'admin-group-govern': 'security',
+  'admin-group-delivery': 'deploy',
 };
 
 const TAB_TO_SECTION = new Map<string, AdminSectionId>();
@@ -685,7 +666,8 @@ export function isAdminGroupHubTab(
     tabId === 'admin-group-monitor' ||
     tabId === 'admin-group-users' ||
     tabId === 'admin-group-ai' ||
-    tabId === 'admin-group-govern'
+    tabId === 'admin-group-govern' ||
+    tabId === 'admin-group-delivery'
   );
 }
 

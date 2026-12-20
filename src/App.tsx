@@ -54,6 +54,7 @@ import { AppSubviewRouter } from './components/app/AppSubviewRouter';
 import { AppGlobalModals } from './components/app/AppGlobalModals';
 import { prepareGroundedProjectPrompt } from './services/projectService';
 import { safeStorage } from './utils/safeStorage';
+import { AdminSidebarSlot } from './components/admin/AdminSidebarSlot';
 
 // বাংলা মন্তব্য: SupremeAI Studio রুট অ্যাপ্লিকেশন শেল — লাইভ সিঙ্ক, JARVIS/Voice ব্রিজ, চ্যাট ওয়ার্কস্পেস ও সাব-ভিউ রাউটার সমন্বয় করে।
 export default function App() {
@@ -253,6 +254,8 @@ export default function App() {
   const effectiveRole: 'admin' | 'user' =
     isAuthorizedAdmin && currentRole === 'admin' ? 'admin' : 'user';
   const isProjectAdmin = isAuthorizedAdmin && effectiveRole === 'admin';
+  // বাংলা মন্তব্য: admin scope-এ নিজস্ব Admin Shell sidebar (Studio নয়) — একই শর্ত AppSubviewRouter ব্যবহার করে।
+  const isAdminScope = isProjectAdmin && ADMIN_ONLY_TABS.has(activeTab);
 
   const openAuthModal = (reason?: string) => setAuthModal({ open: true, reason });
 
@@ -766,27 +769,36 @@ export default function App() {
             />
           )}
 
-          <Sidebar
-            sessions={sessions}
-            activeSessionId={currentSession?.id || ''}
-            onSelectSession={selectSession}
-            onDeleteSession={deleteSession}
-            onRenameSession={renameSession}
-            onTogglePinSession={togglePinSession}
-            onNewSession={createNewSession}
-            isOpen={sidebarOpen}
-            onToggleOpen={() => setSidebarOpen(!sidebarOpen)}
-            onSelectTab={handleSelectTab}
-            activeTab={activeTab}
-            projectsCount={userProjects.length}
-            authUser={authUser}
-            onSignOut={handleSignOut}
-            tokensUsed={userSettings.monthlyTokensUsed}
-            tokensLimit={userSettings.monthlyTokensLimit}
-            isGuest={isGuest}
-            onRequestAuth={openAuthModal}
-            generatingTitleIds={generatingTitleIds}
-          />
+          {isAdminScope ? (
+            <AdminSidebarSlot
+              isOpen={sidebarOpen}
+              onToggleOpen={() => setSidebarOpen(!sidebarOpen)}
+              activeTab={activeTab}
+              onSelectTab={handleSelectTab}
+            />
+          ) : (
+            <Sidebar
+              sessions={sessions}
+              activeSessionId={currentSession?.id || ''}
+              onSelectSession={selectSession}
+              onDeleteSession={deleteSession}
+              onRenameSession={renameSession}
+              onTogglePinSession={togglePinSession}
+              onNewSession={createNewSession}
+              isOpen={sidebarOpen}
+              onToggleOpen={() => setSidebarOpen(!sidebarOpen)}
+              onSelectTab={handleSelectTab}
+              activeTab={activeTab}
+              projectsCount={userProjects.length}
+              authUser={authUser}
+              onSignOut={handleSignOut}
+              tokensUsed={userSettings.monthlyTokensUsed}
+              tokensLimit={userSettings.monthlyTokensLimit}
+              isGuest={isGuest}
+              onRequestAuth={openAuthModal}
+              generatingTitleIds={generatingTitleIds}
+            />
+          )}
 
           {activeTab === 'chat' ? (
             <AppChatWorkspace

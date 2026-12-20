@@ -41,8 +41,8 @@
       "mode": "exact-twin",
       "rationale": "Issue #996 P0.5 GitHub Actions workflow warning/annotation aggregator",
       "required_symbols": ["def main"],
-      "sha256": "bc3577bf40e66041511c2df243ba75132cd350cdf7fb488cf467df826cc13b03",
-      "normalized_lf_sha256": "bc3577bf40e66041511c2df243ba75132cd350cdf7fb488cf467df826cc13b03"
+      "sha256": "4dfaf8ffaf1ecec661887f3e78e06b8122428e1657bc16d33865b75703471285",
+      "normalized_lf_sha256": "4dfaf8ffaf1ecec661887f3e78e06b8122428e1657bc16d33865b75703471285"
     }
   ]
 }
