@@ -298,6 +298,7 @@ export const ADMIN_USE_CASE_GROUPS: Record<AdminPrimaryGroupId, readonly AdminUs
     { id: 'logs', label: 'Logs', tabIds: ['admin-logs'] },
   ],
   users: [
+    { id: 'overview', label: 'Business overview', tabIds: ['business-overview'] },
     { id: 'accounts', label: 'Customer accounts', tabIds: ['customers'] },
     { id: 'plans', label: 'Plans & packages', tabIds: ['packages'] },
     { id: 'access', label: 'Team access & sessions', tabIds: ['team-access', 'sessions'] },
