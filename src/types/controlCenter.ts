@@ -1,5 +1,5 @@
 // বাংলা মন্তব্য: স্টুডিও কন্ট্রাক্ট সারফেস (`src/contracts.ts`) রি-এক্সপোর্ট এবং স্টেপ-আপ ও টপোলজি অ্যাকশন টাইপস।
-import type { SafetyGateContext as BaseSafetyGateContext } from '../contracts';
+import type { GatewayTrafficPoint, SafetyGateContext as BaseSafetyGateContext } from '../contracts';
 import type {
   TopologyActionId,
   TopologyActionMode,
@@ -7,6 +7,17 @@ import type {
 } from '../shared/topologyActions';
 
 export * from '../contracts';
+
+// বাংলা মন্তব্য: #1088 mirror sync-এ স্পেক থেকে GatewayTrafficSummary সরানো হয়েছে,
+// কিন্তু পাবলিক স্টুডিও-র service/store এখনো এই টাইপ ব্যবহার করে — তাই কনট্রাক্ট
+// সারফেসের বাইরে এখানে রাখা হলো (shape পুরনো generated টাইপের অনুরূপ)।
+export interface GatewayTrafficSummary {
+  rpm: number | null;
+  avgLatencyMs: number | null;
+  errorRatePercent: number | null;
+  totalRequests: number | null;
+  history: GatewayTrafficPoint[];
+}
 
 export interface SafetyGateContext extends BaseSafetyGateContext {
   stepUpToken?: string;

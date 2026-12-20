@@ -337,6 +337,18 @@ export function buildAdminVisualMap(
     ],
     subTabs: [
       {
+        tabId: 'business-overview',
+        primaryValue: `$${totalMrr.toLocaleString()}`,
+        secondaryLabel: `${customers.length} accounts`,
+        status: customers.length > 0 ? 'ok' : 'unknown',
+        vizKind: 'segments',
+        segments: [
+          { id: 'ent', label: 'Enterprise', value: entUsers, tone: 'info' },
+          { id: 'pro', label: 'Pro', value: proUsers, tone: 'good' },
+          { id: 'free', label: 'Free', value: freeUsers, tone: 'muted' },
+        ],
+      },
+      {
         tabId: 'customers',
         primaryValue: String(customers.length),
         secondaryLabel: `${activeUsers} active`,

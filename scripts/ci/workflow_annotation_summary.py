@@ -75,6 +75,8 @@ def log_report(repo: str, jobs: list, token: str, fetch) -> list[str]:
                 for category, pattern in LOG_PATTERNS.items():
                     counts[category] += bool(pattern.search(line))
             scanned += 1
+            if not (counts['warning'] or counts['deprecation'] or counts['fallback'] or counts['skip']):
+                continue
             # বাংলা: শুধু count ও যাচাইকৃত numeric job link; raw text/path নয়।
             jid = job["id"]
             lines.append(f"| Actions job `{jid}` | {counts['warning']} | {counts['deprecation']} | "
