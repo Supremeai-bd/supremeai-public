@@ -92,6 +92,12 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
     sectionIds: ['users'],
     childTabs: [
       {
+        tabId: 'business-overview',
+        label: 'Business Overview',
+        subtitle: 'Customer totals, plan mix & recorded MRR',
+        sectionId: 'users',
+      },
+      {
         tabId: 'customers',
         label: 'Customers & MRR',
         subtitle: 'Accounts, plans, quotas & impersonation',
@@ -427,6 +433,11 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     label: 'Users',
     description: 'Customers, team roles, sign-in sessions, plans and account actions.',
     tabs: [
+      {
+        id: 'business-overview',
+        label: 'Business Overview',
+        dataListLabel: 'Customer totals, package catalog and recorded MRR overview',
+      },
       {
         id: 'customers',
         label: 'Customers',
