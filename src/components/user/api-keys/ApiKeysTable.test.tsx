@@ -36,14 +36,12 @@ describe('ApiKeysTable — expired Gateway keys', () => {
     });
     const onRevokeApiKey = vi.fn();
     const onEditApiKey = vi.fn();
-    const onProbeApiKey = vi.fn();
 
     render(
       <ApiKeysTable
         apiKeys={[expiredKey]}
         onRevokeApiKey={onRevokeApiKey}
         onEditApiKey={onEditApiKey}
-        onProbeApiKey={onProbeApiKey}
         onDeleteApiKey={vi.fn()}
         onOpenCreateModal={vi.fn()}
       />
@@ -51,11 +49,47 @@ describe('ApiKeysTable — expired Gateway keys', () => {
 
     expect(await screen.findAllByText('Expired')).toHaveLength(2);
     expect(screen.getByText(/Expires/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Probe' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
     expect(onEditApiKey).not.toHaveBeenCalled();
-    expect(onProbeApiKey).not.toHaveBeenCalled();
+    expect(onRevokeApiKey).not.toHaveBeenCalled();
+  });
+});
+
+describe('ApiKeysTable — legacy BYOK keys', () => {
+  it('labels unsupported rows and suppresses edit/revoke while allowing cleanup', async () => {
+    vi.spyOn(apiKeyService, 'fetchGatewayProviderLatencies').mockResolvedValue({
+      gatewayStatus: 'online',
+      fetchedAt: '2026-12-16T00:00:00Z',
+      providers: {},
+      list: [],
+    });
+    const unsupportedKey: ApiKeyItem = {
+      ...expiredKey,
+      id: 'legacy-byok-1',
+      name: 'Legacy OpenAI credential',
+      provider: 'openai',
+      status: 'unsupported',
+    };
+    const onRevokeApiKey = vi.fn();
+    const onEditApiKey = vi.fn();
+    const onDeleteApiKey = vi.fn();
+
+    render(
+      <ApiKeysTable
+        apiKeys={[unsupportedKey]}
+        onRevokeApiKey={onRevokeApiKey}
+        onEditApiKey={onEditApiKey}
+        onDeleteApiKey={onDeleteApiKey}
+        onOpenCreateModal={vi.fn()}
+      />
+    );
+
+    expect(await screen.findByText('Unsupported BYOK')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+    expect(onEditApiKey).not.toHaveBeenCalled();
     expect(onRevokeApiKey).not.toHaveBeenCalled();
   });
 });

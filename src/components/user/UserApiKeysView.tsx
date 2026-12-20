@@ -12,7 +12,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { ApiKeyItem, WebhookItem, GatewayProviderLatency, AiProviderId } from '../../types';
+import { ApiKeyItem, WebhookItem, GatewayProviderLatency } from '../../types';
 import { AI_PROVIDER_DEFINITIONS } from '../../constants/aiProviders';
 import { apiKeyService } from '../../services/apiKeyService';
 import type { CreateApiKeyInput, CreateApiKeyResult } from '../../services/apiKeyService';
@@ -26,10 +26,9 @@ import { useI18n } from '../../utils/i18n';
 interface UserApiKeysViewProps {
   apiKeys: ApiKeyItem[];
   onAddApiKey: (newKey: CreateApiKeyInput) => Promise<CreateApiKeyResult | null>;
-  onUpdateApiKey?: (id: string, updates: Partial<ApiKeyItem> & { rawSecret?: string }) => void;
+  onUpdateApiKey?: (id: string, updates: Partial<ApiKeyItem>) => void;
   onRevokeApiKey: (id: string) => void;
   onDeleteApiKey?: (id: string) => void;
-  onProbeApiKey?: (id: string) => Promise<void> | void;
   webhooks: WebhookItem[];
   onAddWebhook: (newWebhook: Omit<WebhookItem, 'id' | 'lastTriggered' | 'failureCount'>) => void;
   onDeleteWebhook: (id: string) => void;
@@ -42,7 +41,6 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
   onUpdateApiKey,
   onRevokeApiKey,
   onDeleteApiKey,
-  onProbeApiKey,
   webhooks,
   onAddWebhook,
   onDeleteWebhook,
@@ -52,9 +50,6 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
   const { t } = useI18n();
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
   const [editingKey, setEditingKey] = useState<ApiKeyItem | null>(null);
-  const [modalDefaultProvider, setModalDefaultProvider] = useState<AiProviderId | string>(
-    'supremeai'
-  );
   const [isWebhookModalOpen, setIsWebhookModalOpen] = useState(false);
   const [isDeliveriesModalOpen, setIsDeliveriesModalOpen] = useState(false);
 
@@ -63,7 +58,6 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
   );
   const [latencyFetchedAt, setLatencyFetchedAt] = useState<string>('');
   const [isRefreshingGateway, setIsRefreshingGateway] = useState(false);
-  const [probingKeyId, setProbingKeyId] = useState<string | null>(null);
   const [confirmDeleteKeyId, setConfirmDeleteKeyId] = useState<string | null>(null);
 
   const loadLatencies = useCallback(async () => {
@@ -86,27 +80,14 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
   const activeKeysCount = apiKeys.filter((k) => k.status === 'active').length;
   const activeWebhooksCount = webhooks.filter((w) => w.active).length;
 
-  const openCreateModal = (providerId: AiProviderId | string = 'supremeai') => {
+  const openCreateModal = () => {
     setEditingKey(null);
-    setModalDefaultProvider(providerId);
     setIsKeyModalOpen(true);
   };
 
   const openEditModal = (key: ApiKeyItem) => {
     setEditingKey(key);
-    setModalDefaultProvider(key.provider || 'supremeai');
     setIsKeyModalOpen(true);
-  };
-
-  const handleProbeSingleKey = async (id: string) => {
-    if (!onProbeApiKey) return;
-    setProbingKeyId(id);
-    try {
-      await onProbeApiKey(id);
-      await loadLatencies();
-    } finally {
-      setProbingKeyId(null);
-    }
   };
 
   const renderProviderHealth = (status?: string) => {
@@ -212,8 +193,7 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
           onRevokeApiKey={onRevokeApiKey}
           onEditApiKey={openEditModal}
           onDeleteApiKey={onDeleteApiKey}
-          onProbeApiKey={onProbeApiKey}
-          onOpenCreateModal={() => openCreateModal('supremeai')}
+          onOpenCreateModal={openCreateModal}
           gatewayLatencies={gatewayLatencies}
           onLatenciesLoaded={(map, ts) => {
             setGatewayLatencies(map);
@@ -248,7 +228,7 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => openCreateModal('google_ai_studio')}
+                onClick={openCreateModal}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-950 hover:opacity-90 transition-opacity cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -357,35 +337,8 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
 
                         <td className="py-3.5 px-4 text-right">
                           <div className="inline-flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openCreateModal(prov.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
-                            >
-                              <Plus className="w-3 h-3" />
-                              <span>{t.addBtn}</span>
-                            </button>
-
                             {primaryKey && (
                               <>
-                                {onProbeApiKey && primaryKey.status === 'active' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleProbeSingleKey(primaryKey.id)}
-                                    disabled={probingKeyId === primaryKey.id}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] cursor-pointer disabled:opacity-50"
-                                  >
-                                    <RefreshCw
-                                      className={`w-3 h-3 ${
-                                        probingKeyId === primaryKey.id
-                                          ? 'animate-spin text-cyan-500'
-                                          : ''
-                                      }`}
-                                    />
-                                    <span>{t.probeBtn}</span>
-                                  </button>
-                                )}
-
                                 {primaryKey.status === 'active' && (
                                   <button
                                     type="button"
@@ -461,7 +414,6 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
         onAddApiKey={onAddApiKey}
         onUpdateApiKey={onUpdateApiKey}
         editingKey={editingKey}
-        defaultProvider={modalDefaultProvider}
       />
 
       <CreateWebhookModal

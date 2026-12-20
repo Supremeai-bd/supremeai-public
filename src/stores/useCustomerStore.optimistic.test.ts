@@ -65,12 +65,10 @@ describe('useCustomerStore optimistic mutations are fail-honest', () => {
     expect(useCustomerStore.getState().apiKeys).toHaveLength(2);
   });
 
-  it('failed API key update does not fake a local "rotated / healthy" success', async () => {
+  it('failed API key update leaves the last server-confirmed state unchanged', async () => {
     vi.spyOn(apiKeyService, 'updateApiKey').mockImplementation(down);
     const success = vi.spyOn(toast, 'success');
-    await useCustomerStore
-      .getState()
-      .updateApiKey('k1', { name: 'renamed', rawSecret: 'sk-new-secret-123456' });
+    await useCustomerStore.getState().updateApiKey('k1', { name: 'renamed' });
     expect(useCustomerStore.getState().apiKeys.find((k) => k.id === 'k1')?.name).toBe('one');
     expect(success).not.toHaveBeenCalled();
   });

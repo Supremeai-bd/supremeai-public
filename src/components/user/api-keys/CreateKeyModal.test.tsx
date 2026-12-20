@@ -42,7 +42,6 @@ describe('CreateKeyModal — server-confirmed API-key issuance', () => {
 
     expect(onAddApiKey).toHaveBeenCalledWith({
       name: 'Production key',
-      provider: 'supremeai',
       rateLimitRpm: 120,
       permissions: ['chat:write', 'models:read'],
     });
@@ -67,18 +66,25 @@ describe('CreateKeyModal — server-confirmed API-key issuance', () => {
     expect(screen.queryByText(secret)).not.toBeInTheDocument();
   });
 
-  it('requires a provider secret for a new BYOK credential', () => {
+  it('offers no BYOK provider or secret input and explains that BYOK is unsupported', async () => {
     const onAddApiKey = vi.fn().mockResolvedValue(null);
-    render(
-      <CreateKeyModal isOpen onClose={vi.fn()} onAddApiKey={onAddApiKey} defaultProvider="openai" />
-    );
+    render(<CreateKeyModal isOpen onClose={vi.fn()} onAddApiKey={onAddApiKey} />);
 
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'OpenAI production' } });
+    expect(screen.getByText(/BYOK provider credentials are not supported/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/AI provider/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/provider secret/i)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Production key' } });
     fireEvent.submit(screen.getByRole('button', { name: 'Add Credential' }).closest('form')!);
 
-    expect(onAddApiKey).not.toHaveBeenCalled();
-    expect(
-      screen.getByText('A provider API secret is required for BYOK credentials.')
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(onAddApiKey).toHaveBeenCalledWith({
+        name: 'Production key',
+        rateLimitRpm: 120,
+        permissions: ['chat:write', 'models:read'],
+      })
+    );
+    expect(onAddApiKey.mock.calls[0][0]).not.toHaveProperty('provider');
+    expect(onAddApiKey.mock.calls[0][0]).not.toHaveProperty('rawSecret');
   });
 });

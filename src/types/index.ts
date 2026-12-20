@@ -275,7 +275,7 @@ export interface ApiKeyItem {
   createdAt: string;
   lastUsed: string;
   rateLimitRpm: number;
-  status: 'active' | 'revoked' | 'expired';
+  status: 'active' | 'revoked' | 'expired' | 'unsupported';
   expiresAt?: number | null;
   hasSecret?: boolean;
   healthStatus?: 'healthy' | 'degraded' | 'unhealthy' | 'untested';

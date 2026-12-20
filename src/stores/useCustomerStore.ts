@@ -59,13 +59,9 @@ interface CustomerState {
   // API Key Actions
   fetchApiKeys: () => Promise<void>;
   addApiKey: (newKey: CreateApiKeyInput) => Promise<CreateApiKeyResult | null>;
-  updateApiKey: (
-    id: string,
-    updates: Partial<ApiKeyItem> & { rawSecret?: string }
-  ) => Promise<void> | void;
+  updateApiKey: (id: string, updates: Partial<ApiKeyItem>) => Promise<void> | void;
   revokeApiKey: (id: string) => Promise<void> | void;
   deleteApiKey: (id: string) => Promise<void> | void;
-  probeApiKey: (id: string) => Promise<void>;
 
   // Webhook Actions
   fetchWebhooks: () => Promise<void>;
@@ -269,19 +265,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
         const updated = state.apiKeys.map((k) => {
           if (k.id !== id) return k;
           if (serverUpdated) return serverUpdated;
-          const next = { ...k, ...updates };
-          if (updates.rawSecret && updates.rawSecret.trim()) {
-            const clean = updates.rawSecret.trim();
-            next.keyPrefix = clean.slice(0, Math.min(14, clean.length));
-            next.secretMasked =
-              clean.length > 10
-                ? `${clean.slice(0, 10)}••••••••••••••••${clean.slice(-4)}`
-                : '••••••••••••';
-            next.healthStatus = 'healthy';
-            next.lastChecked = 'Rotated just now';
-          }
-          delete (next as { rawSecret?: string }).rawSecret;
-          return next;
+          return { ...k, ...updates };
         });
         return { apiKeys: updated };
       });
@@ -305,35 +289,6 @@ export const useCustomerStore = create<CustomerState>((set, get) => {
         onSuccess: () => toast.info('API Key Removed', 'Credential permanently deleted.'),
         failTitle: 'API Key Delete Failed',
       }),
-
-    probeApiKey: async (id: string) => {
-      try {
-        const res = await apiKeyService.probeApiKey(id);
-        set((state) => {
-          const updated = state.apiKeys.map((k) => {
-            if (k.id !== id) return k;
-            if (res.key) return res.key;
-            return {
-              ...k,
-              healthStatus: res.success ? ('healthy' as const) : ('degraded' as const),
-              lastChecked: `Just now (${res.latencyMs}ms)`,
-              lastUsed: 'Just now',
-            };
-          });
-          return { apiKeys: updated };
-        });
-        if (res.success) {
-          toast.success('Provider Probe Healthy', `${res.message} (${res.latencyMs}ms)`);
-        } else {
-          toast.warning('Provider Probe Degraded', `${res.message} (${res.latencyMs}ms)`);
-        }
-      } catch (err) {
-        toast.error(
-          'Probe Failed',
-          err instanceof Error ? err.message : 'Unable to reach provider gateway.'
-        );
-      }
-    },
 
     fetchWebhooks: async () => {
       try {

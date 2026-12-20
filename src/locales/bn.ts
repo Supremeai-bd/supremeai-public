@@ -352,18 +352,18 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   // Plugins View
   pluginCategoryLabel: 'ক্যাটাগরি',
   // API Keys View
-  apiKeysTelemetryEyebrow: 'মাল্টি-প্রোভাইডার কী · LLM গেটওয়ে টেলিমেট্রি',
+  apiKeysTelemetryEyebrow: 'গেটওয়ে-পরিচালিত কী · সামগ্রিক টেলিমেট্রি',
   apiKeysTitle: 'API কী ও AI প্রোভাইডার',
   apiKeysSubtitle:
-    'বিভিন্ন AI প্রোভাইডারের কী পরিচালনা করুন, গেটওয়ে লেটেন্সি দেখুন এবং ওয়েবহুক সেটআপ করুন।',
+    'গেটওয়ে-ইস্যু করা API কী পরিচালনা করুন, সামগ্রিক গেটওয়ে টেলিমেট্রি দেখুন এবং ওয়েবহুক সেটআপ করুন।',
   tabApiKeys: 'API কী',
   tabAiProvidersHealth: 'AI প্রোভাইডার ও হেলথ',
   tabWebhooks: 'ওয়েবহুক',
   providerMatrixTitle: 'কনফিগারকৃত AI প্রোভাইডার ডিরেক্টরি ও হেলথ ম্যাট্রিক্স',
   providerMatrixDesc:
-    'প্রতিটি AI প্রোভাইডারের লাইভ হেলথ এবং LLM গেটওয়ে লেটেন্সি দেখুন ও কী পরিচালনা করুন।',
+    'সামগ্রিক গেটওয়ে/প্রোভাইডার টেলিমেট্রি কোনো নির্দিষ্ট কী যাচাই করে না। BYOK সমর্থিত নয়; পুরোনো BYOK সারি API কী ট্যাব থেকে মুছুন।',
   refreshGatewayBtn: 'গেটওয়ে রিফ্রেশ',
-  addProviderKeyBtn: 'প্রোভাইডার কী যোগ করুন',
+  addProviderKeyBtn: 'গেটওয়ে API কী তৈরি করুন',
   colAiProvider: 'AI প্রোভাইডার',
   colGatewayHealth: 'গেটওয়ে হেলথ',
   colAvgLatency: 'গড় লেটেন্সি',

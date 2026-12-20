@@ -356,18 +356,18 @@ export const EN_DICT = {
   // Plugins View
   pluginCategoryLabel: 'Category',
   // API Keys View
-  apiKeysTelemetryEyebrow: 'MULTI-PROVIDER KEYS · LLM GATEWAY TELEMETRY',
+  apiKeysTelemetryEyebrow: 'GATEWAY-MANAGED KEYS · AGGREGATE TELEMETRY',
   apiKeysTitle: 'API Keys & AI Providers',
   apiKeysSubtitle:
-    'Manage credentials across AI providers, monitor LLM Gateway response latency, and configure webhooks.',
+    'Manage Gateway-issued API keys, view aggregate LLM Gateway telemetry, and configure webhooks.',
   tabApiKeys: 'API Keys',
   tabAiProvidersHealth: 'AI Providers & Health',
   tabWebhooks: 'Webhooks',
   providerMatrixTitle: 'Configured AI Provider Directory & Health Matrix',
   providerMatrixDesc:
-    'Live health status and average LLM Gateway response latency for each AI provider. Add, edit, or remove bound keys directly.',
+    'Aggregate Gateway/provider telemetry is separate from individual-key validation. BYOK is unsupported; legacy BYOK rows can be removed from the API Keys tab.',
   refreshGatewayBtn: 'Refresh Gateway',
-  addProviderKeyBtn: 'Add Provider Key',
+  addProviderKeyBtn: 'Create Gateway API Key',
   colAiProvider: 'AI Provider',
   colGatewayHealth: 'Gateway Health',
   colAvgLatency: 'Avg Latency (LLM Gateway)',
