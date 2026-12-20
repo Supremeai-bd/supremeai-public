@@ -249,6 +249,38 @@ describe('functions/api/[[path]] — same-origin reverse proxy (#589 #11)', () =
     ]);
   });
 
+  it('fails over Live Browser token 404s from the gateway to the core API route', async () => {
+    const urls: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      urls.push(url);
+      if (new URL(url).origin === GATEWAY_ORIGIN) {
+        return new Response('not found', { status: 404 });
+      }
+      return new Response(JSON.stringify({ error: 'A signed-in session is required.' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    const res = await onRequest(
+      makeContext(
+        '/api/workspace/browser-token',
+        { method: 'POST', body: JSON.stringify({ session_id: 'browser-1' }) },
+        {
+          SUPREMEAI_EDGE_GATEWAY_URL: GATEWAY_ORIGIN,
+          SUPREMEAI_BACKEND_URL: PRIMARY_ORIGIN,
+        }
+      )
+    );
+
+    expect(res.status).toBe(401);
+    expect(urls).toEqual([
+      `${GATEWAY_ORIGIN}/api/workspace/browser-token`,
+      `${FALLBACK_UPSTREAM_ORIGIN}/api/workspace/browser-token`,
+    ]);
+  });
+
   it('fails over to FALLBACK_UPSTREAM_ORIGIN on 503 and core-route 404 responses', async () => {
     for (const primaryStatus of [503, 404]) {
       const urls: string[] = [];
