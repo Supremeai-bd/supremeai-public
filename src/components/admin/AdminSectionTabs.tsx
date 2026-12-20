@@ -22,10 +22,7 @@ import { useAdminAutoRefresh } from '../../hooks/useAdminHealthSummary';
 import { useAdminVisualMap } from '../../hooks/useAdminVisualMap';
 import { useAdminHealthStore } from '../../stores/useAdminHealthStore';
 import { useAdminStore } from '../../stores/useAdminStore';
-import {
-  useAdminInspectorStore,
-  type AdminTimeRange,
-} from '../../stores/useAdminInspectorStore';
+import { useAdminInspectorStore, type AdminTimeRange } from '../../stores/useAdminInspectorStore';
 import { OPEN_COMMAND_PALETTE_EVENT } from '../../utils/commandPalette';
 import { TONE_TEXT } from './AdminDataVizPrimitives';
 import type { AdminAreaStatus } from '../../utils/adminHealthSummary';
@@ -34,7 +31,7 @@ import type { AdminAreaStatus } from '../../utils/adminHealthSummary';
  * বাংলা মন্তব্য: একক ৫২px অ্যাডমিন কমান্ড হেডার (ডবল টপ-বার সংঘর্ষ নির্মূল)।
  * বামে Chat/Home ব্যাক + ক্লিকেবল ব্রেডক্রাম্ব (Overview / Group / Sub-Group),
  * মাঝে বিদ্যমান গ্লোবাল Ctrl+K কমান্ড প্যালেট সার্চ ট্রিগার, এবং ডানে
- * ৪-গ্রুপ কুইক সুইচার, টাইম-রেঞ্জ (24h/7d/30d), All Tabs ম্যাপ, Refresh ও Close।
+ * ৫-গ্রুপ কুইক সুইচার, টাইম-রেঞ্জ (24h/7d/30d), All Tabs ম্যাপ, Refresh ও Close।
  */
 
 interface AdminSectionTabsProps {
@@ -212,56 +209,8 @@ export const AdminSectionTabs: React.FC<AdminSectionTabsProps> = ({
             </nav>
           </div>
 
-          {/* Center: 4 Primary Group Switcher (xl+) + Compact Non-Overlapping Global Ctrl+K Trigger */}
+          {/* Center: Compact Non-Overlapping Global Ctrl+K Trigger (domain nav lives in AdminSidebar) */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <nav
-              aria-label="Admin primary groups"
-              className="hidden xl:flex items-center gap-0.5 p-0.5 rounded-lg border theme-admin-subtle shrink-0"
-            >
-              {ADMIN_PRIMARY_GROUPS.map((grp) => {
-                const isActive = primaryGroup?.id === grp.id && !isOverview;
-                const counts = getGroupIssueCounts(grp.id);
-                const hasCrit = counts.critical > 0;
-                const hasWarn = !hasCrit && counts.warning > 0;
-                return (
-                  <button
-                    key={grp.id}
-                    type="button"
-                    data-testid={`admin-group-nav-${grp.id}`}
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={() => handleJump(grp.tabId)}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                      isActive
-                        ? 'theme-btn-primary font-semibold'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-[var(--theme-accent-soft)] font-medium'
-                    }`}
-                  >
-                    <span>{grp.shortLabel}</span>
-                    {hasCrit && (
-                      <span
-                        title={`${counts.critical} critical`}
-                        className={`font-mono text-[10px] font-bold tabular-nums ${
-                          isActive ? 'opacity-90' : 'text-red-600 dark:text-red-400'
-                        }`}
-                      >
-                        {counts.critical}
-                      </span>
-                    )}
-                    {hasWarn && (
-                      <span
-                        title={`${counts.warning} warnings`}
-                        className={`font-mono text-[10px] font-bold tabular-nums ${
-                          isActive ? 'opacity-90' : 'text-amber-600 dark:text-amber-400'
-                        }`}
-                      >
-                        {counts.warning}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
             <button
               type="button"
               data-testid="admin-global-search-trigger"
@@ -399,7 +348,7 @@ export const AdminSectionTabs: React.FC<AdminSectionTabsProps> = ({
                   All Admin Groups & Sub-Views
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  4 Primary Group Hubs · Direct Level-2 Routes · Sub-View Slices
+                  5 Primary Group Hubs · Direct Level-2 Routes · Sub-View Slices
                 </p>
               </div>
               <button
@@ -412,14 +361,11 @@ export const AdminSectionTabs: React.FC<AdminSectionTabsProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
               {ADMIN_PRIMARY_GROUPS.map((grp) => {
                 const counts = getGroupIssueCounts(grp.id);
                 return (
-                  <div
-                    key={grp.id}
-                    className="rounded-lg border theme-admin-subtle p-3 space-y-2"
-                  >
+                  <div key={grp.id} className="rounded-lg border theme-admin-subtle p-3 space-y-2">
                     <button
                       type="button"
                       data-testid={`map-group-${grp.id}`}

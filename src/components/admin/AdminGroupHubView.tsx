@@ -36,7 +36,7 @@ import {
 import type { AdminAreaStatus } from '../../utils/adminHealthSummary';
 
 /**
- * বাংলা মন্তব্য: লেভেল ১ — ৪টি ডেডিকেটেড প্রাইমারি গ্রুপ ভিজ্যুয়ালাইজেশন হাব।
+ * বাংলা মন্তব্য: লেভেল ১ — ৫টি ডেডিকেটেড প্রাইমারি গ্রুপ (domain) ভিজ্যুয়ালাইজেশন হাব।
  * প্রতিটি গ্রুপ রুটে ওই ডোমেইনের গভীর Recharts চার্ট, আসল অন-ডিমান্ড লাইভ ডেটা
  * (Team, Sessions, Packages, Backups, Alerts — কোনো প্রক্সি ডেটা নয়), ক্লিকেবল
  * সাব-গ্রুপ টাইলস এবং যেকোনো এনটিটিতে ক্লিক করে স্লাইড-আউট ইনস্পেক্টর ড্রয়ার খোলার সুবিধা আছে।
@@ -51,7 +51,8 @@ const GROUP_ON_DEMAND_DOMAINS: Record<AdminPrimaryGroupId, readonly OnDemandDoma
   monitor: ['alerts'],
   users: ['team', 'sessions', 'packages'],
   ai: [],
-  govern: ['backups'],
+  govern: [],
+  delivery: ['backups'],
 };
 
 const STATUS_DOT: Record<AdminAreaStatus, string> = {
@@ -390,6 +391,115 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({ groupId, o
       };
     }
 
+    if (groupId === 'delivery') {
+      const bucketDefs = [
+        { id: 'healthy', label: 'Healthy', fill: '#10b981' },
+        { id: 'failed', label: 'Failed', fill: '#ef4444' },
+        { id: 'inflight', label: 'In-flight', fill: '#f59e0b' },
+      ] as const;
+      type DeliveryBucket = (typeof bucketDefs)[number]['id'];
+      const bucketOf = (status: string): DeliveryBucket => {
+        const s = status.toLowerCase();
+        if (['success', 'live', 'active', 'deployed', 'completed'].includes(s)) return 'healthy';
+        if (
+          [
+            'failure',
+            'failed',
+            'error',
+            'crashed',
+            'timed_out',
+            'canceled',
+            'unreachable',
+          ].includes(s)
+        )
+          return 'failed';
+        return 'inflight';
+      };
+      const toneFor = (bucket: DeliveryBucket): AdminInspectorEntity['status'] =>
+        bucket === 'healthy' ? 'ok' : bucket === 'failed' ? 'critical' : 'warning';
+
+      const deployList = deployments ?? [];
+      const rows: ChartRow[] = bucketDefs.map((b) => {
+        const list = deployList.filter((d) => bucketOf(d.status) === b.id);
+        const top = list[0];
+        return {
+          id: b.id,
+          label: b.label,
+          value: list.length,
+          fill: b.fill,
+          inspectEntity: top
+            ? {
+                entityType: 'deployment',
+                id: top.id,
+                title: top.service,
+                subtitle: `${top.provider} · ${top.status}`,
+                status: toneFor(b.id),
+                statusLabel: top.status,
+                sourceTab: 'github-pipeline',
+                sourceKind: (lastRefreshedAt ? 'live' : 'degraded') as DataSourceKind,
+                metrics: [
+                  { label: 'Provider', value: top.provider },
+                  { label: 'Commit', value: top.commit?.slice(0, 7) || '—' },
+                  { label: 'Deployed', value: top.deployedAt || '—' },
+                ],
+                payload: { deploymentId: top.id },
+              }
+            : {
+                entityType: 'deployment',
+                id: `deploy-bucket-${b.id}`,
+                title: `${b.label} pipelines`,
+                subtitle: 'No matching deployments',
+                status: 'unknown',
+                statusLabel: 'No Data',
+                sourceTab: 'github-pipeline',
+              },
+        };
+      });
+
+      const deployEntities: AdminInspectorEntity[] = deployList.slice(0, 4).map((d) => ({
+        entityType: 'deployment' as const,
+        id: d.id,
+        title: d.service,
+        subtitle: `${d.provider} · ${d.status}`,
+        status: toneFor(bucketOf(d.status)),
+        statusLabel: d.status,
+        sourceTab: 'github-pipeline',
+        sourceKind: (lastRefreshedAt ? 'live' : 'degraded') as DataSourceKind,
+        metrics: [
+          { label: 'Provider', value: d.provider },
+          { label: 'Commit', value: d.commit?.slice(0, 7) || '—' },
+        ],
+        payload: { deploymentId: d.id },
+      }));
+      const driftEntities: AdminInspectorEntity[] = schemaTables
+        .filter((t) => t.driftDetected)
+        .slice(0, 3)
+        .map((t) => ({
+          entityType: 'schema-table' as const,
+          id: t.id,
+          title: t.tableName,
+          subtitle: t.driftSummary || 'Column drift detected',
+          status: 'critical' as const,
+          statusLabel: 'Drift',
+          sourceTab: 'schema-parity',
+          sourceKind: (lastRefreshedAt ? 'live' : 'degraded') as DataSourceKind,
+          metrics: [
+            { label: 'Local Columns', value: String(t.localColumns) },
+            { label: 'Staging Columns', value: String(t.stagingColumns) },
+            { label: 'Prod Columns', value: String(t.prodColumns) },
+          ],
+          payload: { tableId: t.id },
+        }));
+
+      return {
+        chartTitle: 'Delivery Pipeline Status & Schema Drift',
+        chartSubtitle: 'Click a status bar or drifted table to inspect & jump to the pipeline',
+        chartUnit: ' pipes',
+        chartRows: rows,
+        quickEntities: [...deployEntities, ...driftEntities].slice(0, 6),
+      };
+    }
+
     // groupId === 'govern'
     const severities = ['critical', 'high', 'medium', 'low'] as const;
     const secRows: ChartRow[] = severities.map((sev) => {
@@ -694,7 +804,7 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({ groupId, o
               </>
             )}
 
-            {groupId === 'govern' && (
+            {groupId === 'delivery' && (
               <>
                 <button
                   type="button"
@@ -707,7 +817,7 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({ groupId, o
                 <button
                   type="button"
                   onClick={() => {
-                    void fetchGroupCollections('govern', { force: true });
+                    void fetchGroupCollections('delivery', { force: true });
                     void ensureGroupDomains(['backups'], { force: true });
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border theme-admin-subtle hover:border-[var(--theme-accent)] text-xs font-medium whitespace-nowrap cursor-pointer"

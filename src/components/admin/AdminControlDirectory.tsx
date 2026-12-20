@@ -124,7 +124,7 @@ export const AdminControlDirectory: React.FC<AdminControlDirectoryProps> = ({ on
           </p>
         )
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2">
           {ADMIN_PRIMARY_GROUPS.map((group) => (
             <button
               key={group.id}

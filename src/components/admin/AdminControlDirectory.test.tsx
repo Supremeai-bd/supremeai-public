@@ -13,11 +13,12 @@ describe('AdminControlDirectory', () => {
   it('opens each use-case group from the overview', () => {
     const navigate = vi.fn();
     render(<AdminControlDirectory onNavigateTab={navigate} />);
-    fireEvent.click(screen.getByRole('button', { name: /Users, Team & Revenue/ }));
+    fireEvent.click(screen.getByRole('button', { name: /People & Business/ }));
     expect(navigate).toHaveBeenCalledWith('admin-group-users');
-    expect(screen.getByRole('button', { name: /AI, Providers & Agents/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Security, Deploy & Settings/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Infrastructure & Health/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /AI & Agent Operations/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Security & Governance/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Platform & Delivery/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Infrastructure & Runtime/ })).toBeInTheDocument();
   });
   it('finds tools and nested views across groups and preserves subview navigation', () => {
     const navigate = vi.fn();

@@ -70,16 +70,17 @@ describe('Admin 3-level hierarchy & interactive sub-tab charts', () => {
     consumeAdminSubView('provider-keys');
   });
 
-  it('opens the 4-group All Tabs Map and jumps directly into Level-2 routes and Level-3 sub-views (including MCP Model Registry)', () => {
+  it('opens the 5-group All Tabs Map and jumps directly into Level-2 routes and Level-3 sub-views (including MCP Model Registry)', () => {
     const onSelectTab = vi.fn();
     render(<AdminSectionTabs activeTab="admin-overview" onSelectTab={onSelectTab} />);
 
     fireEvent.click(screen.getByTestId('admin-all-tabs-map-btn'));
     const map = screen.getByTestId('admin-all-tabs-map');
-    expect(map.textContent).toContain('Infrastructure & Health');
-    expect(map.textContent).toContain('Users, Team & Revenue');
-    expect(map.textContent).toContain('AI, Providers & Agents');
-    expect(map.textContent).toContain('Security, Deploy & Settings');
+    expect(map.textContent).toContain('Infrastructure & Runtime');
+    expect(map.textContent).toContain('People & Business');
+    expect(map.textContent).toContain('AI & Agent Operations');
+    expect(map.textContent).toContain('Security & Governance');
+    expect(map.textContent).toContain('Platform & Delivery');
     expect(screen.getByTestId('map-subview-llm-gateway-matrix')).toBeTruthy();
     expect(screen.getByTestId('map-subview-system-audit-tower-audit')).toBeTruthy();
     expect(screen.getByTestId('map-subview-mcp-tower-tools')).toBeTruthy();

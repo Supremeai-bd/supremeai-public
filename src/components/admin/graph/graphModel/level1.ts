@@ -192,7 +192,7 @@ export function buildLevel1View(input: AdminGraphDataInput): GraphLevelView {
       childCount: 3,
       canDrillDown: true,
       legacyTabId: 'github-pipeline',
-      hydrateGroup: 'govern',
+      hydrateGroup: 'delivery',
       entityType: 'deployment',
       metrics: [
         { label: 'Tracked Deploys', value: String(deployList.length) },

@@ -15,17 +15,33 @@ test.describe('admin', () => {
   test('an admin sign-in opens the admin console', async ({ page }) => {
     await signInAs(page, 'admin@example.com', 'admin-pass-1');
     await expect(page).toHaveURL(/tab=admin-overview/);
-    // ডেস্কটপ ও মোবাইল দুই লেআউটেই থাকে (মোবাইলে primary-groups nav লুকানো)
+    // ডেস্কটপ ও মোবাইল দুই লেআউটেই breadcrumb header থাকে (মোবাইলে AdminSidebar ড্রয়ার বন্ধ)
     await expect(page.getByRole('navigation', { name: /admin breadcrumb/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /close admin console/i })).toBeVisible();
+    // Dedicated Admin Shell: admin scope-এ Studio Sidebar নয়, নিজস্ব Control Center sidebar
+    const width = page.viewportSize()?.width ?? 0;
+    if (width >= 900) {
+      // ডেস্কটপে persistent sidebar খোলা থাকে
+      await expect(page.getByTestId('admin-sidebar')).toBeVisible();
+      await expect(page.getByTestId('admin-sidebar-overview')).toBeVisible();
+    } else {
+      // মোবাইলে header থেকে ড্রয়ার খোলা যায়
+      await page.getByRole('button', { name: /open sidebar/i }).click();
+      await expect(page.getByTestId('admin-sidebar')).toBeVisible();
+      await expect(page.getByTestId('admin-sidebar-overview')).toBeVisible();
+    }
   });
 
   test('the console flags unavailable live data instead of showing fake numbers', async ({
     page,
   }) => {
     await signInAs(page, 'admin@example.com', 'admin-pass-1');
-    const alerts = page.getByRole('region', { name: /level errors and warnings/i });
-    await expect(alerts).toContainText(/live data unavailable|could not be loaded/i);
+    // Command Center landing: অনুপলব্ধ লাইভ ডেটা attention queue-তে সৎভাবে flag হয়
+    const attention = page.getByTestId('cc-attention');
+    await expect(attention).toContainText(/live data unavailable|could not be loaded/i);
+    // আংশিক/অনুপলব্ব উৎস থাকলে provenance badge LIVE দাবি করে না
+    await expect(page.getByTestId('data-source-badge')).not.toHaveAttribute('data-source', 'live');
+    await expect(page.getByTestId('cc-live-status')).not.toContainText('Healthy');
   });
 
   test('a guest deep link to an admin tab falls back to chat without admin calls', async ({

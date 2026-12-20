@@ -58,7 +58,8 @@ export const ADMIN_GROUP_COLLECTIONS: Record<AdminPrimaryGroupId, readonly Admin
   monitor: ['mcpServices'],
   users: ['customers'],
   ai: ['swarm', 'queue', 'gateway'],
-  govern: ['security', 'blockedIps', 'schema', 'audit'],
+  govern: ['security', 'blockedIps', 'audit'],
+  delivery: ['schema'],
 };
 
 export interface AdminSyncOptions {
