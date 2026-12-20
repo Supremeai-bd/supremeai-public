@@ -68,6 +68,11 @@ const AdminGitHubPipelineView = React.lazy(() =>
 const AdminCustomersView = React.lazy(() =>
   import('../admin/AdminCustomersView').then((m) => ({ default: m.AdminCustomersView }))
 );
+const AdminBusinessOverviewView = React.lazy(() =>
+  import('../admin/AdminBusinessOverviewView').then((m) => ({
+    default: m.AdminBusinessOverviewView,
+  }))
+);
 const AdminTeamAccessView = React.lazy(() =>
   import('../admin/AdminTeamAccessView').then((m) => ({ default: m.AdminTeamAccessView }))
 );
@@ -517,6 +522,9 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
                     )}
                     {activeTab === 'system-audit' && (
                       <AdminSystemAuditView auditRecords={auditRecords} />
+                    )}
+                    {activeTab === 'business-overview' && (
+                      <AdminBusinessOverviewView customers={customers} onNavigate={onSelectTab} />
                     )}
                     {activeTab === 'customers' && (
                       <AdminCustomersView
