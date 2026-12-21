@@ -22,7 +22,24 @@ import subprocess
 import sys
 from pathlib import Path
 
-from repo_sync_router import _is_two_way, _matches_any, load_sync_manifest
+from repo_sync_router import _is_two_way, _matches_any, _norm_rel, load_sync_manifest
+
+
+def _matches_unsynced(rel_path: str, manifest: dict) -> bool:
+    """Phase-2 `unsynced` zone (#2371): exists in-tree, engine NEVER syncs it.
+
+    `src`, `src-tauri`, `e2e`, `public` এখানে থাকে — copier derived scope থেকে
+    বাদ যায়; router-ও two_way না হওয়ায় এদের ignore করে (ফল একই)।
+    """
+    us = manifest.get("unsynced") or {}
+    if not isinstance(us, dict):
+        return False
+    norm = _norm_rel(rel_path)
+    dirs = [str(d).strip("/") for d in (us.get("dirs") or [])]
+    files = {str(f).strip("/") for f in (us.get("files") or [])}
+    if norm in files:
+        return True
+    return any(norm == d or norm.startswith(d + "/") for d in dirs)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -73,6 +90,8 @@ def zones_for(path: str, manifest: dict) -> list[str]:
         zones.append("public_only")
     if _matches_any(path, list(manifest.get("private_only") or [])):
         zones.append("private_only")
+    if _matches_unsynced(path, manifest):
+        zones.append("unsynced")
     if _is_two_way(path, manifest, repo_side="public"):
         zones.append("two_way")
     return zones
@@ -88,10 +107,14 @@ def check(manifest: dict, root_files: list[str]) -> tuple[list[str], dict[str, s
 
     # 1. Zone exclusivity over declared + root-config paths.
     declared: set[str] = set()
-    for zone in ACTION_ZONES:
-        entries = manifest.get(zone) or []
-        declared.update(str(e) for e in entries)
-    ignore_both = set(str(e) for e in (manifest.get("ignore_both") or []))
+    # `two_way`/`unsynced` = {dirs, files} dict; বাকি জোনগুলো flat list।
+    for zone in ("two_way", "public_only", "private_only", "unsynced"):
+        zone_val = manifest.get(zone)
+        if isinstance(zone_val, dict):
+            for sub_val in zone_val.values():
+                declared.update(str(e) for e in (sub_val or []))
+        else:
+            declared.update(str(e) for e in (zone_val or []))
     candidates = sorted(declared | {f for f in root_files if is_config_file(f)})
     for path in candidates:
         zones = zones_for(path, manifest)
@@ -102,14 +125,15 @@ def check(manifest: dict, root_files: list[str]) -> tuple[list[str], dict[str, s
             problems.append(
                 f"zone conflict: {path} declared in multiple action zones {action_zones}"
             )
-        # ignore_both + public_only = দুটোই no-sync (redundant, harmless);
-        # ignore_both + two_way/private_only = বিপরীত intent, declaration ভাঙা।
+        # ignore_both/unsynced + public_only = দুটোই no-sync (redundant, harmless);
+        # ignore_both/unsynced + two_way/private_only = বিপরীত intent, ভাঙা।
         lethal = [z for z in action_zones if z in ("two_way", "private_only")]
-        if "ignore_both" in zones and lethal:
-            problems.append(
-                f"zone conflict: {path} is ignore_both AND {lethal} — "
-                "ignore_both wins at runtime, declaration is contradictory"
-            )
+        for passive in ("ignore_both", "unsynced"):
+            if passive in zones and lethal:
+                problems.append(
+                    f"zone conflict: {path} is {passive} AND {lethal} — "
+                    f"{passive} wins at runtime, declaration is contradictory"
+                )
 
     # 2. Declared two_way root files must exist in the public tree.
     tw_files = [str(f) for f in ((manifest.get("two_way") or {}).get("files") or [])]
@@ -128,7 +152,7 @@ def check(manifest: dict, root_files: list[str]) -> tuple[list[str], dict[str, s
         zones = zones_for(crit, manifest)
         if "public_only" not in zones:
             problems.append(f"critical public_only entry missing: {crit}")
-        for bad in ("two_way", "private_only"):
+        for bad in ("two_way", "private_only", "unsynced"):
             if bad in zones:
                 problems.append(f"critical entry {crit} leaked into {bad} zone")
 
@@ -143,11 +167,12 @@ def check(manifest: dict, root_files: list[str]) -> tuple[list[str], dict[str, s
             problems.append(
                 f"unclassified root config: {name} — declare it in "
                 "ops/ci/repo_sync_manifest.yml (two_way / public_only / "
-                "private_only / ignore_both) so sync intent is explicit"
+                "private_only / ignore_both / unsynced) so sync intent is explicit"
             )
             report[name] = "UNCLASSIFIED"
         elif len(action) > 1 or (
-            "ignore_both" in zones and any(z in ("two_way", "private_only") for z in action)
+            any(z in ("ignore_both", "unsynced") for z in zones)
+            and any(z in ("two_way", "private_only") for z in action)
         ):
             report[name] = "CONFLICT"
         else:

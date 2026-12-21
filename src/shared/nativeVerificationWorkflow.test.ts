@@ -440,7 +440,7 @@ describe('Unified CodeQL workflow ownership', () => {
       );
     });
     expect(owners).toEqual(['unified-pipeline.yml']);
-    const codeqlActionRef = '819595899d1cfe1cc8699600736abce75d59edb3';
+    const codeqlActionRef = '536ab0cf61cdc964bbc218ac93b5274e7c297b2c'; // v4.39.7 (dependabot #1146 bump — pin follows workflow)
     const codeql = section('  codeql:', '  codeql-rust:');
     const rustCodeql = section('  codeql-rust:', '  rust-dependency-audit:');
     for (const analysis of [codeql, rustCodeql]) {

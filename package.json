@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "SupremeAI Studio Unified Single-Source Monorepo \u2014 Web, Desktop & Android via React 19 + Tauri v2",
+  "description": "SupremeAI Studio Unified Single-Source Monorepo — Web, Desktop & Android via React 19 + Tauri v2",
   "scripts": {
     "agent:preflight": "python3 ops/ci/agent_preflight.py",
     "build": "npm run typecheck && vite build",
@@ -88,7 +88,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
-    "@tauri-apps/cli": "2.13.1",
+    "@tauri-apps/cli": "2.13.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
