@@ -114,7 +114,10 @@ jobs:
         with: { ref: main }
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 ops/ci/pr_claim_gate.py --pr ${{ github.event.pull_request.number }} --sync-single-flight --apply
+        # #1044 B1 remap transition: main-checkout may predate scripts/ci → ops/ci.
+        run: |
+          G=ops/ci/pr_claim_gate.py; [ -f "$G" ] || G=scripts/ci/pr_claim_gate.py
+          python3 "$G" --pr ${{ github.event.pull_request.number }} --sync-single-flight --apply
 
   claim-gate:
     name: 'Claim · Scope · Collision Gate'
@@ -129,7 +132,10 @@ jobs:
       - name: Run gate
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 ops/ci/pr_claim_gate.py --pr ${{ github.event.pull_request.number }}
+        # Trusted script comes from main; tolerate both layouts during #1044 B1 remap.
+        run: |
+          G=ops/ci/pr_claim_gate.py; [ -f "$G" ] || G=scripts/ci/pr_claim_gate.py
+          python3 "$G" --pr ${{ github.event.pull_request.number }}
 
   generated-upkeep:
     name: 'Reusable generated-only upkeep PR (B5)'
@@ -230,11 +236,9 @@ jobs:
       - name: Sync labels for referenced issues
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          python3 ops/ci/sync_pr_claim_labels.py
-          --pr ${{ github.event.pull_request.number }}
-          --event ${{ github.event.action }}
-          --apply
+        run: |
+          G=ops/ci/sync_pr_claim_labels.py; [ -f "$G" ] || G=scripts/ci/sync_pr_claim_labels.py
+          python3 "$G" --pr ${{ github.event.pull_request.number }} --event ${{ github.event.action }} --apply
 
   self-merge-gate:
     name: 'Self-Merge Gate'
@@ -248,10 +252,9 @@ jobs:
       - name: Check author == merger
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          python3 ops/ci/pr_claim_gate.py
-          --pr ${{ github.event.pull_request.number }}
-          --self-merge
+        run: |
+          G=ops/ci/pr_claim_gate.py; [ -f "$G" ] || G=scripts/ci/pr_claim_gate.py
+          python3 "$G" --pr ${{ github.event.pull_request.number }} --self-merge
 
   workflow-run-retention:
     name: 'Workflow Run Retention & Failure Deduplication'
