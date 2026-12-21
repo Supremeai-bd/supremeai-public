@@ -42,6 +42,12 @@ public_only:
   - MONOREPO_ARCHITECTURE.md
   - TASK_LIST_SUPREMEAI_PUBLIC.md
   - firebase-applet-config.json
+  # Root configs private-এ নেই (Tauri shell/npm/node tooling) — #1044 B3
+  # classification; router-এ এদের আগের unclassified default-ও no-sync ছিল,
+  # তাই sync behavior অপরিবর্তিত, শুধু ঘোষণা স্পষ্ট হলো।
+  - metadata.json
+  - .npmrc
+  - .nvmrc
 
 # Zone 2 — Private-Only (1-Way Eviction: if added/changed in public, sync to private and delete from public)
 private_only:
@@ -64,6 +70,10 @@ ignore_both:
   - ".venv/**"
   - "ci-reports/**"
   - "reports/**"
+  # দুই repo-তেই আছে কিন্তু ভিন্ন সংস্করণ (blob mismatch) — প্রতিটি repo নিজের
+  # রাখে, sync কখনো নয়। #1044 B3 root-config classification।
+  - requirements-dev.lock
+  - .env.example
 
 loop_protection:
   skip_tag: "[skip-mirror-sync]"

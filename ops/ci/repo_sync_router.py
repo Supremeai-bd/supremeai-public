@@ -82,10 +82,24 @@ def load_sync_manifest(path: Path = DEFAULT_MANIFEST) -> dict[str, Any]:
     return data
 
 
+def _norm_rel(value: str) -> str:
+    """Normalize a repo-relative path without eating leading dots.
+
+    বাংলা মন্তব্য (#1044 B3): পুরনো `.lstrip("./")` ভুল `.prettierrc.json`-এর
+    মতো dotfile-এর leading dot-ও ছুড়ে দিত (`.prettierrc.json` →
+    `prettierrc.json`) — ফলে two_way সদস্যতা মিল না খেয়ে file-টি নীরবে
+    never-sync হয়ে যেত (manifest↔tree drift)। শুধু `./` prefix কাটা হয়।
+    """
+    norm = value.replace("\\", "/").strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm.strip("/")
+
+
 def _matches_any(rel_path: str, patterns: list[str]) -> bool:
-    norm = rel_path.replace("\\", "/").lstrip("./")
+    norm = _norm_rel(rel_path)
     for pat in patterns:
-        p = pat.replace("\\", "/").lstrip("./")
+        p = _norm_rel(pat)
         if p.endswith("/**"):
             prefix = p[:-3]
             if norm == prefix or norm.startswith(prefix + "/"):
@@ -100,7 +114,7 @@ def _matches_any(rel_path: str, patterns: list[str]) -> bool:
 
 
 def _is_two_way(rel_path: str, manifest: dict[str, Any], repo_side: str) -> bool:
-    norm = rel_path.replace("\\", "/").lstrip("./")
+    norm = _norm_rel(rel_path)
     mirror_root = str(manifest.get("private_mirror_root") or "public-mirror").strip("/")
     if repo_side == "private":
         if not norm.startswith(mirror_root + "/"):
@@ -136,7 +150,7 @@ def plan_diff_sync(
     ignored_hits: list[str] = []
 
     for raw in changed_files:
-        path = raw.replace("\\", "/").strip().lstrip("./")
+        path = _norm_rel(raw)
         if not path:
             continue
         if _matches_any(path, ignore_both):
