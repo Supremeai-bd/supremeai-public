@@ -362,7 +362,7 @@ def filter_admin_gated_files(files: list[str]) -> list[str]:
         re.compile(r"^src/server/middleware/auth"),
         re.compile(r"^src-tauri/(?:Cargo\.|tauri\.conf\.json|capabilities/)"),
         re.compile(r"^scripts/(?:smart-pr-guard\.mjs|apply-branch-protection)"),
-        re.compile(r"^scripts/ci/(?:pr_claim_gate|pr_landing_gate|issue_label_policy|label_writers)"),
+        re.compile(r"^ops/ci/(?:pr_claim_gate|pr_landing_gate|issue_label_policy|label_writers)"),
     )
     return [f for f in files if any(p.search(f) for p in patterns)]
 

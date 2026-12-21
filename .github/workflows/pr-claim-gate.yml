@@ -46,8 +46,8 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main:refs/remotes/origin/main
           mkdir -p /tmp/trusted-ci
-          git show origin/main:scripts/ci/pr_claim_gate.py > /tmp/trusted-ci/pr_claim_gate.py
-          git show origin/main:scripts/ci/generated_pr_autofix.py > /tmp/trusted-ci/generated_pr_autofix.py
+          git show origin/main:ops/ci/pr_claim_gate.py > /tmp/trusted-ci/pr_claim_gate.py
+          git show origin/main:ops/ci/generated_pr_autofix.py > /tmp/trusted-ci/generated_pr_autofix.py
           PYTHONPATH=/tmp/trusted-ci python3 - <<'PY'
           import json, os, subprocess
           from pr_claim_gate import trusted_sync_identity
@@ -114,7 +114,10 @@ jobs:
         with: { ref: main }
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/pr_claim_gate.py --pr ${{ github.event.pull_request.number }} --sync-single-flight --apply
+        # #1044 B1 remap transition: main-checkout may predate scripts/ci → ops/ci.
+        run: |
+          G=ops/ci/pr_claim_gate.py; [ -f "$G" ] || G=scripts/ci/pr_claim_gate.py
+          python3 "$G" --pr ${{ github.event.pull_request.number }} --sync-single-flight --apply
 
   claim-gate:
     name: 'Claim · Scope · Collision Gate'
@@ -129,7 +132,10 @@ jobs:
       - name: Run gate
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/pr_claim_gate.py --pr ${{ github.event.pull_request.number }}
+        # Trusted script comes from main; tolerate both layouts during #1044 B1 remap.
+        run: |
+          G=ops/ci/pr_claim_gate.py; [ -f "$G" ] || G=scripts/ci/pr_claim_gate.py
+          python3 "$G" --pr ${{ github.event.pull_request.number }}
 
   generated-upkeep:
     name: 'Reusable generated-only upkeep PR (B5)'
@@ -144,7 +150,7 @@ jobs:
         with: { ref: main, fetch-depth: 0, persist-credentials: false }
       - run: |
           mkdir -p /tmp/trusted-upkeep
-          git show origin/main:scripts/ci/generated_pr_autofix.py > /tmp/trusted-upkeep/generated_pr_autofix.py
+          git show origin/main:ops/ci/generated_pr_autofix.py > /tmp/trusted-upkeep/generated_pr_autofix.py
       - uses: actions/setup-node@v5
         with: { node-version: '24', cache: 'npm' }
       - run: npm ci --ignore-scripts --no-audit --no-fund
@@ -230,11 +236,9 @@ jobs:
       - name: Sync labels for referenced issues
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          python3 scripts/ci/sync_pr_claim_labels.py
-          --pr ${{ github.event.pull_request.number }}
-          --event ${{ github.event.action }}
-          --apply
+        run: |
+          G=ops/ci/sync_pr_claim_labels.py; [ -f "$G" ] || G=scripts/ci/sync_pr_claim_labels.py
+          python3 "$G" --pr ${{ github.event.pull_request.number }} --event ${{ github.event.action }} --apply
 
   self-merge-gate:
     name: 'Self-Merge Gate'
@@ -248,10 +252,9 @@ jobs:
       - name: Check author == merger
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          python3 scripts/ci/pr_claim_gate.py
-          --pr ${{ github.event.pull_request.number }}
-          --self-merge
+        run: |
+          G=ops/ci/pr_claim_gate.py; [ -f "$G" ] || G=scripts/ci/pr_claim_gate.py
+          python3 "$G" --pr ${{ github.event.pull_request.number }} --self-merge
 
   workflow-run-retention:
     name: 'Workflow Run Retention & Failure Deduplication'
@@ -269,4 +272,4 @@ jobs:
       - name: Prune stale workflow runs (keep newest 10 success + oldest/tail failures)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/purge_stale_workflow_runs.py --max-deletions 500
+        run: python3 ops/ci/purge_stale_workflow_runs.py --max-deletions 500

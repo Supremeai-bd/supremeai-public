@@ -40,7 +40,7 @@ GLOBAL_SHARED_PATTERNS = (
     ".npmrc",
     "scripts/sync-versions.mjs",
     "scripts/desktop-release-manifest.mjs",
-    "scripts/ci/detect_build_targets.py",
+    "ops/ci/detect_build_targets.py",
 )
 
 # Shared React 19 UI + config bundled into Web Studio, Desktop EXE/MSI, AND Android APK
@@ -103,7 +103,7 @@ JS_SCAN_PATTERNS = (
 RUST_SCAN_PATTERNS = (
     "src-tauri/**",
     "scripts/sync-versions.mjs",
-    "scripts/ci/rust_security_scan.py",
+    "ops/ci/rust_security_scan.py",
     ".github/workflows/unified-pipeline.yml",
 )
 
@@ -180,7 +180,7 @@ def classify_changed_files(files: list[str]) -> tuple[dict[str, bool], str]:
         if matched_specific:
             continue
 
-        if _matches_any(f, NON_BUILD_PATTERNS) or f.startswith("scripts/ci/"):
+        if _matches_any(f, NON_BUILD_PATTERNS) or f.startswith("ops/ci/"):
             continue
 
         # Unknown top-level or build-script file -> conservative fallback for all 4 targets

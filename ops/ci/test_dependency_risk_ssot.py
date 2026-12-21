@@ -49,17 +49,17 @@ class TestDependencyRiskSSOT(unittest.TestCase):
     def test_dependabot_generated_patterns_are_current(self):
         self.assertEqual(sync_dependabot(self.dependabot, self.policy), self.dependabot)
         self.assertEqual(subprocess.run(
-            ["python3", str(ROOT / "scripts/ci/build_risk_regex.py"), "--check"],
+            ["python3", str(ROOT / "ops/ci/build_risk_regex.py"), "--check"],
             capture_output=True, text=True,
         ).returncode, 0)
 
     def test_workflow_uses_generated_regex_only(self):
         workflow = WORKFLOW.read_text()
-        self.assertEqual(workflow.count('HIGH_RISK_RE="$(python3 scripts/ci/build_risk_regex.py)"'), 1)
+        self.assertEqual(workflow.count('HIGH_RISK_RE="$(python3 ops/ci/build_risk_regex.py)"'), 1)
         self.assertNotRegex(workflow, r'''HIGH_RISK_RE\s*=\s*['"]\^''')
         self.assertIn('grep -qE "$HIGH_RISK_RE"', workflow)
         pipeline = (ROOT / ".github/workflows/unified-pipeline.yml").read_text()
-        self.assertIn("python3 -m unittest discover -s scripts/ci -p 'test_*.py'", pipeline)
+        self.assertIn("python3 -m unittest discover -s ops/ci -p 'test_*.py'", pipeline)
 
     def test_regex_golden_and_grep_ere_compatibility(self):
         corpus = {"lodash", "zod", "reactive", "preact", "nextjs", "my-react", "rollup-plugin-x"}

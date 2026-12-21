@@ -14,7 +14,7 @@
    - `npm run test:security`
    - `npx vitest run`
    - `cd packages/vscode-extension && npm ci && npm run compile && npm test` (VS Code এক্সটেনশন পরিবর্তন করলে)
-   - `python3 -m unittest discover -s scripts/ci -p 'test_*.py'`
+   - `python3 -m unittest discover -s ops/ci -p 'test_*.py'`
 6. পরিবর্তন কমিট করুন এবং স্পষ্ট কমিট মেসেজ লিখুন।
 7. একটি Pull Request (PR) তৈরি করুন।
 

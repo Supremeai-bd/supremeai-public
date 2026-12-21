@@ -8,7 +8,7 @@ import re
 
 
 ROOT = Path(__file__).resolve().parents[2]
-POLICY_PATH = ROOT / "scripts/ci/dependency_risk_policy.json"
+POLICY_PATH = ROOT / "ops/ci/dependency_risk_policy.json"
 DEPENDABOT_PATH = ROOT / ".github/dependabot.yml"
 # বাংলা মন্তব্য: YAML-এর বিদ্যমান block-style group patterns-ই শুধু বদলাবে।
 GROUP = re.compile(
@@ -98,7 +98,7 @@ def main():
             if args.write:
                 DEPENDABOT_PATH.write_text(rendered, encoding="utf-8")
             elif text != rendered:
-                parser.exit(1, "Dependabot policy drift; run python3 scripts/ci/build_risk_regex.py --write\n")
+                parser.exit(1, "Dependabot policy drift; run python3 ops/ci/build_risk_regex.py --write\n")
         else:
             print(build_regex(policy))
     except (ValueError, OSError) as exc:

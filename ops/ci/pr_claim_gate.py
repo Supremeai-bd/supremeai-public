@@ -400,7 +400,7 @@ def verification_gate(body: str) -> str | None:
     if idx < 0:
         return (
             "Verification Gate FAIL: PR body-তে '## Test Evidence' সেকশন নেই — "
-            "`scripts/ci/capture_test_evidence.sh` চালিয়ে output বসাও।"
+            "`ops/ci/capture_test_evidence.sh` চালিয়ে output বসাও।"
         )
     if "```" not in text[idx:]:
         return (
@@ -562,7 +562,7 @@ def run_gate(pr_number: int, repo: str) -> int:
         else:
             problems.append(
                 f"Claim Gate FAIL #{num}: {why} — "
-                f"আগে claim করো (`scripts/ci/atomic_claim.sh {num} <agent>`), তারপর PR।"
+                f"আগে claim করো (`ops/ci/atomic_claim.sh {num} <agent>`), তারপর PR।"
             )
         d = parse_touching_files(comments)
         if d:

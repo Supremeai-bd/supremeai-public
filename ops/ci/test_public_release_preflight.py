@@ -65,7 +65,7 @@ class ReleasePreflightTests(unittest.TestCase):
         watch = (root / ".github/workflows/post-merge-watch.yml").read_text()
         self.assertIn("group: public-release-preflight-${{ github.repository }}", watch)
         self.assertIn("cancel-in-progress: false", watch)
-        self.assertEqual(watch.count("run: python3 scripts/ci/public_release_preflight.py"), 1)
+        self.assertEqual(watch.count("run: python3 ops/ci/public_release_preflight.py"), 1)
         self.assertLess(watch.index("public_release_preflight.py"), watch.index("post_merge_watch.py"))
 
     def test_all_providers_pass_with_aliases_and_no_secret_output(self):

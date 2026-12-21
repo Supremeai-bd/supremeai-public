@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """বাংলা মন্তব্য: label-writer conflict invariants — #912 (S0.1 / Invariant #430)।
 
-twin-guard `unittest discover -s scripts/ci -p 'test_*.py'` এ যায়।
+twin-guard `unittest discover -s ops/ci -p 'test_*.py'` এ যায়।
 সম্পূর্ণ offline: শুধু রিপো-ফাইল পড়ে + policy মডিউল আমদানি করে; কোনো নেটওয়ার্ক নেই।
 
 আচ্ছাদিত নিয়ম (ইস্যু #912-এর প্ল্যান অনুযায়ী):
   নিয়ম ১: `.github/workflows/*.yml`-এ `gh label create` বা `gh pr edit --add-label`
            ইনলাইন লেখক নিষিদ্ধ (allowlist: শূন্য)।
-  নিয়ম ২: `scripts/ci/label_writers.json` ownership টেবিল — প্রতিটি label-prefix-এর
+  নিয়ম ২: `ops/ci/label_writers.json` ownership টেবিল — প্রতিটি label-prefix-এর
            একক canonical writer; প্রতিটি writer-ফাইল রিপোতে বিদ্যমান।
   নিয়ম ৩: টেবিল `sync_pr_claim_labels.MANAGED` ও `issue_label_policy.json`
            vocabulary-র সাথে সামঞ্জস্যপূর্ণ।
@@ -25,8 +25,8 @@ from sync_pr_claim_labels import MANAGED
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
-OWNERSHIP_PATH = ROOT / "scripts" / "ci" / "label_writers.json"
-TRIAGE_WRITER = ROOT / "scripts" / "ci" / "apply_pr_triage_labels.py"
+OWNERSHIP_PATH = ROOT / "ops" / "ci" / "label_writers.json"
+TRIAGE_WRITER = ROOT / "ops" / "ci" / "apply_pr_triage_labels.py"
 
 # বাংলা: ইনলাইন bypass-চিহ্নিতকারী — workflow-yaml-এ এই দুই প্যাটার্নের কোনো মিল থাকা যাবে না।
 INLINE_GH_LABEL_CREATE = re.compile(r"\bgh\s+label\s+create\b")
@@ -174,7 +174,7 @@ class TestDetectorSelfTest(unittest.TestCase):
 
     def test_detector_ignores_canonical_path(self):
         good_lines = [
-            "          python3 scripts/ci/apply_pr_triage_labels.py --pr \"$PR\" --repo \"$REPO\" --risk \"$RISK\"",
+            "          python3 ops/ci/apply_pr_triage_labels.py --pr \"$PR\" --repo \"$REPO\" --risk \"$RISK\"",
             "          # বাংলা মন্তব্য (#912): inline `gh label create` bypass সরানো হয়েছে",
             "      - name: Label for triage",
         ]

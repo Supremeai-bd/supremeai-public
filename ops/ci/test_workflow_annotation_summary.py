@@ -131,7 +131,7 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertNotIn("environment:", reporter)
                 self.assertIn("ref: ${{ github.event.repository.default_branch }}", reporter)
                 self.assertIn("persist-credentials: false", reporter)
-                self.assertIn("run: python3 scripts/ci/workflow_annotation_summary.py", reporter)
+                self.assertIn("run: python3 ops/ci/workflow_annotation_summary.py", reporter)
                 self.assertNotRegex(text[:start] + text[end:], r"needs:.*warning-summary")
 
 

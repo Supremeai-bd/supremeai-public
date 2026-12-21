@@ -261,7 +261,7 @@ if (!pyLauncher) {
   try {
     execFileSync(
       pyLauncher.cmd,
-      [...pyLauncher.prefixArgs, join(root, 'scripts/ci/verify_ci_parity_twins.py')],
+      [...pyLauncher.prefixArgs, join(root, 'ops/ci/verify_ci_parity_twins.py')],
       { stdio: 'pipe', encoding: 'utf8' }
     );
     execFileSync(

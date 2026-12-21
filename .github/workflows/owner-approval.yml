@@ -71,7 +71,7 @@ jobs:
           fi
 
           # Now that live CI is verified green, evaluate Org Admin approval & clear hold:admin-approval / hold:ci-failed
-          python3 scripts/ci/pr_landing_gate.py --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --risk HIGH --guard-passed true > "$RUNNER_TEMP/gate.log"
+          python3 ops/ci/pr_landing_gate.py --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --risk HIGH --guard-passed true > "$RUNNER_TEMP/gate.log"
           cat "$RUNNER_TEMP/gate.log"
 
           if ! grep -q '^Decision: AUTO_MERGE$' "$RUNNER_TEMP/gate.log"; then

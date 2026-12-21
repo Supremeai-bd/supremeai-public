@@ -8,7 +8,7 @@ Checks:
 2. When `PRIVATE_REPO_ROOT` (or sibling `../supremeai`) is available, `exact-twin`
    entries are additionally verified byte-for-byte (LF-normalized) against the
    private repository copy.
-3. With `--run-tests`, executes `unittest discover` on `scripts/ci/test_*.py`.
+3. With `--run-tests`, executes `unittest discover` on `ops/ci/test_*.py`.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ def main() -> int:
     parser.add_argument(
         "--run-tests",
         action="store_true",
-        help="Also run unittest suite under scripts/ci.",
+        help="Also run unittest suite under ops/ci.",
     )
     args = parser.parse_args()
 
@@ -108,7 +108,7 @@ def main() -> int:
 
     if args.run_tests:
         proc = subprocess.run(
-            [sys.executable, "-m", "unittest", "discover", "-s", "scripts/ci", "-p", "test_*.py"],
+            [sys.executable, "-m", "unittest", "discover", "-s", "ops/ci", "-p", "test_*.py"],
             cwd=ROOT,
         )
         if proc.returncode != 0:

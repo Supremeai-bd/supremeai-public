@@ -17,7 +17,7 @@ still does. The base ref's clone set is computed once by scanning a throwaway
 
 Typical GitHub Actions usage::
 
-    python scripts/ci/detect_new_duplicates.py \
+    python ops/ci/detect_new_duplicates.py \
       --base-ref "origin/${GITHUB_BASE_REF}" \
       --max-new 0
 
@@ -74,7 +74,7 @@ DEFAULT_IGNORES = (
     # core/github/** is governance mirror (#549, plan_duplicate_refactors.py)
     "core/github/**,"
     # scripts/ops/** is an intentional mirror of scripts/** (tracked by
-    # scripts/ci/mirror_drift_guard.py). Mirror similarity is expected, not a
+    # ops/ci/mirror_drift_guard.py). Mirror similarity is expected, not a
     # defect, so it is excluded here; drift itself is covered by that guard.
     "scripts/ops/**,"
     "docs/**,"
@@ -125,7 +125,7 @@ SUGGESTION_BY_PREFIX: list[tuple[str, str]] = [
     ("functions/_lib", "reuse functions/_lib shared modules (e.g. edgeHelpers.ts) instead of copying"),
     ("core/testing", "reuse the shared fakes in core/testing/ (e.g. hitl_fake_store)"),
     ("tests/", "use the shared fixtures/fakes under core/testing/; keep suite headers dissimilar"),
-    ("scripts/ci/", "extract a shared scripts/ci helper module; guards must stay single-path"),
+    ("ops/ci/", "extract a shared ops/ci helper module; guards must stay single-path"),
     ("gateway/", "extract to a gateway shared helper or reuse an existing one"),
     ("core/", "extract to a core/ shared module — single source of logic (Operator Creed)"),
     ("src/", "reuse a src/ shared module or extract one beside the consumers"),
@@ -643,7 +643,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"{clone.file_b}:{clone.start_b}-{clone.end_b} → {_hint_for(clone)}"
                 )
         print(
-            "  hint: python scripts/ci/plan_duplicate_refactors.py --inventory <inventory.json> "
+            "  hint: python ops/ci/plan_duplicate_refactors.py --inventory <inventory.json> "
             "turns the inventory into a reviewable refactor plan",
             file=sys.stderr,
         )

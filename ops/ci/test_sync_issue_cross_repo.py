@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/ci/sync_issue_cross_repo.py (Issue #310 / supremeai#1071)."""
+"""Unit tests for ops/ci/sync_issue_cross_repo.py (Issue #310 / supremeai#1071)."""
 
 from __future__ import annotations
 

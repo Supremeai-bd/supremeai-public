@@ -15,7 +15,7 @@ This guide maps the moving pieces of **SupremeAI Studio** (`supremeai-public`) s
 ## Node & Python Parity
 
 - Node.js version: **24** (`.nvmrc` and all GitHub Actions workflows use `node-version: '24'`).
-- Python CI scripts: `python3 -m unittest discover -s scripts/ci -p 'test_*.py'`.
+- Python CI scripts: `python3 -m unittest discover -s ops/ci -p 'test_*.py'`.
 - Separate package lock: `packages/vscode-extension` manages its own `node_modules`; install and test it independently before changing `packages/vscode-extension/src/*`.
 
 ## Key Security Environment Variables
@@ -43,6 +43,6 @@ npm run test:security
 node scripts/check-i18n.mjs
 node scripts/check-server-budget.mjs
 node scripts/verify-cross-repo-contracts.mjs
-python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+python3 -m unittest discover -s ops/ci -p 'test_*.py'
 npx vitest run
 ```

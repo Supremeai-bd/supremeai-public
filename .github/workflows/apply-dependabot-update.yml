@@ -205,7 +205,7 @@ jobs:
           ut="$META_UPDATE_TYPE"
 
           # বাংলা মন্তব্য: জোড় ও standalone risk-এর একমাত্র উৎস policy JSON।
-          HIGH_RISK_RE="$(python3 scripts/ci/build_risk_regex.py)"
+          HIGH_RISK_RE="$(python3 ops/ci/build_risk_regex.py)"
 
           high=0
           for p in $(echo "$pkgs" | tr ',' ' '); do
@@ -399,7 +399,7 @@ jobs:
           REPO: ${{ github.repository }}
           RISK: ${{ needs.analyse.outputs.risk }}
         run: |
-          python3 scripts/ci/apply_pr_triage_labels.py \
+          python3 ops/ci/apply_pr_triage_labels.py \
             --pr "$PR" \
             --repo "$REPO" \
             --risk "$RISK"
@@ -429,4 +429,4 @@ jobs:
           SOURCE_RUN_ID: ${{ github.run_id }}
           SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
           SOURCE_HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/workflow_annotation_summary.py
+        run: python3 ops/ci/workflow_annotation_summary.py

@@ -135,7 +135,7 @@ jobs:
                 args+=(--label "$label" --label-action "$action")
               fi
             fi
-            python3 scripts/ci/sync_issue_cross_repo.py "${args[@]}"
+            python3 ops/ci/sync_issue_cross_repo.py "${args[@]}"
           }
 
           burst_src="" burst_num="" burst_action=""
@@ -156,19 +156,19 @@ jobs:
                 # create/edit/delete ও label removal সব পুনরুদ্ধার করে এবং REST parity verify করে।
                 echo "::notice title=Burst coalesce::${burst_src}#${burst_num} action=${burst_action}; waiting ${SYNC_BURST_SECONDS}s for current-state reconcile"
                 sleep "$SYNC_BURST_SECONDS"
-                python3 scripts/ci/sync_issue_cross_repo.py \
+                python3 ops/ci/sync_issue_cross_repo.py \
                   --source-repo "$burst_src" --issue-number "$burst_num" \
                   --reconcile-current --verify
                 ;;
             esac
           elif [ -n "$INPUT_ISSUE_NUMBER" ]; then
-            python3 scripts/ci/sync_issue_cross_repo.py \
+            python3 ops/ci/sync_issue_cross_repo.py \
               --source-repo "$CURRENT_REPO" \
               --issue-number "$INPUT_ISSUE_NUMBER" \
               --verify
           else
             # বাংলা: ১০০% ইউনিয়ন ব্যাকফিল (সব ওপেন ইস্যু, লেবেল ও কমেন্টসহ)।
-            python3 scripts/ci/sync_issue_cross_repo.py --reconcile --limit 0
+            python3 ops/ci/sync_issue_cross_repo.py --reconcile --limit 0
           fi
 
   notify-private-main-push:
@@ -199,7 +199,7 @@ jobs:
           if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
             gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$HEAD_SHA" \
               --jq '.files[]?.filename' 2>/dev/null \
-              | python3 scripts/ci/repo_sync_router.py --repo-side public --github-output "$GITHUB_OUTPUT"
+              | python3 ops/ci/repo_sync_router.py --repo-side public --github-output "$GITHUB_OUTPUT"
           else
             echo "direction=pull" >> "$GITHUB_OUTPUT"
           fi

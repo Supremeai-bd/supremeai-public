@@ -10,7 +10,7 @@ describe('Rank-one branch update workflow safety', () => {
   it('runs the hermetic Python mutation-contract suite in the PR test gate', () => {
     const result = spawnSync(
       process.platform === 'win32' ? 'python' : 'python3',
-      ['-m', 'unittest', 'discover', '-s', 'scripts/ci', '-p', 'test_update_rank_one_pr.py'],
+      ['-m', 'unittest', 'discover', '-s', 'ops/ci', '-p', 'test_update_rank_one_pr.py'],
       { encoding: 'utf8', timeout: 15_000 }
     );
     expect(result.error).toBeUndefined();
@@ -28,9 +28,9 @@ describe('Rank-one branch update workflow safety', () => {
     expect(updater).toContain('uses: actions/checkout@v5');
     expect(updater).toContain('persist-credentials: false');
     expect(updater).toContain(
-      'python3 -m unittest discover -s scripts/ci -p test_update_rank_one_pr.py'
+      'python3 -m unittest discover -s ops/ci -p test_update_rank_one_pr.py'
     );
-    expect(updater).toContain('python3 scripts/ci/update_rank_one_pr.py');
+    expect(updater).toContain('python3 ops/ci/update_rank_one_pr.py');
     expect(updater).not.toContain('gh pr update-branch');
     expect(updater).not.toContain('|| true');
     expect(updater).toContain('issues: write');

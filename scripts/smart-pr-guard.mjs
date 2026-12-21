@@ -48,7 +48,7 @@ const HIGH_RISK_PATHS = [
   /^src-tauri\/(?:Cargo\.|tauri\.conf\.json|capabilities\/)/,
   /^\.github\/workflows\//,
   /^scripts\/(?:smart-pr-guard\.mjs|apply-branch-protection)/,
-  /^scripts\/ci\/(?:pr_claim_gate\.py|pr_landing_gate\.py|issue_label_policy\.|label_writers\.json)/,
+  /^ops\/ci\/(?:pr_claim_gate\.py|pr_landing_gate\.py|issue_label_policy\.|label_writers\.json)/,
 ];
 
 function getChangedFiles(baseRef = 'origin/main') {
@@ -387,7 +387,7 @@ function main() {
     execFileSync(process.execPath, ['scripts/verify-cross-repo-contracts.mjs'], {
       stdio: 'inherit',
     });
-    execFileSync(process.execPath, ['scripts/ci/check-knowledge-share.mjs'], {
+    execFileSync(process.execPath, ['ops/ci/check-knowledge-share.mjs'], {
       stdio: 'inherit',
     });
   } catch {

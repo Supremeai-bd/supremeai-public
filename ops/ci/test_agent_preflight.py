@@ -59,7 +59,7 @@ class AgentPreflightTests(unittest.TestCase):
 
     def test_read_only_permission_and_no_probe_mutation(self):
         commands = []
-        rows = github_checks(REPO, 1009, "arena-a", ["scripts/ci/a.py"], self._root(),
+        rows = github_checks(REPO, 1009, "arena-a", ["ops/ci/a.py"], self._root(),
                              self._gh_runner([], commands))
         self.assertTrue(all(r["status"] == "PASS" for r in rows), rows)
         self.assertTrue(all(c[:2] == ["gh", "api"] for c in commands))
@@ -87,11 +87,11 @@ class AgentPreflightTests(unittest.TestCase):
         def run(cmd, cwd):
             commands.append(cmd)
             if "/files?" in cmd[2] and "page=1" in cmd[2]:
-                return 0, json.dumps([{"filename": "scripts/ci/a.py"}])
+                return 0, json.dumps([{"filename": "ops/ci/a.py"}])
             return self._gh_runner(prs, commands)(cmd, cwd)
 
         rows = {r["name"]: r["status"] for r in github_checks(
-            REPO, 1009, "arena-a", ["scripts/ci/a.py"], self._root(), run)}
+            REPO, 1009, "arena-a", ["ops/ci/a.py"], self._root(), run)}
         self.assertEqual(rows["pr-reference-collision"], "BLOCKED")
         self.assertEqual(rows["file-collision"], "BLOCKED")
 
