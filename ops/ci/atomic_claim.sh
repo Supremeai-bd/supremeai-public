@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Atomic Mutex Claim — supremeai-public port (AGENTS.md Bootstrap step 4)
 # ========================================================================
-# Source: private Supremeai-bd/supremeai `scripts/ci/atomic_claim.sh` (GAP-01
+# Source: private Supremeai-bd/supremeai `ops/ci/atomic_claim.sh` (GAP-01
 # Claim-then-Verify pattern), adapted for this repository:
 #   • GH_REPO default → Supremeai-bd/supremeai-public (GH_REPO env দিয়ে override)
 #   • Claim marker watchdog-সাশ্রয়ী format: <!-- atomic-claim:issue=N,agent=A,ts=EPOCH,ttl=30m -->
@@ -13,7 +13,7 @@
 #   • private-only steps (graphify blast-radius / wiring atlas / auto_sync) বাদ
 #
 # Usage:
-#   scripts/ci/atomic_claim.sh <issue_number> <agent_name> [flags]
+#   ops/ci/atomic_claim.sh <issue_number> <agent_name> [flags]
 #     --skip-assign            বট/এজেন্ট assignee API পায় না হলে label-based lock
 #     --force                  একাধিক active claim থাকলেও এগোনো (সতর্কতাসহ)
 #     --status-label <label>   default: status:claimed (public vocabulary)
@@ -48,15 +48,15 @@ AGENT_NAME="${POSITIONAL[1]:-}"
 
 if [ -z "$ISSUE_NUMBER" ] || [ -z "$AGENT_NAME" ]; then
   cat >&2 <<'EOF'
-Usage: scripts/ci/atomic_claim.sh <issue_number> <agent_name> [flags]
+Usage: ops/ci/atomic_claim.sh <issue_number> <agent_name> [flags]
   --skip-assign           Label-based lock (assignee API না পাওয়া গেলে)
   --force                 Active-claim নিষেধ উপেক্ষা (সতর্কতাসহ)
   --status-label <label>  default: status:claimed
   --touching-files "a,b"  Scope Gate declaration (claim comment-এ)
   --create-branch         claim-এর পর branch create/checkout
 Examples:
-  scripts/ci/atomic_claim.sh 588 arena-56498feb --touching-files "server.ts,src/server/routes/auth.ts"
-  scripts/ci/atomic_claim.sh 590 agent-3 --skip-assign
+  ops/ci/atomic_claim.sh 588 arena-56498feb --touching-files "server.ts,src/server/routes/auth.ts"
+  ops/ci/atomic_claim.sh 590 agent-3 --skip-assign
 EOF
   exit 2
 fi
@@ -72,7 +72,7 @@ export GH_REPO="${GH_REPO:-Supremeai-bd/supremeai-public}"
 
 # বাংলা (B5): কোনো label/assignee/comment write-এর আগে read-only runtime+permission+collision gate।
 # এটি GET API ব্যবহার করে; #991–#994-এর মতো real probe issue কখনো তৈরি করে না।
-python3 scripts/ci/agent_preflight.py \
+python3 ops/ci/agent_preflight.py \
   --issue "$ISSUE_NUMBER" --agent "$AGENT_NAME" --repo "$GH_REPO" \
   --touching-files "$TOUCHING_FILES" || {
   echo "❌ Agent preflight BLOCKED — claim বা probe issue কোনোটিই লেখা হয়নি।" >&2
@@ -119,9 +119,9 @@ if [ -n "$OPEN_PR_FOR_ISSUE" ]; then
 fi
 
 # ─── Pre-check 3: GSPQ sequence (কেবল যদি queue manager থাকে) ──────────────
-if [ -f scripts/ci/issue_queue_manager.py ]; then
+if [ -f ops/ci/issue_queue_manager.py ]; then
   echo "🚂 Checking sequential integrity for issue #$ISSUE_NUMBER..."
-  if ! python3 scripts/ci/issue_queue_manager.py verify-claim --issue "$ISSUE_NUMBER"; then
+  if ! python3 ops/ci/issue_queue_manager.py verify-claim --issue "$ISSUE_NUMBER"; then
     echo "❌ Sequential constraint violation — পূর্ববর্তী ইস্যু আগে claim/complete করো।"
     exit 1
   fi
@@ -282,7 +282,7 @@ CLAIM_COMMENT="<!-- atomic-claim:issue=$ISSUE_NUMBER,agent=$AGENT_NAME,ts=$CLAIM
 - **Agent:** \`$AGENT_NAME\`
 - **Claimed at:** $CLAIM_TIME
 - **Branch:** \`${BRANCH_NAME:-not-yet-created}\`
-- **Method:** Claim-then-Verify (CAS) + has-pr guard — \`scripts/ci/atomic_claim.sh\`
+- **Method:** Claim-then-Verify (CAS) + has-pr guard — \`ops/ci/atomic_claim.sh\`
 
 $TF_SECTION
 

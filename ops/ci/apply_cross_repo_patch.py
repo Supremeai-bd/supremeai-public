@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-scripts/ci/apply_cross_repo_patch.py
+ops/ci/apply_cross_repo_patch.py
 Applies cross-repo patch files (.patches/public/*.patch or .patches/private/*.patch)
 to a target repository and creates an auto-sync Pull Request.
 
 Part of Living Protocol 10: Bi-Directional Cross-Repo Patch Protocol.
 
 Usage:
-    python scripts/ci/apply_cross_repo_patch.py \
+    python ops/ci/apply_cross_repo_patch.py \
         --patch-dir .patches/private \
         --target-dir ../supremeai \
         --target-repo Supremeai-bd/supremeai \

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scripts/ci/sync_issue_cross_repo.py — Real-time Cross-Repo Issue & Label Sync + 4-Layer Duplicate Guard.
+ops/ci/sync_issue_cross_repo.py — Real-time Cross-Repo Issue & Label Sync + 4-Layer Duplicate Guard.
 
 বাংলা মন্তব্য:
   ইস্যু #310 (পিয়ার: Supremeai-bd/supremeai#1071) অনুসারে দুই রেপোর (`Supremeai-bd/supremeai` SSOT

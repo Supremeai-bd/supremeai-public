@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/ci/export_duplication_inventory.py (#349 / #990)."""
+"""Unit tests for ops/ci/export_duplication_inventory.py (#349 / #990)."""
 
 from __future__ import annotations
 

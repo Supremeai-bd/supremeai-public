@@ -13,7 +13,7 @@ reconcile-এর আগ পর্যন্ত stale `no-pr` থাকে (#587 n
     নাহলে no-pr (একই হিসাব daily reconcile করে — এখানে শুধু সময় আগে)।
 
 Usage:
-  scripts/ci/sync_pr_claim_labels.py --pr 602 --event opened --apply
+  ops/ci/sync_pr_claim_labels.py --pr 602 --event opened --apply
   (default = dry-run print; --apply ছাড়া কিছু বদলায় না)
 """
 

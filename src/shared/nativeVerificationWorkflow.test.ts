@@ -120,7 +120,7 @@ describe('Native verification-only workflow safety', () => {
   });
 
   it('keeps all 4 platform jobs smartly gated by detect_build_targets.py on main merges & PRs', () => {
-    expect(workflow).toContain('python3 scripts/ci/detect_build_targets.py');
+    expect(workflow).toContain('python3 ops/ci/detect_build_targets.py');
     const webCond = condition(section('  build-web:', '      - name: Checkout Repository'));
     const winCond = condition(section('  build-desktop-windows:', '  build-android-tauri-apk:'));
     const apkCond = condition(section('  build-android-tauri-apk:', '  build-vscode-vsix:'));
@@ -203,7 +203,7 @@ describe('Native verification-only workflow safety', () => {
     expect(pkg.scripts['tauri:build']).toContain('-- --locked');
     expect(pkg.scripts['tauri:android:build']).toContain('-- --locked');
     expect(workflow).toContain('node --test scripts/sync-versions.test.mjs');
-    expect(workflow).toContain('python3 scripts/ci/pr_landing_gate.py');
+    expect(workflow).toContain('python3 ops/ci/pr_landing_gate.py');
     expect(workflow).toContain('hold:admin-approval');
     expect(workflow).toContain('OWNER_REVIEW');
   });

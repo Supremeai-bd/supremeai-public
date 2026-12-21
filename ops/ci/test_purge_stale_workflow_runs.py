@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for `scripts/ci/purge_stale_workflow_runs.py` (offline, stdlib only)."""
+"""Unit tests for `ops/ci/purge_stale_workflow_runs.py` (offline, stdlib only)."""
 
 from __future__ import annotations
 

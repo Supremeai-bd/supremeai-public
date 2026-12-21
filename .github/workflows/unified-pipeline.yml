@@ -6,7 +6,7 @@ name: 'SupremeAI Unified CI & Release Pipeline (Web + Desktop + Android + VSIX)'
 #  • নতুন `code-quality` job: ESLint + TypeScript + server budget + npm audit — সব warning
 #    Job Summary-তে টেবিলে দেখায় (rule/ফাইল/পুরো তালিকা) যাতে কোনো warning চাপা না পড়ে।
 #    error হলে merge আটকায়, warning শুধু দৃশ্যমান থাকে।
-#  • Smart Build Target Matrix (`scripts/ci/detect_build_targets.py`): কোন ফাইল পরিবর্তন হয়েছে তা
+#  • Smart Build Target Matrix (`ops/ci/detect_build_targets.py`): কোন ফাইল পরিবর্তন হয়েছে তা
 #    স্বয়ংক্রিয়ভাবে বুঝে Web, Windows EXE/MSI, Android APK এবং VS Code VSIX—যেটা দরকার শুধু সেটাই
 #    বিল্ড করে; `main`-এ প্রাসঙ্গিক কোড মার্জ হলে Web/VSIX-এর পাশাপাশি EXE ও APK-ও স্বয়ংক্রিয়ভাবে তৈরি হয়।
 
@@ -124,12 +124,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify rank-one updater
-        run: python3 -m unittest discover -s scripts/ci -p test_update_rank_one_pr.py
+        run: python3 -m unittest discover -s ops/ci -p test_update_rank_one_pr.py
       - name: Recheck rank-one PR and update only when behind
         # বাংলা মন্তব্য: github.token-এ update-branch করলে CI re-run ট্রিগার হয় না; PAT দিলে synchronize CI চলে (supremeai parity)।
         env:
           GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.GH_TOKEN || github.token }}
-        run: python3 scripts/ci/update_rank_one_pr.py
+        run: python3 ops/ci/update_rank_one_pr.py
 
   warning-summary:
     name: "Summarize Workflow Warnings"
@@ -158,7 +158,7 @@ jobs:
           SOURCE_RUN_ID: ${{ github.run_id }}
           SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
           SOURCE_HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/workflow_annotation_summary.py
+        run: python3 ops/ci/workflow_annotation_summary.py
 
   smart-pr-guard:
     name: '0/4 Smart Intelligent PR Guard (<15s)'
@@ -198,10 +198,10 @@ jobs:
           node scripts/smart-pr-guard.mjs
           node scripts/sync-versions.mjs --check
           node --test scripts/sync-versions.test.mjs
-          node scripts/ci/check_release_drift.mjs
-          node --test scripts/ci/check_release_drift.test.mjs
+          node ops/ci/check_release_drift.mjs
+          node --test ops/ci/check_release_drift.test.mjs
           # বাংলা মন্তব্য: dependency ছাড়াই sync lifecycle regression বিদ্যমান gate-এ চলবে।
-          python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+          python3 -m unittest discover -s ops/ci -p 'test_*.py'
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             LINES=$(wc -l < server.ts)
             ROUTERS=$(ls -1 src/server/routes/*.ts 2>/dev/null | wc -l)
@@ -219,12 +219,12 @@ jobs:
         env:
           BEFORE_SHA: ${{ github.event.before }}
           DISPATCH_BUILD_NATIVE: ${{ inputs.build_native }}
-        run: python3 scripts/ci/detect_build_targets.py
+        run: python3 ops/ci/detect_build_targets.py
 
       - name: Anti-Duplication Regression Guard (Zero New Code Clones)
         # Issue #990 owner plan 2.1: supremeai-public-ও এখন একই fail-closed গার্ড চালাবে —
         # পাবলিক রিপোতেই নতুন clone ব্লক হবে; sync/patch PR আর বারবার ফেল করবে না।
-        run: python3 scripts/ci/detect_new_duplicates.py --base-ref "origin/${{ github.base_ref || 'main' }}" --max-new 0
+        run: python3 ops/ci/detect_new_duplicates.py --base-ref "origin/${{ github.base_ref || 'main' }}" --max-new 0
 
   ci-twin-parity:
     name: 'CI Twin Consistency & Webhook Contract Guard'
@@ -238,8 +238,8 @@ jobs:
 
       - name: Verify Declared CI Parity Twins & Stealth Webhook Contracts
         run: |
-          # বাংলা মন্তব্য: scripts/ci unittest ইতিমধ্যে smart-pr-guard-এ চলে; এখানে ডুপ্লিকেট --run-tests বাদ।
-          python3 scripts/ci/verify_ci_parity_twins.py
+          # বাংলা মন্তব্য: ops/ci unittest ইতিমধ্যে smart-pr-guard-এ চলে; এখানে ডুপ্লিকেট --run-tests বাদ।
+          python3 ops/ci/verify_ci_parity_twins.py
           python3 -m unittest discover -s examples/mcp-client-py -p 'test_*.py'
           python3 examples/sdk-client-py/client.py --self-test
           python3 examples/webhook-verification/verify.py --self-test
@@ -274,7 +274,7 @@ jobs:
           node scripts/check-server-budget.mjs
           budget=$?
           # বাংলা মন্তব্য: সব warning Job Summary-তে; ESLint/TS error থাকলে এই স্টেপ লাল।
-          python3 scripts/ci/quality_summary.py eslint eslint-report.json --tsc tsc.log --audit npm-audit.json
+          python3 ops/ci/quality_summary.py eslint eslint-report.json --tsc tsc.log --audit npm-audit.json
           quality=$?
           exit $(( budget || quality ))
 
@@ -350,7 +350,7 @@ jobs:
 
       - name: CodeQL findings → Job Summary
         if: always()
-        run: python3 scripts/ci/quality_summary.py sarif codeql-sarif
+        run: python3 ops/ci/quality_summary.py sarif codeql-sarif
 
   codeql-rust:
     name: 'Analyze (rust)'
@@ -401,7 +401,7 @@ jobs:
 
       - name: Rust CodeQL findings → Job Summary
         if: always()
-        run: python3 scripts/ci/quality_summary.py sarif codeql-rust-sarif
+        run: python3 ops/ci/quality_summary.py sarif codeql-rust-sarif
 
   rust-dependency-audit:
     name: 'Rust Dependency Audit (cargo-audit)'
@@ -427,7 +427,7 @@ jobs:
         run: npm run native:lock
 
       - name: Verify Rust audit fail-closed guard
-        run: python3 -m unittest discover -s scripts/ci -p 'test_rust_security_scan.py'
+        run: python3 -m unittest discover -s ops/ci -p 'test_rust_security_scan.py'
 
       - name: Download and verify pinned cargo-audit release
         env:
@@ -452,7 +452,7 @@ jobs:
           echo "$(dirname "$binary")" >> "$GITHUB_PATH"
 
       - name: Audit the locked Rust dependency graph
-        run: python3 scripts/ci/rust_security_scan.py --workspace . --timeout-seconds 240
+        run: python3 ops/ci/rust_security_scan.py --workspace . --timeout-seconds 240
 
   build-web:
     name: '1/4 Build & Deploy Web Studio'
@@ -1133,7 +1133,7 @@ jobs:
           echo "Android APK Build: ${{ needs.build-android-tauri-apk.result }}"
           echo "VS Code Extension Build: ${{ needs.build-vscode-vsix.result }}"
           # Canonical decision + label reconciliation (`hold:admin-approval` vs `AUTO_MERGE` / `OWNER_REVIEW`)
-          python3 scripts/ci/pr_landing_gate.py --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
+          python3 ops/ci/pr_landing_gate.py --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
 
       - name: Autonomous Squash Merge Verified PR
         if: steps.assess.outputs.decision == 'AUTO_MERGE'
@@ -1204,7 +1204,7 @@ jobs:
       - name: Check queued sync prerequisites
         env:
           GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.ORGANIZATION_SYNC_TOKEN }}
-        run: python scripts/ci/check_sync_prerequisites.py --patch-dir .patches/private
+        run: python ops/ci/check_sync_prerequisites.py --patch-dir .patches/private
       - name: Apply patches to supremeai
         if: env.GH_TOKEN != ''
         env:
@@ -1215,7 +1215,7 @@ jobs:
           if [ "$PATCH_COUNT" -gt 0 ]; then
             echo "Found $PATCH_COUNT patch file(s) in .patches/private. Syncing to supremeai..."
             git clone "https://x-access-token:${GH_TOKEN}@github.com/Supremeai-bd/supremeai.git" ../supremeai
-            python scripts/ci/apply_cross_repo_patch.py \
+            python ops/ci/apply_cross_repo_patch.py \
               --patch-dir .patches/private \
               --target-dir ../supremeai \
               --target-repo Supremeai-bd/supremeai \

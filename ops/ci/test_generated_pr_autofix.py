@@ -41,7 +41,7 @@ class GeneratedAutofixTests(unittest.TestCase):
     def test_reusable_upkeep_validates_branch_with_trusted_main_driver(self):
         text = (Path(__file__).resolve().parents[2] / ".github/workflows/pr-claim-gate.yml").read_text()
         upkeep = text.split("  generated-upkeep:\n", 1)[1].split("  sync-claim-labels:\n", 1)[0]
-        self.assertIn("origin/main:scripts/ci/generated_pr_autofix.py", upkeep)
+        self.assertIn("origin/main:ops/ci/generated_pr_autofix.py", upkeep)
         self.assertIn("origin/main...HEAD", upkeep)
         self.assertEqual(upkeep.count("/tmp/trusted-upkeep/generated_pr_autofix.py --all"), 2)
 

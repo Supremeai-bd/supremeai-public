@@ -12,7 +12,7 @@ apply-dependabot-update.yml-এর "Label for triage" স্টেপ আগে 
   * যেকোনো REST ব্যর্থতা স্পষ্ট exit(2) — কোনো নীরব দমন নেই
 
 Usage:
-  python3 scripts/ci/apply_pr_triage_labels.py --pr 42 --repo owner/repo --risk major
+  python3 ops/ci/apply_pr_triage_labels.py --pr 42 --repo owner/repo --risk major
   (workflow: .github/workflows/apply-dependabot-update.yml → "Label for triage")
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ import urllib.error
 from issue_label_policy import LabelPolicyError, validate_new_labels
 from pr_claim_gate import api, api_paged
 
-# বাংলা মন্তব্য: এই writer-এর মালিকানাধীন namespace — scripts/ci/label_writers.json-এও একই দাবি আছে।
+# বাংলা মন্তব্য: এই writer-এর মালিকানাধীন namespace — ops/ci/label_writers.json-এও একই দাবি আছে।
 TRIAGE_LABELS = ("dependencies", "needs-human-review")
 RISK_PREFIX = "risk:"
 LABEL_COLOR = "fbca04"

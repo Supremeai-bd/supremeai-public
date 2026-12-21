@@ -64,7 +64,7 @@ class TestPythonVersionSSOT(unittest.TestCase):
 
     def test_guard_is_in_existing_ci_discovery(self):
         pipeline = (ROOT / ".github/workflows/unified-pipeline.yml").read_text()
-        self.assertIn("python3 -m unittest discover -s scripts/ci -p 'test_*.py'", pipeline)
+        self.assertIn("python3 -m unittest discover -s ops/ci -p 'test_*.py'", pipeline)
 
     def test_guard_accepts_native_file_input(self):
         for value in (VERSION_FILE, f"'{VERSION_FILE}'", f'"{VERSION_FILE}"'):

@@ -9,8 +9,8 @@
  * স্থানীয়ভাবে network না থাকলে (CI ছাড়া) warn করে pass করে; CI-তে কোনো fetch
  * ত্রুটি fail — guard নিজেই অন্ধ হয়ে যাবে না।
  *
- * চলাচল: node scripts/ci/check_release_drift.mjs
- * টেস্ট:  node --test scripts/ci/check_release_drift.test.mjs
+ * চলাচল: node ops/ci/check_release_drift.mjs
+ * টেস্ট:  node --test ops/ci/check_release_drift.test.mjs
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

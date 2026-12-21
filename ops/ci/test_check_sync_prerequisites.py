@@ -103,7 +103,7 @@ class TestSyncPrerequisites(unittest.TestCase):
             "secrets.SELF_HEAL_PAT || secrets.ORGANIZATION_SYNC_TOKEN", preflight
         )
         self.assertIn(
-            "python scripts/ci/check_sync_prerequisites.py --patch-dir .patches/private",
+            "python ops/ci/check_sync_prerequisites.py --patch-dir .patches/private",
             preflight,
         )
         # Deferred subdirectories are intentionally preserved but not auto-applied.

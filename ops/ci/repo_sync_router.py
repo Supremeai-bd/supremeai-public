@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Diff-gated 4-zone repo sync router (SSOT: scripts/ci/repo_sync_manifest.yml).
+"""Diff-gated 4-zone repo sync router (SSOT: ops/ci/repo_sync_manifest.yml).
 
 বাংলা মন্তব্য (#2555): প্রতি পুশে অন্ধভাবে পুরো সিঙ্ক না চালিয়ে `git diff`-এর
 পরিবর্তিত ফাইল দেখে সিদ্ধান্ত নেয়:

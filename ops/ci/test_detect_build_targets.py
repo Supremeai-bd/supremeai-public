@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/ci/detect_build_targets.py."""
+"""Unit tests for ops/ci/detect_build_targets.py."""
 
 from __future__ import annotations
 
