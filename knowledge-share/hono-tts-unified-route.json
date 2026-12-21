@@ -18,5 +18,9 @@
     "src/api/tts.test.ts"
   ],
   "source": "Side-by-side diff of src/server/routes/tts.ts and functions/api/tts/edge.ts; live tsx server.ts check on port 3111 (sandbox blocks bing/google, so the expected 503 path was confirmed in the logs) on 2026-12-06",
-  "confidence": 0.85
+  "confidence": 0.85,
+  "provenance": {
+    "created_at": "2026-12-06",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

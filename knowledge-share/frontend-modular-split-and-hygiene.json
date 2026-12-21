@@ -21,5 +21,9 @@
     "src/config/navigationTabs.test.ts"
   ],
   "source": "Repository hygiene cleanup and modular split of 3 largest frontend views in supremeai-public",
-  "confidence": 0.97
+  "confidence": 0.97,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

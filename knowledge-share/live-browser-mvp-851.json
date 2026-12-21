@@ -16,5 +16,9 @@
     "knowledge-share/live-browser-mvp-851.json"
   ],
   "source": "Supremeai-bd/supremeai-public#851",
-  "confidence": 0.95
+  "confidence": 0.95,
+  "provenance": {
+    "created_at": "2026-12-11",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

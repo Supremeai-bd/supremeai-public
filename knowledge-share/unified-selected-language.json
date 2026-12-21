@@ -28,5 +28,9 @@
     ".patches/private/unified-language-preference-reader.patch"
   ],
   "source": "Public issue #512: failing locale, catalog and hydration regressions followed by passing implementations; core preference shape isolated pytest RED 7 / GREEN 9",
-  "confidence": 0.95
+  "confidence": 0.95,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

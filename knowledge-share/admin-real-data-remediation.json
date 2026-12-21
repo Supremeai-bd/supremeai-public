@@ -20,5 +20,9 @@
     "src/components/admin/ProviderRadar.tsx"
   ],
   "source": "End-to-end real-data audit across Express, Cloudflare Pages Edge, Zustand stores, and live Supabase xtvkltzmberxekoamala",
-  "confidence": 0.98
+  "confidence": 0.98,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

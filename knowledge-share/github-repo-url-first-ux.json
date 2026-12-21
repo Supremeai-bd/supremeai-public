@@ -7,5 +7,9 @@
   "reusable_pattern": "URL-first, derive-the-rest: (1) single identifying input; (2) debounced metadata fetch with hard timeout; (3) visible auto-fill summary so the user can verify at a glance; (4) all derived fields editable only behind progressive disclosure; (5) server accepts the minimal payload and derives the rest; (6) never fabricate defaults — omit unknown values and say so in the UI; (7) ship a lint script that flags new required inputs for machine-derivable labels so the pattern does not regress.",
   "touched_files": "src/shared/githubRepoMetadata.ts; src/shared/githubRepoMetadata.test.ts; src/components/user/UserProjectsView.tsx; src/components/user/ProjectCard.tsx; src/services/projectService.ts; src/server/routes/projects.ts; src/server/routes/projects.test.ts; src/components/workspace/WorkspaceScheduleTab.tsx; src/types/index.ts; src/locales/en.ts; src/locales/bn.ts; scripts/audit-optional-form-fields.mjs; package.json",
   "source": "local-implementation",
-  "confidence": "high"
+  "confidence": "high",
+  "provenance": {
+    "created_at": "2026-12-10",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

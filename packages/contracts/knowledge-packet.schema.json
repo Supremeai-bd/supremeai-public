@@ -1,0 +1,54 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "supremeai/knowledge-packet",
+  "title": "SupremeAI knowledge-share packet (intake contract)",
+  "description": "Public-side intake contract for knowledge-share/*.json packets (Refs #1044 B5). Private-side knowledge-inbox intake (Phase 4) must validate against this same schema at promotion time — parse-as-data, provenance receipt, human promotion, auto-promote zero. Enforced on the public side by ops/ci/check-knowledge-share.mjs.",
+  "type": "object",
+  "required": [
+    "agent_name",
+    "domain",
+    "topic",
+    "insight",
+    "pitfalls",
+    "reusable_pattern",
+    "touched_files",
+    "source",
+    "confidence",
+    "provenance"
+  ],
+  "properties": {
+    "agent_name": { "type": "string", "minLength": 1 },
+    "domain": { "type": "string", "minLength": 1 },
+    "topic": { "type": "string", "minLength": 1 },
+    "insight": { "type": "string", "minLength": 1 },
+    "pitfalls": {},
+    "reusable_pattern": { "type": "string", "minLength": 1 },
+    "touched_files": {},
+    "source": { "type": "string", "minLength": 1 },
+    "confidence": {
+      "description": "Numeric 0-1 or a calibrated word ('high', 'medium', 'low') — both forms exist in the live corpus.",
+      "oneOf": [
+        { "type": "number", "minimum": 0, "maximum": 1 },
+        { "type": "string", "minLength": 1 }
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["created_at", "repo"],
+      "additionalProperties": false,
+      "properties": {
+        "created_at": {
+          "description": "Date the packet first entered this repository (git first-add, YYYY-MM-DD).",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "repo": {
+          "type": "string",
+          "enum": ["Supremeai-bd/supremeai-public"]
+        }
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$comment": "Hygiene bounds enforced by the lint (not expressible usefully in draft-07 here): flat path allowlist knowledge-share/<kebab>.json (no subdirectories, no symlinks, no other files), max 16384 bytes per packet, secret-scan (ops/ci/check-knowledge-share.mjs SECRET_RE), zero auto-promotion (knowledge-share is manifest public_only; no workflow references it)."
+}

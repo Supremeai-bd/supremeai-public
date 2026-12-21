@@ -16,5 +16,9 @@
     "e2e/login.spec.ts"
   ],
   "source": "Issue #714, found while writing the #585 Playwright E2E; implemented 2026-12-05. Both new Sidebar unit tests fail on the old code. The E2E login spec (10/10 desktop and mobile) asserts zero /api/v1/auth/login calls with Turnstile enabled",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-05",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

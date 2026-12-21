@@ -18,5 +18,9 @@
     "metadata.json"
   ],
   "source": "Partial implementation of public #431 / private #1314; PDF/OCR and safe Face Mesh import refactor remain separate unfinished items",
-  "confidence": 0.97
+  "confidence": 0.97,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

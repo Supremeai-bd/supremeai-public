@@ -20,5 +20,9 @@
     "src/utils/__tests__/crossPlatformVoice.test.ts"
   ],
   "source": "Partial Web Live Voice item in public #437 / private #1322; native speech/failover items remain open",
-  "confidence": 0.98
+  "confidence": 0.98,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

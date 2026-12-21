@@ -26,5 +26,9 @@
     "src/stores/useChatStore.ts"
   ],
   "source": "Implementation for supremeai-public #512 (peer supremeai#1424) and #591/#582, verified by Vitest RED->GREEN, tsc (app + edge), server budget and ESLint",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-04",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

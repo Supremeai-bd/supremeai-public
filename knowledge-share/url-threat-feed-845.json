@@ -47,5 +47,9 @@
     "src/stores/useWorkspaceStore.ts"
   ],
   "source": "Supremeai-bd/supremeai-public#845",
-  "confidence": 0.94
+  "confidence": 0.94,
+  "provenance": {
+    "created_at": "2026-12-10",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

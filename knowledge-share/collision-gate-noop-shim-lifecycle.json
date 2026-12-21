@@ -11,5 +11,9 @@
   "reusable_pattern": "Shim → wait for the blocking PR to merge → delete the shim and lower the budget in a tiny follow-up PR.",
   "touched_files": ["server.ts", "scripts/check-server-budget.mjs", "docs/HONO_MIGRATION.md"],
   "source": "PR #729 Collision Gate failure against #727; pr_claim_gate.py collision check; follow-up after #727 merged (a7caaaf)",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-06",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }
