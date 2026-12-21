@@ -19,5 +19,9 @@
     ".patches/private/admin-integration-account-registry.patch"
   ],
   "source": "Root-cause analysis of #704 (2026-12-05). The new twin tests fail on the old public script and pass on the fixed public script (34) and on the private script (34). scripts/ci unittest discover passes (193); verify_ci_parity_twins and verify-cross-repo-contracts pass; apply_cross_repo_patch.py --dry-run against private main confirmed the registry patch had already landed (private #1693)",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-05",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

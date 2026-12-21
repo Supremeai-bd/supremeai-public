@@ -14,5 +14,9 @@
     "functions/api/tts/edge.ts"
   ],
   "source": "Preparation for the Hono /api/tts unification (#582) on 2026-12-06; tsc, eslint and the src/utils vitest suite (349 tests) pass",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-06",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

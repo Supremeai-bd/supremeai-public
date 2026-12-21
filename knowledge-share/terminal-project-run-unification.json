@@ -28,5 +28,9 @@
     "docs/HONO_MIGRATION.md"
   ],
   "source": "Partial implementation of public #582 (Hono migration: workspace terminal + project-run); verified by vitest (25-test ported sandbox suite, Edge contract tests, auditIssuesBatch2 #295 battery), coverage gate functions/api 56.8% ≥ 45, tsc node+edge, eslint, server.ts budget",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-07",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

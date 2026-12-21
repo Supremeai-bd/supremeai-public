@@ -12,5 +12,9 @@
   "reusable_pattern": "Before allowing a weaker path on a CI lane, trace every consumer of the artifact it produces (grep the artifact name and the publish job's if:). If no consumer can run on that event, the relaxation cannot leak into a release.",
   "touched_files": [".github/workflows/unified-pipeline.yml"],
   "source": "Adopted from PR #696 (bridge lane, Refs private #1669) after review on 2026-12-05. Verified with js-yaml parse, the publish-unified-release if: condition (line ~719) and the release-android-apk artifact consumers; full vitest 258 files / 1563 tests passing",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-05",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

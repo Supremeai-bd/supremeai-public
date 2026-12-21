@@ -15,5 +15,9 @@
     ".patches/private/database-first-ui-translations.patch"
   ],
   "source": "Issue #512; private main ce12090f; 168 focused Python regressions passed; isolated PostgreSQL migration/merge/grant assertions passed; production schema inspected read-only.",
-  "confidence": 0.93
+  "confidence": 0.93,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

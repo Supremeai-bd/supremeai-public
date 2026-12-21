@@ -18,5 +18,9 @@
     "src/api/sync.test.ts"
   ],
   "source": "Side-by-side diff of src/server/routes/sync.ts with functions/api/v1/sync/{state,stream}.ts; client headers in src/sync/realtimeSync.ts and packages/vscode-extension/src/sync_client.ts; ad-hoc real-HTTP disconnect check (2 subscribers while open, 1 after abort) on 2026-12-06",
-  "confidence": 0.85
+  "confidence": 0.85,
+  "provenance": {
+    "created_at": "2026-12-06",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

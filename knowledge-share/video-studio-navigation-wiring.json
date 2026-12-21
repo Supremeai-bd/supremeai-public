@@ -19,5 +19,9 @@
     "src/locales/bn.ts"
   ],
   "source": "supremeai-public backlog item 'VideoStudioView needs navigation wiring' (2026-12-04). Verified with vitest (86 tests across config, app and Sidebar, including a new Sidebar test), tsc, eslint, check-i18n 1469=1469 and vite build",
-  "confidence": 0.88
+  "confidence": 0.88,
+  "provenance": {
+    "created_at": "2026-12-05",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

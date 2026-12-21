@@ -15,5 +15,9 @@
     "src/components/AppCommandPalette.tsx"
   ],
   "source": "PR #772 local verification",
-  "confidence": 0.95
+  "confidence": 0.95,
+  "provenance": {
+    "created_at": "2026-12-08",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

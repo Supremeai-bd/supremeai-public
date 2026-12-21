@@ -16,5 +16,9 @@
     "src/components/admin/governance/AiDecisionsAndEvolutionPanel.tsx"
   ],
   "source": "Live Supabase audit & governance control suite implementation on supremeai-sg-prod (xtvkltzmberxekoamala)",
-  "confidence": 0.97
+  "confidence": 0.97,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }
