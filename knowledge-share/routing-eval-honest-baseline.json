@@ -28,5 +28,9 @@
     "package.json"
   ],
   "source": "direct measurement in this repo, 2026-12-09",
-  "confidence": "high for the routing number (single run, 36 cases, reported as-is); explicitly none for answer quality, hallucination, latency or cost, which this benchmark does not measure"
+  "confidence": "high for the routing number (single run, 36 cases, reported as-is); explicitly none for answer quality, hallucination, latency or cost, which this benchmark does not measure",
+  "provenance": {
+    "created_at": "2026-12-10",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

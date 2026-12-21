@@ -18,5 +18,9 @@
     "src/api/routes/adminDbGovernance/package.test.ts"
   ],
   "source": "https://github.com/Supremeai-bd/supremeai-public/issues/913",
-  "confidence": 0.95
+  "confidence": 0.95,
+  "provenance": {
+    "created_at": "2026-12-12",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

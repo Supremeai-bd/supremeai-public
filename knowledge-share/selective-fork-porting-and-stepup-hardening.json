@@ -16,5 +16,9 @@
     "supabase/migrations/20261129233000_admin_incidents.sql"
   ],
   "source": "Selective port & hardening from paykaribazaronline/supremeAI-trail onto W7 hard-cut main",
-  "confidence": 0.96
+  "confidence": 0.96,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

@@ -30,5 +30,9 @@
     "src/utils/http.ts"
   ],
   "source": "GitHub Actions run 46608982373 failure logs and APK/EXE vs Web authentication root-cause audit",
-  "confidence": 0.99
+  "confidence": 0.99,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

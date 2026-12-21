@@ -25,5 +25,9 @@
     "packages/vscode-extension/src/chat_view.ts"
   ],
   "source": "Implementation for supremeai-public #512 (peer supremeai#1424). Verified by headless Chromium measurements (hero 90 checks, admin 33 rows), Vitest, tsc, ESLint, vite build and the VSIX test suite",
-  "confidence": 0.85
+  "confidence": 0.85,
+  "provenance": {
+    "created_at": "2026-12-04",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

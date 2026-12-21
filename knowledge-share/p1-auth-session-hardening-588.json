@@ -24,5 +24,9 @@
     "src/shared/productionHardening.test.ts"
   ],
   "source": "public#588 (peer mirror private#1552) — static review P1 findings #3/#5/#6/#7/#8/#9/#10। Verification: typecheck PASS; eslint --max-warnings=0 PASS; check-i18n PASS; server-budget PASS (server.ts 637/646); targeted vitest 6 files/29 tests PASS; full npm test PASS (222 files/1285 tests) + test:security 7/7 PASS; prettier PASS। PR-এ Test Evidence সহ।",
-  "confidence": 0.92
+  "confidence": 0.92,
+  "provenance": {
+    "created_at": "2026-12-04",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

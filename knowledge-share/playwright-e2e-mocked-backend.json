@@ -25,5 +25,9 @@
     "src/components/admin/ControlCenterSafetyGateModal.tsx"
   ],
   "source": "Issue #585 (private #1545), implemented 2026-12-05. 12 specs x 2 projects = 24 tests, 48/48 passing with --repeat-each=2 locally on Chromium 158; the Safety Gate spec was mutation-checked (bypassing guardAdminAction turns it red)",
-  "confidence": 0.85
+  "confidence": 0.85,
+  "provenance": {
+    "created_at": "2026-12-05",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

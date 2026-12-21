@@ -17,5 +17,9 @@
     ".patches/private/durable-account-preferences.patch"
   ],
   "source": "Public issue #512: regression RED 4 failures before implementation; focused dictionary tests GREEN 37, including bounded multi-batch completion, lifecycle cancellation, credential/body races and visibility resume.",
-  "confidence": 0.94
+  "confidence": 0.94,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

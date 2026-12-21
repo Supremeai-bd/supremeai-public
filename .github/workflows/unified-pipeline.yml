@@ -200,6 +200,8 @@ jobs:
           node --test scripts/sync-versions.test.mjs
           node ops/ci/check_release_drift.mjs
           node --test ops/ci/check_release_drift.test.mjs
+          # packet intake gate (#1044 B5): size/path/secret/provenance + auto-promote zero
+          node --test ops/ci/check-knowledge-share.test.mjs
           # বাংলা মন্তব্য: dependency ছাড়াই sync lifecycle regression বিদ্যমান gate-এ চলবে।
           python3 -m unittest discover -s ops/ci -p 'test_*.py'
           if [ "${{ github.event_name }}" = "pull_request" ]; then

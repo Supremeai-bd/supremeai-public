@@ -15,5 +15,9 @@
     "functions/api/geminiModelDefaults.test.ts"
   ],
   "source": "Port of /api/avatar/analyze-face to src/api/routes/media.ts; reading the old handler signature and its test call sites",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-06",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

@@ -13,5 +13,9 @@
     "infrastructure/edge-gateway/"
   ],
   "source": "Issue #219 — 4-Batch Core Edge Logic Migration (Batch 1)",
-  "confidence": 0.94
+  "confidence": 0.94,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

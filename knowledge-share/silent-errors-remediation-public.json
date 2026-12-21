@@ -22,5 +22,9 @@
     "src/components/admin/AdminSystemAuditView.tsx"
   ],
   "source": "SupremeAI Hidden & Silent Errors Report (Part B: supremeai-public) audit and remediation",
-  "confidence": 0.99
+  "confidence": 0.99,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

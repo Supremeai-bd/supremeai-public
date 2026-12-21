@@ -17,5 +17,9 @@
     "src/components/admin/governance/governanceSurfaceRatchet.test.ts"
   ],
   "source": "Issue #512 P2 acceptance item 'shared Button/Card/Dialog primitives'; governance panel audit on 2026-12-06",
-  "confidence": 0.85
+  "confidence": 0.85,
+  "provenance": {
+    "created_at": "2026-12-06",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

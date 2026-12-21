@@ -29,5 +29,9 @@
     "docs/HONO_MIGRATION.md"
   ],
   "source": "Partial implementation of public #582 (Hono migration: workspace gmail-session + browser-vault); verified by vitest full suite 1633/1633, tsc, eslint, prettier, budget 597, boot smoke on PORT=3123, jscpd --max-new 0",
-  "confidence": 0.93
+  "confidence": 0.93,
+  "provenance": {
+    "created_at": "2026-12-07",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

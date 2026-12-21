@@ -17,5 +17,9 @@
     "src/server/routes/media.ts"
   ],
   "source": "Side-by-side diff of src/server/routes/media.ts with functions/api/{transcribe,intent/analyze}.ts and functions/_lib/edgeHelpers.ts resolveUpstreamOrigin; failing fixtures in functions/api/geminiModelDefaults.test.ts during the port",
-  "confidence": 0.85
+  "confidence": 0.85,
+  "provenance": {
+    "created_at": "2026-12-06",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }
