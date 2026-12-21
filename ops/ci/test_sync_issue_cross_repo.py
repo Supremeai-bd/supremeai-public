@@ -826,5 +826,57 @@ class CanonicalLabelCompatibilityTests(unittest.TestCase):
         self.assertEqual(writes, ['type:bug', 'legacy-machine-contract'])
 
 
+    def test_local_url_prefers_github_token(self):
+        import os
+
+        os.environ["OWN_REPO"] = "Supremeai-bd/supremeai-public"
+        os.environ["GITHUB_TOKEN"] = "ghs_local"
+        os.environ["ORG_SYNC_TOKEN"] = "org_pat"
+        try:
+            self.assertEqual(
+                sync_mod.get_github_token(
+                    "https://api.github.com/repos/Supremeai-bd/supremeai-public/issues/1"
+                ),
+                "ghs_local",
+            )
+        finally:
+            for key in ("OWN_REPO", "GITHUB_TOKEN", "ORG_SYNC_TOKEN"):
+                os.environ.pop(key, None)
+
+    def test_peer_url_falls_back_to_org_token(self):
+        import os
+
+        os.environ["OWN_REPO"] = "Supremeai-bd/supremeai-public"
+        os.environ["GITHUB_TOKEN"] = "ghs_local"
+        os.environ["ORG_SYNC_TOKEN"] = "org_pat"
+        try:
+            self.assertEqual(
+                sync_mod.get_github_token(
+                    "https://api.github.com/repos/Supremeai-bd/supremeai/issues/1"
+                ),
+                "org_pat",
+            )
+        finally:
+            for key in ("OWN_REPO", "GITHUB_TOKEN", "ORG_SYNC_TOKEN"):
+                os.environ.pop(key, None)
+
+    def test_gh_token_order_is_url_aware(self):
+        import os
+
+        os.environ["OWN_REPO"] = "Supremeai-bd/supremeai-public"
+        os.environ["GITHUB_TOKEN"] = "ghs_local"
+        os.environ["GH_TOKEN"] = "ghp_ordered"
+        try:
+            self.assertEqual(
+                sync_mod.get_github_token(
+                    "https://api.github.com/repos/Supremeai-bd/supremeai-public/issues/1"
+                ),
+                "ghs_local",
+            )
+        finally:
+            for key in ("OWN_REPO", "GITHUB_TOKEN", "GH_TOKEN"):
+                os.environ.pop(key, None)
+
+
 if __name__ == "__main__":
     unittest.main()

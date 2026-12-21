@@ -16,5 +16,9 @@
     "docs/ANDROID-RELEASE-SIGNING.md"
   ],
   "source": "Analysis of supremeai-public unified-pipeline runs 47362754501, 47325349755 and 47309991423 (failed) against 46920319673 (v2.5.4, signed with an ephemeral key). Verified locally with vitest on nativeVerificationWorkflow.test.ts: 24 tests passed, 6 of them new",
-  "confidence": 0.86
+  "confidence": 0.86,
+  "provenance": {
+    "created_at": "2026-12-05",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

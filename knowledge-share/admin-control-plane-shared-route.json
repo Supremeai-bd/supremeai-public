@@ -31,5 +31,9 @@
     "functions/api/admin/control-plane/[[path]].test.ts",
     "docs/HONO_MIGRATION.md"
   ],
-  "source": "Partial implementation of public #582 (Hono migration: admin control-plane slice, W5); verified by vitest (shared 7-it suite + ported Node harness 2 + Edge fallback 5), tsc node+edge, server.ts budget 591/591, coverage thresholds, prettier, eslint"
+  "source": "Partial implementation of public #582 (Hono migration: admin control-plane slice, W5); verified by vitest (shared 7-it suite + ported Node harness 2 + Edge fallback 5), tsc node+edge, server.ts budget 591/591, coverage thresholds, prettier, eslint",
+  "provenance": {
+    "created_at": "2026-12-07",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

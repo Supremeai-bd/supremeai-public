@@ -7,5 +7,9 @@
   "reusable_pattern": "For any mutation endpoint: (1) distinguish 'dependency not configured' (503) from 'dependency rejected the write' (502) from 'write succeeded' (200 with measured count); (2) propagate the store's measured count, never a literal; (3) omit the count when it is unknown and make the UI say 'count not reported'; (4) write audit records only on verified success; (5) delete runtime stubs that fabricate success \u2014 let the shared core's 'executor unavailable' 503 show through; (6) prove it with a negative check: revert the source, keep the tests, and confirm the new tests fail with the old status code before restoring.",
   "touched_files": "functions/api/admin/control-plane/[[path]].ts; functions/api/admin/control-plane/[[path]].test.ts; src/api/routes/adminControlPlane.ts; src/api/adminControlPlane.test.ts; src/server/controlPlaneStepUp.test.ts; src/components/admin/ControlCenterMemoryGraphView.tsx; src/server/chatNodeBackend.ts; src/server/routes/stream.test.ts; src/services/chatService.ts; docs/reviews/2026-12-09-capability-readiness-and-composition-audit.md; src/api/routes/llmLatency.ts; src/api/routes/llmLatency.test.ts; src/api/routes/adminProviders.ts; src/api/adminProviders.test.ts; src/components/admin/ProviderRadar.tsx; src/components/admin/AdminLlmGatewayView.tsx; src/server/routes/agentBillingOauthLatency.test.ts; src/types/index.ts; scripts/check-model-brand-parity.mjs",
   "source": "issue-patch",
-  "confidence": "high"
+  "confidence": "high",
+  "provenance": {
+    "created_at": "2026-12-10",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

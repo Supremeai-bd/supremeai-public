@@ -33,5 +33,9 @@
     "src/assets/images/bg_neural_core.jpg"
   ],
   "source": "Implemented after a user request to add live themes inspired by four reference images, plus an auto-changing theme option. Verified with: vitest (242 files / 1485 tests, including new slot, hook, store and UI tests); jscpd duplicate-regression PASS; check-i18n parity (en 1420 = bn 1420); tsc; vite build; and headless Chromium screenshots of each new theme on the dev server (1440×900, effects aligned to the moon, sun, platforms and brain)",
-  "confidence": 0.85
+  "confidence": 0.85,
+  "provenance": {
+    "created_at": "2026-12-04",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

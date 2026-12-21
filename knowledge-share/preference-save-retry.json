@@ -16,5 +16,9 @@
     "src/services/userPreferencesHydrator.ts"
   ],
   "source": "Public issue #512: regression RED 4 then GREEN focused preference sync tests covering failed saves, concurrent flushes, logout, token changes and delayed hydration",
-  "confidence": 0.94
+  "confidence": 0.94,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

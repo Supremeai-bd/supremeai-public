@@ -200,6 +200,8 @@ jobs:
           node --test scripts/sync-versions.test.mjs
           node ops/ci/check_release_drift.mjs
           node --test ops/ci/check_release_drift.test.mjs
+          # packet intake gate (#1044 B5): size/path/secret/provenance + auto-promote zero
+          node --test ops/ci/check-knowledge-share.test.mjs
           # বাংলা মন্তব্য: dependency ছাড়াই sync lifecycle regression বিদ্যমান gate-এ চলবে।
           python3 -m unittest discover -s ops/ci -p 'test_*.py'
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -240,6 +242,9 @@ jobs:
         run: |
           # বাংলা মন্তব্য: ops/ci unittest ইতিমধ্যে smart-pr-guard-এ চলে; এখানে ডুপ্লিকেট --run-tests বাদ।
           python3 ops/ci/verify_ci_parity_twins.py
+          # রুট config ↔ manifest drift gate (#1044 B3): server.ts সহ রুটের
+          # build config অবশ্যই ঠিক একটি sync zone-এ classified থাকবে।
+          python3 ops/ci/check_root_config_drift.py
           python3 -m unittest discover -s examples/mcp-client-py -p 'test_*.py'
           python3 examples/sdk-client-py/client.py --self-test
           python3 examples/webhook-verification/verify.py --self-test

@@ -23,5 +23,9 @@
     "tests/test_architecture_gap_guardian.py (private patch target)"
   ],
   "source": "Public issue #512: client regressions RED 4 to GREEN, authenticated private gateway tests and isolated PostgreSQL migration assertions; production audit was read-only; private PR #1473 governance failure reproduced on base and head, regression RED 2 / GREEN 60, corrected fast roster 109/109 exit zero (network-dependent honest skips remain)",
-  "confidence": 0.95
+  "confidence": 0.95,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

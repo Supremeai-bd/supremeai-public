@@ -16,5 +16,9 @@
     "src/components/video/SupremeVideoEngine.ts"
   ],
   "source": "Repair of supremeai-public PR #673, verified locally: Prettier check, tsc --noEmit, vitest on src/components/video (4/4), and the jscpd duplicate-regression detector reporting PASS",
-  "confidence": 0.82
+  "confidence": 0.82,
+  "provenance": {
+    "created_at": "2026-12-04",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

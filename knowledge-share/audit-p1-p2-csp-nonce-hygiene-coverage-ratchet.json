@@ -22,5 +22,9 @@
     "src/utils/__tests__/auditIssuesBatch2.test.ts"
   ],
   "source": "Issues #295, #296, #299",
-  "confidence": 0.98
+  "confidence": 0.98,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

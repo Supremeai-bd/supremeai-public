@@ -99,6 +99,10 @@ jobs:
       - name: Execute Fail-Honest Cross-Repo Issue Sync
         env:
           ORG_SYNC_TOKEN: ${{ secrets.ORG_SYNC_TOKEN || secrets.ORGANIZATION_SYNC_TOKEN || secrets.SELF_HEAL_PAT || secrets.OPEN_SYNC_PAT || secrets.SYNC_PAT }}
+          # Bangla (pollution fix): ঘরোয়া write-এ GITHUB_TOKEN ব্যবহার → ইভেন্টে
+          # রান তৈরি হয় না (echo suppression); peer write org PAT-এই থাকে।
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWN_REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           CURRENT_REPO: ${{ github.repository }}
           EVENT_ISSUE_NUMBER: ${{ github.event.issue.number || '' }}

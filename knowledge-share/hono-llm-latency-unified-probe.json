@@ -23,5 +23,9 @@
     "docs/HONO_MIGRATION.md"
   ],
   "source": "Implementation for supremeai-public #591 (peer supremeai#1556), verified by Vitest (Hono app.request in both modes, method contract, Express mount via real HTTP server, Pages onRequest CORS), a live tsx server curl (GET 200 no-store, /api/v1 alias 200, HEAD 200, POST 405), tsc app + edge, and the server budget",
-  "confidence": 0.87
+  "confidence": 0.87,
+  "provenance": {
+    "created_at": "2026-12-04",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

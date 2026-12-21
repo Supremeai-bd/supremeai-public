@@ -21,5 +21,9 @@
     ".patches/private/fix-1071-cross-repo-issue-sync.patch"
   ],
   "source": "Issues #308, #309, #310 (peer Supremeai-bd/supremeai#1071) & native build run 46736214305",
-  "confidence": 0.99
+  "confidence": 0.99,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

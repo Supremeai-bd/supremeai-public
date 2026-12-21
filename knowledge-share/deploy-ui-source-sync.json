@@ -13,5 +13,9 @@
   "reusable_pattern": "Install already-reviewed additive schema changes with a migration API, verify deployed function bodies and role grants, and keep future source writes in the existing private production pipeline behind main-only event checks, upstream tests, production environment approval and a non-cancelling serial job. Require literal-only source extraction, explicit --write, safe redirects and exact database readback.",
   "touched_files": [".patches/private/deploy-ui-source-sync.patch"],
   "source": "Issue #512: both merged migrations tested twice in isolated PostgreSQL, installed via connected migration API, all five normalized deployed function bodies match merged source; browser/service-role grants verified. Private source sync: 17 focused tests, 82 total edge tests, 4 workflow tests and typecheck passed; actual canonical 1379-key AST extraction exercised with GitHub CLI read-only transport.",
-  "confidence": 0.94
+  "confidence": 0.94,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

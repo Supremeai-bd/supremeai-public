@@ -23,5 +23,9 @@
     "functions/api/chat.ts"
   ],
   "source": "Partial implementation of public #582 (Hono migration: /api/chat with injected ChatBackend); verified by vitest full suite 1629/1629, tsc, eslint, prettier, jscpd --max-new 0",
-  "confidence": 0.95
+  "confidence": 0.95,
+  "provenance": {
+    "created_at": "2026-12-07",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

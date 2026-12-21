@@ -18,5 +18,9 @@
     "src/shared/prBranchUpdateWorkflow.test.ts"
   ],
   "source": "Public auto-update item in #499 / private #1407; private scripts/ops/_INDEX.md handling is outside this public-tree patch",
-  "confidence": 0.98
+  "confidence": 0.98,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

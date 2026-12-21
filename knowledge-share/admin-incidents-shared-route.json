@@ -31,5 +31,9 @@
     "functions/api/admin.test.ts",
     "docs/HONO_MIGRATION.md"
   ],
-  "source": "Partial implementation of public #582 (Hono migration: admin incidents slice, W5); verified by vitest targeted 30/30 + full suite with coverage thresholds, tsc node+edge, server.ts budget 591/591, prettier, eslint"
+  "source": "Partial implementation of public #582 (Hono migration: admin incidents slice, W5); verified by vitest targeted 30/30 + full suite with coverage thresholds, tsc node+edge, server.ts budget 591/591, prettier, eslint",
+  "provenance": {
+    "created_at": "2026-12-07",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }
