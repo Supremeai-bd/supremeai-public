@@ -24,7 +24,6 @@ import {
 import { useI18n } from '../../utils/i18n';
 import { getWorkspaceAuthHeaders } from '../../utils/workspaceAuth';
 import { toast } from '../../stores/useToastStore';
-import { OptionSelect } from '../ui/OptionSelect';
 import {
   IMPORTABLE_MEMORY_SOURCES,
   MEMORY_EXPORT_PROMPT,
@@ -314,12 +313,6 @@ export const AiMemoryView: React.FC<AiMemoryViewProps> = ({ isGuest = false }) =
   };
 
   const [quickAdd, setQuickAdd] = useState('');
-
-  const sourceOptions = IMPORTABLE_MEMORY_SOURCES.map((s) => ({
-    value: s.id,
-    label: `${s.icon} ${s.label}`,
-    description: s.memoryPageUrl ? new URL(s.memoryPageUrl).host : undefined,
-  }));
 
   const chip = (id: Filter, label: string, count: number) => (
     <button
@@ -616,13 +609,67 @@ export const AiMemoryView: React.FC<AiMemoryViewProps> = ({ isGuest = false }) =
             </button>
           </div>
 
-          <OptionSelect
-            label={L('কোন AI থেকে?', 'From which AI?')}
-            value={importSource}
-            options={sourceOptions}
-            onChange={setImportSource}
-            testId="memory-import-source"
-          />
+          {/* বাংলা মন্তব্য: সব importable AI URL-সহ দৃশ্যমান বাটন হিসেবে দেখানো হয়। */}
+          <div className="space-y-1.5">
+            <span
+              id="memory-import-source-label"
+              className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+            >
+              {L('কোন AI থেকে?', 'From which AI?')}
+            </span>
+            <div
+              role="radiogroup"
+              aria-labelledby="memory-import-source-label"
+              data-testid="memory-import-source"
+              className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+            >
+              {IMPORTABLE_MEMORY_SOURCES.map((source) => {
+                const active = importSource === source.id;
+                const host = source.memoryPageUrl ? new URL(source.memoryPageUrl).host : null;
+                return (
+                  <button
+                    key={source.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-testid={`memory-import-source-${source.id}`}
+                    onClick={() => setImportSource(source.id)}
+                    title={source.memoryPageUrl || undefined}
+                    className={`group flex min-w-0 items-center gap-2.5 rounded-xl border p-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
+                      active
+                        ? 'border-cyan-500 bg-cyan-500/10 ring-1 ring-cyan-500/30'
+                        : 'border-slate-200 bg-white hover:border-cyan-300 hover:bg-cyan-50/60 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-cyan-700 dark:hover:bg-cyan-950/30'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-base ${source.tone}`}
+                    >
+                      {source.icon}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+                        {source.label}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[10px] text-slate-500 dark:text-slate-400">
+                        {host || L('নিজস্ব উৎস', 'Custom source')}
+                      </span>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                        active
+                          ? 'border-cyan-600 bg-cyan-600 text-white dark:border-cyan-400 dark:bg-cyan-400 dark:text-slate-950'
+                          : 'border-slate-300 text-transparent dark:border-slate-600'
+                      }`}
+                    >
+                      <Check className="h-2.5 w-2.5" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {/* Tips: সরাসরি মেমরি পেজ + ধাপ + প্রম্পট */}
           <div
