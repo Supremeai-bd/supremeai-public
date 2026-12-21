@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-scripts/ci/create_cross_repo_patch.py
+create_cross_repo_patch.py
 Developer & Agent CLI tool to quickly package cross-repo patches into
 .patches/public/ or .patches/private/.
 
 Usage:
     # 1. From git diff of recent commit:
-    python scripts/ci/create_cross_repo_patch.py --target public --slug update-api-schemas
+    python create_cross_repo_patch.py --target public --slug update-api-schemas
 
     # 2. From piped diff:
-    git diff HEAD~1 HEAD | python scripts/ci/create_cross_repo_patch.py --target public --slug fix-types
+    git diff HEAD~1 HEAD | python create_cross_repo_patch.py --target public --slug fix-types
 
     # 3. From an existing diff file:
-    python scripts/ci/create_cross_repo_patch.py --target public --slug sync-docs --diff-file changes.diff
+    python create_cross_repo_patch.py --target public --slug sync-docs --diff-file changes.diff
 """
 
 from __future__ import annotations

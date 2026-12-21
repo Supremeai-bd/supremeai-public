@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import unittest
 import urllib.parse
@@ -824,6 +825,36 @@ class CanonicalLabelCompatibilityTests(unittest.TestCase):
         sync_mod.ensure_labels_exist(sync_mod.PUBLIC_REPO, ['bug', 'legacy-machine-contract'],
                                      {'labels': [{'name': 'bug'}, {'name': 'legacy-machine-contract'}]}, api)
         self.assertEqual(writes, ['type:bug', 'legacy-machine-contract'])
+
+
+class GitHubTokenSelectionTests(unittest.TestCase):
+    """নিজের রেপো = GITHUB_TOKEN (echo-run বন্ধ), cross-repo = PAT — #1071।"""
+
+    def setUp(self) -> None:
+        self._saved = {k: os.environ.get(k) for k in ("OWN_REPO", "GITHUB_TOKEN", "ORG_SYNC_TOKEN")}
+        os.environ["OWN_REPO"] = sync_mod.PUBLIC_REPO
+        os.environ["GITHUB_TOKEN"] = "ghs_own_token"
+        os.environ["ORG_SYNC_TOKEN"] = "ghp_pat_token"
+
+    def tearDown(self) -> None:
+        for key, val in self._saved.items():
+            if val is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = val
+
+    def test_own_repo_url_uses_anti_loop_github_token(self) -> None:
+        url = f"https://api.github.com/repos/{sync_mod.PUBLIC_REPO}/issues/1/comments"
+        self.assertEqual(sync_mod.get_github_token(url), "ghs_own_token")
+
+    def test_cross_repo_url_keeps_pat_chain(self) -> None:
+        url = f"https://api.github.com/repos/{sync_mod.SSOT_REPO}/issues/1"
+        self.assertEqual(sync_mod.get_github_token(url), "ghp_pat_token")
+
+    def test_without_own_repo_env_behavior_is_unchanged(self) -> None:
+        os.environ.pop("OWN_REPO", None)
+        url = f"https://api.github.com/repos/{sync_mod.PUBLIC_REPO}/issues/1"
+        self.assertEqual(sync_mod.get_github_token(url), "ghp_pat_token")
 
 
 if __name__ == "__main__":

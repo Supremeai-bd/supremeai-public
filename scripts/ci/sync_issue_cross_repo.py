@@ -320,7 +320,21 @@ def extract_priority_bucket(title: str, labels: list[str]) -> str:
     return "UNSPECIFIED"
 
 
-def get_github_token() -> str:
+def get_github_token(url: str = "") -> str:
+    """Token for `url`: own-repo calls prefer `GITHUB_TOKEN` (anti-loop), else the PAT chain.
+
+    বাংলা (#1071 echo-run দূষণ): ইঞ্জিন যখন নিজের রেপোতে (OWN_REPO) মিরর-ইস্যু,
+    লেবেল বা কমেন্ট লেখে, PAT দিয়ে লিখলে GitHub `issues`/`issue_comment` ইভেন্ট
+    ফায়ার করে এবং cross-repo-issue-sync ওয়ার্কফ্লো নিজের echo-তেই আবার run তৈরি
+    করে — এক ব্যাচ মিরর-কমেন্টে১৫টি skipped run তালিকা দূষিত করে। GitHub-এর
+    অ্যান্টি-লুপ নিয়ম অনুযায়ী GITHUB_TOKEN-এর কাজ থেকে নতুন workflow run তৈরি
+    হয় না — তাই নিজের রেপোর URL-এ সেটিই ব্যবহার করি। cross-repo কলে (অন্য রেপো)
+    আগেরমতো PAT শৃঙ্খলা অক্ষত; OWN_REPO না থাকলে আচরণ অপরিবর্তিত।
+    """
+    own_repo = os.environ.get("OWN_REPO", "").strip()
+    own_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if own_repo and own_token and f"/repos/{own_repo}/" in url:
+        return own_token
     for key in (
         "ORG_SYNC_TOKEN",
         "ORGANIZATION_SYNC_TOKEN",
@@ -339,7 +353,7 @@ def get_github_token() -> str:
 def gh_api_request(
     url: str, method: str = "GET", data: dict[str, Any] | None = None
 ) -> tuple[int, Any]:
-    token = get_github_token()
+    token = get_github_token(url)
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "SupremeAI-CrossRepoIssueSync/1.0",
