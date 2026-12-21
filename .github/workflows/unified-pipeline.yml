@@ -192,10 +192,14 @@ jobs:
       - name: Run Intelligent PR Guard Preflight
         id: guard
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           node scripts/smart-pr-guard.mjs
           node scripts/sync-versions.mjs --check
           node --test scripts/sync-versions.test.mjs
+          node scripts/ci/check_release_drift.mjs
+          node --test scripts/ci/check_release_drift.test.mjs
           # বাংলা মন্তব্য: dependency ছাড়াই sync lifecycle regression বিদ্যমান gate-এ চলবে।
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -950,27 +954,20 @@ jobs:
           REQUESTED_PRERELEASE: ${{ inputs.prerelease }}
         run: |
           version=$(node -p "require('./package.json').version")
-          tag="latest"
-          is_pre=true
+          # বাংলা মন্তব্য (issue #1128): সব release-পথে tag = package.json version।
+          # পুরনো অটো-প্যাচ-বাম্প সরানো হয়েছে — সেটাই version drift তৈরি করত
+          # (release কাটার আগে package.json bump + `npm run version:sync` + main-এ merge)।
+          tag="v$version"
+          is_pre="${REQUESTED_PRERELEASE:-false}"
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             tag="$GITHUB_REF_NAME"
             is_pre=false
-            if [[ "$tag" != "v$version" ]]; then
-              echo "::error::Release tag must match package.json (v$version)."
-              exit 1
-            fi
           elif [[ -n "$REQUESTED_TAG" ]]; then
-            tag="$REQUESTED_TAG"
-            is_pre="${REQUESTED_PRERELEASE:-false}"
-          else
-            # বাংলা মন্তব্য: workflow_dispatch-এ tag খালি থাকলে সর্বশেষ vX.Y.Z রিলিজ থেকে অটো-প্যাচ বাম্প
-            last_tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 20 --json tagName --jq '[.[].tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0] // ""' 2>/dev/null || echo "")
-            if [[ "$last_tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-              tag="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
-            else
-              tag="v$version"
-            fi
-            is_pre="${REQUESTED_PRERELEASE:-false}"
+            tag="v${REQUESTED_TAG#v}"
+          fi
+          if [[ "$tag" != "v$version" ]]; then
+            echo "::error::Release tag ($tag) must match package.json (v$version). Bump package.json, run 'npm run version:sync', merge to main, then release."
+            exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "is_pre=$is_pre" >> "$GITHUB_OUTPUT"
@@ -999,6 +996,24 @@ jobs:
             release-artifacts/release-desktop-windows/**/*.msi
             release-artifacts/release-android-apk/*.apk
             release-artifacts/release-vscode-vsix/*.vsix
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sync Rolling Manifest (tag latest)
+        # বাংলা মন্তব্য (issue #1128): rolling manifest consumers — /api/releases/latest-এর
+        # প্রথম ধাপ, auto-updater আর downloads fallback — `releases/download/latest/latest-release.json`
+        # পড়ে। সেটা প্রতিবার নতুন stable রিলিজের সাথে তাজা হতে হবে, নইলে পুরনো সংস্করণেই আটকে থাকে।
+        # শুধু দুটো manifest JSON আপলোড হয় — পুরনো installer assets অক্ষত থাকে।
+        if: ${{ steps.version.outputs.is_pre == 'false' }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest
+          name: 'SupremeAI Studio latest (Web + Desktop + Android + VSIX)'
+          prerelease: true
+          make_latest: false
+          files: |
+            latest-desktop.json
+            latest-release.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
