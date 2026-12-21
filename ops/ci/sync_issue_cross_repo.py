@@ -320,7 +320,19 @@ def extract_priority_bucket(title: str, labels: list[str]) -> str:
     return "UNSPECIFIED"
 
 
-def get_github_token() -> str:
+def get_github_token(url: str = "") -> str:
+    # Bangla (pollution fix): repo-scoped token — org-level PAT ব্যবহার করলে
+    # রাইট অ্যাকশনের ইভেন্টে GITHUB_TOKEN-এর মতো no-run guarantee নেই → echo run
+    # তৈরি হয়। ঘরোয়া URL হলে GITHUB_TOKEN (workflow env), অন্যথায় org PAT।
+    own_repo = os.environ.get("OWN_REPO", "").strip()
+    repo_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if (
+        own_repo
+        and repo_token
+        and url
+        and f"api.github.com/repos/{own_repo}/" in url
+    ):
+        return repo_token
     for key in (
         "ORG_SYNC_TOKEN",
         "ORGANIZATION_SYNC_TOKEN",
