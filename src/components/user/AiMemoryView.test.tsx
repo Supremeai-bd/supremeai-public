@@ -83,6 +83,41 @@ describe('AiMemoryView — every AI in one place', () => {
     await waitFor(() => expect(importItems).toHaveBeenCalledWith('chatgpt', ['Lives in Comilla']));
   });
 
+  it('shows every import source as a visible URL button and switches the selected AI', async () => {
+    vi.spyOn(userMemoryService, 'list').mockResolvedValue([]);
+    render(<AiMemoryView />);
+    await screen.findByTestId('memory-empty');
+    fireEvent.click(screen.getByTestId('memory-import-open'));
+
+    for (const id of [
+      'chatgpt',
+      'claude',
+      'gemini',
+      'copilot',
+      'perplexity',
+      'grok',
+      'deepseek',
+      'meta',
+      'other',
+    ]) {
+      expect(screen.getByTestId(`memory-import-source-${id}`)).toHaveAttribute('role', 'radio');
+    }
+
+    const claudeButton = screen.getByTestId('memory-import-source-claude');
+    expect(claudeButton).toHaveTextContent('claude.ai');
+    expect(claudeButton).toHaveAttribute('title', 'https://claude.ai/settings/capabilities');
+    fireEvent.click(claudeButton);
+    expect(claudeButton).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('memory-import-source-chatgpt')).toHaveAttribute(
+      'aria-checked',
+      'false'
+    );
+    expect(screen.getByTestId('memory-source-link')).toHaveAttribute(
+      'href',
+      'https://claude.ai/settings/capabilities'
+    );
+  });
+
   it('edits, deletes and approves memories', async () => {
     vi.spyOn(userMemoryService, 'list').mockResolvedValue(MEMORIES);
     const update = vi.spyOn(userMemoryService, 'update').mockResolvedValue(null);
@@ -198,6 +233,8 @@ describe('AiMemoryView — every AI in one place', () => {
     const creds = await screen.findByTestId('memory-mcp-created-credentials');
     expect(creds).toHaveTextContent('smcp_live_token_123456');
     expect(creds).toHaveTextContent('claude mcp add --transport http supremeai-memory');
-    expect(screen.getByTestId('memory-mcp-client-mcpc_1')).toHaveTextContent('Claude Web & Desktop');
+    expect(screen.getByTestId('memory-mcp-client-mcpc_1')).toHaveTextContent(
+      'Claude Web & Desktop'
+    );
   });
 });
