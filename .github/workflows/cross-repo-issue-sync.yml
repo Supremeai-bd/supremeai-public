@@ -99,6 +99,11 @@ jobs:
       - name: Execute Fail-Honest Cross-Repo Issue Sync
         env:
           ORG_SYNC_TOKEN: ${{ secrets.ORG_SYNC_TOKEN || secrets.ORGANIZATION_SYNC_TOKEN || secrets.SELF_HEAL_PAT || secrets.OPEN_SYNC_PAT || secrets.SYNC_PAT }}
+          # বাংলা (#1071 echo-run দূষণ): নিজের রেপোতে GITHUB_TOKEN + OWN_REPO —
+          # ইঞ্জিনের মিরর-লেখা অ্যান্টি-লুপ টোকেনে যায়, ফলে echo ইভেন্ট নতুন
+          # workflow run তৈরি করে না (cross-repo কলে আগেরমতো PAT)।
+          GITHUB_TOKEN: ${{ github.token }}
+          OWN_REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           CURRENT_REPO: ${{ github.repository }}
           EVENT_ISSUE_NUMBER: ${{ github.event.issue.number || '' }}
