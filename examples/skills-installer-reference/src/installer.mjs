@@ -11,6 +11,8 @@
 // {denied:true,...} envelope and NEVER touches the wire — nothing is
 // partially executed, no scope escalation can slip a request through.
 
+import { randomUUID } from 'node:crypto';
+
 export class InstallerError extends Error {
   constructor(code, message, { status, retryable } = {}) {
     super(`${code}: ${message}`);
@@ -203,7 +205,7 @@ export class McpInstaller {
       // Belt and braces: the lease check re-reads the manifest too.
       return { denied: true, code: 'unknown_tool', reason: `tool '${toolName}' not in manifest` };
     }
-    const invocationId = `inv-${Math.random().toString(16).slice(2, 14)}`;
+    const invocationId = `inv-${randomUUID()}`;
     const endpoint =
       this.endpointOverride ??
       (installedManifest.entry.transport === 'streamable-http'

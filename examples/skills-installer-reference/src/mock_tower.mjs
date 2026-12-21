@@ -7,6 +7,7 @@
 //   GET  /private          401 probe
 // Run directly for a smoke: node src/mock_tower.mjs
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 
 const SESSIONS = new Map(); // sessionId -> {initialized: bool}
 
@@ -20,7 +21,7 @@ function rpcHander(req, res, body) {
   const rpc = JSON.parse(body);
   const sid = req.headers['mcp-session-id'];
   if (rpc.method === 'initialize') {
-    const newSid = `sess-${Math.random().toString(16).slice(2, 10)}`;
+    const newSid = `sess-${randomUUID()}`;
     SESSIONS.set(newSid, { initialized: false });
     json(
       res,
