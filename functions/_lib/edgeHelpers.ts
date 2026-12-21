@@ -4,7 +4,7 @@
 //
 // তিনটি জিনিস ইচ্ছাকৃতভাবে এই পাথেই রাখা হয়েছে (guard-pin):
 //   ১) `FALLBACK_UPSTREAM_ORIGIN` — hardcoded-host shrink-ratchet
-//      (ops/ci/hardcoded_deployment_config_baseline.json) নতুন ফাইলে
+//      (scripts/ci/hardcoded_deployment_config_baseline.json) নতুন ফাইলে
 //      হোস্ট দেখলে লাল হয়;
 //   ২) `SEAM_UPSTREAM_ALLOWLIST` + ৩) `buildUpstreamForwardHeaders` —
 //      cross-repo contract (`contract:verify`) ঠিক এই পাথেই পড়ে।
