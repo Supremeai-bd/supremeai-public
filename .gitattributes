@@ -1,1 +1,3 @@
-.patches/private/*.patch whitespace=-blank-at-eol
+# Enforce LF line endings across all text files to prevent cross-repo CRLF drift (TASK 12b C3)
+* text=auto eol=lf
+*.bat text eol=crlf
