@@ -29,15 +29,31 @@ class EffectiveScopeFixtures(unittest.TestCase):
         return plan_diff_sync(files, repo_side=side, manifest=MANIFEST)
 
     def test_two_way_root_and_dir_paths_trigger_both_sides(self):
+        # Phase-2 manifest (#2371): app trees (src/) এখন `unsynced`-এ;
+        # two_way dirs = functions/packages/docs/examples +11 root configs।
         for kind in DIFF_KINDS:
             with self.subTest(kind=kind):
-                pub = self._plan(["server.ts", "src/app.ts"], "public")
+                pub = self._plan(["server.ts", "functions/edge.ts"], "public")
                 self.assertTrue(pub.trigger_two_way)
-                self.assertEqual(pub.two_way_paths, ("server.ts", "src/app.ts"))
+                self.assertEqual(
+                    pub.two_way_paths, ("functions/edge.ts", "server.ts")
+                )
                 priv = self._plan(
-                    ["public-mirror/server.ts", "public-mirror/src/app.ts"], "private"
+                    ["public-mirror/server.ts", "public-mirror/functions/edge.ts"],
+                    "private",
                 )
                 self.assertTrue(priv.trigger_two_way)
+
+    def test_phase2_unsynced_app_trees_never_trigger(self):
+        # D2: server-authority split না হওয়া পর্যন্ত app trees two-way নয় —
+        # `unsynced` zone ঘোষণা করেও engine/router কখনো sync করে না।
+        for kind in DIFF_KINDS:
+            with self.subTest(kind=kind):
+                pub = self._plan(["src/app.ts", "src-tauri/tauri.conf.json"], "public")
+                self.assertFalse(pub.should_run)
+                self.assertIn("src/app.ts", pub.ignored_paths)
+                priv = self._plan(["public-mirror/src/app.ts"], "private")
+                self.assertFalse(priv.trigger_two_way)
 
     def test_public_only_never_syncs_either_side(self):
         critical = [
@@ -119,6 +135,10 @@ class ManifestSsotInvariants(unittest.TestCase):
         public_only = {str(p) for p in MANIFEST.get("public_only") or []}
         private_only = {str(p) for p in MANIFEST.get("private_only") or []}
         ignore_both = {str(p) for p in MANIFEST.get("ignore_both") or []}
+        us = MANIFEST.get("unsynced") or {}
+        unsynced = {str(d) for d in us.get("dirs") or []} | {
+            str(f) for f in us.get("files") or []
+        }
         self.assertFalse(two_way & public_only)
         self.assertFalse(two_way & private_only)
         self.assertFalse(public_only & private_only)
@@ -126,6 +146,12 @@ class ManifestSsotInvariants(unittest.TestCase):
         # লুকিয়ে একটি মারা যায়); ignore_both + public_only = harmless no-op.
         self.assertFalse(ignore_both & two_way)
         self.assertFalse(ignore_both & private_only)
+        # Phase-2 unsynced zone: app trees never engine-synced (D2), and the
+        # zone must not contradict any sync-action declaration.
+        self.assertTrue({"src", "src-tauri", "e2e", "public"} <= unsynced)
+        self.assertFalse(two_way & unsynced)
+        self.assertFalse(public_only & unsynced)
+        self.assertFalse(private_only & unsynced)
 
 
 class RootConfigDriftGate(unittest.TestCase):
@@ -182,6 +208,24 @@ class RootConfigDriftGate(unittest.TestCase):
         root_files = self._declared_root_files() + ["package-lock.json"]
         problems, _ = check(drifted, root_files)
         self.assertTrue(any("zone conflict" in p and "package-lock.json" in p for p in problems))
+
+    def test_unsynced_vs_two_way_conflict_fails(self):
+        drifted = dict(MANIFEST)
+        drifted["two_way"] = dict(MANIFEST["two_way"])
+        drifted["two_way"]["dirs"] = list(MANIFEST["two_way"]["dirs"]) + ["src"]
+        problems, _ = check(drifted, self._declared_root_files())
+        self.assertTrue(
+            any("zone conflict" in p and "src" in p for p in problems),
+            f"src in both unsynced+two_way must conflict: {problems}",
+        )
+
+    def test_unsynced_zone_is_reported_not_unclassified(self):
+        root_files = self._declared_root_files()
+        problems, report = check(MANIFEST, root_files)
+        self.assertEqual(problems, [])
+        # root config unsynced-এ থাকলে UNCLASSIFIED নয় — তবে বর্তমান
+        # manifest-ে কোনো root config unsynced-এ নেই (এখানে শুধু যাচাই)。
+        self.assertNotIn("UNCLASSIFIED", report.values())
 
     def test_critical_trio_leak_fails(self):
         drifted = dict(MANIFEST)

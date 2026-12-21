@@ -42,7 +42,14 @@ class DiffSyncPlan:
 
 
 def _parse_simple_manifest_fallback(text: str) -> dict[str, Any]:
-    """Stdlib-only fallback parser for repo_sync_manifest.yml on bare CI runners."""
+    """Stdlib-only fallback parser for repo_sync_manifest.yml on bare CI runners.
+
+    বাংলা মন্তব্য (#1044 B4/B3): পুরনো ভার্শন শুধু `two_way`-এর nested
+    `dirs:`/`files:` পড়ত — Phase-2 নতুন `unsynced` zone (nested একই গঠন)
+    flat list-এ ভেঙে যেত (headers হারিয়ে)। এখন যেকোনো top-level zone-এর
+    subsection (`dirs`/`files`/…) ও scalar child ঠিকমতো parse হয়; যে zone-এ
+    সরাসরি `- item` আছে সেটা আগের মতোই list থাকে।
+    """
     data: dict[str, Any] = {}
     section: str | None = None
     subsection: str | None = None
@@ -60,17 +67,37 @@ def _parse_simple_manifest_fallback(text: str) -> dict[str, Any]:
                 data[key] = val
                 section = None
             else:
-                data[key] = {} if key == "two_way" else []
+                data[key] = None  # shape decided by children below
                 section = key
-        elif indent == 2 and section == "two_way" and line.endswith(":"):
-            subsection = line[:-1].strip()
-            data["two_way"][subsection] = []
-        elif line.startswith("- ") and section:
-            item = line[2:].strip().strip('"').strip("'")
-            if section == "two_way" and subsection:
-                data["two_way"][subsection].append(item)
-            elif isinstance(data.get(section), list):
-                data[section].append(item)
+        elif section and indent >= 2:
+            if line.endswith(":") and not line.startswith("- "):
+                # subsection header (`dirs:` / `files:` / …)
+                if not isinstance(data.get(section), dict):
+                    data[section] = {}
+                subsection = line[:-1].strip()
+                data[section][subsection] = []
+            elif line.startswith("- "):
+                item = line[2:].strip().strip('"').strip("'")
+                parent = data.get(section)
+                if isinstance(parent, dict) and subsection:
+                    parent[subsection].append(item)
+                elif isinstance(parent, list):
+                    parent.append(item)
+                elif parent is None:
+                    data[section] = [item]
+            elif ":" in line:
+                # scalar child (`skip_tag: "[skip-mirror-sync]"`)
+                ckey, cval = line.split(":", 1)
+                ckey = ckey.strip()
+                cval = cval.strip().strip('"').strip("'")
+                if not isinstance(data.get(section), dict):
+                    data[section] = {}
+                data[section][ckey] = cval
+                subsection = None
+    # no-value sections that never received children → empty list (legacy shape)
+    for key, val in list(data.items()):
+        if val is None:
+            data[key] = []
     return data
 
 
