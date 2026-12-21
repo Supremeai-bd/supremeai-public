@@ -10,14 +10,17 @@ public_repo: Supremeai-bd/supremeai-public
 private_mirror_root: public-mirror
 
 # Zone 3 — Shared Frontend/Client (2-Way Folder Sync: public-mirror/<path> <-> <path>)
+# Phase 2 (#2371): `two_way` = what the copier ACTUALLY syncs — public_mirror_sync
+# derives MIRROR_SCOPE/MIRROR_ROOT_FILES from this zone (engine SSOT). The app
+# trees moved to `unsynced` (engine never copied them; declared-but-never-synced
+# drift is now explicit). docs/examples were engine-synced but undeclared — now
+# declared. The 11 root configs stay: the engine now really syncs them.
 two_way:
   dirs:
-    - src
-    - src-tauri
     - functions
     - packages
-    - e2e
-    - public
+    - docs
+    - examples
   files:
     - index.html
     - server.ts
@@ -30,6 +33,25 @@ two_way:
     - eslint.config.js
     - .prettierrc.json
     - version.json
+    # root public-surface docs the copier really syncs (exact names)
+    - README.md
+    - SECURITY.md
+    - CONTRIBUTING.md
+
+# Phase 2: exists (public side / both) but the engine NEVER syncs it — drift is
+# expected; the copier must never "fix" it (fail-closed, derived scope excludes).
+unsynced:
+  dirs:
+    - src
+    - src-tauri
+    - e2e
+    - public
+  files:
+    - AGENTS.md
+    - LICENSE
+    - .gitattributes
+    - .gitignore
+    - .graphifyignore
 
 # Zone 1 — Public-Only (No Sync; stays strictly in supremeai-public)
 public_only:
@@ -51,10 +73,12 @@ public_only:
 
 # Zone 2 — Private-Only (1-Way Eviction: if added/changed in public, sync to private and delete from public)
 private_only:
+  - apps/**
   - core/**
   - gateway/**
   - browser/**
-  - infrastructure/**
+  - infra/**
+  - ops/**
   - .patches/**
 
 # Zone 4 — Ignored from Both Repos (never synced in either direction)
