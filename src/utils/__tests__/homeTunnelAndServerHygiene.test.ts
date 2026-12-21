@@ -148,10 +148,13 @@ describe('EXE System Tray Home-IP Tunnel & Rule 10 Repo Hygiene', () => {
     expect(existsSync(resolve(REPO_ROOT, 'src/server/routes/admin/swarmQueue.ts'))).toBe(false);
     expect(existsSync(resolve(REPO_ROOT, 'src/server/routes/apiKeys.ts'))).toBe(false);
     expect(existsSync(resolve(REPO_ROOT, 'src/server/routes/webhooks.ts'))).toBe(false);
-    // বাংলা মন্তব্য: Rule 10 ক্লিনআপ গেট — মার্জ হওয়া পুরোনো প্যাচ মুছে .patches/private/-এ সর্বোচ্চ ১টি সক্রিয় প্যাচ থাকবে
-    const activePatches = readdirSync(resolve(REPO_ROOT, '.patches/private')).filter((f) =>
-      f.endsWith('.patch')
-    );
+    // বাংলা মন্তব্য: Rule 10 ক্লিনআপ গেট — মার্জ হওয়া পুরোনো প্যাচ মুছে .patches/private/-এ সর্বোচ্চ ১টি সক্রিয় প্যাচ থাকবে।
+    // #1157 .patches/private সম্পূর্ণ evict করেছে (private_only জোন থেকে) — ডিরেক্টরি না থাকলে
+    // সক্রিয় প্যাচ শূন্য, তাই সরানোর দরকার নেই; fresh merge-checkout-এ readdir ENOENT দিত (PR #1158).
+    const privatePatchesDir = resolve(REPO_ROOT, '.patches/private');
+    const activePatches = existsSync(privatePatchesDir)
+      ? readdirSync(privatePatchesDir).filter((f) => f.endsWith('.patch'))
+      : [];
     expect(activePatches.length).toBeLessThanOrEqual(1);
   });
 });
