@@ -107,6 +107,200 @@ export const probeProviderUpstream = async (
   }
 };
 
+// ─────────────────────────────────────────────────────────────────────────────
+// LLM Key Tester — admin "Key Tester" sub-tab থেকে পাঠানো সত্যিকার chat message
+// নির্বাচিত provider-এর সার্ভার-side key দিয়ে পাঠানো হয়। Key কখনো response/
+// result-এ যায় না (শুধু masked display-এ আগে থেকেই)। probe-এর বিপরীতে এটি
+// token-burning inference — ছোট max_tokens +15s timeout সীমা।
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type LlmKeyTestCode = 'ok' | 'no_capability' | 'upstream_error' | 'timeout';
+
+export type LlmKeyTestResult = {
+  ok: boolean;
+  code: LlmKeyTestCode;
+  model: string;
+  latencyMs: number;
+  /** প্রথম কিছু response text (UI preview জন্য সীমাবদ্ধ)। */
+  text?: string;
+  error?: string;
+};
+
+/** Provider-ভিত্তিক default model — UI input এটা দিয়ে prefill হয়, বদলানো যায়। */
+export const LLM_TEST_DEFAULT_MODELS: Record<string, string> = {
+  openai: 'gpt-4o-mini',
+  groq: 'llama-3.1-8b-instant',
+  deepseek: 'deepseek-chat',
+  mistral: 'mistral-small-latest',
+  google_ai_studio: 'gemini-2.5-flash',
+  anthropic: 'claude-3-5-haiku-latest',
+};
+
+const LLM_TEST_TIMEOUT_MS = 15_000;
+const LLM_TEST_MAX_TOKENS = 64;
+
+const chatExtractText = (provider: string, json: unknown): string => {
+  const j = json as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    content?: unknown;
+    choices?: Array<{ message?: { content?: unknown } }>;
+  };
+  if (provider === 'google_ai_studio') {
+    return String(j?.candidates?.[0]?.content?.parts?.[0]?.text ?? '').trim();
+  }
+  if (provider === 'anthropic') {
+    const blocks = j?.content;
+    if (Array.isArray(blocks))
+      return blocks
+        .map((b: { text?: string }) => b?.text ?? '')
+        .join('')
+        .trim();
+    return '';
+  }
+  return String(j?.choices?.[0]?.message?.content ?? '').trim();
+};
+
+/**
+ * সত্যিকার chat completion পাঠিয়ে key যাচাই। `vertex_ai`/অজানা provider-এ
+ * সৎ `no_capability` — ভুল বলবে না, fake response বানাবে না।
+ */
+export const testLlmCompletion = async (
+  provider: string,
+  key: string,
+  options: { model?: string; message?: string } = {}
+): Promise<LlmKeyTestResult> => {
+  const model = options.model?.trim() || LLM_TEST_DEFAULT_MODELS[provider] || '';
+  const message = options.message?.trim() || 'Reply with the single word: pong.';
+  const startedAt = Date.now();
+  const base: Omit<LlmKeyTestResult, 'ok' | 'code' | 'latencyMs'> = { model };
+
+  const finish = (
+    ok: boolean,
+    code: LlmKeyTestCode,
+    extra: { text?: string; error?: string } = {}
+  ): LlmKeyTestResult => ({
+    ok,
+    code,
+    ...base,
+    latencyMs: Math.max(1, Date.now() - startedAt),
+    ...extra,
+  });
+
+  let url: string;
+  const method = 'POST';
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  let payload: unknown;
+
+  switch (provider) {
+    case 'openai':
+      url = 'https://api.openai.com/v1/chat/completions';
+      headers.Authorization = `Bearer ${key}`;
+      payload = {
+        model,
+        messages: [{ role: 'user', content: message }],
+        max_tokens: LLM_TEST_MAX_TOKENS,
+        stream: false,
+      };
+      break;
+    case 'groq':
+      url = 'https://api.groq.com/openai/v1/chat/completions';
+      headers.Authorization = `Bearer ${key}`;
+      payload = {
+        model,
+        messages: [{ role: 'user', content: message }],
+        max_tokens: LLM_TEST_MAX_TOKENS,
+        stream: false,
+      };
+      break;
+    case 'deepseek':
+      url = 'https://api.deepseek.com/v1/chat/completions';
+      headers.Authorization = `Bearer ${key}`;
+      payload = {
+        model,
+        messages: [{ role: 'user', content: message }],
+        max_tokens: LLM_TEST_MAX_TOKENS,
+        stream: false,
+      };
+      break;
+    case 'mistral':
+      url = 'https://api.mistral.ai/v1/chat/completions';
+      headers.Authorization = `Bearer ${key}`;
+      payload = {
+        model,
+        messages: [{ role: 'user', content: message }],
+        max_tokens: LLM_TEST_MAX_TOKENS,
+      };
+      break;
+    case 'google_ai_studio':
+      url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      headers['x-goog-api-key'] = key;
+      payload = {
+        contents: [{ role: 'user', parts: [{ text: message }] }],
+        generationConfig: { maxOutputTokens: LLM_TEST_MAX_TOKENS },
+      };
+      break;
+    case 'anthropic':
+      url = 'https://api.anthropic.com/v1/messages';
+      headers['x-api-key'] = key;
+      headers['anthropic-version'] = '2023-06-01';
+      payload = {
+        model,
+        max_tokens: LLM_TEST_MAX_TOKENS,
+        messages: [{ role: 'user', content: message }],
+      };
+      break;
+    default:
+      return finish(false, 'no_capability', {
+        error:
+          provider === 'vertex_ai'
+            ? 'Vertex AI uses ADC service accounts, not an API key — probe only. Test an API-key provider instead.'
+            : `No chat test implemented for provider "${provider}".`,
+      });
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LLM_TEST_TIMEOUT_MS);
+  try {
+    const upstream = await fetch(url, {
+      method,
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const raw: unknown = await upstream.json().catch(() => null);
+    if (!upstream.ok) {
+      const j = raw as { error?: unknown; message?: unknown } | null;
+      const errField = j?.error;
+      const errMessage =
+        errField && typeof errField === 'object' && 'message' in errField
+          ? (errField as { message?: unknown }).message
+          : errField;
+      const detail =
+        String(errMessage ?? j?.message ?? '').slice(0, 200) || `HTTP ${upstream.status}`;
+      return finish(false, 'upstream_error', { error: `HTTP ${upstream.status}: ${detail}` });
+    }
+    const text = chatExtractText(provider, raw);
+    if (!text) {
+      return finish(false, 'upstream_error', {
+        error: 'Upstream returned200 but no message content.',
+      });
+    }
+    return finish(true, 'ok', { text: text.slice(0, 800) });
+  } catch (err: unknown) {
+    const aborted =
+      err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
+    return finish(false, aborted ? 'timeout' : 'upstream_error', {
+      error: aborted
+        ? `No response within ${LLM_TEST_TIMEOUT_MS / 1000}s`
+        : err instanceof Error
+          ? err.message
+          : 'Chat test failed',
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 export const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   supremeai: 'SupremeAI Gateway Mesh',
   google_ai_studio: 'Google AI Studio (Gemini)',

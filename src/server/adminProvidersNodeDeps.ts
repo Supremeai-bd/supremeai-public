@@ -26,6 +26,7 @@ export function installAdminProvidersNodeDeps(
     PROVIDER_DISPLAY_NAMES: AdminProvidersDeps['PROVIDER_DISPLAY_NAMES'];
     maskServerSecret: AdminProvidersDeps['maskServerSecret'];
     probeProviderUpstream: AdminProvidersDeps['probeProviderUpstream'];
+    testLlmCompletion: AdminProvidersDeps['testLlmCompletion'];
     buildInfisicalVaultKeys: AdminProvidersDeps['buildInfisicalVaultKeys'];
   } & AuditCtx
 ): void {
@@ -52,6 +53,7 @@ export function installAdminProvidersNodeDeps(
     PROVIDER_DISPLAY_NAMES: ctx.PROVIDER_DISPLAY_NAMES,
     maskServerSecret: ctx.maskServerSecret,
     probeProviderUpstream: ctx.probeProviderUpstream,
+    testLlmCompletion: ctx.testLlmCompletion,
     buildInfisicalVaultKeys: ctx.buildInfisicalVaultKeys,
     googleAiProbe: async (
       apiKey: string

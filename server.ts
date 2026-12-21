@@ -71,6 +71,7 @@ import {
   PROVIDER_DISPLAY_NAMES,
   PROVIDER_KEY_ENV,
   probeProviderUpstream,
+  testLlmCompletion,
 } from './src/server/providerRegistry';
 import { registerFederationProxy } from './src/server/federationProxy';
 import {
@@ -398,7 +399,7 @@ async function startServer() {
   installAdminProvidersNodeDeps({
     guard: requireAdminMiddleware, get providerMesh() { return providerMesh; }, set providerMesh(v) { providerMesh = v; },
     get infisicalExtraVaultKeys() { return infisicalExtraVaultKeys; }, set infisicalExtraVaultKeys(v) { infisicalExtraVaultKeys = v; },
-    PROVIDER_KEY_ENV, PROVIDER_DISPLAY_NAMES, maskServerSecret, probeProviderUpstream, buildInfisicalVaultKeys,
+    PROVIDER_KEY_ENV, PROVIDER_DISPLAY_NAMES, maskServerSecret, probeProviderUpstream, testLlmCompletion, buildInfisicalVaultKeys,
     resolveAuditActor, recordAudit,
   });
 

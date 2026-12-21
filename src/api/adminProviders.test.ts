@@ -8,7 +8,11 @@
  */
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { InfisicalVaultKeyEntry, ProviderMeshEntry } from '../server/providerRegistry';
+import type {
+  InfisicalVaultKeyEntry,
+  LlmKeyTestResult,
+  ProviderMeshEntry,
+} from '../server/providerRegistry';
 import type { AdminProvidersDeps } from './routes/adminProviders';
 import { createAdminProvidersRoutes } from './routes/adminProviders';
 import { resetRouteRateLimitForTests } from './routes/routeRateLimit';
@@ -36,6 +40,14 @@ describe('src/api/routes/adminProviders — CRUD, probe error isolation & priori
       message: string;
     }>
   >();
+  const llmMock =
+    vi.fn<
+      (
+        provider: string,
+        apiKey: string,
+        options?: { model?: string; message?: string }
+      ) => Promise<LlmKeyTestResult>
+    >();
   const savedEnv: Record<string, string | undefined> = {};
 
   const makeDeps = (): AdminProvidersDeps => ({
@@ -55,6 +67,7 @@ describe('src/api/routes/adminProviders — CRUD, probe error isolation & priori
     PROVIDER_DISPLAY_NAMES: { openai: 'OpenAI', anthropic: 'Anthropic' },
     maskServerSecret: (val) => `${val.slice(0, 3)}***${val.slice(-2)}`,
     probeProviderUpstream: (p, k) => probeMock(p, k),
+    testLlmCompletion: (p, k, o) => llmMock(p, k, o),
     buildInfisicalVaultKeys: () =>
       mesh.map((m) => ({ id: m.id, status: m.status, avgLatencyMs: m.avgLatencyMs })),
     googleAiProbe: async () => ({ status: 'healthy', latencyMs: 5, message: 'handshake ok' }),
@@ -67,6 +80,7 @@ describe('src/api/routes/adminProviders — CRUD, probe error isolation & priori
     extraKeys = [];
     audits.length = 0;
     probeMock.mockReset();
+    llmMock.mockReset();
     resetRouteRateLimitForTests();
     for (const key of ['INFISICAL_TOKEN', 'INFISICAL_PROJECT_ID']) {
       savedEnv[key] = process.env[key];
@@ -212,5 +226,101 @@ describe('src/api/routes/adminProviders — CRUD, probe error isolation & priori
     // ★ মূল বাগ: আগে 150/155/145 হতো — মাপা মানের গুণিতক, বানানো সংখ্যা
     expect(openai?.p95LatencyMs).not.toBe(150);
     expect(openai?.p95LatencyMs).not.toBe(155);
+  });
+
+  it('Key Tester answers honest no_key (no upstream call) when the server env key is missing', async () => {
+    vi.stubEnv('OPENAI_API_KEY', '');
+    probeMock.mockResolvedValue({ status: 'healthy', latencyMs: 5, message: 'OK' });
+    const app = buildApp(makeDeps());
+    await app.request('/api/admin/providers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'openai',
+        displayName: 'OpenAI',
+        rawKey: 'placeholder-key',
+      }),
+    });
+
+    const res = await app.request('/api/admin/llm-keys/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'openai' }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.success).toBe(false);
+    expect(body.status).toBe('no_key');
+    expect(body.envVar).toBe('OPENAI_API_KEY');
+    expect(String(body.message)).toContain('OPENAI_API_KEY');
+    expect(llmMock).not.toHaveBeenCalled();
+    expect(audits).toContain('LLM_KEY_TEST');
+  });
+
+  it('Key Tester forwards the chat test server-side and never leaks the key', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-super-secret-key-123');
+    probeMock.mockResolvedValue({ status: 'healthy', latencyMs: 5, message: 'OK' });
+    llmMock.mockResolvedValue({
+      ok: true,
+      code: 'ok',
+      model: 'gpt-4o-mini',
+      latencyMs: 42,
+      text: 'pong',
+    });
+    const app = buildApp(makeDeps());
+    await app.request('/api/admin/providers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'openai',
+        displayName: 'OpenAI',
+        rawKey: 'sk-super-secret-key-123',
+      }),
+    });
+
+    const res = await app.request('/api/admin/llm-keys/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'openai', model: 'gpt-4o-mini', message: 'ping' }),
+    });
+    const raw = await res.text();
+    expect(raw).not.toContain('sk-super-secret-key-123');
+    const body = JSON.parse(raw) as Record<string, unknown>;
+    expect(body.success).toBe(true);
+    expect(body.status).toBe('ok');
+    expect(body.text).toBe('pong');
+    expect(body.latencyMs).toBe(42);
+    expect(llmMock).toHaveBeenCalledWith('openai', 'sk-super-secret-key-123', {
+      model: 'gpt-4o-mini',
+      message: 'ping',
+    });
+  });
+
+  it('Key Tester surfaces upstream failures honestly (no fake success)', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'ant-key-xyz');
+    probeMock.mockResolvedValue({ status: 'healthy', latencyMs: 5, message: 'OK' });
+    llmMock.mockResolvedValue({
+      ok: false,
+      code: 'upstream_error',
+      model: 'claude-3-5-haiku-latest',
+      latencyMs: 10,
+      error: 'HTTP 401: invalid x-api-key',
+    });
+    const app = buildApp(makeDeps());
+    await app.request('/api/admin/providers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'anthropic', displayName: 'Claude', rawKey: 'ant-key-xyz' }),
+    });
+
+    const res = await app.request('/api/admin/llm-keys/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'anthropic' }),
+    });
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.success).toBe(false);
+    expect(body.status).toBe('upstream_error');
+    expect(String(body.error)).toContain('401');
   });
 });

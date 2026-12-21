@@ -1,5 +1,9 @@
 import { Hono } from 'hono';
-import type { InfisicalVaultKeyEntry, ProviderMeshEntry } from '../../server/providerRegistry';
+import type {
+  InfisicalVaultKeyEntry,
+  LlmKeyTestResult,
+  ProviderMeshEntry,
+} from '../../server/providerRegistry';
 import type { AdminToolAccessDeps } from './adminToolAccess';
 import { createAdminDispatchHandler } from './honoRouteKit';
 
@@ -33,6 +37,12 @@ export interface AdminProvidersDeps extends AdminToolAccessDeps {
     message: string;
   }>;
   buildInfisicalVaultKeys: () => unknown[];
+  /** সত্যিকার chat completion দিয়ে key tester (Key Tester sub-tab)। */
+  testLlmCompletion: (
+    provider: string,
+    apiKey: string,
+    options?: { model?: string; message?: string }
+  ) => Promise<LlmKeyTestResult>;
   /** Node-only GoogleGenAI handshake — holder inject (SDK Edge bundle-এ যাবে না)। */
   googleAiProbe: (apiKey: string) => Promise<{
     status: 'healthy' | 'degraded';
@@ -494,6 +504,72 @@ export function createAdminProvidersRoutes(
         });
       }
 
+      // POST /api/admin/llm-keys/test — Key Tester sub-tab: নির্বাচিত provider-এর
+      // সার্ভার-side key দিয়ে সত্যিকার chat message পাঠিয়ে যাচাই। Key কখনো
+      // response-এ যায় না; "not configured" অবস্থায় সৎ no_key উত্তর।
+      if (path === '/api/admin/llm-keys/test' && method === 'POST') {
+        const raw = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+        const body: Record<string, unknown> = raw || {};
+        const wantId = String(body.providerId ?? '').trim();
+        const wantProvider = String(body.provider ?? '').trim();
+        const target =
+          (wantId
+            ? d.providerMesh.find((p) => p.id === wantId)
+            : wantProvider
+              ? d.providerMesh.find((p) => p.provider === wantProvider)
+              : d.providerMesh[0]) ?? null;
+        if (!target) {
+          return c.json({ success: false, error: 'Provider not found.' }, 404);
+        }
+
+        const envKeyName = d.PROVIDER_KEY_ENV[target.provider];
+        const activeKey = envKeyName ? env()[envKeyName]?.trim() || '' : '';
+        const model = String(body.model ?? '').trim() || undefined;
+        const message = String(body.message ?? '').trim() || undefined;
+
+        if (!activeKey) {
+          const noKeyMsg = envKeyName
+            ? `${envKeyName} not configured on the server — set it (or sync Infisical) before testing.`
+            : `No server env mapping for provider "${target.provider}".`;
+          audit(
+            resolveActor(c.req.raw, body.actor),
+            'LLM_KEY_TEST',
+            target.displayName,
+            `no_key: ${noKeyMsg}`,
+            c.req.raw
+          );
+          return c.json({
+            success: false,
+            status: 'no_key',
+            provider: target.provider,
+            displayName: target.displayName,
+            envVar: envKeyName || null,
+            message: noKeyMsg,
+          });
+        }
+
+        const result = await d.testLlmCompletion(target.provider, activeKey, { model, message });
+        audit(
+          resolveActor(c.req.raw, body.actor),
+          'LLM_KEY_TEST',
+          target.displayName,
+          result.ok
+            ? `ok: ${result.model} replied in ${result.latencyMs}ms`
+            : `failed (${result.code}): ${result.error ?? 'unknown error'}`,
+          c.req.raw
+        );
+        return c.json({
+          success: result.ok,
+          status: result.code,
+          provider: target.provider,
+          displayName: target.displayName,
+          model: result.model,
+          latencyMs: result.latencyMs,
+          text: result.text ?? null,
+          error: result.error ?? null,
+        });
+      }
+
       return c.json({ success: false, error: 'Not found.' }, 404);
     },
   });
@@ -507,5 +583,6 @@ export function createAdminProvidersRoutes(
   app.on('POST', '/api/admin/providers/priority', handle);
   app.on('GET', '/api/admin/infisical/vault-keys', handle);
   app.on('POST', '/api/admin/infisical/sync', handle);
+  app.on('POST', '/api/admin/llm-keys/test', handle);
   return app;
 }
