@@ -17,6 +17,8 @@ import {
   Eye,
   EyeOff,
   Gauge,
+  FlaskConical,
+  Send,
 } from 'lucide-react';
 import { ProviderKeyItem, InfisicalVaultKeyLatency } from '../../types';
 import type { AdminVaultSummary } from '../../utils/adminHealthSummary';
@@ -50,7 +52,7 @@ import {
 } from './AdminChartTooltip';
 import { CommunityPoolModerationPanel } from './governance/CommunityPoolModerationPanel';
 
-type AdminSubTab = 'providers' | 'infisical' | 'community';
+type AdminSubTab = 'providers' | 'infisical' | 'community' | 'tester';
 
 interface ProviderModalForm {
   provider: string;
@@ -67,7 +69,9 @@ export const AdminProviderKeysView: React.FC = () => {
   const { t } = useI18n();
   const [activeSubTab, setActiveSubTab] = useState<AdminSubTab>(() => {
     const requested = consumeAdminSubView('provider-keys');
-    if (requested === 'infisical' || requested === 'community') return requested;
+    if (requested === 'infisical' || requested === 'community' || requested === 'tester') {
+      return requested;
+    }
     return 'providers';
   });
 
@@ -78,7 +82,8 @@ export const AdminProviderKeysView: React.FC = () => {
         if (
           detail.subViewId === 'infisical' ||
           detail.subViewId === 'providers' ||
-          detail.subViewId === 'community'
+          detail.subViewId === 'community' ||
+          detail.subViewId === 'tester'
         ) {
           setActiveSubTab(detail.subViewId);
         }
@@ -120,6 +125,45 @@ export const AdminProviderKeysView: React.FC = () => {
   const [isProbingAll, setIsProbingAll] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // ── Key Tester sub-tab: সার্ভার-side key দিয়ে সত্যিকার chat message যাচাই ──
+  const [testerProviderId, setTesterProviderId] = useState('');
+  const [testerModel, setTesterModel] = useState('');
+  const [testerMessage, setTesterMessage] = useState('Reply with the single word: pong.');
+  const [isTestingKey, setIsTestingKey] = useState(false);
+  const [testerResult, setTesterResult] = useState<{
+    success: boolean;
+    status: string;
+    model?: string;
+    latencyMs?: number;
+    text?: string | null;
+    error?: string | null;
+    message?: string;
+    envVar?: string | null;
+  } | null>(null);
+
+  const runKeyTest = useCallback(async () => {
+    const target = providers.find((p) => p.id === testerProviderId) ?? providers[0];
+    if (!target) return;
+    setIsTestingKey(true);
+    setTesterResult(null);
+    try {
+      const res = await adminService.testLlmKey({
+        providerId: target.id,
+        model: testerModel.trim() || undefined,
+        message: testerMessage.trim() || undefined,
+      });
+      setTesterResult(res);
+    } catch (err) {
+      setTesterResult({
+        success: false,
+        status: 'request_failed',
+        error: err instanceof Error ? err.message : 'Key test request failed.',
+      });
+    } finally {
+      setIsTestingKey(false);
+    }
+  }, [providers, testerProviderId, testerModel, testerMessage]);
   const [feedbackBanner, setFeedbackBanner] = useState<{
     success: boolean;
     message: string;
@@ -819,6 +863,20 @@ export const AdminProviderKeysView: React.FC = () => {
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
             <span>Community Pool</span>
           </button>
+
+          <button
+            type="button"
+            data-testid="provider-keys-tab-tester"
+            onClick={() => setActiveSubTab('tester')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
+              activeSubTab === 'tester'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-semibold'
+                : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <FlaskConical className="w-3.5 h-3.5 text-indigo-500" />
+            <span>{t.apkKeyTester}</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
@@ -1154,6 +1212,119 @@ export const AdminProviderKeysView: React.FC = () => {
 
       {/* TAB 3: Community BYOK Pool & Contributor Bonus Quotas */}
       {activeSubTab === 'community' && <CommunityPoolModerationPanel />}
+
+      {/* TAB 4: Key Tester — সার্ভার-side key দিয়ে সত্যিকার chat message পাঠিয়ে যাচাই */}
+      {activeSubTab === 'tester' && (
+        <div
+          className="mt-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 p-4"
+          data-testid="llm-key-tester"
+        >
+          <div className="flex items-center gap-2 mb-1">
+            <FlaskConical className="w-4 h-4 text-indigo-500" />
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              {t.apkKeyTesterTitle}
+            </h3>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">{t.apkKeyTesterHint}</p>
+
+          {providers.length === 0 ? (
+            <p className="text-xs text-amber-600 dark:text-amber-400">
+              {t.apkKeyTesterNoProviders}
+            </p>
+          ) : (
+            <>
+              <div className="grid md:grid-cols-2 gap-3">
+                <label className="text-xs text-slate-500 dark:text-slate-400">
+                  <span className="block mb-1">{t.apkKeyTesterProvider}</span>
+                  <select
+                    value={testerProviderId || providers[0]?.id || ''}
+                    onChange={(e) => setTesterProviderId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-sm text-slate-900 dark:text-white"
+                  >
+                    {providers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs text-slate-500 dark:text-slate-400">
+                  <span className="block mb-1">{t.apkKeyTesterModel}</span>
+                  <input
+                    type="text"
+                    value={testerModel}
+                    onChange={(e) => setTesterModel(e.target.value)}
+                    placeholder="auto (provider default)"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-sm text-slate-900 dark:text-white"
+                  />
+                </label>
+              </div>
+              <label className="block text-xs text-slate-500 dark:text-slate-400 mt-3">
+                <span className="block mb-1">{t.apkKeyTesterMessage}</span>
+                <textarea
+                  rows={2}
+                  value={testerMessage}
+                  onChange={(e) => setTesterMessage(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-sm text-slate-900 dark:text-white font-mono"
+                />
+              </label>
+
+              <div className="mt-3 flex items-center gap-3 flex-wrap">
+                <button
+                  type="button"
+                  data-testid="llm-key-tester-run"
+                  onClick={() => void runKeyTest()}
+                  disabled={isTestingKey}
+                  className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-50 cursor-pointer transition-colors"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {isTestingKey ? t.apkKeyTesterRunning : t.apkKeyTesterRun}
+                </button>
+                {testerResult && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-mono ${
+                      testerResult.success
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                        : testerResult.status === 'no_key'
+                          ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                          : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                    }`}
+                  >
+                    {testerResult.status}
+                    {testerResult.success && typeof testerResult.latencyMs === 'number'
+                      ? ` · ${testerResult.latencyMs}ms`
+                      : ''}
+                  </span>
+                )}
+              </div>
+
+              {testerResult && (
+                <div className="mt-3 text-xs rounded-lg border border-slate-200 dark:border-slate-800 p-3 bg-slate-50 dark:bg-slate-950/50">
+                  {testerResult.success ? (
+                    <>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {testerResult.model} · {testerResult.latencyMs}ms
+                      </span>
+                      <p className="mt-1.5 text-slate-800 dark:text-slate-200 font-mono whitespace-pre-wrap break-words">
+                        {testerResult.text}
+                      </p>
+                    </>
+                  ) : testerResult.status === 'no_key' ? (
+                    <p className="text-amber-700 dark:text-amber-300">
+                      {testerResult.message}
+                      {testerResult.envVar ? ` (${testerResult.envVar})` : ''}
+                    </p>
+                  ) : (
+                    <p className="text-rose-700 dark:text-rose-300 break-words">
+                      {testerResult.error || testerResult.message || 'Test failed.'}
+                    </p>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {/* Add / Edit Provider Key Modal */}
       {isModalOpen && (

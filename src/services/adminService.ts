@@ -336,9 +336,7 @@ export const adminService = {
     if (env.isMockEnabled) {
       return INITIAL_SECURITY_LOGS;
     }
-    const res = await apiClient.get<{ securityEvents?: SecurityEventLog[] }>(
-      '/api/admin/security'
-    );
+    const res = await apiClient.get<{ securityEvents?: SecurityEventLog[] }>('/api/admin/security');
     return Array.isArray(res?.securityEvents) ? res.securityEvents : [];
   },
 
@@ -583,6 +581,27 @@ export const adminService = {
     message: string;
   }> {
     return apiClient.post('/api/admin/infisical/sync', {});
+  },
+
+  /** Key Tester: সার্ভার-side key দিয়ে সত্যিকার chat message পাঠিয়ে যাচাই। */
+  async testLlmKey(payload: {
+    providerId?: string;
+    provider?: string;
+    model?: string;
+    message?: string;
+  }): Promise<{
+    success: boolean;
+    status: 'ok' | 'no_key' | 'no_capability' | 'upstream_error' | 'timeout' | string;
+    provider: string;
+    displayName: string;
+    model?: string;
+    latencyMs?: number;
+    text?: string | null;
+    error?: string | null;
+    envVar?: string | null;
+    message?: string;
+  }> {
+    return apiClient.post('/api/admin/llm-keys/test', payload);
   },
 
   async fetchSwarmWorkers(): Promise<SwarmWorker[]> {
