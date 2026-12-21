@@ -17,5 +17,9 @@
     ".patches/private/merged-sync-pr-consumes-patch.patch"
   ],
   "source": "Main run 47540335691 failure after private #1706 merged. The new lookup was checked read-only against private main b8737fb with the real #1706 patch on 2026-12-04",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-06",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

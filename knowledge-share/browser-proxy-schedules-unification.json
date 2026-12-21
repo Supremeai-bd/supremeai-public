@@ -34,5 +34,9 @@
     "docs/HONO_MIGRATION.md"
   ],
   "source": "Partial implementation of public #582 (Hono migration: workspace browser-proxy + browser-schedules); verified by vitest full suite 1640/1640, coverage gate functions/api 45.83% >= 45, tsc (node+edge), eslint, prettier, budget 591, boot smoke on PORT=3124, jscpd detect_new_duplicates --max-new 0",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-07",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

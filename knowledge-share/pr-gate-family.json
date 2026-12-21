@@ -33,5 +33,9 @@
     "live gate on PR #618: claim/scope/collision/discovery OK + Verification correctly FAIL (missing Test Evidence pre-body-fix)",
     "yaml parse of both workflows OK"
   ],
-  "refs": ["#617", "#601", "#346"]
+  "refs": ["#617", "#601", "#346"],
+  "provenance": {
+    "created_at": "2026-12-04",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

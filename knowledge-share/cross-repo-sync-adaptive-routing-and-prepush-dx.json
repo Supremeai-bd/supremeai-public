@@ -25,5 +25,9 @@
     "src/utils/passwordPolicy.test.ts"
   ],
   "source": "Issues #346 (supremeai#996 P0.3), #351 (supremeai#608/#1179 sync reopen fix), #353 (supremeai#970 Phase B), #424 (supremeai#1034)",
-  "confidence": 0.99
+  "confidence": 0.99,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

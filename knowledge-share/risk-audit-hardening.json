@@ -27,5 +27,9 @@
     ".patches/private/deploy-job-budget.patch"
   ],
   "source": "public#384/#570: original graph SHA256 3eabe85eb8ddf678f6bf0060674c223827fcc7d6f933aec05794e33d49b64ff6 (461packages); native verification47183474491 on e214582 PASS, publish/deploy skipped। Follow-up: CodeQL TOCTOU root fix + fixture no-exists-check; Node5/scoped ESLint PASS। Private main db045b93e218335f407e225648a1180117bc508d-এ3 RETIRED-comment deletion contexts rebased, full apply-check PASS। Fresh full/security CI pending; no production/DB mutation।",
-  "confidence": 0.94
+  "confidence": 0.94,
+  "provenance": {
+    "created_at": "2026-12-04",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

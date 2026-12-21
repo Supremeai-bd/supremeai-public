@@ -23,5 +23,9 @@
     ".patches/private/ops-config-override-coherence.patch"
   ],
   "source": "Adopted and rewritten from PR #703 after review on 2026-12-05. Private fix verified with 14 new unit tests (12 fail on the old code) and run_all_guards --fast 111/111; public tab covered by AdminOpsConfigView.test.tsx plus the navigation/admin parity suites",
-  "confidence": 0.85
+  "confidence": 0.85,
+  "provenance": {
+    "created_at": "2026-12-05",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

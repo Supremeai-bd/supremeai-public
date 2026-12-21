@@ -16,5 +16,9 @@
     "src/locales/bn.ts"
   ],
   "source": "Public #512 tracker (P2 accessibility), 2026-12-05. 3 new unit tests; full vitest 260 files / 1572 tests and Playwright 26/26 green",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-05",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

@@ -22,5 +22,9 @@
     "docs/HONO_MIGRATION.md"
   ],
   "source": "W4 of public #582 Hono migration (home-relay): Edge-only handler moved to shared src/api, Node gains local serving (federation+Pages hop removed), tests git-moved with import repoint; full suite + coverage gates",
-  "confidence": 0.9
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-07",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

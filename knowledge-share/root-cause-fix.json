@@ -11,5 +11,9 @@
   "reusable_pattern": "Trace to invariant -> fix at source -> verify with test -> remove defensive copy",
   "touched_files": ["AGENTS.md"],
   "source": "supremeai training seed 2026-11-29",
-  "confidence": 0.95
+  "confidence": 0.95,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }

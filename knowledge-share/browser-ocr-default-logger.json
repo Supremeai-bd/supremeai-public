@@ -25,5 +25,9 @@
     "src/utils/browserOcrWorker.test.ts"
   ],
   "source": "Real browser acceptance follow-up to merged PR #488, public #431 / private #1314",
-  "confidence": 0.99
+  "confidence": 0.99,
+  "provenance": {
+    "created_at": "2026-12-03",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }
