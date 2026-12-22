@@ -13,10 +13,10 @@ export class ReconnectBackoff {
   constructor(
     private readonly baseMs = 1000,
     private readonly capMs = 60_000,
-    private readonly rng: () => number = Math.random
+    private readonly rng: () => number = Math.random,
   ) {
     if (baseMs <= 0 || capMs < baseMs) {
-      throw new Error('backoff: require 0 < baseMs <= capMs (fail-closed)');
+      throw new Error("backoff: require 0 < baseMs <= capMs (fail-closed)");
     }
   }
 
@@ -38,7 +38,7 @@ export class ReconnectBackoff {
   }
 }
 
-export const TRUNCATION_MARKER = '... earlier lines dropped (buffer cap)';
+export const TRUNCATION_MARKER = "... earlier lines dropped (buffer cap)";
 
 /** Bounded output buffer: keeps the most recent maxLines, marks truncation. */
 export class BoundedOutputBuffer {
@@ -46,7 +46,7 @@ export class BoundedOutputBuffer {
   private truncated = false;
   constructor(private readonly maxLines = 2000) {
     if (!Number.isInteger(maxLines) || maxLines < 10) {
-      throw new Error('buffer: maxLines must be an integer >= 10 (fail-closed)');
+      throw new Error("buffer: maxLines must be an integer >= 10 (fail-closed)");
     }
   }
 

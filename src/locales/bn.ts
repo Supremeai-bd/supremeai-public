@@ -1637,4 +1637,6 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   ocConfirmTitle: 'অপারেশনাল কনফিগের মান বদলাবেন?',
   toastDismiss: 'নোটিফিকেশন বন্ধ করুন',
   toastRegionLabel: 'নোটিফিকেশন',
+
+  subviewGames: 'গেমস আর্কেড',
 };

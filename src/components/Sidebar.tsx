@@ -24,6 +24,7 @@ import {
   EyeOff,
   Globe,
   Film,
+  Gamepad2,
 } from 'lucide-react';
 import { AppLanguage, ChatSession, AuthUser } from '../types';
 import { ThemeControlPopover } from './theme/ThemeControlPopover';
@@ -630,6 +631,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <Film className="w-3.5 h-3.5 text-fuchsia-500" />
                   <span>{t.subviewVideoStudio}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('games')}
+                  data-testid="sidebar-games"
+                  className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                    activeTab === 'games'
+                      ? 'bg-slate-200/60 dark:bg-slate-800 text-slate-900 dark:text-white font-medium'
+                      : 'hover:bg-slate-100 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Gamepad2 className="w-3.5 h-3.5 text-cyan-500" />
+                  <span>{t.subviewGames}</span>
                 </button>
 
                 <AiMemoryPanel

@@ -5,12 +5,12 @@
 // rejects the WHOLE load — a poisoned marketplace entry can never be half-
 // installed. Discovery and install are pure functions over the frozen index.
 
-import { validateManifest } from './manifest.mjs';
+import { validateManifest } from "./manifest.mjs";
 
 export class RegistryError extends Error {
   constructor(message) {
     super(message);
-    this.name = 'RegistryError';
+    this.name = "RegistryError";
   }
 }
 
@@ -20,19 +20,19 @@ export class CapabilityRegistry {
    * @param {object[]} rawManifests marketplace manifests
    */
   constructor(permissionsPolicy, rawManifests) {
-    if (permissionsPolicy === null || typeof permissionsPolicy !== 'object') {
-      throw new RegistryError('permissions policy object required (fail-closed)');
+    if (permissionsPolicy === null || typeof permissionsPolicy !== "object") {
+      throw new RegistryError("permissions policy object required (fail-closed)");
     }
     const scopes = permissionsPolicy.permission_scopes;
     if (!Array.isArray(scopes) || scopes.length === 0) {
-      throw new RegistryError('permissions policy must carry a non-empty permission_scopes list');
+      throw new RegistryError("permissions policy must carry a non-empty permission_scopes list");
     }
     this.#scopeIds = new Set(scopes.map((s) => s.scope_id).filter(Boolean));
     if (this.#scopeIds.size !== scopes.length) {
-      throw new RegistryError('duplicate scope_id in permissions policy (fail-closed)');
+      throw new RegistryError("duplicate scope_id in permissions policy (fail-closed)");
     }
     if (!Array.isArray(rawManifests) || rawManifests.length === 0) {
-      throw new RegistryError('marketplace manifests must be a non-empty array');
+      throw new RegistryError("marketplace manifests must be a non-empty array");
     }
     const index = new Map();
     for (const raw of rawManifests) {
@@ -73,22 +73,19 @@ export class CapabilityRegistry {
     const results = [];
     for (const manifest of this.#index.values()) {
       const matched = manifest.tools.filter((tool) => {
-        const scopeOk =
-          query.scope_id === undefined || tool.required_scopes.includes(query.scope_id);
+        const scopeOk = query.scope_id === undefined || tool.required_scopes.includes(query.scope_id);
         const cap = manifest.capabilities.find((c) => c.scope_id === query.scope_id);
         const actionOk = query.action === undefined || (cap && cap.actions.includes(query.action));
         return scopeOk && actionOk;
       });
       if (matched.length > 0) {
-        results.push(
-          Object.freeze({
-            name: manifest.name,
-            version: manifest.version,
-            description: manifest.description,
-            entry: manifest.entry,
-            matching_tools: matched.map((t) => t.name),
-          })
-        );
+        results.push(Object.freeze({
+          name: manifest.name,
+          version: manifest.version,
+          description: manifest.description,
+          entry: manifest.entry,
+          matching_tools: matched.map((t) => t.name),
+        }));
       }
     }
     return results.sort((a, b) => (a.name < b.name ? -1 : 1));

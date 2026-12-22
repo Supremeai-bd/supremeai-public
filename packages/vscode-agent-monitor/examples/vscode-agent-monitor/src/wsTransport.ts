@@ -10,8 +10,8 @@
  *  - server close / error -> backoff reconnect (unless dispose()d).
  */
 
-import { ReconnectBackoff } from './resilience';
-import { validateFrame, type StatusFrame, type MonitorState } from './statusLogic';
+import { ReconnectBackoff } from "./resilience";
+import { validateFrame, type StatusFrame, type MonitorState } from "./statusLogic";
 
 export interface WsLike {
   close(): void;
@@ -43,16 +43,10 @@ export class ReconnectingTransport {
     private readonly url: string,
     private readonly wsFactory: WsFactory,
     private readonly handlers: TransportHandlers,
-    backoff?: ReconnectBackoff
+    backoff?: ReconnectBackoff,
   ) {
     this.backoff = backoff ?? new ReconnectBackoff();
-    this.monitor = {
-      status: 'idle',
-      currentTask: null,
-      lastEvent: null,
-      lastSeq: null,
-      errorSummary: null,
-    };
+    this.monitor = { status: "idle", currentTask: null, lastEvent: null, lastSeq: null, errorSummary: null };
   }
 
   get state(): MonitorState {
@@ -77,12 +71,7 @@ export class ReconnectingTransport {
     if (this.ws) {
       const ws = this.ws;
       this.ws = null;
-      try {
-        ws.onclose = null;
-        ws.close();
-      } catch {
-        /* best-effort dispose */
-      }
+      try { ws.onclose = null; ws.close(); } catch { /* best-effort dispose */ }
     }
   }
 
@@ -108,7 +97,7 @@ export class ReconnectingTransport {
     ws.onclose = () => {
       this.ws = null;
       if (!this.disposed) {
-        this.handlers.onStatusNote('connection closed - reconnecting with backoff');
+        this.handlers.onStatusNote("connection closed - reconnecting with backoff");
         this.scheduleReconnect();
       }
     };
@@ -117,23 +106,20 @@ export class ReconnectingTransport {
   /** Feed one raw message through the fail-closed frame validator. */
   ingest(raw: unknown): void {
     let parsed = raw;
-    if (
-      typeof raw === 'string' ||
-      (raw && typeof (raw as { byteLength?: unknown }).byteLength === 'number')
-    ) {
+    if (typeof raw === "string" || (raw && typeof (raw as { byteLength?: unknown }).byteLength === "number")) {
       try {
         parsed = JSON.parse(String(raw));
       } catch {
-        this.handlers.onStatusNote('frame dropped: message is not valid JSON');
+        this.handlers.onStatusNote("frame dropped: message is not valid JSON");
         return;
       }
     }
     const verdict = validateFrame(parsed, { lastSeq: this.lastSeq });
-    if (verdict.kind === 'dropped') {
+    if (verdict.kind === "dropped") {
       this.handlers.onStatusNote(`frame dropped: ${verdict.reason}`);
       return;
     }
-    if (verdict.kind === 'resync') {
+    if (verdict.kind === "resync") {
       this.lastSeq = null;
       this.handlers.onResync(verdict.reason);
       // Spec: a receiver seeing a gap MUST resync. Reconnect (fresh seq
@@ -141,12 +127,7 @@ export class ReconnectingTransport {
       if (this.ws) {
         const ws = this.ws;
         this.ws = null;
-        try {
-          ws.onclose = null;
-          ws.close();
-        } catch {
-          /* closing for resync */
-        }
+        try { ws.onclose = null; ws.close(); } catch { /* closing for resync */ }
       }
       this.scheduleReconnect();
       return;
@@ -167,7 +148,7 @@ export class ReconnectingTransport {
   }
 }
 
-import { reduceEvent } from './statusLogic';
+import { reduceEvent } from "./statusLogic";
 function reduceSafe(state: MonitorState, frame: StatusFrame): MonitorState {
   try {
     return reduceEvent(state, frame);
