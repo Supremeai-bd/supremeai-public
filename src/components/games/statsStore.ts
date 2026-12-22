@@ -31,10 +31,7 @@ export function loadGameStats(): AllGameStats {
   };
 }
 
-export function recordGameResult(
-  game: GameId,
-  outcome: 'win' | 'loss' | 'draw'
-): AllGameStats {
+export function recordGameResult(game: GameId, outcome: 'win' | 'loss' | 'draw'): AllGameStats {
   const current = loadGameStats();
   const s = { ...current[game] };
   s.played += 1;

@@ -1,7 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dices, RotateCcw, Shield, Trophy, Users } from 'lucide-react';
 import { gameAudio } from '../gameAudio';
-import type { AiDifficulty, GameActionEnvelope, PlayMode, RoomSnapshot } from '../types';
+import {
+  buildLocalPlayerConfigs,
+  consumeIncomingAction,
+  useBoardKeyboard,
+  useGameRestart,
+  type BoardBaseProps,
+} from '../boardShared';
 import {
   HOME_STEP,
   LUDO_COLOR_PALETTE,
@@ -20,22 +26,9 @@ import {
   type LudoToken,
 } from './ludoEngine';
 
-export interface LudoBoardProps {
-  mode: PlayMode;
-  difficulty: AiDifficulty;
-  playerNames: string[];
+export interface LudoBoardProps extends BoardBaseProps {
   playerCount?: 2 | 4;
   teamMode?: boolean;
-  room?: RoomSnapshot | null;
-  selfSeat?: number;
-  incomingAction?: GameActionEnvelope | null;
-  onSendAction?: (actionType: string, payload: unknown, seatOverride?: number) => void;
-  onGameEnd?: (outcome: 'win' | 'loss' | 'draw') => void;
-  onStateSummary?: (summary: {
-    turnLabel: string;
-    log: Array<{ id: string | number; label: string; text: string; color?: string }>;
-    players: Array<{ name: string; color: string; detail: string; active: boolean; isBot?: boolean; team?: number }>;
-  }) => void;
 }
 
 const CELL = 40;
@@ -118,18 +111,12 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     }
 
     const effectiveCount: 2 | 4 = teamMode ? 4 : mode === 'solo' ? playerCount : playerCount;
-    const configs = Array.from({ length: effectiveCount }, (_, idx) => ({
-      name:
-        playerNames[idx] ||
-        (idx === 0
-          ? 'You'
-          : mode === 'solo'
-            ? `${['Astra', 'Nova', 'Atlas', 'Vega'][idx]} AI`
-            : `Player ${idx + 1}`),
-      isBot: mode === 'solo' ? idx !== 0 : false,
-      team: teamMode ? idx % 2 : idx,
-      seat: idx,
-    }));
+    const configs = buildLocalPlayerConfigs({
+      count: effectiveCount,
+      playerNames,
+      mode,
+      teamOf: (idx) => (teamMode ? idx % 2 : idx),
+    });
 
     return createInitialLudoState({
       playerConfigs: configs,
@@ -217,25 +204,24 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     [isOnline, onSendAction, playTransitionAudio]
   );
 
-  const handleRestart = useCallback(
-    (fromRemote = false) => {
+  const handleRestart = useGameRestart({
+    actionType: 'ludo_restart',
+    isOnline,
+    onSendAction,
+    buildState,
+    setState,
+    before: () => {
       recordedWinRef.current = false;
       setRollingFace(null);
       setFocusedTokenIdx(0);
-      setState(buildState());
-      if (!fromRemote && isOnline) {
-        onSendAction?.('ludo_restart', {});
-      }
-      gameAudio.click();
     },
-    [buildState, isOnline, onSendAction]
-  );
+  });
 
   // Sync incoming multiplayer actions
   useEffect(() => {
-    if (!incomingAction || incomingAction.seq <= lastSeqRef.current) return;
-    lastSeqRef.current = incomingAction.seq;
-    const payload = (incomingAction.payload || {}) as Record<string, unknown>;
+    if (!incomingAction) return;
+    const payload = consumeIncomingAction(incomingAction, lastSeqRef);
+    if (!payload) return;
     if (incomingAction.type === 'ludo_roll' && typeof payload.value === 'number') {
       executeRoll(payload.value, true);
     } else if (incomingAction.type === 'ludo_move' && typeof payload.tokenId === 'number') {
@@ -256,15 +242,22 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     if (state.phase !== 'finished' || recordedWinRef.current) return;
     recordedWinRef.current = true;
     const winnerColor = state.winnerColors[0];
-    const myPlayer = isOnline
-      ? state.players.find((p) => p.seat === selfSeat)
-      : state.players[0];
+    const myPlayer = isOnline ? state.players.find((p) => p.seat === selfSeat) : state.players[0];
     if (!myPlayer) return;
     const won = state.teamMode
       ? state.winningTeam === myPlayer.team
       : winnerColor === myPlayer.color;
     onGameEnd?.(won ? 'win' : 'loss');
-  }, [isOnline, onGameEnd, selfSeat, state.phase, state.players, state.teamMode, state.winnerColors, state.winningTeam]);
+  }, [
+    isOnline,
+    onGameEnd,
+    selfSeat,
+    state.phase,
+    state.players,
+    state.teamMode,
+    state.winnerColors,
+    state.winningTeam,
+  ]);
 
   // Report summary to Hub sidebar
   useEffect(() => {
@@ -314,7 +307,17 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       }, 520);
       return () => window.clearTimeout(t);
     }
-  }, [activePlayer.isBot, difficulty, executeMove, executeRoll, isOnline, rollingFace, room, selfSeat, state]);
+  }, [
+    activePlayer.isBot,
+    difficulty,
+    executeMove,
+    executeRoll,
+    isOnline,
+    rollingFace,
+    room,
+    selfSeat,
+    state,
+  ]);
 
   // Auto-move when only one token is legal for a snappy experience? Keep manual unless user clicks or hits Enter,
   // but ensure focus stays in bounds.
@@ -325,12 +328,11 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
   }, [focusedTokenIdx, state.phase, state.selectableTokenIds.length]);
 
   // Full keyboard controls
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const key = e.key.toLowerCase();
-      if (key === 'r') { e.preventDefault(); handleRestart(); return; }
-      if (!isMyTurn || rollingFace !== null) return;
+  useBoardKeyboard({
+    isMyTurn,
+    onRestart: handleRestart,
+    onKey: (e, key) => {
+      if (rollingFace !== null) return;
 
       if (state.phase === 'roll' && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault();
@@ -367,14 +369,18 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           if (chosen !== undefined) executeMove(chosen);
         }
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [executeMove, executeRoll, focusedTokenIdx, handleRestart, isMyTurn, rollingFace, state.phase, state.selectableTokenIds]);
+    },
+  });
 
   // Group tokens occupying nearly identical coords so stacked pieces fan neatly
   const tokenRenderItems = useMemo(() => {
-    const all: Array<{ token: LudoToken; x: number; y: number; selectable: boolean; focused: boolean }> = [];
+    const all: Array<{
+      token: LudoToken;
+      x: number;
+      y: number;
+      selectable: boolean;
+      focused: boolean;
+    }> = [];
     const groups = new Map<string, LudoToken[]>();
     for (const p of state.players) {
       for (const tok of p.tokens) {
@@ -401,8 +407,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           dx = Math.cos(angle) * spread;
           dy = Math.sin(angle) * spread;
         }
-        const selectable =
-          tok.color === activePlayer.color && activeSelectable.has(tok.id);
+        const selectable = tok.color === activePlayer.color && activeSelectable.has(tok.id);
         all.push({
           token: tok,
           x: c.col * CELL + CELL / 2 + dx,
@@ -415,7 +420,14 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     // Render selectable tokens last (on top)
     all.sort((a, b) => Number(a.selectable) - Number(b.selectable));
     return all;
-  }, [activePlayer.color, focusedTokenIdx, isMyTurn, state.phase, state.players, state.selectableTokenIds]);
+  }, [
+    activePlayer.color,
+    focusedTokenIdx,
+    isMyTurn,
+    state.phase,
+    state.players,
+    state.selectableTokenIds,
+  ]);
 
   const dieDisplay = rollingFace ?? state.dice ?? 6;
   const activePalette = LUDO_COLOR_PALETTE[activePlayer.color];
@@ -488,7 +500,14 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
             const yardActive = activePlayer.color === color && state.phase !== 'finished';
             return (
               <g key={color}>
-                <rect x={x} y={y} width={6 * CELL} height={6 * CELL} fill={pal.main} opacity={yardActive ? 1 : 0.9} />
+                <rect
+                  x={x}
+                  y={y}
+                  width={6 * CELL}
+                  height={6 * CELL}
+                  fill={pal.main}
+                  opacity={yardActive ? 1 : 0.9}
+                />
                 {yardActive && (
                   <rect
                     x={x + 4}
@@ -561,11 +580,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
                 />
                 {isStar && (
                   <g className="text-slate-400">
-                    <StarIconSvg
-                      cx={c.col * CELL + CELL / 2}
-                      cy={c.row * CELL + CELL / 2}
-                      r={11}
-                    />
+                    <StarIconSvg cx={c.col * CELL + CELL / 2} cy={c.row * CELL + CELL / 2} r={11} />
                   </g>
                 )}
                 {isStart && (
@@ -660,12 +675,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
                 {/* Ground shadow */}
                 <circle cx={0} cy={2.5} r={12.5} fill="rgba(15,23,42,0.28)" />
                 {/* Token body */}
-                <circle
-                  r={12.5}
-                  fill={pal.main}
-                  stroke="#ffffff"
-                  strokeWidth={2.5}
-                />
+                <circle r={12.5} fill={pal.main} stroke="#ffffff" strokeWidth={2.5} />
                 {/* Glossy inner dome */}
                 <circle r={6.5} fill={pal.dark} opacity={0.4} />
                 <circle cx={-3} cy={-3.5} r={2.5} fill="#ffffff" opacity={0.6} />

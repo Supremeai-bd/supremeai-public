@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, FlipVertical2, RotateCcw, Trophy, Undo2 } from 'lucide-react';
 import { gameAudio } from '../gameAudio';
-import type { AiDifficulty, GameActionEnvelope, PlayMode, RoomSnapshot } from '../types';
+import { useBoardKeyboard, type BoardBaseProps } from '../boardShared';
 import {
   applyChessMove,
   chooseChessAiMove,
@@ -19,21 +19,7 @@ import {
 } from './chessEngine';
 import { ChessPieceSvg } from './ChessPieces';
 
-export interface ChessBoardProps {
-  mode: PlayMode;
-  difficulty: AiDifficulty;
-  playerNames: string[];
-  room?: RoomSnapshot | null;
-  selfSeat?: number;
-  incomingAction?: GameActionEnvelope | null;
-  onSendAction?: (actionType: string, payload: unknown, seatOverride?: number) => void;
-  onGameEnd?: (outcome: 'win' | 'loss' | 'draw') => void;
-  onStateSummary?: (summary: {
-    turnLabel: string;
-    log: Array<{ id: string | number; label: string; text: string; color?: string }>;
-    players: Array<{ name: string; color: string; detail: string; active: boolean; isBot?: boolean; team?: number }>;
-  }) => void;
-}
+export type ChessBoardProps = BoardBaseProps;
 
 type BoardTheme = 'wood' | 'emerald' | 'slate';
 const BOARD_THEMES: Record<BoardTheme, { light: string; dark: string; label: string }> = {
@@ -78,8 +64,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const [clockBase, setClockBase] = useState<number>(300);
   const [clocks, setClocks] = useState<{ w: number; b: number }>({ w: 300, b: 300 });
   const [flaggedWinner, setFlaggedWinner] = useState<ChessColor | null>(null);
-  const [pendingPromo, setPendingPromo] = useState<{ from: ChessCoord; to: ChessCoord } | null>(null);
-  const [dragState, setDragState] = useState<{ from: ChessCoord; x: number; y: number } | null>(null);
+  const [pendingPromo, setPendingPromo] = useState<{ from: ChessCoord; to: ChessCoord } | null>(
+    null
+  );
+  const [dragState, setDragState] = useState<{ from: ChessCoord; x: number; y: number } | null>(
+    null
+  );
 
   const recordedRef = useRef(false);
   const lastSeqRef = useRef(-1);
@@ -298,7 +288,18 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         },
       ],
     });
-  }, [blackName, clockBase, clocks.b, clocks.w, flaggedWinner, isGameOver, mode, onStateSummary, state, whiteName]);
+  }, [
+    blackName,
+    clockBase,
+    clocks.b,
+    clocks.w,
+    flaggedWinner,
+    isGameOver,
+    mode,
+    onStateSummary,
+    state,
+    whiteName,
+  ]);
 
   const attemptSquareAction = useCallback(
     (coord: ChessCoord) => {
@@ -329,23 +330,32 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         setSelected(null);
       }
     },
-    [commitMove, isMyTurn, legalForSelected, myColor, pendingPromo, selected, state.board, state.turn]
+    [
+      commitMove,
+      isMyTurn,
+      legalForSelected,
+      myColor,
+      pendingPromo,
+      selected,
+      state.board,
+      state.turn,
+    ]
   );
 
   // Keyboard navigation
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const key = e.key.toLowerCase();
-      if (key === 'f') { e.preventDefault(); setFlipped((v) => !v); return; }
+  useBoardKeyboard({
+    isMyTurn,
+    requireTurn: false,
+    onRestart: handleRestart,
+    onKey: (e, key) => {
+      if (key === 'f') {
+        e.preventDefault();
+        setFlipped((v) => !v);
+        return;
+      }
       if (key === 'u') {
         e.preventDefault();
         handleUndo();
-        return;
-      }
-      if (key === 'r') {
-        e.preventDefault();
-        handleRestart();
         return;
       }
       if (e.key === 'Escape') {
@@ -371,10 +381,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         e.preventDefault();
         attemptSquareAction(cursor);
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [attemptSquareAction, cursor, flipped, handleRestart, handleUndo]);
+    },
+  });
 
   const squareFromPointer = (clientX: number, clientY: number): ChessCoord | null => {
     const el = boardRef.current;
@@ -437,7 +445,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     const name = color === 'w' ? whiteName : blackName;
     const active = state.turn === color && !isGameOver;
     const captured = color === 'w' ? state.capturedByWhite : state.capturedByBlack;
-    const advantage = color === 'w' ? (matDiff > 0 ? `+${matDiff}` : '') : matDiff < 0 ? `+${Math.abs(matDiff)}` : '';
+    const advantage =
+      color === 'w'
+        ? matDiff > 0
+          ? `+${matDiff}`
+          : ''
+        : matDiff < 0
+          ? `+${Math.abs(matDiff)}`
+          : '';
     return (
       <div
         className={`w-full max-w-[540px] flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border transition-colors ${
@@ -460,7 +475,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           )}
           {captured.length > 0 && (
             <span className="hidden sm:inline-flex items-center text-[10px] text-slate-500 dark:text-slate-400 font-mono truncate">
-              {captured.slice(-6).map((pt) => pt.toUpperCase()).join(' ')}
+              {captured
+                .slice(-6)
+                .map((pt) => pt.toUpperCase())
+                .join(' ')}
             </span>
           )}
         </div>
@@ -628,9 +646,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         {pendingPromo && (
           <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-[2px] z-30 flex items-center justify-center p-4">
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 shadow-2xl space-y-3 text-center">
-              <div className="text-sm font-bold text-slate-900 dark:text-white">
-                Promote Pawn
-              </div>
+              <div className="text-sm font-bold text-slate-900 dark:text-white">Promote Pawn</div>
               <div className="flex items-center gap-2">
                 {(['q', 'r', 'b', 'n'] as const).map((promo) => (
                   <button

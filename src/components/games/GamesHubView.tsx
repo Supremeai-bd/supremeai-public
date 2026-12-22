@@ -55,7 +55,16 @@ function GameCardArtwork({ game }: { game: GameId }) {
         </defs>
         <rect width="180" height="120" fill="url(#ludoBg)" />
         <g transform="translate(46, 12) rotate(-6, 44, 48)">
-          <rect x="0" y="0" width="96" height="96" rx="14" fill="#ffffff" stroke="#e2e8f0" strokeWidth="2" />
+          <rect
+            x="0"
+            y="0"
+            width="96"
+            height="96"
+            rx="14"
+            fill="#ffffff"
+            stroke="#e2e8f0"
+            strokeWidth="2"
+          />
           <rect x="6" y="6" width="32" height="32" rx="6" fill="#e11d48" />
           <rect x="58" y="6" width="32" height="32" rx="6" fill="#16a34a" />
           <rect x="6" y="58" width="32" height="32" rx="6" fill="#2563eb" />
@@ -87,7 +96,16 @@ function GameCardArtwork({ game }: { game: GameId }) {
     return (
       <svg viewBox="0 0 180 120" className="w-full h-full">
         <rect width="180" height="120" fill="#3b190d" />
-        <rect x="14" y="10" width="152" height="100" rx="10" fill="#edd5ad" stroke="#d97706" strokeWidth="2" />
+        <rect
+          x="14"
+          y="10"
+          width="152"
+          height="100"
+          rx="10"
+          fill="#edd5ad"
+          stroke="#d97706"
+          strokeWidth="2"
+        />
         <circle cx="24" cy="20" r="8" fill="#09090b" />
         <circle cx="156" cy="20" r="8" fill="#09090b" />
         <circle cx="24" cy="100" r="8" fill="#09090b" />
@@ -99,7 +117,15 @@ function GameCardArtwork({ game }: { game: GameId }) {
         <circle cx="76" cy="68" r="6" fill="#1e293b" stroke="#0f172a" strokeWidth="1.2" />
         <circle cx="104" cy="68" r="6" fill="#fef3c7" stroke="#92400e" strokeWidth="1.2" />
         {/* Striker + aim line */}
-        <line x1="90" y1="95" x2="90" y2="67" stroke="#0f172a" strokeWidth="1.8" strokeDasharray="4 3" />
+        <line
+          x1="90"
+          y1="95"
+          x2="90"
+          y2="67"
+          stroke="#0f172a"
+          strokeWidth="1.8"
+          strokeDasharray="4 3"
+        />
         <circle cx="90" cy="95" r="8.5" fill="#fde68a" stroke="#78350f" strokeWidth="2" />
         <circle cx="90" cy="95" r="4" fill="none" stroke="#0ea5e9" strokeWidth="1.6" />
       </svg>
@@ -128,7 +154,15 @@ function GameCardArtwork({ game }: { game: GameId }) {
         <text x="84" y="73" fontSize="22" textAnchor="middle" fill="#0f172a">
           ♞
         </text>
-        <text x="56" y="99" fontSize="22" textAnchor="middle" fill="#f8fafc" stroke="#0f172a" strokeWidth="0.6">
+        <text
+          x="56"
+          y="99"
+          fontSize="22"
+          textAnchor="middle"
+          fill="#f8fafc"
+          stroke="#0f172a"
+          strokeWidth="0.6"
+        >
           ♔
         </text>
       </g>
@@ -171,7 +205,14 @@ export const GamesHubView: React.FC = () => {
   const [summary, setSummary] = useState<{
     turnLabel: string;
     log: Array<{ id: string | number; label: string; text: string; color?: string }>;
-    players: Array<{ name: string; color: string; detail: string; active: boolean; isBot?: boolean; team?: number }>;
+    players: Array<{
+      name: string;
+      color: string;
+      detail: string;
+      active: boolean;
+      isBot?: boolean;
+      team?: number;
+    }>;
   } | null>(null);
 
   const transportRef = useRef<GameRoomTransport | null>(null);
@@ -282,7 +323,8 @@ export const GamesHubView: React.FC = () => {
         mode: 'team',
         playerId: selfIdRef.current,
         playerName: selfName,
-        maxPlayers: game === 'chess' ? 2 : game === 'carrom' ? (carromFourPlayer ? 4 : 2) : playerCount,
+        maxPlayers:
+          game === 'chess' ? 2 : game === 'carrom' ? (carromFourPlayer ? 4 : 2) : playerCount,
         teamName: 'Studio Team',
       });
       return;
@@ -345,7 +387,11 @@ export const GamesHubView: React.FC = () => {
 
   const totalWins = stats.ludo.wins + stats.carrom.wins + stats.chess.wins;
   const totalPlayed = stats.ludo.played + stats.carrom.played + stats.chess.played;
-  const bestStreak = Math.max(stats.ludo.bestStreak, stats.carrom.bestStreak, stats.chess.bestStreak);
+  const bestStreak = Math.max(
+    stats.ludo.bestStreak,
+    stats.carrom.bestStreak,
+    stats.chess.bestStreak
+  );
 
   const isWaitingRoom =
     selectedGame !== null &&
@@ -394,8 +440,8 @@ export const GamesHubView: React.FC = () => {
                   Play Ludo, Carrom &amp; Chess
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  Challenge smart AI solo, invite your workspace team members, or match with universal
-                  players via room codes. Full keyboard and touch controls included.
+                  Challenge smart AI solo, invite your workspace team members, or match with
+                  universal players via room codes. Full keyboard and touch controls included.
                 </p>
               </div>
 
@@ -403,14 +449,21 @@ export const GamesHubView: React.FC = () => {
                 {[
                   { label: 'Wins', value: totalWins, icon: Trophy, color: 'text-amber-300' },
                   { label: 'Played', value: totalPlayed, icon: Gamepad2, color: 'text-cyan-300' },
-                  { label: 'Best Streak', value: bestStreak, icon: Sparkles, color: 'text-emerald-300' },
+                  {
+                    label: 'Best Streak',
+                    value: bestStreak,
+                    icon: Sparkles,
+                    color: 'text-emerald-300',
+                  },
                 ].map((item) => (
                   <div
                     key={item.label}
                     className="px-3.5 py-2.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm text-center min-w-[76px]"
                   >
                     <item.icon className={`w-4 h-4 mx-auto mb-1 ${item.color}`} />
-                    <div className="text-lg font-extrabold tabular-nums leading-none">{item.value}</div>
+                    <div className="text-lg font-extrabold tabular-nums leading-none">
+                      {item.value}
+                    </div>
                     <div className="text-[10px] text-slate-300 mt-1">{item.label}</div>
                   </div>
                 ))}
@@ -518,7 +571,9 @@ export const GamesHubView: React.FC = () => {
                       type="button"
                       onClick={() => setPlayerCount(2)}
                       className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                        playerCount === 2 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent' : 'border-slate-200 dark:border-slate-700'
+                        playerCount === 2
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent'
+                          : 'border-slate-200 dark:border-slate-700'
                       }`}
                     >
                       2P
@@ -527,7 +582,9 @@ export const GamesHubView: React.FC = () => {
                       type="button"
                       onClick={() => setPlayerCount(4)}
                       className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                        playerCount === 4 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent' : 'border-slate-200 dark:border-slate-700'
+                        playerCount === 4
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent'
+                          : 'border-slate-200 dark:border-slate-700'
                       }`}
                     >
                       4P
@@ -544,7 +601,9 @@ export const GamesHubView: React.FC = () => {
                           type="button"
                           onClick={() =>
                             setSelectedTeammates((prev) =>
-                              prev.includes(m.id) ? prev.filter((id) => id !== m.id) : [...prev, m.id].slice(0, 3)
+                              prev.includes(m.id)
+                                ? prev.filter((id) => id !== m.id)
+                                : [...prev, m.id].slice(0, 3)
                             )
                           }
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
@@ -585,9 +644,7 @@ export const GamesHubView: React.FC = () => {
               </div>
             )}
 
-            {roomError && (
-              <p className="text-xs font-medium text-rose-500">{roomError}</p>
-            )}
+            {roomError && <p className="text-xs font-medium text-rose-500">{roomError}</p>}
           </div>
 
           {/* 3 Game Cards */}
@@ -694,18 +751,24 @@ export const GamesHubView: React.FC = () => {
             <div className="flex items-start gap-3 p-3.5 rounded-2xl border border-slate-200/70 dark:border-slate-800 bg-white/60 dark:bg-slate-900/50">
               <Keyboard className="w-4 h-4 text-cyan-500 shrink-0 mt-0.5" />
               <div>
-                <div className="font-bold text-slate-900 dark:text-white">Full Keyboard Controls</div>
+                <div className="font-bold text-slate-900 dark:text-white">
+                  Full Keyboard Controls
+                </div>
                 <p className="text-slate-500 dark:text-slate-400 mt-0.5">
-                  Arrow keys / WASD to aim or navigate, Space/Enter to roll, fire, or move, and 1–4 quick keys in Ludo.
+                  Arrow keys / WASD to aim or navigate, Space/Enter to roll, fire, or move, and 1–4
+                  quick keys in Ludo.
                 </p>
               </div>
             </div>
             <div className="flex items-start gap-3 p-3.5 rounded-2xl border border-slate-200/70 dark:border-slate-800 bg-white/60 dark:bg-slate-900/50">
               <Smartphone className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
               <div>
-                <div className="font-bold text-slate-900 dark:text-white">Touch &amp; Mobile Ready</div>
+                <div className="font-bold text-slate-900 dark:text-white">
+                  Touch &amp; Mobile Ready
+                </div>
                 <p className="text-slate-500 dark:text-slate-400 mt-0.5">
-                  Tap dice &amp; glowing tokens in Ludo, drag slingshot aim in Carrom, and tap or drag pieces in Chess.
+                  Tap dice &amp; glowing tokens in Ludo, drag slingshot aim in Carrom, and tap or
+                  drag pieces in Chess.
                 </p>
               </div>
             </div>
@@ -734,7 +797,8 @@ export const GamesHubView: React.FC = () => {
 
           <div className="text-center space-y-2">
             <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              {room.mode === 'team' ? 'Private Team Room' : 'Universal Match Room'} · {GAME_META[room.game].title}
+              {room.mode === 'team' ? 'Private Team Room' : 'Universal Match Room'} ·{' '}
+              {GAME_META[room.game].title}
             </div>
             <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
               <span className="text-2xl font-mono font-black tracking-[0.2em] text-slate-900 dark:text-white">
@@ -746,7 +810,11 @@ export const GamesHubView: React.FC = () => {
                 className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
                 title="Copy room code"
               >
-                {copiedKey === 'code' ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                {copiedKey === 'code' ? (
+                  <Check className="w-4 h-4 text-emerald-500" />
+                ) : (
+                  <Copy className="w-4 h-4" />
+                )}
               </button>
             </div>
             <div>
@@ -863,7 +931,11 @@ export const GamesHubView: React.FC = () => {
               title="Copy room code"
             >
               <span>{room.code}</span>
-              {copiedKey === 'code' ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+              {copiedKey === 'code' ? (
+                <Check className="w-3 h-3 text-emerald-500" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
             </button>
           )}
         </div>
@@ -876,7 +948,11 @@ export const GamesHubView: React.FC = () => {
             className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             title={muted ? 'Unmute sounds' : 'Mute sounds'}
           >
-            {muted ? <VolumeX className="w-3.5 h-3.5 text-slate-400" /> : <Volume2 className="w-3.5 h-3.5" />}
+            {muted ? (
+              <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+            ) : (
+              <Volume2 className="w-3.5 h-3.5" />
+            )}
           </button>
           <button
             type="button"
@@ -1000,14 +1076,24 @@ export const GamesHubView: React.FC = () => {
                 <div className="max-h-28 overflow-y-auto space-y-1 text-xs">
                   {chatMessages.map((m) => (
                     <div key={m.id} className="leading-snug">
-                      <span className="font-bold text-slate-700 dark:text-slate-200">{m.senderName}: </span>
-                      <span className={m.isReaction ? 'font-bold text-amber-500' : 'text-slate-500 dark:text-slate-400'}>
+                      <span className="font-bold text-slate-700 dark:text-slate-200">
+                        {m.senderName}:{' '}
+                      </span>
+                      <span
+                        className={
+                          m.isReaction
+                            ? 'font-bold text-amber-500'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }
+                      >
                         {m.text}
                       </span>
                     </div>
                   ))}
                   {chatMessages.length === 0 && (
-                    <div className="text-[11px] text-slate-400">Send a quick reaction or message!</div>
+                    <div className="text-[11px] text-slate-400">
+                      Send a quick reaction or message!
+                    </div>
                   )}
                 </div>
                 <form onSubmit={(e) => handleSendChat(e)} className="flex items-center gap-1.5">
@@ -1056,14 +1142,19 @@ export const GamesHubView: React.FC = () => {
                 </div>
                 <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
                   {summary.log.slice(0, 16).map((item) => (
-                    <div key={item.id} className="flex items-baseline gap-1.5 text-[11px] leading-snug">
+                    <div
+                      key={item.id}
+                      className="flex items-baseline gap-1.5 text-[11px] leading-snug"
+                    >
                       <span
                         className="font-bold shrink-0"
                         style={{ color: item.color || '#64748b' }}
                       >
                         {item.label}
                       </span>
-                      <span className="text-slate-600 dark:text-slate-300 truncate">{item.text}</span>
+                      <span className="text-slate-600 dark:text-slate-300 truncate">
+                        {item.text}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -1099,7 +1190,9 @@ export const GamesHubView: React.FC = () => {
               ))}
             </div>
             <div className="space-y-1">
-              <div className="text-[11px] font-bold uppercase text-slate-400">Touch &amp; Mouse</div>
+              <div className="text-[11px] font-bold uppercase text-slate-400">
+                Touch &amp; Mouse
+              </div>
               {meta.controlsHint.touch.map((line) => (
                 <div key={line} className="text-xs text-slate-700 dark:text-slate-200">
                   • {line}
