@@ -41,10 +41,25 @@ def formattable(path: str) -> bool:
             and not path.startswith(TOOLING_DIRS) and (path in FORMAT_FILES or path.startswith(FORMAT_ROOTS)))
 
 
+TRUSTED_SYNC_ROOTS = ("src/", "src-tauri/", "packages/", "e2e/", "examples/", "public/", "docs/")
+
+
 def trusted_sync_paths(paths: list[str]) -> bool:
     """PR-token lane never trusts scripts, tooling, hooks/config or dependency locks."""
-    return bool(paths) and all(p != "package.json" and not p.startswith("scripts/") and
-        (formattable(p) or p in GENERATED_OUTPUTS or p == "src-tauri/Cargo.toml") for p in paths)
+    return bool(paths) and all(
+        p != "package.json"
+        and p not in TOOLING_FILES
+        and not p.startswith("scripts/")
+        and not p.startswith(TOOLING_DIRS)
+        and "/.github/" not in f"/{p}"
+        and (
+            formattable(p)
+            or p in GENERATED_OUTPUTS
+            or p == "src-tauri/Cargo.toml"
+            or p.startswith(TRUSTED_SYNC_ROOTS)
+        )
+        for p in paths
+    )
 
 
 def unsafe_hook(path: str) -> bool:
