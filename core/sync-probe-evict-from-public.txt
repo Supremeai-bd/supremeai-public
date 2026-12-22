@@ -1,0 +1,1 @@
+sync-probe: public -> private 1-way eviction test (2026-12-22)
