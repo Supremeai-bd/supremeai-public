@@ -1661,6 +1661,8 @@ export const EN_DICT = {
   ocConfirmTitle: 'Change an operational config value?',
   toastDismiss: 'Dismiss notification',
   toastRegionLabel: 'Notifications',
+
+  subviewGames: 'Games Arcade',
 };
 
 export type TranslationKeys = keyof typeof EN_DICT;

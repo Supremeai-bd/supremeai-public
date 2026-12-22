@@ -35,6 +35,7 @@ const USER_PAGES = [
   'universal-inbox',
   'user-projects',
   'video-studio',
+  'games',
   'boost-limit',
   'user-team',
   'user-billing',

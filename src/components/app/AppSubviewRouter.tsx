@@ -23,6 +23,9 @@ const UniversalInboxPanel = React.lazy(() =>
 const VideoStudioView = React.lazy(() =>
   import('../video/VideoStudioView').then((m) => ({ default: m.VideoStudioView }))
 );
+const GamesHubView = React.lazy(() =>
+  import('../games/GamesHubView').then((m) => ({ default: m.GamesHubView }))
+);
 const UserProjectsView = React.lazy(() =>
   import('../user/UserProjectsView').then((m) => ({ default: m.UserProjectsView }))
 );
@@ -409,6 +412,8 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
                 {activeTab === 'ai-memory' && <AiMemoryView isGuest={isGuest} />}
 
                 {activeTab === 'video-studio' && <VideoStudioView />}
+
+                {activeTab === 'games' && <GamesHubView />}
 
                 {activeTab === 'user-team' && (
                   <UserTeamView

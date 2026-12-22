@@ -3,6 +3,7 @@ import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
 import { WebSocketServer, WebSocket } from 'ws';
 import { parseCookieHeader } from '../shared/serverSecurity';
 import { clampVoicePitch, normalizeBanglaAccent } from '../utils/speechUtils';
+import { GamesRoomManager, wireGamesWebSocket } from './gamesRoomServer';
 import {
   dialectVoiceInstructionFor,
   isBanglaAppLanguage,
@@ -98,6 +99,11 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
   };
   const liveWss = new WebSocketServer(wsServerOptions);
   const broadcasterWss = new WebSocketServer(wsServerOptions);
+  const gamesWss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+  const gamesRoomManager = new GamesRoomManager();
+  const MAX_CONCURRENT_GAMES_WS = 200;
+  const MAX_GAMES_WS_PER_IP = 16;
+  const activeGamesSocketsByIp = new Map<string, number>();
   const VALID_LIVE_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
 
   const MAX_CONCURRENT_LIVE_WS = 50;
@@ -195,12 +201,35 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
           broadcasterClientMeta.set(ws, { email: identity.email, isAdmin: identity.isAdmin });
           broadcasterWss.emit('connection', ws, request);
         });
+      } else if (reqUrl.pathname === '/api/games/ws') {
+        const activeForIp = activeGamesSocketsByIp.get(clientIp) || 0;
+        if (
+          gamesWss.clients.size >= MAX_CONCURRENT_GAMES_WS ||
+          activeForIp >= MAX_GAMES_WS_PER_IP
+        ) {
+          socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+        gamesWss.handleUpgrade(request, socket, head, (ws) => {
+          activeGamesSocketsByIp.set(clientIp, (activeGamesSocketsByIp.get(clientIp) || 0) + 1);
+          ws.on('close', () => {
+            const next = (activeGamesSocketsByIp.get(clientIp) || 1) - 1;
+            if (next <= 0) activeGamesSocketsByIp.delete(clientIp);
+            else activeGamesSocketsByIp.set(clientIp, next);
+          });
+          gamesWss.emit('connection', ws, request);
+        });
       } else {
         socket.destroy();
       }
     } catch {
       socket.destroy();
     }
+  });
+
+  gamesWss.on('connection', (clientWs: WebSocket) => {
+    wireGamesWebSocket(clientWs, gamesRoomManager);
   });
 
   const broadcasterClients = new Set<WebSocket>();
