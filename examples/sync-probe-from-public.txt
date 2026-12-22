@@ -1,0 +1,1 @@
+sync-probe: public -> private (2-way pull test, 2026-12-22)
