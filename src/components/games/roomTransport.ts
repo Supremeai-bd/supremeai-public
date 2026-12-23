@@ -229,10 +229,7 @@ export class GameRoomTransport {
 
     if (msg.type === 'bc_join') {
       const player = msg.player as PlayerSlot;
-      if (
-        !this.room.players.some((p) => p.id === player.id) &&
-        this.room.players.length < this.room.maxPlayers
-      ) {
+      if (!this.room.players.some((p) => p.id === player.id) && this.room.players.length < this.room.maxPlayers) {
         const seat = this.room.players.length;
         const added: PlayerSlot = {
           ...player,

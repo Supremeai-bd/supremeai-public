@@ -155,10 +155,7 @@ function makeSeat(
   };
 }
 
-export function getStrikerBaselinePoint(
-  seat: CarromSeatConfig,
-  t: number
-): { x: number; y: number } {
+export function getStrikerBaselinePoint(seat: CarromSeatConfig, t: number): { x: number; y: number } {
   const clamped = Math.min(1, Math.max(0, t));
   return {
     x: seat.baseStart.x + (seat.baseEnd.x - seat.baseStart.x) * clamped,
@@ -177,11 +174,7 @@ export function isStrikerSpotClear(coins: CarromCoin[], x: number, y: number): b
   return true;
 }
 
-export function findNearestClearT(
-  coins: CarromCoin[],
-  seat: CarromSeatConfig,
-  preferredT: number
-): number {
+export function findNearestClearT(coins: CarromCoin[], seat: CarromSeatConfig, preferredT: number): number {
   const p0 = getStrikerBaselinePoint(seat, preferredT);
   if (isStrikerSpotClear(coins, p0.x, p0.y)) return preferredT;
   for (let delta = 0.03; delta <= 1; delta += 0.03) {
@@ -269,30 +262,17 @@ export function createInitialCarromState(opts: {
   fourPlayer?: boolean;
 }): CarromState {
   const four = Boolean(opts.fourPlayer);
-  const seat = (
-    idx: number,
-    fallbackName: string,
-    color: 'white' | 'black',
-    team: number,
-    isBotDefault: boolean,
-    side: CarromSeatConfig['side']
-  ) =>
-    makeSeat(
-      idx,
-      opts.playerConfigs?.[idx]?.name || fallbackName,
-      color,
-      team,
-      opts.playerConfigs?.[idx]?.isBot ?? isBotDefault,
-      side
-    );
   const seats: CarromSeatConfig[] = four
     ? [
-        seat(0, 'You', 'white', 0, false, 'bottom'),
-        seat(1, 'Nova AI', 'black', 1, true, 'right'),
-        seat(2, 'Atlas AI', 'white', 0, true, 'top'),
-        seat(3, 'Vega AI', 'black', 1, true, 'left'),
+        makeSeat(0, opts.playerConfigs?.[0]?.name || 'You', 'white', 0, opts.playerConfigs?.[0]?.isBot ?? false, 'bottom'),
+        makeSeat(1, opts.playerConfigs?.[1]?.name || 'Nova AI', 'black', 1, opts.playerConfigs?.[1]?.isBot ?? true, 'right'),
+        makeSeat(2, opts.playerConfigs?.[2]?.name || 'Atlas AI', 'white', 0, opts.playerConfigs?.[2]?.isBot ?? true, 'top'),
+        makeSeat(3, opts.playerConfigs?.[3]?.name || 'Vega AI', 'black', 1, opts.playerConfigs?.[3]?.isBot ?? true, 'left'),
       ]
-    : [seat(0, 'You', 'white', 0, false, 'bottom'), seat(1, 'Astra AI', 'black', 1, true, 'top')];
+    : [
+        makeSeat(0, opts.playerConfigs?.[0]?.name || 'You', 'white', 0, opts.playerConfigs?.[0]?.isBot ?? false, 'bottom'),
+        makeSeat(1, opts.playerConfigs?.[1]?.name || 'Astra AI', 'black', 1, opts.playerConfigs?.[1]?.isBot ?? true, 'top'),
+      ];
 
   const coins = createInitialCoins();
   const startPt = getStrikerBaselinePoint(seats[0], 0.5);
@@ -680,11 +660,7 @@ function resolveShotEnd(state: CarromState, events: CarromEvent[]): CarromState 
   }
 
   const nextSeatIdx =
-    winnerTeam !== null
-      ? state.activeSeatIdx
-      : keepTurn
-        ? state.activeSeatIdx
-        : (state.activeSeatIdx + 1) % state.seats.length;
+    winnerTeam !== null ? state.activeSeatIdx : keepTurn ? state.activeSeatIdx : (state.activeSeatIdx + 1) % state.seats.length;
   const nextSeat = state.seats[nextSeatIdx];
   const nextT = findNearestClearT(coins, nextSeat, 0.5);
   const nextPt = getStrikerBaselinePoint(nextSeat, nextT);

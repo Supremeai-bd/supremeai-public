@@ -63,7 +63,10 @@ describe('GamesRoomManager', () => {
     expect(relayed).toBeDefined();
     expect((relayed!.action as { payload: { value: number } }).payload.value).toBe(6);
 
-    mgr.handleRawMessage(b.socket, JSON.stringify({ type: 'chat', text: 'GG!', isReaction: true }));
+    mgr.handleRawMessage(
+      b.socket,
+      JSON.stringify({ type: 'chat', text: 'GG!', isReaction: true })
+    );
     expect(a.sent.some((m) => m.type === 'chat')).toBe(true);
 
     mgr.dispose();
