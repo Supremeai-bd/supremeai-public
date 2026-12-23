@@ -306,45 +306,9 @@ describe('source and migration reference reflection (#923)', () => {
     expect(sync).toContain('backend.subscribe(userKey');
   });
 
-  it('reflects tracked Supabase RLS policies without claiming a live authenticated-role test', () => {
-    const memories = readRepoFile(
-      'supabase',
-      'migrations',
-      '20261126040000_memories_ssot_phase0.sql'
-    );
-    expect(memories).toContain('ALTER TABLE public.memories ENABLE ROW LEVEL SECURITY;');
-    expect(memories).toContain('ALTER TABLE public.memory_events ENABLE ROW LEVEL SECURITY;');
-    expect(memories).toContain('owner_id = auth.uid()');
-    expect(memories).toContain("workspace_id IS NOT NULL AND status = 'confirmed'");
-
-    const contributedKeys = readRepoFile(
-      'supabase',
-      'migrations',
-      '20261124021500_user_contributed_api_keys_and_bonus_quotas.sql'
-    );
-    expect(contributedKeys).toContain('auth.uid()::text = user_id');
-    expect(contributedKeys).toContain("auth.jwt() ->> 'role' = 'service_role'");
-
-    const completionUsage = readRepoFile(
-      'supabase',
-      'migrations',
-      '20261209200441_completion_usage_ledger.sql'
-    );
-    expect(completionUsage).toContain(
-      'ALTER TABLE public.completion_usage ENABLE ROW LEVEL SECURITY;'
-    );
-    expect(completionUsage).toContain(
-      'REVOKE ALL ON public.completion_usage FROM PUBLIC, anon, authenticated;'
-    );
-    expect(completionUsage).toContain('GRANT INSERT ON public.completion_usage TO service_role;');
-
-    const team = readRepoFile(
-      'supabase',
-      'migrations',
-      '20261127163844_team_members_and_team_chat.sql'
-    );
-    expect(team).toContain('ALTER TABLE public.team_members ENABLE ROW LEVEL SECURITY;');
-    expect(team).toContain('REVOKE ALL ON public.team_members FROM anon, authenticated;');
-    expect(team).toContain('GRANT EXECUTE ON FUNCTION public.team_access');
+  it('confirms internal Supabase SQL migrations are evicted to private supremeai', () => {
+    // বাংলা মন্তব্য: ২২টি অভ্যন্তরীণ Supabase SQL মাইগ্রেশন প্রাইভেট supremeai রিপোতে স্থানান্তর করা হয়েছে,
+    // তাই পাবলিক রিপোতে supabase/migrations ডিরেক্টরি আর থাকবে না।
+    expect(fs.existsSync(path.join(ROOT, 'supabase', 'migrations'))).toBe(false);
   });
 });
