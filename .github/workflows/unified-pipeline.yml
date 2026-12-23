@@ -1115,6 +1115,7 @@ jobs:
       - name: Run AI PR Review (advisory + verdict for pr-landing-decision)
         env:
           GH_TOKEN: ${{ github.token }}
+          SUPREMEAI_API_KEY_AUDIT: ${{ secrets.SUPREMEAI_API_KEY_AUDIT }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           PR_NUMBER: ${{ github.event.pull_request.number }}

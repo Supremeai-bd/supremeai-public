@@ -75,6 +75,35 @@ def _extract_json(text: str) -> dict[str, Any] | None:
     return None
 
 
+def _call_supremeai_gateway(prompt: str, api_key: str, gateway_url: str) -> dict[str, Any] | None:
+    """Primary path (#2566/#2596): route through SupremeAI Gateway using SUPREMEAI_API_KEY_AUDIT."""
+    url = f"{gateway_url.rstrip('/')}/v1/chat/completions"
+    payload = {
+        "model": "auto",
+        "temperature": 0.1,
+        "max_tokens": 512,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "X-SupremeAI-Key": api_key,
+            "Content-Type": "application/json",
+            "User-Agent": "supremeai-public-ai-pr-review",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    text = (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+    return _extract_json(text)
+
+
 def _call_gemini(prompt: str, api_key: str) -> dict[str, Any] | None:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
     payload = {
@@ -137,10 +166,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "Supremeai-bd/supremeai-public"))
     args = ap.parse_args(argv)
 
+    audit_key = (os.environ.get("SUPREMEAI_API_KEY_AUDIT") or os.environ.get("SUPREMEAI_API_KEY") or "").strip()
+    gateway_url = (os.environ.get("SUPREMEAI_GATEWAY_URL") or "https://supremeai-primary-node-5xso.onrender.com").strip()
     gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
     groq_key = (os.environ.get("GROQ_API_KEY") or "").strip()
-    if not gemini_key and not groq_key:
-        print("AI PR Review: no LLM API key configured (advisory skip; high-risk PRs will require admin approval).")
+    if not audit_key and not gemini_key and not groq_key:
+        print("AI PR Review: no SupremeAI/LLM API key configured (advisory skip; high-risk PRs will require admin approval).")
         return 0
 
     try:
@@ -156,7 +187,15 @@ def main(argv: list[str] | None = None) -> int:
         verdict_obj: dict[str, Any] | None = None
         provider = ""
 
-        if gemini_key:
+        # Primary: SupremeAI Gateway (SUPREMEAI_API_KEY_AUDIT -> full server-side LLM pool + real-time Brain learning)
+        if audit_key:
+            try:
+                verdict_obj = _call_supremeai_gateway(prompt, audit_key, gateway_url)
+                provider = "supremeai-gateway/auto"
+            except Exception as exc:
+                print(f"SupremeAI Gateway review call failed ({exc}); trying fallback...")
+
+        if verdict_obj is None and gemini_key:
             try:
                 verdict_obj = _call_gemini(prompt, gemini_key)
                 provider = "gemini-2.5-flash"
