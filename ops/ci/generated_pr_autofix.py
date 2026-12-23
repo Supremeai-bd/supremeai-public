@@ -51,7 +51,6 @@ def trusted_sync_paths(paths: list[str]) -> bool:
         and p not in TOOLING_FILES
         and not p.startswith("scripts/")
         and not p.startswith(TOOLING_DIRS)
-        and "/.github/" not in f"/{p}"
         and (
             formattable(p)
             or p in GENERATED_OUTPUTS
