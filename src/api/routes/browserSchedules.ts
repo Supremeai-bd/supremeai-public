@@ -256,6 +256,54 @@ function createEdgeScheduleStore(
       }
     };
 
+    // বাংলা মন্তব্য (#2566/#2596): প্রথমে SupremeAI Gateway (SUPREMEAI_API_KEY) দিয়ে
+    // শিডিউল রিপোর্ট ইভ্যালুয়েট করা হবে; অনুপলব্ধ হলে আগের Gemini fallback চালু থাকবে।
+    const supremeKey = (
+      (env as Record<string, string | undefined>).SUPREMEAI_API_KEY_AUDIT ||
+      (env as Record<string, string | undefined>).SUPREMEAI_API_KEY ||
+      ''
+    ).trim();
+    const gatewayOrigin = (
+      (env as Record<string, string | undefined>).SUPREMEAI_GATEWAY_URL ||
+      'https://supremeai-primary-node-5xso.onrender.com'
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    if (supremeKey) {
+      try {
+        const gwRes = await fetchWithTimeout(`${gatewayOrigin}/v1/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${supremeKey}`,
+            'X-SupremeAI-Key': supremeKey,
+          },
+          body: JSON.stringify({
+            model: 'auto',
+            temperature: 0.1,
+            max_tokens: 512,
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'Return ONLY a JSON object with keys "headline" (string) and "report" (string). No markdown fences.',
+              },
+              { role: 'user', content: evalPrompt },
+            ],
+          }),
+        });
+        if (gwRes.ok) {
+          const gwData = (await gwRes.json()) as {
+            choices?: Array<{ message?: { content?: string } }>;
+          };
+          const parsed = parseEvalJson(gwData.choices?.[0]?.message?.content);
+          if (parsed?.headline && parsed?.report) return parsed;
+        }
+      } catch {
+        // fall through to direct Gemini fallback if configured
+      }
+    }
+
     const geminiKey = env.GEMINI_API_KEY?.trim();
     if (geminiKey && geminiKey !== 'MY_GEMINI_API_KEY') {
       try {
