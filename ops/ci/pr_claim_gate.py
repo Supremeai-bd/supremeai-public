@@ -610,13 +610,15 @@ def run_gate(pr_number: int, repo: str) -> int:
     if not overlaps:
         notes.append(f"Collision Gate OK (checked {len(others)} other open PR(s))")
 
-    # Verification Gate (Test Evidence) — bot/auto-sync exempt
+    # Verification Gate (Test Evidence) — advisory warning (CI নিজেই টেস্ট যাচাই করে)
+    # বাংলা মন্তব্য: PR body-তে '## Test Evidence' না থাকলে হার্ড-ব্লক না করে advisory warning দেখানো হবে,
+    # কারণ প্রকৃত টেস্ট ভেরিফিকেশন GitHub Actions CI নিজেই চালায়।
     if is_exempt_from_evidence(pr):
         notes.append("Verification Gate: bot/auto-sync PR — evidence exempt")
     else:
         v = verification_gate(body)
         if v:
-            problems.append(v)
+            notes.append(f"⚠ [advisory] {v}")
         else:
             notes.append("Verification Gate OK ('## Test Evidence' + fence present)")
 
