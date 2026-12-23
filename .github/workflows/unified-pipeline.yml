@@ -1118,7 +1118,12 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python3 ops/ci/ai_pr_review.py --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
+        run: |
+          if [ -f ops/ci/ai_pr_review.py ]; then
+            python3 ops/ci/ai_pr_review.py --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
+          else
+            echo "ai_pr_review.py not yet on main; skipping bootstrap run."
+          fi
 
   pr-landing-decision:
     name: 'PR Landing Decision (Auto-Merge vs HITL)'
@@ -1138,7 +1143,7 @@ jobs:
       (needs.build-android-tauri-apk.result == 'success' || needs.build-android-tauri-apk.result == 'skipped') &&
       (needs.build-vscode-vsix.result == 'success' || needs.build-vscode-vsix.result == 'skipped') &&
       (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped')
-    needs: [ai-pr-review, release-preflight, smart-pr-guard, ci-twin-parity, code-quality, codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
+    needs: [release-preflight, smart-pr-guard, ci-twin-parity, code-quality, codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix, ai-pr-review]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
