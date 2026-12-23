@@ -20,6 +20,10 @@ on:
   workflow_run:
     workflows: ['SupremeAI Unified CI & Release Pipeline (Web + Desktop + Android + VSIX)']
     types: [completed]
+concurrency:
+  group: post-merge-watch-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
   issues: write
@@ -34,9 +38,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { persist-credentials: false }
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version-file: .github/python-version
       - env:
@@ -63,9 +67,9 @@ jobs:
     timeout-minutes: 5
     permissions: { actions: read, contents: read, issues: write }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { persist-credentials: false }
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version-file: .github/python-version
       - env:
