@@ -267,12 +267,7 @@ export type AiProviderId =
   | 'mistral';
 
 export type ApiKeyType =
-  | 'unified'
-  | 'vision'
-  | 'task-coding'
-  | 'task-chat'
-  | 'task-audit-lowtoken'
-  | 'train';
+  'unified' | 'vision' | 'task-coding' | 'task-chat' | 'task-audit-lowtoken' | 'train';
 
 export interface ApiKeyItem {
   id: string;
