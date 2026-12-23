@@ -323,6 +323,14 @@ export const UserApiKeysView: React.FC<UserApiKeysViewProps> = ({
                                   <span className="text-slate-700 dark:text-slate-200 font-medium truncate max-w-[180px]">
                                     {bk.name}
                                   </span>
+                                  {bk.keyType && (
+                                    <span
+                                      className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20"
+                                      title={`Typed key preset: ${bk.keyType}`}
+                                    >
+                                      {bk.keyType}
+                                    </span>
+                                  )}
                                   <span className="text-slate-400">({bk.secretMasked})</span>
                                   {bk.status !== 'active' && (
                                     <span className="text-amber-600 dark:text-amber-400 uppercase">

@@ -40,6 +40,14 @@ const HEALTH_STATUSES = new Set<NonNullable<ApiKeyItem['healthStatus']>>([
   'unhealthy',
   'untested',
 ]);
+const ALLOWED_KEY_TYPES = new Set<NonNullable<ApiKeyItem['keyType']>>([
+  'unified',
+  'vision',
+  'task-coding',
+  'task-chat',
+  'task-audit-lowtoken',
+  'train',
+]);
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -89,10 +97,18 @@ function parseApiKeyItem(value: unknown): ApiKeyItem {
     throw new Error('Unexpected API-key expiry from server');
   }
 
+  const rawKeyType = row.keyType ?? row.key_type;
+  const keyType =
+    typeof rawKeyType === 'string' &&
+    ALLOWED_KEY_TYPES.has(rawKeyType as NonNullable<ApiKeyItem['keyType']>)
+      ? (rawKeyType as NonNullable<ApiKeyItem['keyType']>)
+      : undefined;
+
   return {
     id: row.id,
     name: row.name,
     provider: typeof row.provider === 'string' ? row.provider : 'supremeai',
+    ...(keyType ? { keyType } : {}),
     keyPrefix: typeof row.keyPrefix === 'string' ? row.keyPrefix : '',
     secretMasked: typeof row.secretMasked === 'string' ? row.secretMasked : '••••••••',
     createdAt: typeof row.createdAt === 'string' ? row.createdAt : '',

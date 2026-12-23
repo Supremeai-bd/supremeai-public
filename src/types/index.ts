@@ -266,10 +266,15 @@ export type AiProviderId =
   | 'deepseek'
   | 'mistral';
 
+export type ApiKeyType =
+  'unified' | 'vision' | 'task-coding' | 'task-chat' | 'task-audit-lowtoken' | 'train';
+
 export interface ApiKeyItem {
   id: string;
   name: string;
   provider?: AiProviderId | string;
+  /** Server-declared typed key preset (#2596 E3); omitted when server does not report one. */
+  keyType?: ApiKeyType;
   keyPrefix: string;
   secretMasked: string;
   createdAt: string;
