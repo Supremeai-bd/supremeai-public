@@ -27,6 +27,7 @@ jobs:
       github.event_name == 'pull_request' && github.event.action != 'closed' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(github.event.pull_request.labels.*.name, 'auto-sync') &&
+      github.event.pull_request.head.ref != 'sync/remove-private-only' &&
       (startsWith(github.event.pull_request.head.ref, 'sync/') ||
        startsWith(github.event.pull_request.head.ref, 'mirror/') ||
        startsWith(github.event.pull_request.head.ref, 'autofix/'))
