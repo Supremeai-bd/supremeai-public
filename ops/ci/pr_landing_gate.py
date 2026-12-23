@@ -149,6 +149,7 @@ def evaluate_landing_decision(
     reviews: list[dict[str, Any]],
     pr_author: str = "",
     admin_logins: frozenset[str] = DEFAULT_ADMIN_LOGINS,
+    ai_verdict: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Pure decision engine for unit-testable PR landing governance."""
     risk = (risk_tier or "HIGH").strip().upper()
@@ -222,7 +223,7 @@ def evaluate_landing_decision(
             "reason": f"{risk} risk PR passed all CI gates — no admin approval required.",
         }
 
-    # Sensitive / HIGH risk PR: check admin approval!
+    # Sensitive / HIGH risk PR: check admin approval OR verified AI PR Review APPROVE (>=85%)!
     if approved and approver:
         approved_label = f"{APPROVED_BY_PREFIX}{approver}"
         to_remove = sorted(
@@ -236,6 +237,28 @@ def evaluate_landing_decision(
             "add_labels": to_add,
             "remove_labels": to_remove,
             "reason": f"HIGH risk / admin-gated PR approved by @{approver} — unlocked for auto-merge.",
+        }
+
+    # বাংলা মন্তব্য: supremeai প্রাইভেট রিপোর মতোই — AI PR Review বর্তমান head SHA-তে
+    # APPROVE (>=85% confidence) দিলে Admin manual approval ছাড়াই অটো-মার্জ আনলক হবে।
+    if (
+        isinstance(ai_verdict, dict)
+        and ai_verdict.get("verdict") == "APPROVE"
+        and int(ai_verdict.get("confidence", 0)) >= 85
+    ):
+        to_remove = sorted(
+            {lbl for lbl in current_labels if lbl in {HOLD_ADMIN_LABEL, "hold:ci-failed"}}
+        )
+        return {
+            "decision": "AUTO_MERGE",
+            "needs_admin_approval": False,
+            "approved_by": "ai-pr-review",
+            "add_labels": [],
+            "remove_labels": to_remove,
+            "reason": (
+                f"HIGH risk PR unlocked by AI PR Review (APPROVE, "
+                f"{int(ai_verdict.get('confidence', 0))}% confidence) — auto-merge enabled."
+            ),
         }
 
     # Not yet approved -> apply `hold:admin-approval` (and clear stale `hold:ci-failed`) and hold!
@@ -390,10 +413,28 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     is_draft = bool(pr.get("draft"))
+    head_sha = ((pr.get("head") or {}).get("sha") or "").strip()
     pr_author = ((pr.get("user") or {}).get("login") or "").strip()
     current_labels = {lbl["name"] for lbl in (pr.get("labels") or []) if isinstance(lbl, dict) and "name" in lbl}
     reviews = api_paged(args.repo, f"/repos/{args.repo}/pulls/{args.pr}/reviews")
     changed_files = [f["filename"] for f in api_paged(args.repo, f"/repos/{args.repo}/pulls/{args.pr}/files")]
+
+    ai_verdict: dict[str, Any] | None = None
+    if head_sha:
+        try:
+            comments = api_paged(args.repo, f"/repos/{args.repo}/issues/{args.pr}/comments")
+            for c in reversed(comments):
+                cbody = c.get("body") or ""
+                if "<!-- ai-verdict-json:" in cbody:
+                    start = cbody.find("<!-- ai-verdict-json:") + len("<!-- ai-verdict-json:")
+                    end = cbody.find(" -->", start)
+                    if end > start:
+                        parsed = json.loads(cbody[start:end])
+                        if isinstance(parsed, dict) and parsed.get("head_sha") == head_sha:
+                            ai_verdict = parsed
+                            break
+        except Exception:
+            ai_verdict = None
 
     outcome = evaluate_landing_decision(
         risk_tier=args.risk,
@@ -403,6 +444,7 @@ def main(argv: list[str] | None = None) -> int:
         reviews=reviews,
         pr_author=pr_author,
         admin_logins=admin_logins,
+        ai_verdict=ai_verdict,
     )
 
     print("==========================================")
