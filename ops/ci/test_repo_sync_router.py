@@ -44,16 +44,15 @@ class EffectiveScopeFixtures(unittest.TestCase):
                 )
                 self.assertTrue(priv.trigger_two_way)
 
-    def test_phase2_unsynced_app_trees_never_trigger(self):
-        # D2: server-authority split না হওয়া পর্যন্ত app trees two-way নয় —
-        # `unsynced` zone ঘোষণা করেও engine/router কখনো sync করে না।
+    def test_phase3_app_trees_trigger_two_way(self):
+        # Phase 3 (owner-approved): app trees (src, src-tauri, e2e, public) are
+        # promoted from unsynced into two_way.
         for kind in DIFF_KINDS:
             with self.subTest(kind=kind):
                 pub = self._plan(["src/app.ts", "src-tauri/tauri.conf.json"], "public")
-                self.assertFalse(pub.should_run)
-                self.assertIn("src/app.ts", pub.ignored_paths)
+                self.assertTrue(pub.should_run)
                 priv = self._plan(["public-mirror/src/app.ts"], "private")
-                self.assertFalse(priv.trigger_two_way)
+                self.assertTrue(priv.trigger_two_way)
 
     def test_public_only_never_syncs_either_side(self):
         critical = [
@@ -146,9 +145,9 @@ class ManifestSsotInvariants(unittest.TestCase):
         # লুকিয়ে একটি মারা যায়); ignore_both + public_only = harmless no-op.
         self.assertFalse(ignore_both & two_way)
         self.assertFalse(ignore_both & private_only)
-        # Phase-2 unsynced zone: app trees never engine-synced (D2), and the
-        # zone must not contradict any sync-action declaration.
-        self.assertTrue({"src", "src-tauri", "e2e", "public"} <= unsynced)
+        # Phase-3 two_way zone: app trees are promoted to two_way, and
+        # unsynced must not contradict any sync-action declaration.
+        self.assertTrue({"src", "src-tauri", "e2e", "public"} <= two_way)
         self.assertFalse(two_way & unsynced)
         self.assertFalse(public_only & unsynced)
         self.assertFalse(private_only & unsynced)
@@ -212,11 +211,11 @@ class RootConfigDriftGate(unittest.TestCase):
     def test_unsynced_vs_two_way_conflict_fails(self):
         drifted = dict(MANIFEST)
         drifted["two_way"] = dict(MANIFEST["two_way"])
-        drifted["two_way"]["dirs"] = list(MANIFEST["two_way"]["dirs"]) + ["src"]
+        drifted["two_way"]["files"] = list(MANIFEST["two_way"]["files"]) + ["LICENSE"]
         problems, _ = check(drifted, self._declared_root_files())
         self.assertTrue(
-            any("zone conflict" in p and "src" in p for p in problems),
-            f"src in both unsynced+two_way must conflict: {problems}",
+            any("zone conflict" in p and "LICENSE" in p for p in problems),
+            f"LICENSE in both unsynced+two_way must conflict: {problems}",
         )
 
     def test_unsynced_zone_is_reported_not_unclassified(self):
