@@ -256,7 +256,7 @@ export function createInitialLudoState(opts: {
   tripleSixForfeit?: boolean;
 }): LudoState {
   const teamMode = Boolean(opts.teamMode);
-  const count = teamMode ? 4 : (opts.playerCount ?? (opts.playerConfigs?.length === 2 ? 2 : 4));
+  const count = teamMode ? 4 : opts.playerCount ?? (opts.playerConfigs?.length === 2 ? 2 : 4);
   const colors: LudoColor[] = count === 2 ? ['red', 'yellow'] : ['red', 'green', 'yellow', 'blue'];
 
   const players: LudoPlayerState[] = colors.map((color, idx) => {
@@ -300,12 +300,7 @@ export function createInitialLudoState(opts: {
   };
 }
 
-function appendLog(
-  state: LudoState,
-  color: LudoColor,
-  playerName: string,
-  text: string
-): LudoState {
+function appendLog(state: LudoState, color: LudoColor, playerName: string, text: string): LudoState {
   const entry: LudoMoveLogEntry = { id: state.nextLogId, color, playerName, text };
   return {
     ...state,

@@ -203,10 +203,7 @@ export function attachWebSocketBridges(server: http.Server, ctx: WsBridgeContext
         });
       } else if (reqUrl.pathname === '/api/games/ws') {
         const activeForIp = activeGamesSocketsByIp.get(clientIp) || 0;
-        if (
-          gamesWss.clients.size >= MAX_CONCURRENT_GAMES_WS ||
-          activeForIp >= MAX_GAMES_WS_PER_IP
-        ) {
+        if (gamesWss.clients.size >= MAX_CONCURRENT_GAMES_WS || activeForIp >= MAX_GAMES_WS_PER_IP) {
           socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
           socket.destroy();
           return;

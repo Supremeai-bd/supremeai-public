@@ -251,7 +251,10 @@ export class GamesRoomManager {
     return -1;
   }
 
-  private parseValidGame(socket: SocketLike, msg: Record<string, unknown>): ServerGameId | null {
+  private parseValidGame(
+    socket: SocketLike,
+    msg: Record<string, unknown>
+  ): ServerGameId | null {
     const rawGame = String(msg.game || 'ludo') as ServerGameId;
     if (!VALID_GAMES.has(rawGame)) {
       this.send(socket, { type: 'error', message: 'Unsupported game id.' });
@@ -280,11 +283,7 @@ export class GamesRoomManager {
 
     const mode: ServerRoomMode = msg.mode === 'team' ? 'team' : 'universal';
     const maxPlayers = clampMaxPlayers(rawGame, msg.maxPlayers ?? defaultMaxPlayers(rawGame));
-    const playerId = sanitizeString(
-      msg.playerId,
-      48,
-      `p_${Math.random().toString(36).slice(2, 10)}`
-    );
+    const playerId = sanitizeString(msg.playerId, 48, `p_${Math.random().toString(36).slice(2, 10)}`);
     const playerName = sanitizeString(msg.playerName, 32, 'Player 1');
     const avatar = sanitizeString(msg.avatar, 8, '');
     const teamName = sanitizeString(msg.teamName, 40, '');
@@ -345,11 +344,7 @@ export class GamesRoomManager {
       return;
     }
 
-    const playerId = sanitizeString(
-      msg.playerId,
-      48,
-      `p_${Math.random().toString(36).slice(2, 10)}`
-    );
+    const playerId = sanitizeString(msg.playerId, 48, `p_${Math.random().toString(36).slice(2, 10)}`);
     const playerName = sanitizeString(msg.playerName, 32, 'Player');
     const avatar = sanitizeString(msg.avatar, 8, '');
 
@@ -372,7 +367,8 @@ export class GamesRoomManager {
         return;
       }
       room.players = room.players.filter((p) => p.seat !== openSeat);
-      const team = room.mode === 'team' || room.game === 'carrom' ? openSeat % 2 : undefined;
+      const team =
+        room.mode === 'team' || room.game === 'carrom' ? openSeat % 2 : undefined;
       existing = {
         seat: openSeat,
         id: playerId,
@@ -529,7 +525,11 @@ export class GamesRoomManager {
     );
   }
 
-  private onChat(_socket: SocketLike, binding: ClientBinding, msg: Record<string, unknown>): void {
+  private onChat(
+    _socket: SocketLike,
+    binding: ClientBinding,
+    msg: Record<string, unknown>
+  ): void {
     const room = binding.roomCode ? this.rooms.get(binding.roomCode) : undefined;
     if (!room) return;
     const text = sanitizeString(msg.text, 160);
@@ -547,10 +547,9 @@ export class GamesRoomManager {
   }
 
   private onListPublic(socket: SocketLike, msg: Record<string, unknown>): void {
-    const filterGame =
-      typeof msg.game === 'string' && VALID_GAMES.has(msg.game as ServerGameId)
-        ? (msg.game as ServerGameId)
-        : null;
+    const filterGame = typeof msg.game === 'string' && VALID_GAMES.has(msg.game as ServerGameId)
+      ? (msg.game as ServerGameId)
+      : null;
     const list = [];
     for (const room of this.rooms.values()) {
       if (room.mode !== 'universal' || room.status !== 'waiting') continue;

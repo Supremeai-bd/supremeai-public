@@ -1,13 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Crosshair, Flame, RotateCcw, Trophy } from 'lucide-react';
 import { gameAudio } from '../gameAudio';
-import {
-  buildLocalPlayerConfigs,
-  consumeIncomingAction,
-  useBoardKeyboard,
-  useGameRestart,
-  type BoardBaseProps,
-} from '../boardShared';
+import type { AiDifficulty, GameActionEnvelope, PlayMode, RoomSnapshot } from '../types';
 import {
   BOARD_SIZE,
   CARROM_POCKETS,
@@ -25,8 +19,21 @@ import {
   type CarromState,
 } from './carromEngine';
 
-export interface CarromBoardProps extends BoardBaseProps {
+export interface CarromBoardProps {
+  mode: PlayMode;
+  difficulty: AiDifficulty;
+  playerNames: string[];
   fourPlayer?: boolean;
+  room?: RoomSnapshot | null;
+  selfSeat?: number;
+  incomingAction?: GameActionEnvelope | null;
+  onSendAction?: (actionType: string, payload: unknown, seatOverride?: number) => void;
+  onGameEnd?: (outcome: 'win' | 'loss' | 'draw') => void;
+  onStateSummary?: (summary: {
+    turnLabel: string;
+    log: Array<{ id: string | number; label: string; text: string; color?: string }>;
+    players: Array<{ name: string; color: string; detail: string; active: boolean; isBot?: boolean; team?: number }>;
+  }) => void;
 }
 
 function drawCarromBoardBackground(ctx: CanvasRenderingContext2D): void {
@@ -41,12 +48,7 @@ function drawCarromBoardBackground(ctx: CanvasRenderingContext2D): void {
   // Inner brass bezel trim
   ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
   ctx.lineWidth = 2;
-  ctx.strokeRect(
-    FRAME_WIDTH - 2,
-    FRAME_WIDTH - 2,
-    PLAY_MAX - PLAY_MIN + 4,
-    PLAY_MAX - PLAY_MIN + 4
-  );
+  ctx.strokeRect(FRAME_WIDTH - 2, FRAME_WIDTH - 2, PLAY_MAX - PLAY_MIN + 4, PLAY_MAX - PLAY_MIN + 4);
 
   // Playing surface (warm powdered birch/maple)
   const surfGrad = ctx.createRadialGradient(CENTER, CENTER, 40, CENTER, CENTER, 380);
@@ -237,12 +239,18 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       return createInitialCarromState({ playerConfigs: configs, fourPlayer: four });
     }
     const count = fourPlayer ? 4 : 2;
-    const configs = buildLocalPlayerConfigs({
-      count,
-      playerNames,
-      mode,
-      teamOf: (idx) => idx % 2,
-    });
+    const configs = Array.from({ length: count }, (_, idx) => ({
+      name:
+        playerNames[idx] ||
+        (idx === 0
+          ? 'You'
+          : mode === 'solo'
+            ? `${['Astra', 'Nova', 'Atlas', 'Vega'][idx]} AI`
+            : `Player ${idx + 1}`),
+      isBot: mode === 'solo' ? idx !== 0 : false,
+      team: idx % 2,
+      seat: idx,
+    }));
     return createInitialCarromState({ playerConfigs: configs, fourPlayer });
   }, [fourPlayer, mode, playerNames, room]);
 
@@ -288,22 +296,23 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     [isOnline, onSendAction]
   );
 
-  const handleRestart = useGameRestart({
-    actionType: 'carrom_restart',
-    isOnline,
-    onSendAction,
-    buildState,
-    setState,
-    before: () => {
+  const handleRestart = useCallback(
+    (fromRemote = false) => {
       recordedWinRef.current = false;
+      setState(buildState());
+      if (!fromRemote && isOnline) {
+        onSendAction?.('carrom_restart', {});
+      }
+      gameAudio.click();
     },
-  });
+    [buildState, isOnline, onSendAction]
+  );
 
   // Sync incoming remote actions
   useEffect(() => {
-    if (!incomingAction) return;
-    const payload = consumeIncomingAction(incomingAction, lastSeqRef);
-    if (!payload) return;
+    if (!incomingAction || incomingAction.seq <= lastSeqRef.current) return;
+    lastSeqRef.current = incomingAction.seq;
+    const payload = (incomingAction.payload || {}) as Record<string, unknown>;
     if (
       incomingAction.type === 'carrom_shot' &&
       typeof payload.angle === 'number' &&
@@ -329,7 +338,9 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
   useEffect(() => {
     if (state.phase !== 'finished' || recordedWinRef.current) return;
     recordedWinRef.current = true;
-    const mySeat = isOnline ? state.seats.find((s) => s.seat === selfSeat) : state.seats[0];
+    const mySeat = isOnline
+      ? state.seats.find((s) => s.seat === selfSeat)
+      : state.seats[0];
     if (!mySeat || state.winnerTeam === null) return;
     onGameEnd?.(state.winnerTeam === mySeat.team ? 'win' : 'loss');
   }, [isOnline, onGameEnd, selfSeat, state.phase, state.seats, state.winnerTeam]);
@@ -372,16 +383,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [
-    state.activeSeatIdx,
-    state.phase,
-    state.turnCount,
-    activeSeat.isBot,
-    difficulty,
-    isOnline,
-    room,
-    selfSeat,
-  ]);
+  }, [state.activeSeatIdx, state.phase, state.turnCount, activeSeat.isBot, difficulty, isOnline, room, selfSeat]);
 
   // Pre-render static wood board once for crisp 60fps
   useEffect(() => {
@@ -436,8 +438,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
         if (cur.phase === 'aim') {
           const seat = cur.seats[cur.activeSeatIdx];
           ctx.save();
-          ctx.strokeStyle =
-            seat.color === 'white' ? 'rgba(245, 158, 11, 0.7)' : 'rgba(56, 189, 248, 0.7)';
+          ctx.strokeStyle = seat.color === 'white' ? 'rgba(245, 158, 11, 0.7)' : 'rgba(56, 189, 248, 0.7)';
           ctx.lineWidth = 4;
           ctx.beginPath();
           ctx.moveTo(seat.baseStart.x, seat.baseStart.y);
@@ -554,18 +555,12 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
             ctx.setLineDash([]);
             ctx.beginPath();
             ctx.arc(preview.hitX, preview.hitY, striker.r * 0.85, 0, Math.PI * 2);
-            ctx.strokeStyle = preview.targetCoin
-              ? 'rgba(14, 165, 233, 0.8)'
-              : 'rgba(15, 23, 42, 0.35)';
+            ctx.strokeStyle = preview.targetCoin ? 'rgba(14, 165, 233, 0.8)' : 'rgba(15, 23, 42, 0.35)';
             ctx.lineWidth = 2;
             ctx.stroke();
 
             // Target deflection line
-            if (
-              preview.targetCoin &&
-              preview.targetDirX !== undefined &&
-              preview.targetDirY !== undefined
-            ) {
+            if (preview.targetCoin && preview.targetDirX !== undefined && preview.targetDirY !== undefined) {
               ctx.strokeStyle = 'rgba(245, 158, 11, 0.9)';
               ctx.lineWidth = 2.5;
               ctx.beginPath();
@@ -592,8 +587,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
             }
 
             // Power ring around striker
-            const ringColor =
-              cur.power > 0.78 ? '#ef4444' : cur.power > 0.45 ? '#f59e0b' : '#10b981';
+            const ringColor = cur.power > 0.78 ? '#ef4444' : cur.power > 0.45 ? '#f59e0b' : '#10b981';
             ctx.beginPath();
             ctx.arc(
               striker.x,
@@ -618,10 +612,13 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
   }, []);
 
   // Full keyboard controls
-  useBoardKeyboard({
-    isMyTurn,
-    onRestart: handleRestart,
-    onKey: (e, key) => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const key = e.key.toLowerCase();
+      if (key === 'r') { e.preventDefault(); handleRestart(); return; }
+      if (!isMyTurn) return;
+
       const fine = e.shiftKey ? 0.3 : 1;
       if (e.key === 'ArrowLeft' || key === 'a') {
         e.preventDefault();
@@ -646,8 +643,10 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
         const cur = stateRef.current;
         launchShot(cur.aimAngle, cur.power, cur.strikerPosT);
       }
-    },
-  });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleRestart, isMyTurn, launchShot]);
 
   // Convert pointer event into board 600×600 coords
   const toBoardCoord = (e: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {
@@ -858,9 +857,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 text-white text-xs font-bold shadow-md hover:opacity-95 disabled:opacity-40 cursor-pointer transition-opacity"
           >
             <Crosshair className="w-3.5 h-3.5" />
-            <span>
-              {isMyTurn ? 'Strike (Space)' : state.phase === 'moving' ? 'Moving...' : 'AI Turn'}
-            </span>
+            <span>{isMyTurn ? 'Strike (Space)' : state.phase === 'moving' ? 'Moving...' : 'AI Turn'}</span>
           </button>
         </div>
       </div>
