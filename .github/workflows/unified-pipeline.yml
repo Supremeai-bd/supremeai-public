@@ -560,13 +560,26 @@ jobs:
         with:
           name: release-web-bundle
 
+      - name: Cache Playwright Chromium browser
+        id: pw-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json', 'package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-
+
       - name: Install dependencies and Chromium
         shell: bash
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
           tar -xzf supremeai-web-dist.tar.gz
-          npx playwright install --with-deps chromium
+          if [[ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]]; then
+            npx playwright install --with-deps chromium
+          else
+            npx playwright install-deps chromium
+          fi
 
       - name: Run Playwright E2E
         env:
