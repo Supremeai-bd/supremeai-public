@@ -22,7 +22,9 @@ afterEach(() => {
 
 describe('agent-rules Edge route (OA-002)', () => {
   it('answers CORS preflight without credentials', async () => {
-    const res = await onRequest(ctx('/api/admin/agent-rules/summary', undefined, { method: 'OPTIONS' }));
+    const res = await onRequest(
+      ctx('/api/admin/agent-rules/summary', undefined, { method: 'OPTIONS' })
+    );
     expect(res.status).toBe(204);
   });
 
@@ -39,9 +41,13 @@ describe('agent-rules Edge route (OA-002)', () => {
       })
     );
     const res = await onRequest(
-      ctx('/api/admin/agent-rules/summary', { ADMIN_KEY: 'right' }, {
-        headers: { 'X-Admin-Token': 'wrong' },
-      })
+      ctx(
+        '/api/admin/agent-rules/summary',
+        { ADMIN_KEY: 'right' },
+        {
+          headers: { 'X-Admin-Token': 'wrong' },
+        }
+      )
     );
     expect(res.status).toBe(403);
   });
@@ -66,9 +72,13 @@ describe('agent-rules Edge route (OA-002)', () => {
   it('fails closed with 503 when no core service token is configured', async () => {
     const fetchImpl = vi.fn() as unknown as typeof fetch;
     const res = await onRequest(
-      ctx('/api/admin/agent-rules/summary', { ADMIN_KEY: 'adm-secret' }, {
-        headers: { 'X-Admin-Token': 'adm-secret' },
-      }),
+      ctx(
+        '/api/admin/agent-rules/summary',
+        { ADMIN_KEY: 'adm-secret' },
+        {
+          headers: { 'X-Admin-Token': 'adm-secret' },
+        }
+      ),
       fetchImpl
     );
     expect(res.status).toBe(503);

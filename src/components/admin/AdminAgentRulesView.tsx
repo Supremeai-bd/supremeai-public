@@ -47,41 +47,26 @@ function formatDateTime(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
-function CountCard({
-  icon,
+/**
+ * ফর্মের label + control এক সাথে — `htmlFor` সরাসরি input/textarea-র `id`-এ
+ * যুক্ত (implicit label-wrap নয়, তাই accessible name অটো মেলে)।
+ */
+function FormRow({
   label,
-  value,
-  tone,
+  htmlFor,
+  children,
 }: {
-  icon: React.ReactNode;
   label: string;
-  value: number;
-  tone: 'amber' | 'emerald' | 'rose';
+  htmlFor: string;
+  children: React.ReactNode;
 }) {
-  const toneMap = {
-    amber: 'text-amber-600 dark:text-amber-400 bg-amber-500/10',
-    emerald: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10',
-    rose: 'text-rose-600 dark:text-rose-400 bg-rose-500/10',
-  } as const;
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-      <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${toneMap[tone]}`}>
-        {icon}
-      </div>
-      <div>
-        <div className="text-2xl font-bold text-slate-800 dark:text-slate-100">{value}</div>
-        <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
-      </div>
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1">
-      <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</span>
+    <div className="grid gap-1">
+      <label htmlFor={htmlFor} className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        {label}
+      </label>
       {children}
-    </label>
+    </div>
   );
 }
 
@@ -224,31 +209,49 @@ export const AdminAgentRulesView: React.FC = () => {
       )}
 
       <p className="rounded-lg border border-amber-500/30 p-3 text-sm text-amber-700 dark:text-amber-300">
-        প্রস্তাব queue-তে যায় → রাতের <code>apply-agent-rule-proposals</code> জব
-        rules.yml-এ render করে auto-PR খোলে → মার্জ হলে এখানে applied চিহ্নিত করুন।
-        SSOT পরিবর্তন সবসময় constitution rules.yml — হাতে সরাসরি নয়।
+        প্রস্তাব queue-তে যায় → রাতের <code>apply-agent-rule-proposals</code> জব rules.yml-এ render
+        করে auto-PR খোলে → মার্জ হলে এখানে applied চিহ্নিত করুন। SSOT পরিবর্তন সবসময় constitution
+        rules.yml — হাতে সরাসরি নয়।
       </p>
 
       {/* Counts */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <CountCard
-          icon={<FileText className="h-5 w-5" />}
-          label="Proposed"
-          value={counts.proposed}
-          tone="amber"
-        />
-        <CountCard
-          icon={<CheckCircle2 className="h-5 w-5" />}
-          label="Applied"
-          value={counts.applied}
-          tone="emerald"
-        />
-        <CountCard
-          icon={<XCircle className="h-5 w-5" />}
-          label="Rejected"
-          value={counts.rejected}
-          tone="rose"
-        />
+        {[
+          {
+            key: 'proposed',
+            icon: <FileText className="h-5 w-5" />,
+            label: 'Proposed',
+            value: counts.proposed,
+            accent: 'text-amber-600 bg-amber-500/10 dark:text-amber-400',
+          },
+          {
+            key: 'applied',
+            icon: <CheckCircle2 className="h-5 w-5" />,
+            label: 'Applied',
+            value: counts.applied,
+            accent: 'text-emerald-600 bg-emerald-500/10 dark:text-emerald-400',
+          },
+          {
+            key: 'rejected',
+            icon: <XCircle className="h-5 w-5" />,
+            label: 'Rejected',
+            value: counts.rejected,
+            accent: 'text-rose-600 bg-rose-500/10 dark:text-rose-400',
+          },
+        ].map((tile) => (
+          <div
+            key={tile.key}
+            className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+          >
+            <span
+              className={`mb-2 inline-flex h-9 w-9 items-center justify-center rounded-lg ${tile.accent}`}
+            >
+              {tile.icon}
+            </span>
+            <p className="text-2xl font-bold text-slate-800 dark:text-slate-100">{tile.value}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{tile.label}</p>
+          </div>
+        ))}
       </div>
 
       {/* SSOT state */}
@@ -273,9 +276,7 @@ export const AdminAgentRulesView: React.FC = () => {
           </div>
           <div className="flex gap-2">
             <dt className="text-slate-500 dark:text-slate-400">rules_version:</dt>
-            <dd className="text-slate-700 dark:text-slate-200">
-              {summary?.rules_version ?? '—'}
-            </dd>
+            <dd className="text-slate-700 dark:text-slate-200">{summary?.rules_version ?? '—'}</dd>
           </div>
           <div className="flex gap-2 sm:col-span-2">
             <dt className="shrink-0 text-slate-500 dark:text-slate-400">Generated:</dt>
@@ -290,9 +291,7 @@ export const AdminAgentRulesView: React.FC = () => {
             </dd>
           </div>
           <div className="flex gap-2 sm:col-span-2">
-            <dt className="shrink-0 text-slate-500 dark:text-slate-400">
-              Owner Action Queue:
-            </dt>
+            <dt className="shrink-0 text-slate-500 dark:text-slate-400">Owner Action Queue:</dt>
             <dd className="text-xs text-slate-600 dark:text-slate-300">
               issue #{summary?.owner_action_queue_issue ?? '—'}
             </dd>
@@ -309,32 +308,35 @@ export const AdminAgentRulesView: React.FC = () => {
         </div>
         <div className="border-b border-slate-200 p-4 dark:border-slate-800">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Rule key (snake_case)">
+            <FormRow label="Rule key (snake_case)" htmlFor="agent-rule-key">
               <input
+                id="agent-rule-key"
                 className={INPUT_CLASS}
                 value={ruleKey}
                 onChange={(e) => setRuleKey(e.target.value)}
                 placeholder="memory_retention_days"
               />
-            </Field>
-            <Field label="Title">
+            </FormRow>
+            <FormRow label="Title" htmlFor="agent-rule-title">
               <input
+                id="agent-rule-title"
                 className={INPUT_CLASS}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Raise memory retention to 30 days"
               />
-            </Field>
+            </FormRow>
           </div>
           <div className="mt-3">
-            <Field label="Rule text (rules.yml entry body)">
+            <FormRow label="Rule text (rules.yml entry body)" htmlFor="agent-rule-text">
               <textarea
+                id="agent-rule-text"
                 className={`${INPUT_CLASS} min-h-28`}
                 value={ruleText}
                 onChange={(e) => setRuleText(e.target.value)}
                 placeholder="Retention: …"
               />
-            </Field>
+            </FormRow>
           </div>
           <div className="mt-3 flex items-center gap-3">
             <button
@@ -445,8 +447,8 @@ export const AdminAgentRulesView: React.FC = () => {
       </section>
 
       <p className="flex items-center gap-1.5 text-xs text-slate-400">
-        <Lock className="h-3 w-3" /> All changes are admin-authenticated; every proposal is
-        recorded in Supabase with creator and timestamps.
+        <Lock className="h-3 w-3" /> All changes are admin-authenticated; every proposal is recorded
+        in Supabase with creator and timestamps.
       </p>
     </div>
   );

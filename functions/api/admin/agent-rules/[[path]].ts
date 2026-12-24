@@ -34,19 +34,13 @@ export const onRequest = async (
   if (request.method === 'OPTIONS') return handleCorsPreflight(request, env);
 
   const origin = resolveEdgeGatewayOrigin(env) || resolveUpstreamOrigin(env);
-  const auth = await authorizeAdminRequest(request, env, origin);
-  if (!auth.isAdmin) {
-    return jsonEdgeResponse(
-      {
-        error: auth.hasToken
-          ? 'Administrator elevation is required.'
-          : 'Administrator authentication is required.',
-      },
-      auth.hasToken ? 403 : 401,
-      request,
-      undefined,
-      env
-    );
+  const gate = await authorizeAdminRequest(request, env, origin);
+  if (!gate.isAdmin) {
+    const status = gate.hasToken ? 403 : 401;
+    const problem = gate.hasToken
+      ? 'Administrator elevation is required.'
+      : 'Administrator authentication is required.';
+    return jsonEdgeResponse({ error: problem }, status, request, undefined, env);
   }
 
   const handled = await handleAdminAgentRulesRequest(request, {

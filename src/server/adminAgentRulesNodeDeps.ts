@@ -17,24 +17,24 @@ import { adaptExpressGuard } from './workspaceNodeDeps';
 /** startServer install করার আগে খালি — প্রতি request-ে পড়া হয় বলে দেরীতেও কাজ করে। */
 export const nodeAdminAgentRulesDeps: AdminAgentRulesDeps = {};
 
-export function installAdminAgentRulesNodeDeps(ctx: {
-  guard: Parameters<typeof adaptExpressGuard>[0];
-  resolveAuditActor: (req?: never, explicitActor?: unknown) => string;
+export function installAdminAgentRulesNodeDeps(
+  expressGuardFactory: Parameters<typeof adaptExpressGuard>[0],
+  resolveAuditActor: (req?: never, explicitActor?: unknown) => string,
   recordAudit: (
     actor: string,
     action: string,
     resource: string,
     details: string,
     req?: never
-  ) => unknown;
-}): void {
-  const guard = adaptExpressGuard(ctx.guard);
+  ) => unknown
+): void {
+  const guard = adaptExpressGuard(expressGuardFactory);
   Object.assign(nodeAdminAgentRulesDeps, {
     authenticate: (c: ApiContext) => guard(c.req.raw),
     resolveCoreLink: () =>
       resolveAgentRulesCoreLink(process.env as Record<string, string | undefined>),
     resolveAuditActor: (request?: Request, explicitActor?: unknown) =>
-      ctx.resolveAuditActor(plainHeadersRequest(request) as never, explicitActor),
-    recordAudit: createPlainRequestAudit(ctx.recordAudit),
+      resolveAuditActor(plainHeadersRequest(request) as never, explicitActor),
+    recordAudit: createPlainRequestAudit(recordAudit),
   });
 }

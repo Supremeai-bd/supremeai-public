@@ -86,7 +86,11 @@ describe('handleAdminAgentRulesRequest', () => {
     const res = await handleAdminAgentRulesRequest(
       req('/api/admin/agent-rules/proposals', {
         method: 'POST',
-        body: JSON.stringify({ rule_key: 'Bad Key!', title: 'ok title', rule_text: 'x'.repeat(20) }),
+        body: JSON.stringify({
+          rule_key: 'Bad Key!',
+          title: 'ok title',
+          rule_text: 'x'.repeat(20),
+        }),
       }),
       { env: CORE_ENV, fetchImpl }
     );
@@ -104,7 +108,11 @@ describe('handleAdminAgentRulesRequest', () => {
         title: 'Raise retention',
         rule_text: 'Retention: 30 days now.',
       });
-      return Response.json({ status: 'queued', proposal_id: 'p-1', content_sha256: 'abc123def456' });
+      return Response.json({
+        status: 'queued',
+        proposal_id: 'p-1',
+        content_sha256: 'abc123def456',
+      });
     }) as unknown as typeof fetch;
 
     const res = await handleAdminAgentRulesRequest(
@@ -145,7 +153,9 @@ describe('handleAdminAgentRulesRequest', () => {
 
   it('keeps the status query on GET /proposals', async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      expect(String(input)).toBe('https://core.test/admin-api/agent-rules/proposals?status=proposed');
+      expect(String(input)).toBe(
+        'https://core.test/admin-api/agent-rules/proposals?status=proposed'
+      );
       return Response.json([]);
     }) as unknown as typeof fetch;
 
@@ -158,9 +168,8 @@ describe('handleAdminAgentRulesRequest', () => {
   });
 
   it('passes an upstream 409 duplicate rejection through unchanged', async () => {
-    const fetchImpl = vi.fn(
-      async () =>
-        Response.json({ detail: 'identical proposal already pending: p-9' }, { status: 409 })
+    const fetchImpl = vi.fn(async () =>
+      Response.json({ detail: 'identical proposal already pending: p-9' }, { status: 409 })
     ) as unknown as typeof fetch;
 
     const res = await handleAdminAgentRulesRequest(

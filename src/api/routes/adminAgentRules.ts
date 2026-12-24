@@ -50,12 +50,12 @@ export interface CoreLink {
  * থাকলে mesh-derivation (primary-node-5xso); token: `SUPREMEAI_API_TOKEN` →
  * `SUPREMEAI_API_KEY` (coreAdminBridge ক্রম)।
  */
-export function resolveAgentRulesCoreLink(
-  env?: Record<string, string | undefined>
-): CoreLink {
+export function resolveAgentRulesCoreLink(env?: Record<string, string | undefined>): CoreLink {
   const configured = String(env?.SUPREMEAI_CORE_URL || '').trim();
-  const origin = (configured ||
-    resolveMeshServiceOrigin('supremeai-primary-node-5xso')).replace(/\/+$/, '');
+  const origin = (configured || resolveMeshServiceOrigin('supremeai-primary-node-5xso')).replace(
+    /\/+$/,
+    ''
+  );
   const token = String(env?.SUPREMEAI_API_TOKEN || env?.SUPREMEAI_API_KEY || '').trim();
   return { origin, token };
 }
@@ -118,17 +118,23 @@ function matchRoute(pathname: string, search: string, method: string): RouteMatc
   return { kind: 'not-found' };
 }
 
+/** JSON object parse — নষ্ট JSON হলে `null` (কারণ আলাদা করে ফেরত দিই)। */
+function tryParseJsonObject(raw: string): Record<string, unknown> | null {
+  try {
+    return (JSON.parse(raw) ?? {}) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 /** Backend pydantic contract-এর হালকা প্রি-চেক — নষ্ট body নষ্ট upstream call বাঁায়। */
 function validateCreateBody(
   raw: string
-): { ok: true; body: { rule_key: string; title: string; rule_text: string } } | { ok: false; error: string } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return { ok: false, error: 'Request body must be JSON.' };
-  }
-  const body = (parsed ?? {}) as Record<string, unknown>;
+):
+  | { ok: true; body: { rule_key: string; title: string; rule_text: string } }
+  | { ok: false; error: string } {
+  const body = tryParseJsonObject(raw);
+  if (!body) return { ok: false, error: 'Request body must be JSON.' };
   const ruleKey = String(body.rule_key ?? '');
   if (!RULE_KEY_RE.test(ruleKey)) {
     return {
@@ -150,13 +156,8 @@ function validateCreateBody(
 function validateStatusBody(
   raw: string
 ): { ok: true; body: { status: string; applied_pr?: number } } | { ok: false; error: string } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return { ok: false, error: 'Request body must be JSON.' };
-  }
-  const body = (parsed ?? {}) as Record<string, unknown>;
+  const body = tryParseJsonObject(raw);
+  if (!body) return { ok: false, error: 'Request body must be JSON.' };
   const status = String(body.status ?? '');
   if (!MUTATION_STATUSES.has(status)) {
     return { ok: false, error: "status must be 'applied' or 'rejected'." };
@@ -201,10 +202,7 @@ export async function handleAdminAgentRulesRequest(
     return respond({ error: 'Not found.' }, 404);
   }
   if (matched.kind === 'method-not-allowed') {
-    return respond(
-      { error: 'Method not allowed.', allow: matched.allow.join(', ') },
-      405
-    );
+    return respond({ error: 'Method not allowed.', allow: matched.allow.join(', ') }, 405);
   }
 
   const link = deps.resolveCoreLink ? deps.resolveCoreLink() : resolveAgentRulesCoreLink(deps.env);
@@ -288,8 +286,7 @@ export interface AdminAgentRulesDeps {
 export function createAdminAgentRulesRoutes(
   deps: AdminAgentRulesDeps | (() => AdminAgentRulesDeps) = {}
 ): Hono<ApiEnv> {
-  const app = new Hono<ApiEnv>();
-  const handle = createGuardedHandler({
+  const guarded = createGuardedHandler({
     deps,
     defaultRateLimit: { windowMs: RATE_WINDOW_MS, max: RATE_MAX },
     run: async (c, d) => {
@@ -310,9 +307,10 @@ export function createAdminAgentRulesRoutes(
     },
   });
 
-  app.all('/api/admin/agent-rules', handle);
-  app.all('/api/admin/agent-rules/summary', handle);
-  app.all('/api/admin/agent-rules/proposals', handle);
-  app.all('/api/admin/agent-rules/proposals/:id/status', handle);
+  const app = new Hono<ApiEnv>();
+  app.all('/api/admin/agent-rules', guarded);
+  app.all('/api/admin/agent-rules/summary', guarded);
+  app.all('/api/admin/agent-rules/proposals', guarded);
+  app.all('/api/admin/agent-rules/proposals/:id/status', guarded);
   return app;
 }

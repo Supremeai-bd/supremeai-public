@@ -408,7 +408,7 @@ async function startServer() {
 
   // OA-002 agent-rules: in-route guard + core forward (SUPREMEAI_CORE_URL/SUPREMEAI_API_TOKEN)।
   // prettier-ignore
-  installAdminAgentRulesNodeDeps({ guard: requireAdminMiddleware, resolveAuditActor, recordAudit });
+  installAdminAgentRulesNodeDeps(requireAdminMiddleware, resolveAuditActor, recordAudit);
 
   registerKnowledgeRoutes(app, {
     isProduction,
