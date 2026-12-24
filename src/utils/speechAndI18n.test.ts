@@ -310,7 +310,9 @@ describe('Theme-adaptive transparent chat tokens', () => {
       expect(light.textShadow.length).toBeGreaterThan(0);
       expect(dark.textShadow.length).toBeGreaterThan(0);
     }
-    // Midnight Peaks photo remains nocturnal in light mode so its text must stay bright
-    expect(getThemeChatTokens('midnight-peaks', 'light').textPrimary).toBe('#f8f6f0');
+    // Midnight Peaks light uses a light glass surface, so its chat ink must be
+    // dark for contrast (bright ink measured ~1.09:1). Guarded by
+    // src/data/themePresets.readability.test.ts.
+    expect(getThemeChatTokens('midnight-peaks', 'light').textPrimary).toBe('#111827');
   });
 });
