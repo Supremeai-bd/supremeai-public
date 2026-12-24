@@ -56,6 +56,27 @@ const LIGHT_STAGE_THEME = {
   ringSecondary: 0x6d28d9,
 } as const;
 
+/**
+ * বাংলা মন্তব্য (responsive framing, মোবাইল JARVIS fix): desktop প্যানেলের
+ * aspect (~0.7)-এ vertical FOV 34° ঠিক ছিল, কিন্তু portrait মোবাইল aspect-এ
+ * (0.35–0.55) horizontal visible width কমে গিয়ে মাথার দুই পাশ crop হতো।
+ * Fix: horizontal FOV constant রেখে vertical FOV বাড়ানো — aspect >= base হলে
+ * হুবহু আগের 34° (desktop framing অপরিবর্তিত), portrait-এ মাথা পুরো frame-এ
+ * থাকে, বাড়তি জায়গা vertical-এ যায় (fisheye এড়াতে 62° cap)।
+ */
+export const AVATAR_BASE_FOV_DEG = 34;
+export const AVATAR_BASE_ASPECT = 0.7;
+export const AVATAR_MAX_FOV_DEG = 62;
+
+export function fovForAspect(aspect: number): number {
+  const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : AVATAR_BASE_ASPECT;
+  if (safeAspect >= AVATAR_BASE_ASPECT) return AVATAR_BASE_FOV_DEG;
+  const horizontalTan =
+    Math.tan(THREE.MathUtils.degToRad(AVATAR_BASE_FOV_DEG / 2)) * AVATAR_BASE_ASPECT;
+  const verticalDeg = THREE.MathUtils.radToDeg(2 * Math.atan(horizontalTan / safeAspect));
+  return Math.min(verticalDeg, AVATAR_MAX_FOV_DEG);
+}
+
 /** লাইট থিমে অ্যাকসেন্ট গ্লো একটু গাঢ় করি যাতে সাদা ব্যাকগ্রাউন্ডে দেখা যায়। */
 const LIGHT_THEME_ACCENT_SCALE = 0.72;
 
@@ -335,6 +356,8 @@ export const LiveVoiceAvatarCanvas: React.FC<LiveVoiceAvatarCanvasProps> = ({
   useEffect(() => {
     if (resetViewCounter === 0 || !sceneRefs.current) return;
     const { camera, controls } = sceneRefs.current;
+    camera.fov = fovForAspect(camera.aspect);
+    camera.updateProjectionMatrix();
     camera.position.set(0, 0.14, 2.75);
     controls.target.set(0, 0.02, 0);
     controls.update();
@@ -352,7 +375,7 @@ export const LiveVoiceAvatarCanvas: React.FC<LiveVoiceAvatarCanvasProps> = ({
     const scene = new THREE.Scene();
     scene.background = null;
 
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 30);
+    const camera = new THREE.PerspectiveCamera(fovForAspect(width / height), width / height, 0.1, 30);
     camera.position.set(0, 0.14, 2.75);
 
     // বাংলা মন্তব্য: Android System WebView ও SurfaceFlinger-এ ক্যানভাস স্বচ্ছ রাখতে premultipliedAlpha: true ব্যবহৃত হয়
@@ -629,6 +652,7 @@ export const LiveVoiceAvatarCanvas: React.FC<LiveVoiceAvatarCanvasProps> = ({
         const w = Math.max(Math.floor(entry.contentRect.width), 80);
         const h = Math.max(Math.floor(entry.contentRect.height), 80);
         camera.aspect = w / h;
+        camera.fov = fovForAspect(camera.aspect);
         camera.updateProjectionMatrix();
         renderer.setSize(w, h, false);
       }
