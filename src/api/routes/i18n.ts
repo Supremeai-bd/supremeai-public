@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { resolveServerBackendOrigin } from '../../config/endpoints';
 import type { ApiDeps, ApiEnv } from '../app';
 import { readEnv } from '../app';
 import { EN_DICT } from '../../locales/en';
@@ -177,11 +178,29 @@ export function createI18nRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     }
 
     // 2. Auto-translate via LLM if not in DB
+    // বাংলা মন্তব্য (#2566/#2596): প্রথমে SupremeAI Gateway (SUPREMEAI_API_KEY_CHAT / SUPREMEAI_API_KEY)
+    // ব্যবহার হবে; না থাকলে বা আনরিচেবল হলে কেবল fallback হিসেবে Groq/OpenAI চলবে।
+    const supremeKey = readEnv(c, 'SUPREMEAI_API_KEY_CHAT') || readEnv(c, 'SUPREMEAI_API_KEY');
+    const gatewayOrigin = (
+      readEnv(c, 'SUPREMEAI_GATEWAY_URL') ||
+      resolveServerBackendOrigin(c.env as Record<string, string | undefined>)
+    ).replace(/\/+$/, '');
     const groqKey = readEnv(c, 'GROQ_API_KEY');
     const openaiKey = readEnv(c, 'OPENAI_API_KEY');
     let translated: Record<string, string> | null = null;
 
-    if (groqKey) {
+    if (supremeKey) {
+      translated = await translateViaLlm(
+        EN_DICT,
+        lang,
+        supremeKey,
+        `${gatewayOrigin}/v1/chat/completions`,
+        'auto',
+        fetchFn
+      );
+    }
+
+    if (!translated && groqKey) {
       translated = await translateViaLlm(
         EN_DICT,
         lang,
@@ -190,7 +209,7 @@ export function createI18nRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
         'llama-3.3-70b-versatile',
         fetchFn
       );
-    } else if (openaiKey) {
+    } else if (!translated && openaiKey) {
       translated = await translateViaLlm(
         EN_DICT,
         lang,
