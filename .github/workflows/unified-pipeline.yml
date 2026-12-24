@@ -607,8 +607,11 @@ jobs:
     uses: ./.github/workflows/post-merge-watch.yml
     with: { gate_only: true }
     secrets: inherit
-    # Reusable-file validation includes the skipped observer job's read-only actions permission.
-    permissions: { actions: read, contents: read, issues: write }
+    # Caller permission ceiling for the reusable post-merge-watch.yml jobs.
+    # #1189-এর `prune-caches` job-এর `actions: write` + `pull-requests: read` দরকার —
+    # caller grant-এর বেশি চাইলে GitHub compile-time-এ পুরো run `startup_failure` করে
+    # (preflight/watch-এর token আগের মতোই callee-র top-level/job permission দিয়ে capped থাকে)।
+    permissions: { actions: write, contents: read, issues: write, pull-requests: read }
 
   build-desktop-windows:
     name: '2/4 Auto-Build Desktop Installers (Windows NSIS & MSI)'
