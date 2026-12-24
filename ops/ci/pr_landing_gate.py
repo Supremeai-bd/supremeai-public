@@ -390,6 +390,45 @@ def filter_admin_gated_files(files: list[str]) -> list[str]:
     return [f for f in files if any(p.search(f) for p in patterns)]
 
 
+TRUSTED_AI_VERDICT_AUTHORS = frozenset({"github-actions[bot]"})
+AI_VERDICT_COMMENT_MARKER = "<!-- ai-pr-review-verdict -->"
+AI_VERDICT_JSON_PREFIX = "<!-- ai-verdict-json:"
+
+
+def extract_trusted_ai_verdict(
+    comments: list[dict[str, Any]],
+    head_sha: str,
+) -> dict[str, Any] | None:
+    """P0 security: only accept AI verdict comments authored by github-actions[bot].
+
+    # বাংলা মন্তব্য: যেকোনো ইউজারের কমেন্ট থেকে `<!-- ai-verdict-json:... -->` নেওয়া হলে
+    # PR author নিজেই জাল APPROVE বসিয়ে HIGH-risk admin hold বাইপাস করতে পারত। তাই
+    # শুধুমাত্র `github-actions[bot]`-এর কমেন্ট + ক্যানোনিকাল মার্কার + ম্যাচিং head_sha গ্রহণ করা হয়।
+    """
+    if not head_sha:
+        return None
+    for c in reversed(comments):
+        if not isinstance(c, dict):
+            continue
+        author = ((c.get("user") or {}).get("login") or "").strip().lower()
+        if author not in TRUSTED_AI_VERDICT_AUTHORS:
+            continue
+        cbody = c.get("body") or ""
+        if AI_VERDICT_COMMENT_MARKER not in cbody or AI_VERDICT_JSON_PREFIX not in cbody:
+            continue
+        start = cbody.find(AI_VERDICT_JSON_PREFIX) + len(AI_VERDICT_JSON_PREFIX)
+        end = cbody.find(" -->", start)
+        if end <= start:
+            continue
+        try:
+            parsed = json.loads(cbody[start:end])
+        except ValueError:
+            continue
+        if isinstance(parsed, dict) and parsed.get("head_sha") == head_sha:
+            return parsed
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Evaluate PR auto-merge vs admin-approval hold.")
     parser.add_argument("--pr", type=int, required=True)
@@ -423,16 +462,7 @@ def main(argv: list[str] | None = None) -> int:
     if head_sha:
         try:
             comments = api_paged(args.repo, f"/repos/{args.repo}/issues/{args.pr}/comments")
-            for c in reversed(comments):
-                cbody = c.get("body") or ""
-                if "<!-- ai-verdict-json:" in cbody:
-                    start = cbody.find("<!-- ai-verdict-json:") + len("<!-- ai-verdict-json:")
-                    end = cbody.find(" -->", start)
-                    if end > start:
-                        parsed = json.loads(cbody[start:end])
-                        if isinstance(parsed, dict) and parsed.get("head_sha") == head_sha:
-                            ai_verdict = parsed
-                            break
+            ai_verdict = extract_trusted_ai_verdict(comments, head_sha)
         except Exception:
             ai_verdict = None
 
