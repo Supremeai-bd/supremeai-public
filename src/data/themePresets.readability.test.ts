@@ -59,7 +59,7 @@ describe('theme text readability', () => {
     (theme) => {
       const { accent } = getThemeTokens(theme, 'light');
       expect(contrast(accent, strongAsHex(theme, 'light'))).toBeGreaterThanOrEqual(4.5);
-    },
+    }
   );
 
   it.each(['agent-orbit', 'neural-core'] as const)(
@@ -67,7 +67,7 @@ describe('theme text readability', () => {
     (theme) => {
       const { a } = rgbOf(getThemeSurfaces(theme, 'dark').scrimOverlay);
       expect(a).toBeGreaterThanOrEqual(0.7);
-    },
+    }
   );
 
   it('keeps primary chat ink ≥7:1 on strong surfaces for every theme/scheme', () => {
@@ -93,7 +93,7 @@ describe('theme text readability', () => {
         const chat = getThemeChatTokens(theme, scheme);
         expect(
           contrast(chat.textPrimary, strongAsHex(theme, scheme)),
-          `${theme}/${scheme}`,
+          `${theme}/${scheme}`
         ).toBeGreaterThanOrEqual(7);
       }
     }
