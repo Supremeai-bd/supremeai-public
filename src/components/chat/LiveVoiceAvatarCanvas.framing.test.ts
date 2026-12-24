@@ -29,6 +29,13 @@ describe('fovForAspect — portrait-safe avatar framing', () => {
     expect(fovForAspect(0.05)).toBeLessThanOrEqual(AVATAR_MAX_FOV_DEG);
   });
 
+  it('boundary aspect 0.69 (portrait-সংলগ্ন) তে FOV base-এর চেয়ে বেশি কিন্তু 62°-এর নিচে', () => {
+    // বাংলা মন্তব্য: base-এর একেবারে ঘেঁষে থাকা portrait aspect-এও smooth transition যাচাই।
+    const near = fovForAspect(0.69);
+    expect(near).toBeGreaterThan(AVATAR_BASE_FOV_DEG);
+    expect(near).toBeLessThan(AVATAR_MAX_FOV_DEG);
+  });
+
   it('invalid aspect-এ base fallback', () => {
     expect(fovForAspect(Number.NaN)).toBe(AVATAR_BASE_FOV_DEG);
     expect(fovForAspect(0)).toBe(AVATAR_BASE_FOV_DEG);
