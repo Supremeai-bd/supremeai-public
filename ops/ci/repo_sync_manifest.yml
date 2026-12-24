@@ -1,26 +1,31 @@
 # SupremeAI 3-Zone Folder-Wise Sync Manifest (SSOT — Refs #2555, #2371)
-# বাংলা মন্তব্য: এই একটিমাত্র ফাইলই `supremeai` (Private Full Monorepo) এবং
-# `supremeai-public` (Public Thin Client)-এর মধ্যে ফোল্ডার-ভিত্তিক সিঙ্কের
-# একমাত্র সত্য (SSOT)। সার্কুলার লুপ বন্ধে `[skip-mirror-sync]` + tree-hash
-# সমতা যাচাই বাধ্যতামূলক।
+# বাংলা মন্তব্য: এই একটিমাত্র ফাইলই `supremeai` (Core Full Monorepo — ইচ্ছাকৃতভাবে GitHub-এ
+# PUBLIC রাখা হয়েছে, owner-confirmed 2026-12-24) এবং `supremeai-public` (Public Thin Client)-এর
+# মধ্যে ফোল্ডার-ভিত্তিক সিঙ্কের একমাত্র সত্য (SSOT)। সার্কুলার লুপ বন্ধে `[skip-mirror-sync]` +
+# tree-hash সমতা যাচাই বাধ্যতামূলক।
 
 schema: repo-sync-manifest/1
 private_repo: Supremeai-bd/supremeai
+core_visibility: public # Owner-confirmed intentional public visibility (2026-12-24); secrets remain in Vault/Env only
 public_repo: Supremeai-bd/supremeai-public
 private_mirror_root: public-mirror
 
 # Zone 3 — Shared Frontend/Client (2-Way Folder Sync: public-mirror/<path> <-> <path>)
-# Phase 2 (#2371): `two_way` = what the copier ACTUALLY syncs — public_mirror_sync
-# derives MIRROR_SCOPE/MIRROR_ROOT_FILES from this zone (engine SSOT). The app
-# trees moved to `unsynced` (engine never copied them; declared-but-never-synced
-# drift is now explicit). docs/examples were engine-synced but undeclared — now
-# declared. The 11 root configs stay: the engine now really syncs them.
+# Phase 3 (owner-approved): `two_way` = what the copier ACTUALLY syncs —
+# public_mirror_sync derives MIRROR_SCOPE/MIRROR_ROOT_FILES from this zone
+# (engine SSOT). App trees (src, src-tauri, e2e, public) are now promoted from
+# `unsynced` into `two_way` so edits in `public-mirror/` auto-sync to
+# `supremeai-public` and vice versa.
 two_way:
   dirs:
     - functions
     - packages
     - docs
     - examples
+    - src
+    - src-tauri
+    - e2e
+    - public
   files:
     - index.html
     - server.ts
@@ -38,14 +43,15 @@ two_way:
     - SECURITY.md
     - CONTRIBUTING.md
 
-# Phase 2: exists (public side / both) but the engine NEVER syncs it — drift is
+# Phase 2/3: exists (public side / both) but the engine NEVER syncs it — drift is
 # expected; the copier must never "fix" it (fail-closed, derived scope excludes).
 unsynced:
   dirs:
-    - src
-    - src-tauri
-    - e2e
-    - public
+    # B1 twin surface (public ops/ci) + patch protocol dirs — exist on both
+    # sides by design, managed by the twin guard / patch lane, NEVER auto-synced
+    # or evicted (evicting public ops/ci would undo B1 #1142).
+    - ops/ci
+    - .patches
   files:
     - AGENTS.md
     - LICENSE
