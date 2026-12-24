@@ -9,17 +9,50 @@
  *
  * SSOT parity (সার্ভার #2194):
  *   সার্ভার-সাইড `infrastructure/edge-gateway/src/lib/mcpHostPolicy.ts` ও
- *   কনট্র্যাক্ট `packages/contracts/network-policy.json` (private মনোরিপো)
- *   একই সেমান্টিক্স ব্যবহার করে: ডিফল্ট সাফিক্স `.mcp.supremeai.ai`,
- *   allowlist env, ডট-সীমান্ত suffix ম্যাচ, https-only, প্রাইভেট/রিজার্ভড
- *   হোস্ট হার্ড-ব্লক। পাবলিক রিপোতে network-policy.json নেই, তাই ভ্যালুগুলো
- *   এখানে mirror করা — পরিবর্তনে দুই পাশ একসাথে আপডেট করতে হবে।
+ *   কনট্র্যাক্ট `packages/contracts/network-policy.json` একই সেমান্টিক্স
+ *   ব্যবহার করে: ডিফল্ট সাফিক্স `.mcp.supremeai.ai`, allowlist env, ডট-সীমান্ত
+ *   suffix ম্যাচ, https-only, প্রাইভেট/রিজার্ভড হোস্ট হার্ড-ব্লক, আর এখন
+ *   (#2700 N3) contract `allowedPorts`। কনট্র্যাক্ট এখন এই রিপোতেও আছে —
+ *   সরাসরি import, হার্ডকোড মিরর নয়।
  *
  * নিয়ম: fetch-নিরপেক্ষ pure logic — ব্রাউজার ও টেস্ট দুই জায়গায় চলে।
  */
 
+// বাংলা (#2700 N3): SSOT — contract থেকে সরাসরি পোর্ট নীতি আসে।
+import networkPolicy from '../../packages/contracts/network-policy.json';
+
 /** বাংলা মন্তব্য: ডিফল্ট বিশ্বস্ত হোস্ট-সাফিক্স (leading-dot, ডট-সীমান্ত ম্যাচ)। */
 export const DEFAULT_TRUSTED_MCP_SUFFIXES: readonly string[] = ['.mcp.supremeai.ai'];
+
+/** বাংলা (#2700 N3): contract `trustedHost.allowedPorts` — Python/Edge সমতুল্য। */
+export const MCP_ALLOWED_PORTS: readonly number[] = networkPolicy.trustedHost.allowedPorts;
+
+/**
+ * বাংলা (#2700 N3): explicit non-standard port নিষিদ্ধ (Python
+ * `mcp_security.py` ও Edge `isAllowedMcpPort`-এর parity)। URL API default
+ * port গুনে না (`https://host:443`.port === '') — তাই default-port URL
+ * স্বয়ংক্রিভায় অনুমোদিত।
+ */
+export function isAllowedMcpPort(parsed: URL): boolean {
+  if (parsed.port === '') return true;
+  return MCP_ALLOWED_PORTS.includes(Number(parsed.port));
+}
+
+/**
+ * বাংলা (#2700 N4): ফার্স্ট-পার্টি গেটওয়ে হোস্ট (কেবল default suffix)।
+ * প্ল্যাটফর্ম অ্যাক্সেস টোকেন শুধু এখানেই যায় — env-allowlisted বাহ্যিক হোস্ট
+ * কখনো প্ল্যাটফর্ম ক্রেডেনশিয়াল পাবে না (per-connection scoped credential =
+ * #2162/#2374 follow-up)।
+ */
+export function isFirstPartyMcpHost(hostname: string): boolean {
+  const host = String(hostname || '').trim().toLowerCase().replace(/\.$/, '');
+  if (!host) return false;
+  for (const suffix of DEFAULT_TRUSTED_MCP_SUFFIXES) {
+    const apex = suffix.slice(1);
+    if (host === apex || host.endsWith(suffix)) return true;
+  }
+  return false;
+}
 
 /** বাংলা মন্তব্য: ব্রাউজার (VITE_ প্রিফিক্সড) ও সার্ভার-parity দুই env নামই সমর্থিত। */
 export const MCP_HOST_ALLOWLIST_ENV_CLIENT = 'VITE_SUPREMEAI_TRUSTED_MCP_HOSTS';
@@ -164,6 +197,14 @@ export function evaluateMcpTargetTrust(
       } or ${MCP_HOST_ALLOWLIST_ENV_CLIENT}/${MCP_HOST_ALLOWLIST_ENV_SERVER}.`,
     };
   }
+  // #2700 N3: contract port policy — trusted host হলেও অনুমোদিত পোর্ট ছাড়া বাতিল।
+  if (!isAllowedMcpPort(parsed)) {
+    return {
+      trusted: false,
+      hostname: parsed.hostname,
+      reason: `MCP port ${parsed.port} is not allowed for '${parsed.hostname}'. Allowed ports: ${MCP_ALLOWED_PORTS.join(', ')}.`,
+    };
+  }
   return { trusted: true, hostname: parsed.hostname, reason: '' };
 }
 
@@ -172,6 +213,69 @@ export interface McpHeaderGate {
   trusted: boolean;
   hostname: string;
   reason: string;
+}
+
+export interface McpInvokeBodyVerdict {
+  ok: boolean;
+  reason: string;
+}
+
+/**
+ * বাংলা (#2700 N2b): HTTP 200 ≠ tool success — invoke response body-র
+ * চার-স্তর যাচাই (Edge N2-এর parity): JSON/SSE parse, JSON-RPC envelope
+ * validity, JSON-RPC error, MCP `result.isError`। শুধু সব পাস হলে ok।
+ */
+export function evaluateMcpInvokeBody(raw: string): McpInvokeBodyVerdict {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return { ok: false, reason: 'empty response body' };
+  let parsed: unknown = null;
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return { ok: false, reason: 'malformed JSON body' };
+    }
+  } else {
+    // SSE frame: শেষ পার্সেযোগ্য `data:` ফ্রেম নেওয়া হয়।
+    const dataLines = trimmed
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trim())
+      .filter(Boolean);
+    for (let i = dataLines.length - 1; i >= 0; i -= 1) {
+      try {
+        parsed = JSON.parse(dataLines[i] as string);
+        break;
+      } catch {
+        // আগের ফ্রেম চেষ্টা করুন।
+      }
+    }
+    if (parsed === null) return { ok: false, reason: 'unparseable MCP payload' };
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return { ok: false, reason: 'body is not a JSON-RPC envelope' };
+  }
+  const envelope = parsed as Record<string, unknown>;
+  if (!('result' in envelope) && !('error' in envelope)) {
+    return { ok: false, reason: 'body is not a valid JSON-RPC envelope' };
+  }
+  if (envelope.error) {
+    const err = envelope.error;
+    const message =
+      typeof err === 'object' && err !== null && 'message' in err
+        ? String((err as { message?: unknown }).message ?? '')
+        : String(err);
+    return { ok: false, reason: `JSON-RPC error: ${message || JSON.stringify(err)}` };
+  }
+  const result = envelope.result;
+  if (
+    typeof result === 'object' &&
+    result !== null &&
+    (result as { isError?: unknown }).isError === true
+  ) {
+    return { ok: false, reason: 'MCP tool reported isError=true' };
+  }
+  return { ok: true, reason: '' };
 }
 
 /**
@@ -189,7 +293,9 @@ export function buildMcpHeaders(
     'Content-Type': 'application/json',
     Accept: 'application/json',
   };
-  if (verdict.trusted && token) {
+  // #2700 N4: প্ল্যাটফর্ম টোকেন কেবল ফার্স্ট-পার্টি গেটওয়ে (*.mcp.supremeai.ai)-এ;
+  // env-allowlisted বাহ্যিক হোস্ট trusted হলেও টোকেন পাবে না (credential leak বন্ধ)।
+  if (verdict.trusted && token && isFirstPartyMcpHost(verdict.hostname)) {
     headers.Authorization = `Bearer ${token}`;
   }
   return {

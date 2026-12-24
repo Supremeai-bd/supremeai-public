@@ -20,7 +20,7 @@ import {
 } from '../types';
 import { SYSTEM_ROLES } from '../data/roles';
 import { pickAutoRole } from '../utils/autoRole';
-import { buildMcpHeaders } from '../utils/mcpHostPolicy';
+import { buildMcpHeaders, evaluateMcpInvokeBody } from '../utils/mcpHostPolicy';
 import { SUPREMEAI_MODELS, normalizeConcreteModelId } from '../data/models';
 import { mergeSyncedSessions } from '../sync/realtimeSync';
 import { chatService, VisionRequestError } from '../services/chatService';
@@ -695,29 +695,45 @@ export const useChatStore = create<ChatState>((set, get) => {
             >;
             const token = safeStorage.getItem('supremeai_access_token') || '';
             // বাংলা মন্তব্য: fail-closed হোস্ট-ট্রাস্ট গেট — অবিশ্বস্ত হোস্টে টোকেন withhold (issue #953)।
+            // #2700 N2b/N4: অবিশ্বস্ত হোস্টে এখন কোনো request যায় না (no-fetch gate) —
+            // আগে শুধু Authorization কাটা হত, fetch চলতই থাকত।
             const gate = buildMcpHeaders(action.payload.serverUrl, token);
-            const mcpRes = await fetch(action.payload.serverUrl, {
-              method: 'POST',
-              headers: gate.headers,
-              body: JSON.stringify({
-                jsonrpc: '2.0',
-                id: `mcp_approved_${Date.now()}`,
-                method: 'tools/call',
-                params: {
-                  name: action.payload.toolName,
-                  arguments: parsedArgs,
-                },
-              }),
-            });
-            executedSteps.push({
-              id: `approved_${action.id}`,
-              label: `Executed MCP tool: ${action.payload.toolName}`,
-              tool: 'invoke_mcp',
-              status: mcpRes.ok ? 'done' : 'error',
-              detail: gate.trusted
-                ? `HTTP ${mcpRes.status}`
-                : `HTTP ${mcpRes.status}; token withheld: ${gate.reason}`,
-            });
+            if (!gate.trusted) {
+              executedSteps.push({
+                id: `approved_${action.id}`,
+                label: `Blocked MCP tool: ${action.payload.toolName}`,
+                tool: 'invoke_mcp',
+                status: 'error',
+                detail: `Blocked by trusted-host gate (no request sent): ${gate.reason}`,
+              });
+            } else {
+              const mcpRes = await fetch(action.payload.serverUrl, {
+                method: 'POST',
+                headers: gate.headers,
+                body: JSON.stringify({
+                  jsonrpc: '2.0',
+                  id: `mcp_approved_${Date.now()}`,
+                  method: 'tools/call',
+                  params: {
+                    name: action.payload.toolName,
+                    arguments: parsedArgs,
+                  },
+                }),
+              });
+              // #2700 N2b: HTTP 200 ≠ tool success — body-র JSON-RPC যাচাই আগেই।
+              const rawBody = await mcpRes.text().catch(() => '');
+              const bodyVerdict = evaluateMcpInvokeBody(rawBody);
+              const succeeded = mcpRes.ok && bodyVerdict.ok;
+              executedSteps.push({
+                id: `approved_${action.id}`,
+                label: `Executed MCP tool: ${action.payload.toolName}`,
+                tool: 'invoke_mcp',
+                status: succeeded ? 'done' : 'error',
+                detail: succeeded
+                  ? `HTTP ${mcpRes.status} · jsonrpc ok`
+                  : `HTTP ${mcpRes.status} · ${mcpRes.ok ? bodyVerdict.reason : 'HTTP status not OK'}`,
+              });
+            }
           } catch (err: unknown) {
             executedSteps.push({
               id: `approved_${action.id}`,
