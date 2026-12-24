@@ -48,9 +48,9 @@ describe('parseTrustedMcpHosts', () => {
 
 describe('resolveEnvAllowlist', () => {
   it('client env নাম (VITE_) থেকে allowlist নেয়', () => {
-    expect(resolveEnvAllowlist({ VITE_SUPREMEAI_TRUSTED_MCP_HOSTS: 'mcp.corp.example.com' })).toEqual([
-      'mcp.corp.example.com',
-    ]);
+    expect(
+      resolveEnvAllowlist({ VITE_SUPREMEAI_TRUSTED_MCP_HOSTS: 'mcp.corp.example.com' })
+    ).toEqual(['mcp.corp.example.com']);
   });
 
   it('সার্ভার-parity env নাম (VITE_ ছাড়া) fallback হয়', () => {
@@ -269,14 +269,18 @@ describe('#2700 N2b — evaluateMcpInvokeBody (HTTP 200 ≠ tool success)', () =
   });
 
   it('JSON-RPC error → not ok, কারণসহ', () => {
-    const v = evaluateMcpInvokeBody('{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}');
+    const v = evaluateMcpInvokeBody(
+      '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}'
+    );
     expect(v.ok).toBe(false);
     expect(v.reason).toContain('JSON-RPC error');
     expect(v.reason).toContain('Method not found');
   });
 
   it('result.isError=true → not ok', () => {
-    const v = evaluateMcpInvokeBody('{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[]}}');
+    const v = evaluateMcpInvokeBody(
+      '{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[]}}'
+    );
     expect(v.ok).toBe(false);
     expect(v.reason).toContain('isError=true');
   });
