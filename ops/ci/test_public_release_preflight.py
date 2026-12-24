@@ -55,7 +55,14 @@ class ReleasePreflightTests(unittest.TestCase):
         self.assertIn("needs: [smart-pr-guard, ci-twin-parity, release-preflight]", unified)
         self.assertIn("uses: ./.github/workflows/post-merge-watch.yml", unified)
         self.assertIn("with: { gate_only: true }", unified)
-        self.assertIn("permissions: { actions: read, contents: read, issues: write }", unified)
+        # Caller ceiling must cover reusable post-merge-watch jobs: watch needs
+        # actions: read, but #1189 prune-caches needs actions: write +
+        # pull-requests: read — a lower ceiling makes GitHub fail the whole
+        # caller run with startup_failure at compile time.
+        self.assertIn(
+            "permissions: { actions: write, contents: read, issues: write, pull-requests: read }",
+            unified,
+        )
         self.assertNotIn("public_release_preflight.py", unified)  # one reusable owner, no parallel inline probe
         e2e = unified.split("  e2e-playwright:\n", 1)[1].split("  release-preflight:\n", 1)[0]
         e2e_if = next(line for line in e2e.splitlines() if line.strip().startswith("if:"))
