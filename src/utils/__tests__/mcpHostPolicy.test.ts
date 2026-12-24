@@ -6,9 +6,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildMcpHeaders,
+  evaluateMcpInvokeBody,
   evaluateMcpTargetTrust,
   isPrivateOrReservedHost,
   isTrustedMcpHost,
+  MCP_ALLOWED_PORTS,
   parseTrustedMcpHosts,
   resolveEnvAllowlist,
 } from '../mcpHostPolicy';
@@ -217,10 +219,18 @@ describe('buildMcpHeaders — fail-closed টোকেন গেট', () => {
     expect(g.headers.Authorization).toBeUndefined();
   });
 
-  it('env allowlist-এ থাকা হোস্টে টোকেন অনুমোদিত', () => {
+  it('#2700 N4: env allowlist-এ থাকা বাহ্যিক হোস্ট trusted হলেও প্ল্যাটফর্ম টোকেন পায় না', () => {
     const g = buildMcpHeaders('https://gw.corp.example.com', TOKEN, {
       env: { SUPREMEAI_TRUSTED_MCP_HOSTS: 'gw.corp.example.com' },
     });
+    // fetch-অনুমোদন আছে (trusted), কিন্তু প্ল্যাটফর্ম ক্রেডেনশিয়াল বাহ্যিক হোস্টে যায় না।
+    expect(g.trusted).toBe(true);
+    expect(g.headers.Authorization).toBeUndefined();
+    expect(JSON.stringify(g.headers)).not.toContain(TOKEN);
+  });
+
+  it('#2700 N4: ফার্স্ট-পার্টি গেটওয়েতে টোকেন যায় (acceptance ১ অক্ষত)', () => {
+    const g = buildMcpHeaders('https://user.mcp.supremeai.ai/mcp', TOKEN);
     expect(g.trusted).toBe(true);
     expect(g.headers.Authorization).toBe(`Bearer ${TOKEN}`);
   });
@@ -228,5 +238,68 @@ describe('buildMcpHeaders — fail-closed টোকেন গেট', () => {
   it('হেডার প্লেইন JSON-ক্লোনযোগ্য অবজেক্ট', () => {
     const g = buildMcpHeaders('https://mcp.supremeai.ai', TOKEN);
     expect(JSON.parse(JSON.stringify(g.headers))).toEqual(g.headers);
+  });
+});
+
+describe('#2700 N3 — contract port policy (allowedPorts)', () => {
+  it('non-standard port reject করে (contract reason সহ)', () => {
+    const v = evaluateMcpTargetTrust('https://gateway.mcp.supremeai.ai:8443/mcp');
+    expect(v.trusted).toBe(false);
+    expect(v.reason).toContain('8443');
+    expect(v.reason).toContain('Allowed ports');
+  });
+
+  it('default port ও contract ports (80/443) অনুমোদিত — Python/Edge parity', () => {
+    expect(evaluateMcpTargetTrust('https://gateway.mcp.supremeai.ai/mcp').trusted).toBe(true);
+    expect(evaluateMcpTargetTrust('https://gateway.mcp.supremeai.ai:443/mcp').trusted).toBe(true);
+    expect(evaluateMcpTargetTrust('https://gateway.mcp.supremeai.ai:80/mcp').trusted).toBe(true);
+  });
+
+  it('MCP_ALLOWED_PORTS contract JSON থেকে আসে', () => {
+    expect([...MCP_ALLOWED_PORTS]).toEqual([80, 443]);
+  });
+});
+
+describe('#2700 N2b — evaluateMcpInvokeBody (HTTP 200 ≠ tool success)', () => {
+  it('valid JSON-RPC result → ok', () => {
+    const v = evaluateMcpInvokeBody(
+      '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"hi"}]}}'
+    );
+    expect(v.ok).toBe(true);
+  });
+
+  it('JSON-RPC error → not ok, কারণসহ', () => {
+    const v = evaluateMcpInvokeBody('{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}');
+    expect(v.ok).toBe(false);
+    expect(v.reason).toContain('JSON-RPC error');
+    expect(v.reason).toContain('Method not found');
+  });
+
+  it('result.isError=true → not ok', () => {
+    const v = evaluateMcpInvokeBody('{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[]}}');
+    expect(v.ok).toBe(false);
+    expect(v.reason).toContain('isError=true');
+  });
+
+  it('malformed body → not ok', () => {
+    expect(evaluateMcpInvokeBody('not-json').ok).toBe(false);
+    expect(evaluateMcpInvokeBody('').ok).toBe(false);
+  });
+
+  it('result/error key নেই → invalid envelope', () => {
+    const v = evaluateMcpInvokeBody('{"jsonrpc":"2.0","id":1}');
+    expect(v.ok).toBe(false);
+    expect(v.reason).toContain('not a valid JSON-RPC envelope');
+  });
+
+  it('array body → not ok', () => {
+    expect(evaluateMcpInvokeBody('[{"a":1}]').ok).toBe(false);
+  });
+
+  it('SSE-framed valid result → ok', () => {
+    const v = evaluateMcpInvokeBody(
+      'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"content":[]}}\n'
+    );
+    expect(v.ok).toBe(true);
   });
 });
