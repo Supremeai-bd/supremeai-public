@@ -32,10 +32,42 @@ describe('LiveVoicePanel — অবতারের ব্যাকগ্রা�
     const panel = screen.getByTestId('live-voice-panel');
     const classes = panel.className.split(/\s+/);
     expect(classes).not.toContain('bg-slate-950/85');
-    expect(classes).toContain('bg-transparent');
+    // মোবাইল JARVIS fix: sm+ সাইড-প্যানেল আগের মতোই transparent…
     expect(classes).toContain('sm:bg-transparent');
     expect(panel.getAttribute('data-theme')).toBe('light');
     expect(screen.getByTestId('avatar-canvas').getAttribute('data-dark')).toBe('false');
+  });
+
+  it('মোবাইলে full-screen overlay: fixed inset-0, কোনো relative/fixed conflict নেই', () => {
+    // Regression: আগে `fixed` + `relative` একসাথে থাকায় প্যানেল flex-এ বসে
+    // চ্যাট কলাম চিপে ধরছিল (mobile screenshot 2026-12-24)।
+    renderPanel();
+    const classes = screen.getByTestId('live-voice-panel').className.split(/\s+/);
+    expect(classes).toContain('fixed');
+    expect(classes).toContain('inset-0');
+    expect(classes).toContain('w-full');
+    expect(classes).not.toContain('relative');
+    expect(classes).not.toContain('w-in(86vw,300px)]');
+    expect(classes).toContain('sm:static');
+    expect(classes).toContain('bg-white/85');
+  });
+
+  it('মোবাইল close বাটন onClose কল করে (sm:hidden)', () => {
+    const onClose = vi.fn();
+    render(
+      <LiveVoicePanel
+        isOpen
+        status="idle"
+        voiceName="Kore"
+        liveModelText=""
+        levelsRef={{ current: { input: 0, output: 0 } }}
+        onClose={onClose}
+      />
+    );
+    const btn = screen.getByTestId('live-voice-mobile-close-btn');
+    expect(btn.className).toContain('sm:hidden');
+    btn.click();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('ডার্ক থিমে ক্যানভাস ডার্ক মোড পায়; চ্যাটের সাথে আলাদা রঙিন গ্রেডিয়েন্ট নেই', () => {
