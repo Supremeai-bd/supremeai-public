@@ -296,7 +296,7 @@ function createEdgeScheduleStore(
           const gwData = (await gwRes.json()) as {
             choices?: Array<{ message?: { content?: string } }>;
           };
-          const parsed = parseEvalJson(gwData.choices?.[0]?.message?.content);
+          const parsed = parseJson(gwData.choices?.[0]?.message?.content || '');
           if (parsed?.headline && parsed?.report) return parsed;
         }
       } catch {
