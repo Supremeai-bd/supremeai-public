@@ -68,7 +68,12 @@ class ReleasePreflightTests(unittest.TestCase):
         e2e_if = next(line for line in e2e.splitlines() if line.strip().startswith("if:"))
         self.assertIn("!cancelled()", e2e_if)  # PR-only skipped preflight must not suppress Playwright
         self.assertIn("needs.build-web.result == 'success'", e2e_if)
-        self.assertIn("Preflight Android Release Signing Secrets (fail fast)", unified)
+        # No store connected yet: APK is a GitHub artifact only, so missing signing
+        # secrets must warn-and-continue (ephemeral cert), never hard-fail the run.
+        # Present-but-invalid secrets still fail fast in the preflight below.
+        self.assertIn("Preflight Android Release Signing Secrets (warn if unsigned)", unified)
+        self.assertNotIn("Stable Android signing secrets are required for release", unified)
+        self.assertNotIn("Missing repository secrets:", unified)
         watch = (root / ".github/workflows/post-merge-watch.yml").read_text()
         self.assertIn("group: public-release-preflight-${{ github.repository }}", watch)
         self.assertIn("cancel-in-progress: false", watch)

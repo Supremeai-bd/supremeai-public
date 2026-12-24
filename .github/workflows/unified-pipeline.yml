@@ -701,32 +701,28 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - name: Preflight Android Release Signing Secrets (fail fast)
+      - name: Preflight Android Release Signing Secrets (warn if unsigned)
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          VERIFICATION_ONLY: ${{ (!inputs.verification_only && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true))) && 'false' || 'true' }}
         run: |
           set -euo pipefail
-          # বাংলা মন্তব্য: ~৭ মিনিট Rust/Gradle বিল্ডের পরে নয়, শুরুতেই secrets যাচাই — একই নীতি,
-          # শুধু আগে ব্যর্থ হয়। নিচের Sign ধাপের চেক defence-in-depth হিসেবে থাকছে।
-          # বাংলা মন্তব্য: schedule-স্মোক রান (Issue #290) কখনো পাবলিশ করে না (publish জব শুধু v* ট্যাগ/dispatch+publish_release),
-          # তাই secrets না থাকলেও এফেমেরাল সার্টিফিকেট+warning-এ স্মোক সম্পন্ন হয় — সাপ্তাহিক লাল main বন্ধ হয় (run 47362754501, #1669)।
-          # বাংলা মন্তব্য (#1792): verification-only এখন tag/dispatch+publish_release ব্যতীত সব run — অপ্রকাশিত run-এ ephemeral cert নিরাপদ, main CI অকারণে লাল হয় না। আসল release (tag/publish) secrets ছাড়া এখনো fail-fast।
+          # বাংলা মন্তব্য: ~৭ মিনিট Rust/Gradle বিল্ডের পরে নয়, শুরুতেই secrets যাচাই —
+          # নিচের Sign ধাপের চেক defence-in-depth হিসেবে থাকছে।
+          # বাংলা মন্তব্য: কোনো store-এ publish হয় না এখন — APK/EXE/VSIX শুধু GitHub
+          # artifact হিসেবে তৈরি হয়। তাই signing secrets না থাকলে fail নয়: warning
+          # দিয়ে ephemeral cert পথে এগিয়ে যাওয়া হয় (tag/publish run-ও)। Secrets
+          # যোগ করলে আসল keystore যাচাই ও signing অটোমেটিক হবে; ভুল secrets এখনো fail-fast।
           MISSING=()
           for key in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             if [ -z "${!key:-}" ]; then MISSING+=("$key"); fi
           done
           if [ "${#MISSING[@]}" -gt 0 ]; then
-            if [ "${VERIFICATION_ONLY:-false}" = "true" ]; then
-              echo "::warning::Signing secrets missing (${MISSING[*]}); verification-only run will use an ephemeral certificate."
-              exit 0
-            fi
-            echo "::error title=Android signing secrets missing::Missing repository secrets: ${MISSING[*]}. Add them in Settings > Secrets and variables > Actions (see docs/ANDROID-RELEASE-SIGNING.md) or re-run with verification_only=true."
-            exit 1
+            echo "::warning::Android signing secrets missing (${MISSING[*]}); building with an ephemeral certificate for the GitHub artifact. To sign with your keystore later, add them in Settings > Secrets and variables > Actions (see docs/ANDROID-RELEASE-SIGNING.md)."
+            exit 0
           fi
           PREFLIGHT_KS="$RUNNER_TEMP/preflight.keystore"
           trap 'rm -f "$PREFLIGHT_KS"' EXIT
@@ -843,7 +839,6 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          VERIFICATION_ONLY: ${{ (!inputs.verification_only && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true))) && 'false' || 'true' }}
         run: |
           set -euo pipefail
           mkdir -p release-apks
@@ -855,12 +850,9 @@ jobs:
 
           KEYSTORE_PATH="$RUNNER_TEMP/supremeai-release.keystore"
           if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
-            # বাংলা মন্তব্য: release-এ নতুন key নিলে installed APK update ভাঙে; শুধু non-publishing verification-এ অনুমতি।
-            if [ "${VERIFICATION_ONLY:-false}" != "true" ]; then
-              echo "::error::Stable Android signing secrets are required for release; refusing an ephemeral certificate."
-              exit 1
-            fi
-            echo "::warning::Verification-only APK uses an ephemeral certificate; never publish or use it to update a release."
+            # বাংলা মন্তব্য: কোনো store-এ publish হয় না — GitHub artifact-এর জন্য ephemeral
+            # cert-ই যথেষ্ট। Real keystore secrets থাকলে else-branch-এ আসল signing হবে।
+            echo "::warning::Android signing secrets missing; signing GitHub-artifact APK with an ephemeral certificate (not for store updates)."
             KS_PASS="supremeai-ephemeral-pass"
             KEY_ALIAS="supremeai"
             KEY_PASS="supremeai-ephemeral-pass"

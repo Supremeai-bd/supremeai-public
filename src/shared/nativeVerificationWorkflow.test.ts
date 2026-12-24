@@ -288,27 +288,28 @@ describe('Android release certificate policy', () => {
     }
   }
 
-  it.each(keys)('fails closed before generating a release key when %s is missing', (missing) => {
+  // No store connected yet: APK is a GitHub artifact only, so ANY missing signing
+  // secret degrades to an ephemeral certificate (with warning) instead of failing
+  // the run closed. Real secrets (next test) still use the stable keystore.
+  it.each(keys)('uses an ephemeral certificate when %s is missing', (missing) => {
     const result = sign('false', missing);
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain('Stable Android signing secrets are required');
-    expect(result.stdout).not.toContain('mock-keytool-called');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('mock-keytool-called');
+    expect(result.stdout).toContain('signing GitHub-artifact APK with an ephemeral certificate');
   });
 
-  it('rejects a missing or non-boolean verification opt-in', () => {
-    for (const value of ['', '1', 'TRUE']) {
-      expect(sign(value, keys[0]).status).toBe(1);
+  it('ignores the legacy verification opt-in entirely', () => {
+    for (const value of ['', '1', 'TRUE', 'false', 'true']) {
+      expect(sign(value, keys[0]).status).toBe(0);
     }
-    expect(signing).toContain(
-      "github.event_name == 'workflow_dispatch' && inputs.publish_release == true"
-    );
+    expect(signing).not.toContain('VERIFICATION_ONLY');
   });
 
-  it('allows ephemeral signing only in the already non-publishing verification lane', () => {
+  it('warns that the ephemeral APK must not be used for store updates', () => {
     const result = sign('true', keys[0]);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('mock-keytool-called');
-    expect(result.stdout).toContain('Verification-only APK uses an ephemeral certificate');
+    expect(result.stdout).toContain('(not for store updates)');
   });
 
   it('uses configured stable credentials without generating a new key', () => {
@@ -319,7 +320,7 @@ describe('Android release certificate policy', () => {
 });
 
 // বাংলা মন্তব্য: preflight ধাপ ভারী বিল্ডের আগে secrets যাচাই করে — mocked keytool দিয়ে আসল shell চালাই।
-describe('Android signing preflight (fail fast)', () => {
+describe('Android signing preflight (warn if unsigned)', () => {
   const job = section('  build-android-tauri-apk:', '  build-vscode-vsix:');
   const step = section(
     '      - name: Preflight Android Release Signing Secrets',
@@ -344,7 +345,6 @@ describe('Android signing preflight (fail fast)', () => {
         env: {
           ...process.env,
           ...complete,
-          VERIFICATION_ONLY: 'false',
           ...overrides,
           RUNNER_TEMP: dir,
           PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
@@ -365,48 +365,27 @@ describe('Android signing preflight (fail fast)', () => {
     ].map((name) => job.indexOf(name));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    // #1792 + #1007: fail-fast (VERIFICATION_ONLY=false) only when NOT verification_only
-    // and triggered by v* tag push or explicit publish_release=true dispatch;
-    // every other run degrades safely to an ephemeral-cert warning.
-    expect(step).toContain('!inputs.verification_only');
-    expect(step).toContain("startsWith(github.ref, 'refs/tags/v')");
-    expect(step).toContain(
-      "github.event_name == 'workflow_dispatch' && inputs.publish_release == true"
-    );
-    const exprMatch = step.match(/VERIFICATION_ONLY:\s*\$\{\{\s*(.+?)\s*\}\}/);
-    expect(exprMatch).not.toBeNull();
-    const evalVerifyOnly = (
-      event: string,
-      ref: string,
-      verificationOnly: boolean,
-      publishRelease: boolean
-    ) =>
-      String(
-        runInNewContext(exprMatch![1], {
-          github: { event_name: event, ref },
-          inputs: { verification_only: verificationOnly, publish_release: publishRelease },
-          startsWith: (v: string, p: string) => v.startsWith(p),
-        })
-      );
-    // Default manual dispatch (verification_only=false, publish_release=false) -> 'true' (safe smoke)
-    expect(evalVerifyOnly('workflow_dispatch', 'refs/heads/main', false, false)).toBe('true');
-    // Explicit verification_only=true EVEN IF publish_release=true -> 'true' (safe smoke)
-    expect(evalVerifyOnly('workflow_dispatch', 'refs/heads/main', true, true)).toBe('true');
-    // Explicit publish_release=true with verification_only=false -> 'false' (requires real keystore)
-    expect(evalVerifyOnly('workflow_dispatch', 'refs/heads/main', false, true)).toBe('false');
-    // Tag push -> 'false' (requires real keystore)
-    expect(evalVerifyOnly('push', 'refs/tags/v2.5.5', false, false)).toBe('false');
+    // No store connected yet: missing signing secrets warn-and-continue with an
+    // ephemeral certificate on EVERY run type (tag/publish included) — the old
+    // VERIFICATION_ONLY fail-fast gate is gone. Present-but-invalid secrets
+    // still fail fast (covered by the keystore tests below).
+    expect(step).not.toContain('VERIFICATION_ONLY');
+    expect(step).not.toContain('!inputs.verification_only');
+    expect(step).not.toContain('Missing repository secrets:');
+    expect(step).toContain('::warning::Android signing secrets missing');
+    expect(step).toContain('ephemeral certificate');
   });
 
-  it('names every missing secret and fails a release run', () => {
+  it('names every missing secret and warns (no store connected)', () => {
     const result = preflight({ ANDROID_KEYSTORE_BASE64: '', ANDROID_KEY_PASSWORD: '' });
-    expect(result.status).toBe(1);
+    expect(result.status).toBe(0);
     expect(result.stdout).toContain('Android signing secrets missing');
     expect(result.stdout).toContain('ANDROID_KEYSTORE_BASE64 ANDROID_KEY_PASSWORD');
+    expect(result.stdout).toContain('::warning::');
   });
 
-  it('only warns in the non-publishing verification lane', () => {
-    const result = preflight({ ANDROID_KEY_ALIAS: '', VERIFICATION_ONLY: 'true' });
+  it('warns when any single secret is missing', () => {
+    const result = preflight({ ANDROID_KEY_ALIAS: '' });
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('::warning::');
   });
