@@ -241,9 +241,11 @@ export function useBrowserTabController() {
       if (data.type === 'login-credentials-submitted') {
         const submittedUser = typeof data.username === 'string' ? data.username.trim() : '';
         const submittedPass = typeof data.password === 'string' ? data.password : '';
-        const submittedDomain = extractVaultDomain(
-          typeof data.domain === 'string' && data.domain ? data.domain : browserUrl
-        );
+        // Security: domain iframe-এর পাঠানো `data.domain` থেকে নেওয়া হয় না —
+        // proxied page-এর script forged message পাঠিয়ে অন্য domain-এর নামে
+        // vault entry prompt করাতে পারত। Host যেই URL load করেছে, vault
+        // domain সবসময় সেখান থেকেই নির্ধারিত হয়।
+        const submittedDomain = extractVaultDomain(browserUrl);
         if (submittedUser && submittedPass && submittedDomain) {
           void shouldPromptSaveSubmittedPassword({
             urlOrDomain: submittedDomain,

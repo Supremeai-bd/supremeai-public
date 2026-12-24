@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+import json
 import unittest
 
 from pr_landing_gate import (
     HOLD_ADMIN_LABEL,
     build_hold_comment,
     evaluate_landing_decision,
+    extract_trusted_ai_verdict,
     filter_admin_gated_files,
     find_latest_admin_approval,
 )
@@ -16,6 +18,30 @@ from pr_landing_gate import (
 
 def _review(login: str, state: str) -> dict:
     return {"user": {"login": login}, "state": state}
+
+def _ai_comment(
+    login: str,
+    payload: dict | None = None,
+    *,
+    marker: bool = True,
+    raw_payload: str | None = None,
+) -> dict:
+    inner = raw_payload if raw_payload is not None else json.dumps(payload or {})
+    body = f"<!-- ai-verdict-json:{inner} -->"
+    if marker:
+        body = f"<!-- ai-pr-review-verdict -->\n{body}"
+    return {"user": {"login": login}, "body": body}
+
+
+def _ai_payload(**overrides: object) -> dict:
+    base = {
+        "head_sha": "abc123",
+        "verdict": "APPROVE",
+        "confidence": 99,
+        "provider": "gemini-2.5-flash",
+    }
+    base.update(overrides)
+    return base
 
 
 class TestPrLandingGate(unittest.TestCase):
@@ -184,6 +210,58 @@ class TestPrLandingGate(unittest.TestCase):
         self.assertIn("<!-- pr-admin-approval-gate -->", body)
         self.assertIn("hold:admin-approval", body)
         self.assertIn(".github/workflows/unified-pipeline.yml", body)
+
+    # Security (#1192 follow-up): trusted-bot verdict-ও একা HIGH-risk unlock করে না;
+    # schema-বহির্ভূত payload (unknown verdict / malformed JSON) reject হয়।
+    def test_ai_verdict_alone_never_unlocks_high_risk(self) -> None:
+        res = evaluate_landing_decision(
+            risk_tier="HIGH",
+            guard_passed=True,
+            is_draft=False,
+            current_labels={"queue:rank-1"},
+            reviews=[],
+            pr_author="random-contributor",
+            ai_verdict=_ai_payload(),
+        )
+        self.assertEqual(res["decision"], "OWNER_REVIEW")
+        self.assertTrue(res["needs_admin_approval"])
+        self.assertEqual(res["add_labels"], [HOLD_ADMIN_LABEL])
+        self.assertNotEqual(res["approved_by"], "ai-pr-review")
+
+    def test_extract_trusted_ai_verdict_requires_trusted_bot_author(self) -> None:
+        forged = _ai_comment("random-contributor", _ai_payload())
+        self.assertIsNone(extract_trusted_ai_verdict([forged], "abc123"))
+
+        bot = _ai_comment("github-actions[bot]", _ai_payload())
+        found = extract_trusted_ai_verdict([forged, bot], "abc123")
+        self.assertIsNotNone(found)
+        self.assertEqual(found["verdict"], "APPROVE")
+
+        bot_no_marker = _ai_comment("github-actions[bot]", _ai_payload(), marker=False)
+        self.assertIsNone(extract_trusted_ai_verdict([bot_no_marker], "abc123"))
+
+    def test_extract_trusted_ai_verdict_rejects_wrong_sha_unknown_verdict_and_malformed(self) -> None:
+        wrong_sha = _ai_comment("github-actions[bot]", _ai_payload(head_sha="old-sha"))
+        self.assertIsNone(extract_trusted_ai_verdict([wrong_sha], "abc123"))
+
+        unknown_verdict = _ai_comment("github-actions[bot]", _ai_payload(verdict="MAYBE"))
+        self.assertIsNone(extract_trusted_ai_verdict([unknown_verdict], "abc123"))
+
+        newer_malformed = _ai_comment("github-actions[bot]", raw_payload="{not json")
+        older_valid = _ai_comment(
+            "github-actions[bot]", _ai_payload(verdict="HOLD", confidence=40)
+        )
+        found = extract_trusted_ai_verdict([older_valid, newer_malformed], "abc123")
+        self.assertIsNotNone(found)
+        self.assertEqual(found["verdict"], "HOLD")
+
+    def test_extract_trusted_ai_verdict_picks_newest_bot_comment_and_clamps_confidence(self) -> None:
+        older = _ai_comment("github-actions[bot]", _ai_payload(verdict="HOLD", confidence=10))
+        newer = _ai_comment("github-actions[bot]", _ai_payload(confidence=150))
+        found = extract_trusted_ai_verdict([older, newer], "abc123")
+        self.assertIsNotNone(found)
+        self.assertEqual(found["verdict"], "APPROVE")
+        self.assertEqual(found["confidence"], 100)
 
     def test_stale_hold_ci_failed_is_cleared_once_live_ci_passes(self) -> None:
         res = evaluate_landing_decision(

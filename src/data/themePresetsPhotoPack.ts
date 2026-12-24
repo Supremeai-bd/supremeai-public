@@ -92,7 +92,9 @@ const buildSurfaces = (p: SchemePalette, scheme: ResolvedColorScheme): ThemeSurf
     surfaceSidebar: rgba(shift(p.surface, -step), Math.min(0.9, p.glassAlpha + 0.02)),
     surfaceInput: rgba(shift(p.surface, step * 2), dark ? 0.84 : 0.86),
     surfaceBorder: rgba(p.accent.rgb, dark ? 0.24 : 0.34),
-    scrimOverlay: rgba(shift(p.surface, dark ? -6 : -10), dark ? 0.6 : 0.5),
+    // Dark scrim 0.72: agent-orbit/neural-core-এর মতো bright-center photo-তে
+    // সাদা chat text যাতে photo-র উজ্জ্বল অংশেও পড়া যায় (0.60-এ center-এ ~3:1 ছিল)।
+    scrimOverlay: rgba(shift(p.surface, dark ? -6 : -10), dark ? 0.72 : 0.5),
     cardShadow: `0 8px 30px -6px ${rgba(p.accent.rgb, dark ? 0.2 : 0.14)}`,
   };
 };

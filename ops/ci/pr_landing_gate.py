@@ -239,27 +239,12 @@ def evaluate_landing_decision(
             "reason": f"HIGH risk / admin-gated PR approved by @{approver} — unlocked for auto-merge.",
         }
 
-    # বাংলা মন্তব্য: supremeai প্রাইভেট রিপোর মতোই — AI PR Review বর্তমান head SHA-তে
-    # APPROVE (>=85% confidence) দিলে Admin manual approval ছাড়াই অটো-মার্জ আনলক হবে।
-    if (
-        isinstance(ai_verdict, dict)
-        and ai_verdict.get("verdict") == "APPROVE"
-        and int(ai_verdict.get("confidence", 0)) >= 85
-    ):
-        to_remove = sorted(
-            {lbl for lbl in current_labels if lbl in {HOLD_ADMIN_LABEL, "hold:ci-failed"}}
-        )
-        return {
-            "decision": "AUTO_MERGE",
-            "needs_admin_approval": False,
-            "approved_by": "ai-pr-review",
-            "add_labels": [],
-            "remove_labels": to_remove,
-            "reason": (
-                f"HIGH risk PR unlocked by AI PR Review (APPROVE, "
-                f"{int(ai_verdict.get('confidence', 0))}% confidence) — auto-merge enabled."
-            ),
-        }
+    # Security (#1192 follow-up to #1193): AI verdict এখন সম্পূর্ণ advisory —
+    # HIGH-risk PR আর AI APPROVE দিয়ে unlock হয় না। #1193 comment-author
+    # যাচাই forged comment বন্ধ করেছে, কিন্তু PR content-এর prompt-injection
+    # দিয়ে bot-এর verdict-ই প্রভাবিত করা যায়; তাই `ai_verdict` প্যারামিটারটি
+    # backward-compat-এর জন্য রাখা হয়েছে, সিদ্ধান্তে এর কোনো ওজন নেই —
+    # HIGH-risk-এ admin approval-ই একমাত্র unlock পথ (fail-closed)।
 
     # Not yet approved -> apply `hold:admin-approval` (and clear stale `hold:ci-failed`) and hold!
     to_add = [] if HOLD_ADMIN_LABEL in current_labels else [HOLD_ADMIN_LABEL]
@@ -424,8 +409,20 @@ def extract_trusted_ai_verdict(
             parsed = json.loads(cbody[start:end])
         except ValueError:
             continue
-        if isinstance(parsed, dict) and parsed.get("head_sha") == head_sha:
-            return parsed
+        if not isinstance(parsed, dict) or parsed.get("head_sha") != head_sha:
+            continue
+        # Defense-in-depth (#1192 follow-up): verdict/confidence schema যাচাই —
+        # bot comment-এর payload-ও অপ্রত্যাশিত হলে (_extract_json ব্যর্থতা ইত্যাদি)
+        # সেটি unlock-এর ভিত্তি হতে পারে না। Provider allowlist ইচ্ছাকৃতভাবে
+        # বাধ্যতামূলক নয়: author যাচাই-ই আসল সুরক্ষা, provider শুধু তথ্যমূলক।
+        if parsed.get("verdict") not in {"APPROVE", "HOLD"}:
+            continue
+        try:
+            confidence = int(parsed.get("confidence", 0))
+        except (ValueError, TypeError):
+            continue
+        parsed["confidence"] = max(0, min(100, confidence))
+        return parsed
     return None
 
 

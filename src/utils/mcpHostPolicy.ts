@@ -45,7 +45,10 @@ export function isAllowedMcpPort(parsed: URL): boolean {
  * #2162/#2374 follow-up)।
  */
 export function isFirstPartyMcpHost(hostname: string): boolean {
-  const host = String(hostname || '').trim().toLowerCase().replace(/\.$/, '');
+  const host = String(hostname || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\.$/, '');
   if (!host) return false;
   for (const suffix of DEFAULT_TRUSTED_MCP_SUFFIXES) {
     const apex = suffix.slice(1);
@@ -80,7 +83,9 @@ export function parseTrustedMcpHosts(raw: string | undefined | null): string[] {
 /** বাংলা মন্তব্য: env স্তর থেকে allowlist রেজলভ (browser VITE_ আগে, সার্ভার parity পরে)। */
 export function resolveEnvAllowlist(env?: Record<string, string | undefined>): string[] {
   if (env) {
-    return parseTrustedMcpHosts(env[MCP_HOST_ALLOWLIST_ENV_CLIENT] ?? env[MCP_HOST_ALLOWLIST_ENV_SERVER]);
+    return parseTrustedMcpHosts(
+      env[MCP_HOST_ALLOWLIST_ENV_CLIENT] ?? env[MCP_HOST_ALLOWLIST_ENV_SERVER]
+    );
   }
   let rawEnv: Record<string, string | undefined> = {};
   try {
@@ -97,7 +102,9 @@ export function resolveEnvAllowlist(env?: Record<string, string | undefined>): s
   } catch {
     // বাংলা মন্তব্য: process অনুপস্থিত ব্রাউজারে স্বাভাবিক।
   }
-  return parseTrustedMcpHosts(rawEnv[MCP_HOST_ALLOWLIST_ENV_CLIENT] ?? rawEnv[MCP_HOST_ALLOWLIST_ENV_SERVER]);
+  return parseTrustedMcpHosts(
+    rawEnv[MCP_HOST_ALLOWLIST_ENV_CLIENT] ?? rawEnv[MCP_HOST_ALLOWLIST_ENV_SERVER]
+  );
 }
 
 /** বাংলা মন্তব্য: প্রাইভেট/রিজার্ভড নেটওয়ার্ক টার্গেট হার্ড-ব্লক (নাম, সাফিক্স ও IP লিটারাল)। */
@@ -145,7 +152,10 @@ export function isTrustedMcpHost(hostname: string, extraHosts: readonly string[]
   }
   for (const allowed of extraHosts) {
     if (allowed === host) return true;
-    if (allowed.startsWith('*.') && (host.endsWith(allowed.slice(1)) || host === allowed.slice(2))) {
+    if (
+      allowed.startsWith('*.') &&
+      (host.endsWith(allowed.slice(1)) || host === allowed.slice(2))
+    ) {
       return true;
     }
     if (allowed.startsWith('.') && host.endsWith(allowed)) return true;
@@ -192,9 +202,9 @@ export function evaluateMcpTargetTrust(
     return {
       trusted: false,
       hostname: parsed.hostname,
-      reason: `MCP host '${parsed.hostname}' is not registered/trusted. Allowed: ${
-        DEFAULT_TRUSTED_MCP_SUFFIXES.join(', ')
-      } or ${MCP_HOST_ALLOWLIST_ENV_CLIENT}/${MCP_HOST_ALLOWLIST_ENV_SERVER}.`,
+      reason: `MCP host '${parsed.hostname}' is not registered/trusted. Allowed: ${DEFAULT_TRUSTED_MCP_SUFFIXES.join(
+        ', '
+      )} or ${MCP_HOST_ALLOWLIST_ENV_CLIENT}/${MCP_HOST_ALLOWLIST_ENV_SERVER}.`,
     };
   }
   // #2700 N3: contract port policy — trusted host হলেও অনুমোদিত পোর্ট ছাড়া বাতিল।
