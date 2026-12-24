@@ -59,6 +59,13 @@ if [ "${SUPREMEAI_AUTOREBASE:-0}" = "1" ]; then
     fi
 fi
 
+# বাংলা মন্তব্য: git push চলাকালে hook-এর env-এ GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE
+# সেট থাকে। নিচের gate-টেস্টগুলো tmp ডিরেক্টরিতে নিজস্ব git repo বানায় — GIT_DIR
+# লিক থাকলে সেগুলো আসল রিপোর gitdir-এ অপারেট করে HEAD/index নষ্ট করে দেয়
+# (test_generated_pr_autofix pollution)। Gate-গুলো cwd থেকে repo খুঁজে নেয়, তাই
+# env পরিষ্কার করা নিরাপদ।
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_NAMESPACE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+
 # P0.1 (#346): Changed-file fast gates against origin/main
 CHANGED_FILES="$(git diff --name-only origin/main...HEAD 2>/dev/null || git diff --name-only HEAD~1...HEAD 2>/dev/null || true)"
 
