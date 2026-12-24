@@ -30,7 +30,10 @@ function geminiReply(intent: unknown, fenced = false) {
   return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('POST /api/transcribe (unified)', () => {
   it('Node (selfIsUpstream) skips the upstream relay and runs the STT cascade with latencyMs', async () => {
@@ -347,5 +350,146 @@ describe('shared guards', () => {
     expect(parseIntentJson('```\n{"a":1}\n```')).toEqual({ a: 1 });
     expect(parseIntentJson('[1,2]')).toBeNull();
     expect(parseIntentJson('not json')).toBeNull();
+  });
+});
+
+describe('POST /api/media/screenshots (OA-005 hosting)', () => {
+  const PNG_DATA_URL = `data:image/png;base64,${btoa('fake-screenshot-bytes-001')}`;
+  const SB_ENV = {
+    SUPABASE_URL: 'https://sb-test.supabase.co',
+    SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
+  };
+  const authed = (headers: Record<string, string> = {}) => ({
+    Authorization: 'Bearer test-user-session',
+    ...headers,
+  });
+
+  it('rejects anonymous sessions with 401 before touching body or storage', async () => {
+    const app = createApiApp({ selfIsUpstream: true });
+    const res = await app.fetch(
+      new Request('https://studio.example/api/media/screenshots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Real-IP': '10.7.0.1' },
+        body: JSON.stringify({ dataUrl: PNG_DATA_URL }),
+      }),
+      SB_ENV
+    );
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({
+      error: expect.stringContaining('signed-in user session'),
+    });
+  });
+
+  it('rejects guest sessions (upstream probe says plan=guest) with 401', async () => {
+    const probe = vi.fn(async () =>
+      Response.json({ email: 'visitor@example.com', plan: 'guest', role: 'user' })
+    );
+    vi.stubGlobal('fetch', probe);
+    const app = createApiApp({ selfIsUpstream: true });
+    const res = await app.fetch(
+      post(
+        '/api/media/screenshots',
+        { dataUrl: PNG_DATA_URL },
+        { Authorization: 'Bearer tok_guest_probe' }
+      ),
+      SB_ENV
+    );
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ error: expect.stringContaining('Guest') });
+    expect(probe).toHaveBeenCalled();
+  });
+
+  it('uploads the decoded frame to Supabase Storage and returns the public URL', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.endsWith('/storage/v1/bucket')) return new Response(null, { status: 409 });
+      return Response.json({ Key: 'stored' }, { status: 200 });
+    }) as unknown as typeof fetch;
+    const app = createApiApp({ fetch: fetchStub, selfIsUpstream: true });
+    const res = await app.fetch(
+      post(
+        '/api/media/screenshots',
+        { dataUrl: PNG_DATA_URL, pageUrl: 'https://bbc.com/bengali', source: 'browser-satellite' },
+        authed()
+      ),
+      SB_ENV
+    );
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as Record<string, unknown>;
+    expect(json.bucket).toBe('chat-screenshots');
+    expect(json.mimeType).toBe('image/png');
+    expect(String(json.url)).toMatch(
+      /^https:\/\/sb-test\.supabase\.co\/storage\/v1\/object\/public\/chat-screenshots\/session\/\d{4}-\d{2}-\d{2}\/.+\.png$/
+    );
+    expect(String(json.path)).toContain('chat-screenshots/session/');
+    // bucket ensure (409 tolerated) + object upload
+    expect(calls).toHaveLength(2);
+    const upload = calls[1];
+    expect(upload.url).toContain('/storage/v1/object/chat-screenshots/session/');
+    const uploadHeaders = new Headers(upload.init?.headers);
+    expect(uploadHeaders.get('Content-Type')).toBe('image/png');
+    expect(uploadHeaders.get('Authorization')).toBe('Bearer service-role-key');
+    expect(JSON.parse(uploadHeaders.get('x-metadata') || '{}')).toEqual({
+      page_url: 'https://bbc.com/bengali',
+      source: 'browser-satellite',
+    });
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+  });
+
+  it('validates input: 400 non-data-URL, 503 missing Supabase env, 405 GET', async () => {
+    const app = createApiApp({ selfIsUpstream: true });
+    const bad = await app.fetch(
+      post(
+        '/api/media/screenshots',
+        { dataUrl: 'https://cdn.example/shot.png' },
+        authed({ 'X-Real-IP': '10.7.0.4' })
+      ),
+      SB_ENV
+    );
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toMatchObject({ error: expect.stringContaining('data:image/png') });
+
+    const unconfigured = await app.fetch(
+      post(
+        '/api/media/screenshots',
+        { dataUrl: PNG_DATA_URL },
+        authed({ 'X-Real-IP': '10.7.0.5' })
+      ),
+      {}
+    );
+    expect(unconfigured.status).toBe(503);
+    expect(await unconfigured.json()).toMatchObject({
+      error: expect.stringContaining('SUPABASE_URL'),
+    });
+
+    const get = await app.fetch(
+      new Request('https://studio.example/api/media/screenshots', { headers: authed() })
+    );
+    expect(get.status).toBe(405);
+    expect(get.headers.get('Allow')).toBe('POST');
+  });
+
+  it('maps upstream session-probe outages to 503 (fail-closed)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('core down');
+      })
+    );
+    const app = createApiApp({ selfIsUpstream: true });
+    const res = await app.fetch(
+      post(
+        '/api/media/screenshots',
+        { dataUrl: PNG_DATA_URL },
+        { Authorization: 'Bearer tok_probe_down', 'X-Real-IP': '10.7.0.6' }
+      ),
+      SB_ENV
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({
+      error: expect.stringContaining('Session verification'),
+    });
   });
 });

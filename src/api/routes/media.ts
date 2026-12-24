@@ -5,7 +5,9 @@ import {
   extractLlmCompletionText,
   mintOrExtractAuthHeaders,
   resolveUpstreamOrigin,
+  verifyUpstreamSession,
 } from '../../../functions/_lib/edgeHelpers';
+import { resolveSupabaseAdminConfig } from './adminIncidents';
 import {
   MAX_AUDIO_BASE64_CHARS,
   collectSttProviderKeys,
@@ -51,6 +53,18 @@ export const INTENT_MAX_BODY_BYTES = 1024 * 1024;
 export const AVATAR_MAX_BODY_BYTES = 15 * 1024 * 1024;
 /** বাংলা মন্তব্য: base64 অডিওর নিজস্ব সীমা (16M অক্ষর → 413) + JSON মোড়কের জায়গা। */
 export const TRANSCRIBE_MAX_BODY_BYTES = MAX_AUDIO_BASE64_CHARS + 64 * 1024;
+/** বাংলা মন্তব্য (OA-005): screenshot data-URL body সীমা — JSON মোড়কসহ 10MB। */
+export const SCREENSHOT_MAX_BODY_BYTES = 10 * 1024 * 1024;
+/** বাংলা মন্তব্য (OA-005): hosted screenshot bucket — public read, upload-এ auto-create। */
+export const SCREENSHOT_BUCKET = 'chat-screenshots';
+/** বাংলা মন্তব্য: ডিকোড-করা ছবির সীমা (base64-এর চেয়ে ছোট) — বেশি হলে 413। */
+const SCREENSHOT_MAX_BYTES = 7 * 1024 * 1024;
+const SCREENSHOT_MIME_EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+};
+const SUPABASE_STORAGE_TIMEOUT_MS = 10_000;
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 const GEMINI_PRO_URL =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent';
@@ -179,6 +193,106 @@ async function readJsonBody(
       ok: false,
       response: c.json({ error: 'Invalid JSON request body.' }, 400, NO_STORE),
     };
+  }
+}
+
+/**
+ * বাংলা মন্তব্য (OA-005): `data:image/…;base64,…` → bytes। শুধু png/jpeg/webp
+ * গ্রহণযোগ্য (satellite frame/ব্রাউজার capture); ভাঙা base64 → 400, সীমাবেশি → 413।
+ */
+type DecodedScreenshot =
+  | { ok: true; mimeType: string; bytes: Uint8Array<ArrayBuffer> }
+  | { ok: false; status: 400 | 413; error: string };
+
+function decodeScreenshotDataUrl(dataUrl: string): DecodedScreenshot {
+  const match = /^data:(image\/(?:png|jpeg|webp));base64,([\s\S]+)$/.exec(dataUrl.trim());
+  if (!match) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'dataUrl must be a base64 data:image/png, data:image/jpeg or data:image/webp URL.',
+    };
+  }
+  let binary: string;
+  try {
+    binary = atob(match[2].replace(/\s+/g, ''));
+  } catch {
+    return { ok: false, status: 400, error: 'dataUrl contains invalid base64.' };
+  }
+  if (binary.length > SCREENSHOT_MAX_BYTES) {
+    const limitMb = Math.floor(SCREENSHOT_MAX_BYTES / (1024 * 1024));
+    return { ok: false, status: 413, error: `Screenshot exceeds the ${limitMb} MB limit.` };
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return { ok: true, mimeType: match[1], bytes };
+}
+
+type HostedScreenshot =
+  | { ok: true; url: string; path: string; bucket: string; bytes: number; mimeType: string }
+  | { ok: false; status: 502 | 503; error: string };
+
+/**
+ * বাংলা মন্তব্য (OA-005): Supabase Storage-এ screenshot — bucket auto-create
+ * (409 = আগে থেকেই আছে), তারপর object upload → public read URL। প্রতি upload-এ
+ * ensure-একটি extra round-trip (v1 — isolate-cache নয়, টেস্ট-ডিটারমিনিস্টিক)।
+ */
+async function hostScreenshot(
+  cfg: { url: string; key: string },
+  image: {
+    mimeType: string;
+    ext: string;
+    bytes: Uint8Array<ArrayBuffer>;
+    pageUrl?: string;
+    source?: string;
+  },
+  send: typeof fetch
+): Promise<HostedScreenshot> {
+  const bucket = SCREENSHOT_BUCKET;
+  const auth = { Authorization: `Bearer ${cfg.key}` };
+  try {
+    const ensured = await send(`${cfg.url}/storage/v1/bucket`, {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: bucket,
+        name: 'Chat screenshots',
+        public: true,
+        file_size_limit: SCREENSHOT_MAX_BYTES,
+        allowed_mime_types: Object.keys(SCREENSHOT_MIME_EXT),
+      }),
+      signal: AbortSignal.timeout(SUPABASE_STORAGE_TIMEOUT_MS),
+    });
+    if (!ensured.ok && ensured.status !== 409) {
+      return { ok: false, status: 502, error: 'Screenshot bucket setup failed.' };
+    }
+    const path = `session/${new Date().toISOString().slice(0, 10)}/shot-${Date.now()}-${crypto
+      .randomUUID()
+      .slice(0, 8)}.${image.ext}`;
+    const metadata: Record<string, string> = {};
+    if (image.pageUrl) metadata.page_url = image.pageUrl;
+    if (image.source) metadata.source = image.source;
+    const uploaded = await send(`${cfg.url}/storage/v1/object/${bucket}/${path}`, {
+      method: 'POST',
+      headers: {
+        ...auth,
+        'Content-Type': image.mimeType,
+        ...(Object.keys(metadata).length ? { 'x-metadata': JSON.stringify(metadata) } : {}),
+      },
+      body: image.bytes,
+      signal: AbortSignal.timeout(SUPABASE_STORAGE_TIMEOUT_MS),
+    });
+    if (!uploaded.ok) return { ok: false, status: 502, error: 'Screenshot upload failed.' };
+    return {
+      ok: true,
+      url: `${cfg.url}/storage/v1/object/public/${bucket}/${path}`,
+      path: `${bucket}/${path}`,
+      bucket,
+      bytes: image.bytes.length,
+      mimeType: image.mimeType,
+    };
+  } catch {
+    return { ok: false, status: 502, error: 'Screenshot storage unreachable.' };
   }
 }
 
@@ -457,6 +571,7 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     transcribe: createSlidingWindowRateLimiter({ maxEvents: 60, windowMs: 60_000 }),
     intent: createSlidingWindowRateLimiter({ maxEvents: 60, windowMs: 60_000 }),
     avatar: createSlidingWindowRateLimiter({ maxEvents: 60, windowMs: 60_000 }),
+    screenshots: createSlidingWindowRateLimiter({ maxEvents: 30, windowMs: 60_000 }),
   };
 
   const guard = (c: ApiContext, bucket: keyof typeof limiters): Response | null => {
@@ -629,8 +744,70 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     }
   });
 
+  /**
+   * OA-005 — browser-satellite screenshot hosting: signed-in session যাচাই
+   * (verifyUpstreamSession — Node ও Edge একই, guest 401) → base64 frame
+   * decode → Supabase Storage `chat-screenshots` → public URL ফেরত।
+   */
+  app.post('/api/media/screenshots', async (c) => {
+    const blocked = guard(c, 'screenshots');
+    if (blocked) return blocked;
+
+    const env = (c.env ?? {}) as Env;
+    const session = await verifyUpstreamSession(c.req.raw, resolveUpstreamOrigin(env));
+    if (!session.valid) {
+      return c.json(
+        {
+          error: session.unavailable
+            ? 'Session verification is temporarily unavailable.'
+            : 'A signed-in user session is required to upload screenshots.',
+        },
+        session.unavailable ? 503 : 401,
+        NO_STORE
+      );
+    }
+    if (session.isGuest) {
+      return c.json({ error: 'Guest sessions cannot upload screenshots.' }, 401, NO_STORE);
+    }
+
+    const parsed = await readJsonBody(c, SCREENSHOT_MAX_BODY_BYTES);
+    if (!parsed.ok) return parsed.response;
+    const decoded = decodeScreenshotDataUrl(
+      typeof parsed.body.dataUrl === 'string' ? parsed.body.dataUrl.trim() : ''
+    );
+    if (!decoded.ok) return c.json({ error: decoded.error }, decoded.status, NO_STORE);
+
+    const cfg = resolveSupabaseAdminConfig(env);
+    if (!cfg) {
+      return c.json(
+        {
+          error: 'Screenshot hosting is not configured (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY).',
+        },
+        503,
+        NO_STORE
+      );
+    }
+    const pageUrl = typeof parsed.body.pageUrl === 'string' ? parsed.body.pageUrl.trim() : '';
+    const source = typeof parsed.body.source === 'string' ? parsed.body.source.trim() : '';
+    const hosted = await hostScreenshot(
+      cfg,
+      {
+        mimeType: decoded.mimeType,
+        ext: SCREENSHOT_MIME_EXT[decoded.mimeType],
+        bytes: decoded.bytes,
+        ...(pageUrl ? { pageUrl: pageUrl.slice(0, 2048) } : {}),
+        ...(source ? { source: source.slice(0, 64) } : {}),
+      },
+      deps.fetch ?? fetch
+    );
+    if (!hosted.ok) return c.json({ error: hosted.error }, hosted.status, NO_STORE);
+    const { url, path, bucket, bytes, mimeType } = hosted;
+    return c.json({ url, path, bucket, bytes, mimeType }, 200, NO_STORE);
+  });
+
   app.all('/api/transcribe', methodNotAllowed);
   app.all('/api/intent/analyze', methodNotAllowed);
   app.all('/api/avatar/analyze-face', methodNotAllowed);
+  app.all('/api/media/screenshots', methodNotAllowed);
   return app;
 }

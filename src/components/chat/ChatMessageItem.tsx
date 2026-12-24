@@ -77,7 +77,7 @@ function escapeHtml(str: string): string {
 }
 
 const MARKDOWN_SANITIZE_OPTIONS = {
-  ADD_ATTR: ['target', 'rel', 'display'],
+  ADD_ATTR: ['target', 'rel', 'display', 'loading', 'decoding'],
   ADD_TAGS: ['math', 'mrow', 'mi', 'mn', 'mo', 'mfrac', 'msup', 'msub', 'msqrt', 'mtext'],
 };
 
@@ -166,13 +166,21 @@ function getOrCreateMarkdownProcessor(labels: {
     },
     hooks: {
       postprocess(html: string) {
-        return html
-          .replace(/<table>/g, '<div class="markdown-table-wrapper"><table>')
-          .replace(/<\/table>/g, '</table></div>')
-          .replace(
-            /<a href="(https?:\/\/[^"]+)"(?![^>]*\btarget=)/gi,
-            '<a href="$1" target="_blank" rel="noopener noreferrer"'
-          );
+        return (
+          html
+            .replace(/<table>/g, '<div class="markdown-table-wrapper"><table>')
+            .replace(/<\/table>/g, '</table></div>')
+            // OA-005: hosted screenshot/markdown image — lazy preview card হিসেবে স্টাইল
+            // (class-বিহীন <img> ছাড়া অন্য সব render অক্ষত; class আগে থাকলে বাদ)।
+            .replace(
+              /<img(?![^>]*\bclass=)([^>]*?)>/gi,
+              '<img class="my-2 max-h-[28rem] max-w-full rounded-lg border border-slate-200 object-contain dark:border-slate-700" loading="lazy" decoding="async"$1>'
+            )
+            .replace(
+              /<a href="(https?:\/\/[^"]+)"(?![^>]*\btarget=)/gi,
+              '<a href="$1" target="_blank" rel="noopener noreferrer"'
+            )
+        );
       },
     },
   });

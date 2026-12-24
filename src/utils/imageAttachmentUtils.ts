@@ -7,11 +7,16 @@ export const MAX_RAW_FILE_BYTES = 10 * 1024 * 1024; // 10 MB non-image file limi
 export const MAX_IMAGE_DIMENSION = 1600;
 const SOFT_PNG_BYTE_BUDGET = 1_400_000;
 
+/** বাংলা মন্তব্য (OA-005): hosted image URL — `data:` প্রিক্স ছাড়াও ছবি হিসেবে চিহ্নিত। */
+const HOSTED_IMAGE_URL_RE = /^https?:\/\/\S+\.(?:png|jpe?g|webp|gif)(?:[?#]\S*)?$/i;
+
 export function isImageAttachment(att?: Pick<ChatAttachment, 'mimeType' | 'data'> | null): boolean {
   if (!att) return false;
   const mime = String(att.mimeType || '').toLowerCase();
-  const data = String(att.data || '');
-  return mime.startsWith('image/') || data.startsWith('data:image/');
+  const data = String(att.data || '').trim();
+  return (
+    mime.startsWith('image/') || data.startsWith('data:image/') || HOSTED_IMAGE_URL_RE.test(data)
+  );
 }
 
 // বাংলা মন্তব্য: অ্যাটাচমেন্টটি ভয়েস মেসেজ বা অডিও ফাইল কি না তা শনাক্ত করার হেল্পার

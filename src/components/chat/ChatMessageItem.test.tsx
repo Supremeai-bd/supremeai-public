@@ -142,3 +142,47 @@ describe('read-aloud paragraph highlight', () => {
     });
   });
 });
+
+describe('OA-005 screenshot preview rendering', () => {
+  it('styles hosted markdown images as lazy bordered previews', () => {
+    const msg: ChatMessage = {
+      id: 'shot-1',
+      role: 'assistant',
+      timestamp: Date.now(),
+      content:
+        'Page snapshot: ![page snapshot](https://sb.supabase.co/storage/v1/object/public/chat-screenshots/session/2026-12-24/shot-a.png)',
+    };
+    const { container } = render(
+      <ChatMessageItem message={msg} activeRole={ROLE} activeModel={MODEL} />
+    );
+    const img = container.querySelector('.markdown-body img') as HTMLImageElement;
+    expect(img).toBeTruthy();
+    expect(img.getAttribute('src')).toContain('chat-screenshots/session/2026-12-24/shot-a.png');
+    expect(img.getAttribute('alt')).toBe('page snapshot');
+    expect(img.getAttribute('loading')).toBe('lazy');
+    expect(img.className).toContain('max-w-full');
+    expect(img.className).toContain('rounded-lg');
+  });
+
+  it('renders hosted URL attachments as inline images', () => {
+    const msg: ChatMessage = {
+      id: 'shot-2',
+      role: 'user',
+      timestamp: Date.now(),
+      content: 'ei link er screenshot dao',
+      attachments: [
+        {
+          name: 'satellite-shot.jpg',
+          mimeType: 'image/jpeg',
+          data: 'https://sb.supabase.co/storage/v1/object/public/chat-screenshots/session/2026-12-24/shot-b.jpg',
+        },
+      ],
+    };
+    const { container } = render(
+      <ChatMessageItem message={msg} activeRole={ROLE} activeModel={MODEL} />
+    );
+    const img = container.querySelector('img[src*="shot-b.jpg"]') as HTMLImageElement;
+    expect(img).toBeTruthy();
+    expect(img.getAttribute('alt')).toBe('satellite-shot.jpg');
+  });
+});
