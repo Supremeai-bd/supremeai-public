@@ -1,0 +1,62 @@
+name: 'Auto Version +1 & Coordinated Release Tag'
+# বাংলা মন্তব্য: main-এ অ্যাপের কোড (src/, src-tauri/, packages/vscode-extension/, functions/)
+# মার্জ হলে স্বয়ংক্রিয়ভাবে সর্বশেষ vX.Y.Z ট্যাগের patch +1 করে নতুন ট্যাগ পুশ করে —
+# যাতে unified-pipeline.yml-এর ৪-প্ল্যাটফর্ম রিলিজ নিজে থেকেই পাবলিশ হয়।
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'packages/vscode-extension/**'
+      - 'functions/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release-tag-main
+  cancel-in-progress: false
+
+jobs:
+  auto-tag:
+    name: 'Compute Next +1 Patch Tag & Trigger Release'
+    if: "!contains(github.event.head_commit.message, '[skip-release]')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout main (full tags)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.SELF_HEAL_PAT || secrets.GH_TOKEN || github.token }}
+
+      - name: Compute next vX.Y.(Z+1) tag and push
+        run: |
+          set -euo pipefail
+          git fetch --tags --force
+          LATEST_TAG=$(git tag --list 'v*.*.*' --sort=-v:refname | head -n 1 || true)
+          if [[ -z "$LATEST_TAG" ]]; then
+            LATEST_TAG="v2.5.4"
+          fi
+          echo "Latest tag: $LATEST_TAG"
+
+          # Skip if HEAD is already tagged
+          if git tag --points-at HEAD | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "HEAD already has a release tag; skipping."
+            exit 0
+          fi
+
+          VER="${LATEST_TAG#v}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$VER"
+          NEXT_VER="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          NEXT_TAG="v${NEXT_VER}"
+          echo "Next release tag: $NEXT_TAG"
+
+          git config user.name "SupremeAI Release Bot"
+          git config user.email "release-bot@supremeai.local"
+          git tag -a "$NEXT_TAG" -m "Automated release $NEXT_TAG"
+          git push origin "$NEXT_TAG"
+          echo "### 🚀 Auto-Tagged Release \`$NEXT_TAG\`" >> "$GITHUB_STEP_SUMMARY"
