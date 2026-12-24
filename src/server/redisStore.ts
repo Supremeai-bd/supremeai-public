@@ -2,9 +2,11 @@ import crypto from 'node:crypto';
 import net from 'node:net';
 import tls from 'node:tls';
 
+export type RespValue = string | null | RespValue[];
+
 export interface RedisCommandResult {
   ok: boolean;
-  value?: string | string[] | null;
+  value?: RespValue;
   error?: string;
 }
 
@@ -48,54 +50,46 @@ export function encodeRespCommand(args: Array<string | number>): string {
   return out;
 }
 
-function parseSingleRespReply(buf: Buffer): { value: string | string[] | null; error?: string } {
-  const text = buf.toString('utf8');
-  if (!text) return { value: null };
-  const first = text[0];
-  const nl = text.indexOf('\r\n');
-  if (nl === -1) return { value: null };
+// বাংলা মন্তব্য: recursive RESP2 parser — আগের flat parser nested array (SCAN reply:
+// [cursor, [keys...]]) ও null bulk ($-1, MGET-এর missing key) ভুল parse করত, ফলে
+// hydrateFromRedis বাস্তব Redis-এ কার্যত কোনো session-ই restore করতে পারত না।
+function parseRespValue(
+  buf: Buffer,
+  offset: number
+): { value: RespValue; next: number; error?: string } {
+  if (offset >= buf.length) return { value: null, next: offset };
+  const prefix = String.fromCharCode(buf[offset]);
+  const nl = buf.indexOf('\r\n', offset);
+  if (nl === -1) return { value: null, next: buf.length };
+  const header = buf.subarray(offset + 1, nl).toString('utf8');
+  const dataStart = nl + 2;
 
-  if (first === '+') {
-    return { value: text.slice(1, nl) };
+  if (prefix === '+') return { value: header, next: dataStart };
+  if (prefix === '-') return { value: null, next: dataStart, error: header };
+  if (prefix === ':') return { value: header, next: dataStart };
+  if (prefix === '$') {
+    const len = Number.parseInt(header, 10);
+    if (Number.isNaN(len) || len < 0) return { value: null, next: dataStart };
+    return {
+      value: buf.subarray(dataStart, dataStart + len).toString('utf8'),
+      next: dataStart + len + 2,
+    };
   }
-  if (first === '-') {
-    return { value: null, error: text.slice(1, nl) };
-  }
-  if (first === ':') {
-    return { value: text.slice(1, nl) };
-  }
-  if (first === '$') {
-    const len = Number.parseInt(text.slice(1, nl), 10);
-    if (len < 0) return { value: null };
-    const start = nl + 2;
-    return { value: buf.subarray(start, start + len).toString('utf8') };
-  }
-  if (first === '*') {
-    const count = Number.parseInt(text.slice(1, nl), 10);
-    if (count < 0) return { value: null };
-    const items: string[] = [];
-    let offset = nl + 2;
-    for (let i = 0; i < count && offset < buf.length; i++) {
-      const nextNl = buf.indexOf('\r\n', offset);
-      if (nextNl === -1) break;
-      const prefix = String.fromCharCode(buf[offset]);
-      if (prefix === '$') {
-        const len = Number.parseInt(buf.subarray(offset + 1, nextNl).toString('utf8'), 10);
-        const valStart = nextNl + 2;
-        if (len >= 0) {
-          items.push(buf.subarray(valStart, valStart + len).toString('utf8'));
-          offset = valStart + len + 2;
-        } else {
-          offset = valStart;
-        }
-      } else {
-        items.push(buf.subarray(offset + 1, nextNl).toString('utf8'));
-        offset = nextNl + 2;
-      }
+  if (prefix === '*') {
+    const count = Number.parseInt(header, 10);
+    if (Number.isNaN(count) || count < 0) return { value: null, next: dataStart };
+    const items: RespValue[] = [];
+    let cursor = dataStart;
+    for (let i = 0; i < count; i++) {
+      const item = parseRespValue(buf, cursor);
+      if (item.error) return { value: null, next: item.next, error: item.error };
+      items.push(item.value);
+      if (item.next <= cursor) break;
+      cursor = item.next;
     }
-    return { value: items };
+    return { value: items, next: cursor };
   }
-  return { value: null };
+  return { value: null, next: dataStart };
 }
 
 export async function runRedisCommand(
@@ -154,21 +148,21 @@ export async function runRedisCommand(
     socket.once('end', () => {
       clearTimeout(timer);
       const raw = Buffer.concat(chunks);
-      // Skip AUTH/SELECT +OK lines before the target command reply
+      // Skip AUTH/SELECT replies before the target command reply (recursive
+      // parse — an AUTH error reply must surface instead of being skipped).
+      let offset = 0;
       let skipCount = (cfg.password ? 1 : 0) + (cfg.db > 0 ? 1 : 0);
-      let cursor = raw;
-      while (skipCount > 0 && cursor.length > 0) {
-        const idx = cursor.indexOf('\r\n');
-        if (idx === -1) break;
-        const line = cursor.subarray(0, idx).toString('utf8');
-        if (line.startsWith('-')) {
-          finish({ ok: false, error: line.slice(1) });
+      while (skipCount > 0) {
+        const skipped = parseRespValue(raw, offset);
+        if (skipped.error) {
+          finish({ ok: false, error: skipped.error });
           return;
         }
-        cursor = cursor.subarray(idx + 2);
+        if (skipped.next <= offset) break;
+        offset = skipped.next;
         skipCount--;
       }
-      const parsed = parseSingleRespReply(cursor);
+      const parsed = parseRespValue(raw, offset);
       if (parsed.error) {
         finish({ ok: false, error: parsed.error });
       } else {
@@ -242,12 +236,19 @@ export class PersistentSessionMap<V> extends Map<string, V> {
       }
       if (cursor === '0') break;
     }
+    // বাংলা মন্তব্য: প্রতি key-এ আলাদা connection-এর বদলে 100-key batch-এ MGET —
+    // আগে সর্বোচ্চ ৫০০টি sequential GET (প্রতিটা নতুন TCP/TLS) বুটকে সেকেন্ডখানেক
+    // আটকে রাখত। Null reply (মাঝে expire হওয়া key) JSON parse-এ এমনিতেই বাদ যায়।
     let restored = 0;
-    for (const redisKey of matchedKeys.slice(0, maxEntries)) {
-      const valRes = await runRedisCommand(['GET', redisKey]);
-      if (valRes.ok && typeof valRes.value === 'string') {
+    const keysToLoad = matchedKeys.slice(0, maxEntries);
+    for (let i = 0; i < keysToLoad.length; i += 100) {
+      const batch = keysToLoad.slice(i, i + 100);
+      const valRes = await runRedisCommand(['MGET', ...batch]);
+      if (!valRes.ok || !Array.isArray(valRes.value)) continue;
+      for (const entry of valRes.value) {
+        if (typeof entry !== 'string') continue;
         try {
-          const parsed = JSON.parse(valRes.value) as { k?: string; v?: V };
+          const parsed = JSON.parse(entry) as { k?: string; v?: V };
           if (typeof parsed?.k === 'string' && parsed.v !== undefined) {
             super.set(parsed.k, parsed.v);
             restored++;

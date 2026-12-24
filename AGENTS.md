@@ -84,14 +84,12 @@ MCP Tower-এ পূর্ণাঙ্গ GitHub Write/Push টুলস (`githu
 ## Bootstrap Checklist (সেশন শুরু হলে ঠিক এই ক্রমে কাজ করো)
 
 1. `git fetch origin --prune && cat AGENTS.md` — সেশন শুরুতে সর্বদা main sync ও AGENTS.md পড়ো — rules পরিবর্তন হয়েছে কিনা দেখো
-2. `cat docs/PR_TO_PRODUCTION_LIFECYCLE.md` — বর্তমান PR, runner ও deployment চুক্তি পড়ো
-3. `python scripts/agents/acquire_role_slot.py --role <lane>` — অটো-ডিসকভারি: পরবর্তী প্রায়োরিটি ইস্যু নিজে খুঁজে স্লট ও ব্রাঞ্চ তৈরি করে। নির্দিষ্ট ইস্যুর জন্য: --issue <id>
+2. `cat README.md` (CI and releases অংশ) ও `cat docs/LOCAL-DEV-ARCHITECTURE.md` — বর্তমান PR, runner ও deployment চুক্তি পড়ো (আলাদা PR_TO_PRODUCTION_LIFECYCLE.md এই রিপোতে নেই)
+3. পরবর্তী প্রায়োরিটি ইস্যু খুঁজো: `gh issue list --state open --limit 20` — যে ইস্যু নেবে তার নম্বর নোট করো (role-slot স্ক্রিপ্ট এই রিপোতে নেই; ব্রাঞ্চ নিজে তৈরি করো: `git checkout -b agent/<issue>-<slug>`)
 4. `./ops/ci/atomic_claim.sh <issue#> <agent>` — ইস্যু ক্লেইম ও 'Touching files:' ঘোষণা করো (GH_TOKEN অটো-fallback: gh auth login)
-5. `python scripts/agents/mcp_tower_client.py heartbeat --slot agent-<N> --name <id>` — Control Tower Heartbeat: MCP মেশে নিজেকে 'state=online' রেজিস্টার করো
+5. Control Tower heartbeat (যখন MCP Tower সক্রিয় থাকে তখনই): টাওয়ার টুল/এন্ডপয়েন্ট দিয়ে নিজেকে 'state=online' রেজিস্টার করো; টাওয়ার অনুপস্থিত হলে এই ধাপ এড়িয়ে যাও (ব্লকার নয়)
 6. `3-Tier Verification (Reflection → Boot Smoke → Pytest)` — কোনো টেস্ট ভাঙা বা ডিলিট করা নিষিদ্ধ
-7. `gh pr create ... (body-তে Refs #<issue#>)` — স্বাধীন কাজের ক্ষেত্রে বা সম্পূর্ণ গ্রুপের কাজ শেষ হলে একক PR খোলো — has-pr লেবেল lifecycle reconciler নিজেই বসায়
-
-এক কমান্ড বিকল্প: `./scripts/agents/session_boot.sh --lane <role> [--issue N]` — উপরের ১–৫ ধাপ একসাথে চালায় (গেট bypass নয়; dry-run: `--dry-run`)।
+7. `gh pr create ... (body-তে Fixes #<issue#> + '## Test Evidence' fence)` — PR টেমপ্লেটের ফরম্যাট অনুসরণ করো; has-pr লেবেল lifecycle reconciler নিজেই বসায়
 PR-এর আগে Test Evidence: `ops/ci/capture_test_evidence.sh` চালিয়ে pytest/tsc/vitest output PR body-তে পেস্ট করো (manual copy নয়)।
 
 _কাজ শুরুর আগে সর্বদা `git fetch origin --prune && cat AGENTS.md` চালাও।_

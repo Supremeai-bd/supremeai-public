@@ -37,7 +37,7 @@ jobs:
       contents: write
       pull-requests: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -62,7 +62,7 @@ jobs:
           assert trusted_sync_paths(files), 'sync PR touches executable/tooling/out-of-allowlist paths'
           open('/tmp/sync-files', 'w').write('\n'.join(files) + '\n')
           PY
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '24'
           cache: 'npm'
@@ -111,7 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { ref: main }
       - env:
           GH_TOKEN: ${{ github.token }}
@@ -128,7 +128,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout trusted gate from main
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { ref: main }
       - name: Run gate
         env:
@@ -147,12 +147,12 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { ref: main, fetch-depth: 0, persist-credentials: false }
       - run: |
           mkdir -p /tmp/trusted-upkeep
           git show origin/main:ops/ci/generated_pr_autofix.py > /tmp/trusted-upkeep/generated_pr_autofix.py
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: '24', cache: 'npm' }
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Detect canonical drift on trusted main
@@ -232,7 +232,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout trusted label sync from main
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { ref: main }
       - name: Sync labels for referenced issues
         env:
@@ -248,7 +248,7 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Checkout trusted self-merge gate from main
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { ref: main }
       - name: Check author == merger
         env:
@@ -268,7 +268,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Checkout trusted retention script from main
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { ref: main, persist-credentials: false }
       - name: Prune stale workflow runs (keep newest 10 success + oldest/tail failures)
         env:

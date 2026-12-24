@@ -61,7 +61,11 @@ const PREVIEW_ERROR_BRIDGE_SCRIPT = `<script>
   }
 
   window.addEventListener('message', function(ev) {
-    var data = ev && ev.data;
+    // বাংলা মন্তব্য: sandboxed (opaque-origin) iframe-এ targetOrigin '*' unavoidable,
+    // তাই প্রতিরক্ষা হলো source যাচাই — শুধু প্রকৃত parent-এর বার্তা গ্রহণ করো,
+    // যেকোনো embedder-এর পাঠানো একই channel বার্তা নয়।
+    if (!ev || ev.source !== window.parent) return;
+    var data = ev.data;
     if (!data || data.channel !== 'supremeai-preview-host') return;
     if (data.type === 'set-inspector') {
       __inspectorEnabled = Boolean(data.enabled);

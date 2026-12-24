@@ -61,36 +61,69 @@ export function registerConversationsRoutes(app: Express, ctx: ConversationsCont
   const conversationPersistFile = path.join(studioDataDir, 'conversations.json');
   const expressConversationStore = new Map<string, StoredConversation>();
 
-  const loadExpressConversations = () => {
+  // বাংলা মন্তব্য: atomic persist — আগে সরাসরি writeFileSync ক্র্যাশের মাঝখানে
+  // আটকালে conversations.json অর্ধেক-লেখা (corrupt) হয়ে সব লোকাল ইতিহাস হারাত।
+  // এখন: পূর্ণ লেখা temp ফাইলে (fsync) → renameSync (একই FS-এ instant atomic swap)।
+  // Crash-এর পর ভাঙা main থাকলে load শেষ সম্পূর্ণ .tmp থেকে recover করে।
+  const conversationPersistTmpFile = `${conversationPersistFile}.tmp`;
+
+  const parseStoredConversations = (raw: string): StoredConversation[] | null => {
     try {
-      if (fs.existsSync(conversationPersistFile)) {
-        const raw = fs.readFileSync(conversationPersistFile, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          for (const item of parsed) {
-            if (item?.id) {
-              expressConversationStore.set(String(item.id), item as StoredConversation);
-            }
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return null;
+      return parsed.filter(
+        (item): item is StoredConversation =>
+          typeof item === 'object' && item !== null && Boolean((item as { id?: unknown }).id)
+      );
+    } catch {
+      return null;
+    }
+  };
+
+  const loadExpressConversations = () => {
+    const candidates = [conversationPersistFile, conversationPersistTmpFile];
+    for (const [index, candidate] of candidates.entries()) {
+      try {
+        if (!fs.existsSync(candidate)) continue;
+        const items = parseStoredConversations(fs.readFileSync(candidate, 'utf-8'));
+        if (items) {
+          for (const item of items) {
+            expressConversationStore.set(String(item.id), item);
           }
+          if (index > 0) {
+            console.warn(
+              '[conversations] Main persist file unreadable — recovered from complete temp file.'
+            );
+          }
+          return;
         }
+        console.warn(`[conversations] Persist file ${candidate} is not valid JSON — trying next.`);
+      } catch (err) {
+        console.warn('[conversations] Failed to load persisted conversations:', err);
       }
-    } catch (err) {
-      // বাংলা মন্তব্য: কথোপকথনের লোকাল ফাইল লোডে ত্রুটি হলে লগ করা হচ্ছে
-      console.warn('[conversations] Failed to load persisted conversations:', err);
     }
   };
 
   const persistExpressConversations = (): boolean => {
     try {
       fs.mkdirSync(studioDataDir, { recursive: true });
-      fs.writeFileSync(
-        conversationPersistFile,
-        JSON.stringify(Array.from(expressConversationStore.values()), null, 2),
-        'utf-8'
-      );
+      const payload = JSON.stringify(Array.from(expressConversationStore.values()), null, 2);
+      const fd = fs.openSync(conversationPersistTmpFile, 'w');
+      try {
+        fs.writeFileSync(fd, payload, 'utf-8');
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(conversationPersistTmpFile, conversationPersistFile);
       return true;
     } catch (err) {
       console.warn('[conversations] Failed to persist conversations to disk:', err);
+      try {
+        fs.rmSync(conversationPersistTmpFile, { force: true });
+      } catch {
+        // Best-effort temp cleanup — the next persist overwrites it anyway.
+      }
       return false;
     }
   };

@@ -7,18 +7,20 @@
  */
 
 import type { PagesContext } from './_lib/edgeHelpers';
+import { BASELINE_SECURITY_HEADERS, HSTS_HEADER_VALUE } from '../src/shared/securityHeaders';
 
 /** Shapes used by Pages Functions middleware (not yet exported by the lib). */
 interface MiddlewareContext extends PagesContext {
   next: () => Promise<Response>;
 }
 
+// বাংলা মন্তব্য: baseline + HSTS এখন shared policy থেকে (Node/_headers-এর সাথে parity)।
+// CSP এখানে বসানো হয় না: এই middleware মূলত API JSON stream করে, আর nonce ছাড়া
+// policy inline-script-ওয়ালা HTML (যেমন OAuth popup) ভেঙে দিত; static ডকুমেন্টের
+// CSP আসে public/_headers থেকে, যার টেক্সট shared policy-র সাথে test-এ pin করা।
 const SECURITY_HEADERS: Record<string, string> = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'SAMEORIGIN',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'microphone=(self), camera=(self), geolocation=(), payment=()',
-  'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+  ...BASELINE_SECURITY_HEADERS,
+  'Strict-Transport-Security': HSTS_HEADER_VALUE,
 };
 
 export async function onRequest(context: MiddlewareContext): Promise<Response> {

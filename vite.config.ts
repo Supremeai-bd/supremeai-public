@@ -75,18 +75,23 @@ function createVersionProvenancePlugin(): PluginOption {
   return {
     name: 'supremeai-version-provenance',
     generateBundle() {
-      let baseManifest: Record<string, unknown> = {
-        version: '2.5.0',
-        tag: 'latest',
-        releaseTag: 'v2.5.0',
-        repo: 'Supremeai-bd/supremeai-public',
-      };
+      // বাংলা মন্তব্য: version.json পড়তে ব্যর্থ হলে নীরব stale default (2.5.0) নয় —
+      // build fail-fast, যাতে ভুল version stamp-এর artifact কখনো publish না হয়।
+      let baseManifest: Record<string, unknown>;
       try {
         baseManifest = JSON.parse(
           readFileSync(path.resolve(import.meta.dirname, 'version.json'), 'utf8')
         ) as Record<string, unknown>;
-      } catch {
-        // Keep defaults
+      } catch (err) {
+        throw new Error(
+          `Failed to read version.json for build provenance: ${err instanceof Error ? err.message : String(err)}`,
+          { cause: err }
+        );
+      }
+      if (!baseManifest.version || typeof baseManifest.version !== 'string') {
+        throw new Error(
+          'version.json is missing a string "version" field — refusing to stamp a fallback version.'
+        );
       }
       const enriched = {
         ...baseManifest,
@@ -139,48 +144,11 @@ export default defineConfig(({ command }) => {
             VitePWA({
               registerType: 'autoUpdate',
               includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
-              manifest: {
-                id: '/',
-                name: 'SupremeAI Studio',
-                short_name: 'SupremeAI',
-                description:
-                  'Ultra-light, high-performance bilingual AI workspace and developer studio powered by SupremeAI models.',
-                theme_color: '#0f172a',
-                background_color: '#020617',
-                display: 'standalone',
-                start_url: '/',
-                scope: '/',
-                share_target: {
-                  action: '/',
-                  method: 'GET',
-                  enctype: 'application/x-www-form-urlencoded',
-                  params: {
-                    title: 'shared_title',
-                    text: 'shared_text',
-                    url: 'shared_url',
-                  },
-                },
-                icons: [
-                  {
-                    src: '/pwa-192x192.png',
-                    sizes: '192x192',
-                    type: 'image/png',
-                    purpose: 'any',
-                  },
-                  {
-                    src: '/pwa-512x512.png',
-                    sizes: '512x512',
-                    type: 'image/png',
-                    purpose: 'any',
-                  },
-                  {
-                    src: '/pwa-maskable-512x512.png',
-                    sizes: '512x512',
-                    type: 'image/png',
-                    purpose: 'maskable',
-                  },
-                ],
-              },
+              // বাংলা মন্তব্য: manifest-এর একমাত্র উৎস public/manifest.json —
+              // আগে এখানে আলাদা manifest object ছিল যেটি public ফাইলের সাথে drift করত
+              // (lang/categories/orientation শুধু public-এই ছিল)। Plugin generation বন্ধ,
+              // index.html সরাসরি /manifest.json link করে।
+              manifest: false,
               workbox: {
                 globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
                 maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
@@ -229,7 +197,8 @@ export default defineConfig(({ command }) => {
                 if (id === 'virtual:pwa-register') return '\0virtual:pwa-register';
               },
               load(id: string) {
-                if (id === '\0virtual:pwa-register') return 'export function registerSW() { return () => {}; }';
+                if (id === '\0virtual:pwa-register')
+                  return 'export function registerSW() { return () => {}; }';
               },
             },
           ]),

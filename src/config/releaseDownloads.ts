@@ -4,6 +4,16 @@ import {
   GITHUB_MONOREPO_SLUG,
   GITHUB_PUBLIC_REPO_SLUG,
 } from './platformEndpoints';
+import studioVersionManifest from '../../version.json';
+
+// বাংলা মন্তব্য: fallback download URL-এর version হার্ডকোড নয় — repo-root version.json-ই SSOT
+// (scripts/sync-versions.mjs এটি package.json-এর সাথে sync রাখে)। খালি হলে module load-এই throw।
+const STUDIO_VERSION = String(studioVersionManifest.version || '').trim();
+if (!STUDIO_VERSION) {
+  throw new Error(
+    'version.json is missing a "version" field — cannot build release download URLs.'
+  );
+}
 
 export interface ReleaseAssetEntry {
   platform:
@@ -66,7 +76,7 @@ export function buildRollingAssetUrls(
   repoSlug: string = GITHUB_PUBLIC_REPO_SLUG,
   tag: string = 'latest'
 ) {
-  const cleanVersion = version.replace(/^v/i, '').trim() || '2.5.0';
+  const cleanVersion = version.replace(/^v/i, '').trim() || STUDIO_VERSION;
   const base = `https://github.com/${repoSlug}/releases`;
   const downloadBase = `${base}/download/${encodeURIComponent(tag)}`;
   return {
@@ -78,10 +88,10 @@ export function buildRollingAssetUrls(
   };
 }
 
-const DEFAULT_URLS = buildRollingAssetUrls('2.5.0', GITHUB_PUBLIC_REPO_SLUG, 'latest');
+const DEFAULT_URLS = buildRollingAssetUrls(STUDIO_VERSION, GITHUB_PUBLIC_REPO_SLUG, 'latest');
 
 export const DEFAULT_RELEASE_MANIFEST: ReleaseManifest = {
-  version: '2.5.0',
+  version: STUDIO_VERSION,
   tag: 'latest',
   repo: GITHUB_PUBLIC_REPO_SLUG,
   publishedAt: '',
@@ -102,19 +112,19 @@ export const DEFAULT_RELEASE_MANIFEST: ReleaseManifest = {
     {
       platform: 'windows-exe',
       label: 'Windows Installer (.exe)',
-      fileName: 'SupremeAI.Desktop_2.5.0_x64-setup.exe',
+      fileName: `SupremeAI.Desktop_${STUDIO_VERSION}_x64-setup.exe`,
       url: DEFAULT_URLS.windowsExeUrl,
     },
     {
       platform: 'windows-msi',
       label: 'Windows MSI (.msi)',
-      fileName: 'SupremeAI.Desktop_2.5.0_x64_en-US.msi',
+      fileName: `SupremeAI.Desktop_${STUDIO_VERSION}_x64_en-US.msi`,
       url: DEFAULT_URLS.windowsMsiUrl,
     },
     {
       platform: 'vscode-vsix',
       label: 'VS Code Extension (.vsix)',
-      fileName: 'supremeai-vscode-2.5.0.vsix',
+      fileName: `supremeai-vscode-${STUDIO_VERSION}.vsix`,
       url: DEFAULT_URLS.vscodeVsixUrl,
     },
   ],
@@ -159,9 +169,7 @@ export function normalizeRemoteReleaseManifest(
   const resolvedRepo = String(mf.repo || repoSlug || GITHUB_PUBLIC_REPO_SLUG).trim();
   const rollingUrls = buildRollingAssetUrls(version, resolvedRepo, tag);
 
-  const downloads = (
-    mf.downloads && typeof mf.downloads === 'object' ? mf.downloads : {}
-  ) as {
+  const downloads = (mf.downloads && typeof mf.downloads === 'object' ? mf.downloads : {}) as {
     windowsExeUrl?: string;
     windowsMsiUrl?: string;
     androidApkUrl?: string;

@@ -276,4 +276,61 @@ describe('src/server/routes/conversations — ownership, persistence & Supabase 
     expect(degraded.headers.get('x-supremeai-storage')).toBe('local-fallback');
     expect(warnSpy).toHaveBeenCalled();
   });
+
+  it('persists atomically: main file is valid JSON and no temp file is left behind', async () => {
+    const created = await reqJson('POST', '/api/v1/conversations', 'carol@example.com', {
+      id: 'conv_atomic_1',
+      title: 'Atomic Thread',
+    });
+    expect(created.status).toBe(201);
+
+    const mainRaw = fs.readFileSync(path.join(tmpDir, 'conversations.json'), 'utf-8');
+    const parsed = JSON.parse(mainRaw) as Array<{ id: string }>;
+    expect(parsed.some((item) => item.id === 'conv_atomic_1')).toBe(true);
+    expect(fs.existsSync(path.join(tmpDir, 'conversations.json.tmp'))).toBe(false);
+  });
+
+  it('recovers from a complete temp file when the main persist file is corrupt', async () => {
+    const recoveryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'supremeai-conv-recovery-'));
+    const nowIso = new Date().toISOString();
+    fs.writeFileSync(path.join(recoveryDir, 'conversations.json'), '{broken json', 'utf-8');
+    fs.writeFileSync(
+      path.join(recoveryDir, 'conversations.json.tmp'),
+      JSON.stringify([
+        {
+          id: 'conv_recovered',
+          title: 'Recovered Thread',
+          created_at: nowIso,
+          updated_at: nowIso,
+          ownerEmail: 'rec@example.com',
+          messages: [],
+        },
+      ]),
+      'utf-8'
+    );
+
+    const app2 = express();
+    app2.use(express.json());
+    registerConversationsRoutes(app2, {
+      dataDir: recoveryDir,
+      resolveAuthenticatedEmail: async (req) => {
+        const hdr = req.headers['x-test-user'];
+        return typeof hdr === 'string' && hdr.trim() ? hdr.trim().toLowerCase() : null;
+      },
+    });
+    const server2 = http.createServer(app2);
+    await new Promise<void>((resolve) => server2.listen(0, '127.0.0.1', resolve));
+    try {
+      const port2 = (server2.address() as AddressInfo).port;
+      const res = await realFetch(`http://127.0.0.1:${port2}/api/v1/conversations?limit=10`, {
+        headers: { 'x-test-user': 'rec@example.com' },
+      });
+      const data = (await res.json()) as { conversations?: Array<{ id: string }> };
+      expect(res.status).toBe(200);
+      expect(data.conversations?.some((c) => c.id === 'conv_recovered')).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => server2.close(() => resolve()));
+      fs.rmSync(recoveryDir, { recursive: true, force: true });
+    }
+  });
 });
