@@ -375,7 +375,12 @@ export const LiveVoiceAvatarCanvas: React.FC<LiveVoiceAvatarCanvasProps> = ({
     const scene = new THREE.Scene();
     scene.background = null;
 
-    const camera = new THREE.PerspectiveCamera(fovForAspect(width / height), width / height, 0.1, 30);
+    const camera = new THREE.PerspectiveCamera(
+      fovForAspect(width / height),
+      width / height,
+      0.1,
+      30
+    );
     camera.position.set(0, 0.14, 2.75);
 
     // বাংলা মন্তব্য: Android System WebView ও SurfaceFlinger-এ ক্যানভাস স্বচ্ছ রাখতে premultipliedAlpha: true ব্যবহৃত হয়
