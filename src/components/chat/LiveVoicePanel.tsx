@@ -148,8 +148,27 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
       aria-label={t.voiceCompanionLabel}
       data-expression={expression}
       data-theme={isDark ? 'dark' : 'light'}
-      className={`${expressionClass} fixed inset-y-0 right-0 z-40 w-[min(86vw,300px)] bg-transparent dark:bg-transparent backdrop-blur-none sm:static sm:z-auto sm:w-[230px] md:w-[300px] lg:w-[350px] xl:w-[390px] sm:bg-transparent dark:sm:bg-transparent sm:backdrop-blur-none shrink-0 h-full border-0 relative flex flex-col overflow-hidden select-none`}
+      // বাংলা মন্তব্য (মোবাইল JARVIS fix, 2026-12-24): আগে একই class-string-এ
+      // `fixed` ও `relative` দুটোই ছিল — Tailwind-এ conflict করে `relative` জিতে
+      // যাওয়ায় প্যানেল overlay না হয়ে flex-এ বসে চ্যাট কলাম চিপে ধরছিল
+      // (সরু bubble, কাটা header/composer, transparent-এর ওপর দিয়ে chat ভেসে ওঠা)।
+      // এখন: মোবাইলে full-screen voice sheet (নিজস্ব হালকা bg + blur), sm+ তে
+      // আগের মতোই transparent static side-panel — desktop আচরণ অপরিবর্তিত।
+      className={`${expressionClass} fixed inset-0 z-50 flex h-full w-full shrink-0 select-none flex-col overflow-hidden border-0 bg-white/85 backdrop-blur-xl dark:bg-slate-950/85 sm:static sm:z-auto sm:h-full sm:w-[230px] sm:bg-transparent sm:backdrop-blur-none dark:sm:bg-transparent md:w-[300px] lg:w-[350px] xl:w-[390px]`}
     >
+      {/* মোবাইলে উপরে বাঁ-দিকে দ্রুত বন্ধ বাটন (vision preview ডান-দিকে থাকে বলে
+          close এদিকে রাখা)। sm+ তে নিচের Off বাটনই যথেষ্ট, তাই hidden। */}
+      {onClose && (
+        <button
+          type="button"
+          data-testid="live-voice-mobile-close-btn"
+          onClick={onClose}
+          aria-label={t.voiceTurnOff}
+          className="absolute left-3 top-3 z-30 inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/80 bg-white/85 text-slate-600 shadow-xs backdrop-blur-md transition-colors hover:text-rose-500 dark:border-slate-700 dark:bg-slate-900/85 dark:text-slate-300 sm:hidden"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      )}
       {/* বাংলা মন্তব্য: প্যানেলের নিজস্ব রঙ নেই — চ্যাটের একই থিম-ব্যাকগ্রাউন্ড দেখা যায়, তাই চ্যাট ও
           অবতার এক জায়গায় মনে হয়। শুধু খুব হালকা, থিম-রঙা একটা রেখা (কোনো নিয়ন গ্লো নয়)। */}
       <div
@@ -197,7 +216,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
       </div>
 
       {/* সরল ও এক-ক্লিক ভয়েস কন্ট্রোল (অপ্রয়োজনীয় স্লাইডার সরানো হয়েছে) */}
-      <div className="pb-5 px-3 flex flex-col items-center gap-2.5">
+      <div className="flex flex-col items-center gap-2.5 px-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2 sm:pb-5 sm:pt-0">
         <div className="inline-flex items-center gap-2 text-[11px] font-medium tracking-wide text-slate-600/90 dark:text-cyan-200/85 drop-shadow-[0_1px_6px_rgba(255,255,255,0.65)] dark:drop-shadow-[0_1px_8px_rgba(0,0,0,0.8)] whitespace-nowrap">
           <span
             className={`w-1.5 h-1.5 rounded-full ${
