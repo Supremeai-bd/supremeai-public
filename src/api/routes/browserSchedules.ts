@@ -34,6 +34,7 @@
  *   - run response এখন দুই runtime-এ Edge-এর shape (Node-এ আগে ছিল না)।
  */
 import { Hono } from 'hono';
+import { resolveServerBackendOrigin } from '../../config/endpoints';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { ApiContext, ApiEnv } from '../app';
 import {
@@ -265,7 +266,7 @@ function createEdgeScheduleStore(
     ).trim();
     const gatewayOrigin = (
       (env as Record<string, string | undefined>).SUPREMEAI_GATEWAY_URL ||
-      'https://supremeai-primary-node-5xso.onrender.com'
+      resolveServerBackendOrigin(env as Record<string, string | undefined>)
     )
       .trim()
       .replace(/\/+$/, '');

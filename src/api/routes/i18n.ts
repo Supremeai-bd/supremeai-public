@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { resolveServerBackendOrigin } from '../../config/endpoints';
 import type { ApiDeps, ApiEnv } from '../app';
 import { readEnv } from '../app';
 import { EN_DICT } from '../../locales/en';
@@ -181,7 +182,8 @@ export function createI18nRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     // ব্যবহার হবে; না থাকলে বা আনরিচেবল হলে কেবল fallback হিসেবে Groq/OpenAI চলবে।
     const supremeKey = readEnv(c, 'SUPREMEAI_API_KEY_CHAT') || readEnv(c, 'SUPREMEAI_API_KEY');
     const gatewayOrigin = (
-      readEnv(c, 'SUPREMEAI_GATEWAY_URL') || 'https://supremeai-primary-node-5xso.onrender.com'
+      readEnv(c, 'SUPREMEAI_GATEWAY_URL') ||
+      resolveServerBackendOrigin(c.env as Record<string, string | undefined>)
     ).replace(/\/+$/, '');
     const groqKey = readEnv(c, 'GROQ_API_KEY');
     const openaiKey = readEnv(c, 'OPENAI_API_KEY');
