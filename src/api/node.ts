@@ -28,6 +28,7 @@ import { nodeWorkspaceTerminalDeps } from '../server/workspaceTerminalNode';
 import { nodeAdminIncidentsDeps } from '../server/adminIncidentsNodeDeps';
 import { nodeControlPlaneDeps } from '../server/controlPlaneNodeDeps';
 import { nodeAdminSecurityDeps, nodeAdminToolAccessDeps } from '../server/adminSecurityNodeDeps';
+import { nodeAdminAgentRulesDeps } from '../server/adminAgentRulesNodeDeps';
 import { nodeAdminCustomersDeps, nodeAdminPlatformDeps } from '../server/adminPlatformNodeDeps';
 import { nodeAdminProvidersDeps } from '../server/adminProvidersNodeDeps';
 import { nodeAdminSystemDeps } from '../server/adminSystemNodeDeps';
@@ -73,6 +74,8 @@ export interface MountApiOptions {
   /** W6 admin security + tool-access holders (server.ts install করে)। */
   adminSecurity?: ApiDeps['adminSecurity'];
   adminToolAccess?: ApiDeps['adminToolAccess'];
+  /** OA-002 agent-rules holder (server.ts install করে)। */
+  adminAgentRules?: ApiDeps['adminAgentRules'];
   /** W7 admin customers + platform holders (server.ts install করে)। */
   adminCustomers?: ApiDeps['adminCustomers'];
   adminPlatform?: ApiDeps['adminPlatform'];
@@ -121,6 +124,7 @@ export function mountApiOnExpress(app: Express, options: MountApiOptions = {}): 
       controlPlane: options.controlPlane ?? nodeControlPlaneDeps,
       adminSecurity: options.adminSecurity ?? nodeAdminSecurityDeps,
       adminToolAccess: options.adminToolAccess ?? nodeAdminToolAccessDeps,
+      adminAgentRules: options.adminAgentRules ?? nodeAdminAgentRulesDeps,
       adminCustomers: options.adminCustomers ?? nodeAdminCustomersDeps,
       adminPlatform: options.adminPlatform ?? nodeAdminPlatformDeps,
       adminProviders: options.adminProviders ?? nodeAdminProvidersDeps,

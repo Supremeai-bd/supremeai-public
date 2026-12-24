@@ -639,6 +639,14 @@ export function buildAdminVisualMap(
         ratio: { value: 1, total: 1, tone: 'good' },
       },
       {
+        tabId: 'agent-rules',
+        primaryValue: 'SSOT',
+        secondaryLabel: 'rule proposals',
+        status: 'ok',
+        vizKind: 'ratio',
+        ratio: { value: 1, total: 1, tone: 'good' },
+      },
+      {
         tabId: 'system-audit',
         primaryValue: String(auditRecords.length),
         secondaryLabel: 'audit entries',
