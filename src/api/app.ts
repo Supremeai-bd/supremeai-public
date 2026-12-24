@@ -59,6 +59,7 @@ import { createAdminIncidentsRoutes, type AdminIncidentsDeps } from './routes/ad
 import { createAdminControlPlaneRoutes, type ControlPlaneDeps } from './routes/adminControlPlane';
 import { createAdminSecurityRoutes, type AdminSecurityDeps } from './routes/adminSecurity';
 import { createAdminToolAccessRoutes, type AdminToolAccessDeps } from './routes/adminToolAccess';
+import { createAdminAgentRulesRoutes, type AdminAgentRulesDeps } from './routes/adminAgentRules';
 import { createAdminCustomersRoutes, type AdminCustomersDeps } from './routes/adminCustomers';
 import { createAdminPlatformRoutes, type AdminPlatformDeps } from './routes/adminPlatform';
 import { createAdminProvidersRoutes, type AdminProvidersDeps } from './routes/adminProviders';
@@ -161,6 +162,12 @@ export interface ApiDeps {
   adminSecurity?: AdminSecurityDeps | (() => AdminSecurityDeps);
   adminToolAccess?: AdminToolAccessDeps | (() => AdminToolAccessDeps);
   /**
+   * `/api/admin/agent-rules/*` (OA-002): L358 guard Hono path দেখে না → in-route
+   * authenticate + core forward; holder `server/adminAgentRulesNodeDeps.ts`
+   * install করে (server.ts)। না দিলে auth-less (ইউনিট-হার্নেস)।
+   */
+  adminAgentRules?: AdminAgentRulesDeps | (() => AdminAgentRulesDeps);
+  /**
    * `/api/admin/customers` + `/api/admin/{config,overview,feature-flags,
    * models/policy,auth/verify}` (W7): L358 guard Hono path দেখে না →
    * in-route area authenticate; holder `server/adminPlatformNodeDeps.ts`
@@ -235,6 +242,7 @@ export function createApiApp(deps: ApiDeps = {}): Hono<ApiEnv> {
   // দিলে Edge honoAdapter-এ mountই হয় না।
   if (deps.adminSecurity) app.route('/', createAdminSecurityRoutes(deps.adminSecurity));
   if (deps.adminToolAccess) app.route('/', createAdminToolAccessRoutes(deps.adminToolAccess));
+  if (deps.adminAgentRules) app.route('/', createAdminAgentRulesRoutes(deps.adminAgentRules));
   // W7 admin customers + platform: Node-only (Edge relay-first) — deps না
   // দিলে Edge honoAdapter-এ mountই হয় না।
   if (deps.adminCustomers) app.route('/', createAdminCustomersRoutes(deps.adminCustomers));

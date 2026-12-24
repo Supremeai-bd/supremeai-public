@@ -10,6 +10,7 @@ import { registerControlPlaneRoutes } from './src/server/controlPlaneRouter';
 import { registerMcpTowerRoutes } from './src/server/routes/mcpTowerRoutes';
 import { registerEdgeParityRoutes } from './src/server/routes/edgeParityRoutes';
 import { installAdminSecurityNodeDeps } from './src/server/adminSecurityNodeDeps';
+import { installAdminAgentRulesNodeDeps } from './src/server/adminAgentRulesNodeDeps';
 import {
   installAdminCustomersNodeDeps,
   installAdminPlatformNodeDeps,
@@ -404,6 +405,10 @@ async function startServer() {
   installAdminSecurityNodeDeps({
     guard: requireAdminMiddleware, blockedIps, auditRecords, persistPlatformState, resolveAuditActor, recordAudit, verifyAdminAuthorization,
   });
+
+  // OA-002 agent-rules: in-route guard + core forward (SUPREMEAI_CORE_URL/SUPREMEAI_API_TOKEN)।
+  // prettier-ignore
+  installAdminAgentRulesNodeDeps(requireAdminMiddleware, resolveAuditActor, recordAudit);
 
   registerKnowledgeRoutes(app, {
     isProduction,

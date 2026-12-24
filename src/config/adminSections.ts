@@ -218,6 +218,12 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
         sectionId: 'security',
       },
       {
+        tabId: 'agent-rules',
+        label: 'Agent Rules',
+        subtitle: 'rules.yml & AGENTS.md update proposals',
+        sectionId: 'security',
+      },
+      {
         tabId: 'system-audit',
         label: 'Audit & Tower Radar',
         subtitle: 'Admin audit trail, federation & Tower Audit',
@@ -317,7 +323,7 @@ export const ADMIN_USE_CASE_GROUPS: Record<AdminPrimaryGroupId, readonly AdminUs
     {
       id: 'security',
       label: 'Security & approvals',
-      tabIds: ['security', 'hitl-policies', 'tool-access', 'system-audit'],
+      tabIds: ['security', 'hitl-policies', 'tool-access', 'agent-rules', 'system-audit'],
     },
   ],
   delivery: [
@@ -538,6 +544,11 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         id: 'tool-access',
         label: 'Tool Access Policy',
         dataListLabel: 'Dynamic per-scope tool grants & capability metadata (SSOT)',
+      },
+      {
+        id: 'agent-rules',
+        label: 'Agent Rules & AGENTS.md',
+        dataListLabel: 'rules.yml / AGENTS.md update proposal queue (Supabase)',
       },
       {
         id: 'system-audit',
