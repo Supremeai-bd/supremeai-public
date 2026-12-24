@@ -138,7 +138,7 @@ jobs:
     continue-on-error: true
     needs: [fail-fast-cancel, auto-update-open-prs, smart-pr-guard, ci-twin-parity, code-quality,
             codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix,
-            publish-unified-release, release-preflight, deploy-admin-redirect, pr-landing-decision, sync-cross-repo-patches]
+            publish-unified-release, release-preflight, deploy-admin-redirect, ai-pr-review, pr-landing-decision, sync-cross-repo-patches]
     # hierarchy-exception: read-only API reporting uses an isolated hosted runner without production credentials.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -618,10 +618,7 @@ jobs:
           cache: 'npm'
 
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          # SHA-pinned ref no longer reads "@stable" — the channel is now explicit.
-          toolchain: stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Rust Cache
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -790,9 +787,8 @@ jobs:
           echo "Using Android NDK: $NDK_DIR"
 
       - name: Setup Rust toolchain (Android arm64-v8a)
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: stable
           targets: aarch64-linux-android
 
       - name: Rust Cache
@@ -1098,6 +1094,39 @@ jobs:
             exit "$DEPLOY_EXIT"
           fi
 
+  ai-pr-review:
+    name: '🤖 AI PR Review (collective verdict)'
+    if: >-
+      !cancelled() &&
+      github.event_name == 'pull_request' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    needs: [smart-pr-guard]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Run AI PR Review (advisory + verdict for pr-landing-decision)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -f ops/ci/ai_pr_review.py ]; then
+            python3 ops/ci/ai_pr_review.py --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
+          else
+            echo "ai_pr_review.py not yet on main; skipping bootstrap run."
+          fi
+
   pr-landing-decision:
     name: 'PR Landing Decision (Auto-Merge vs HITL)'
     if: |
@@ -1105,6 +1134,7 @@ jobs:
       github.event_name == 'pull_request' &&
       needs.smart-pr-guard.result == 'success' &&
       needs.code-quality.result == 'success' &&
+      (needs.ai-pr-review.result == 'success' || needs.ai-pr-review.result == 'skipped') &&
       (needs.ci-twin-parity.result == 'success' || needs.ci-twin-parity.result == 'skipped') &&
       (needs.codeql.result == 'success' || needs.codeql.result == 'skipped') &&
       (needs.codeql-rust.result == 'success' || needs.codeql-rust.result == 'skipped') &&
@@ -1115,7 +1145,7 @@ jobs:
       (needs.build-android-tauri-apk.result == 'success' || needs.build-android-tauri-apk.result == 'skipped') &&
       (needs.build-vscode-vsix.result == 'success' || needs.build-vscode-vsix.result == 'skipped') &&
       (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped')
-    needs: [release-preflight, smart-pr-guard, ci-twin-parity, code-quality, codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
+    needs: [release-preflight, smart-pr-guard, ci-twin-parity, code-quality, codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix, ai-pr-review]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

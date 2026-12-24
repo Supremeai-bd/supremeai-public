@@ -20,6 +20,10 @@ on:
   workflow_run:
     workflows: ['SupremeAI Unified CI & Release Pipeline (Web + Desktop + Android + VSIX)']
     types: [completed]
+concurrency:
+  group: post-merge-watch-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
   issues: write

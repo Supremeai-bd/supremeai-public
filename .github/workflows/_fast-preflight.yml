@@ -1,0 +1,35 @@
+name: 'Reusable: PR Fast Preflight (<15s blocking quick gate)'
+# বাংলা মন্তব্য: ভারী web/desktop/android build শুরু হওয়ার আগে <15s-এ
+# workflow YAML সিনট্যাক্স, Action SHA-pinning এবং ops/ci Python compile যাচাই করে।
+
+on:
+  workflow_call:
+    inputs:
+      check_pinning:
+        description: 'Run check_actions_pinning.py --check'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  fast-preflight:
+    name: 'PR Fast Preflight (blocking quick gate)'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Validate workflow YAMLs & ops/ci Python syntax
+        run: |
+          python3 -c "import glob, yaml; [yaml.safe_load(open(p, encoding='utf-8')) for p in glob.glob('.github/workflows/*.yml')]; print('Workflow YAMLs valid')"
+          python3 -m compileall -q ops/ci
+
+      - name: Verify GitHub Actions SHA pinning
+        if: inputs.check_pinning
+        run: python3 ops/ci/check_actions_pinning.py --check

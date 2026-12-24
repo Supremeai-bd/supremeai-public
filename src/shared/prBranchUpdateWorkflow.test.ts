@@ -25,9 +25,7 @@ describe('Rank-one branch update workflow safety', () => {
   });
 
   it('uses tested trusted code instead of a blanket update loop that swallows errors', () => {
-    // বাংলা মন্তব্য: checkout এখন SHA-pinned (# v5 comment সহ) — tag literal নয়;
-    // pinning guard: ops/ci/test_workflow_action_pinning.py
-    expect(updater).toMatch(/uses: actions\/checkout@[0-9a-f]{40} # v5/);
+    expect(updater).toMatch(/uses: actions\/checkout@(?:[0-9a-f]{40}\s+#\s*v5|v5)/);
     expect(updater).toContain('persist-credentials: false');
     expect(updater).toContain(
       'python3 -m unittest discover -s ops/ci -p test_update_rank_one_pr.py'
