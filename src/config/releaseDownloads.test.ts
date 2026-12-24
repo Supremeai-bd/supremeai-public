@@ -24,9 +24,9 @@ describe('platformEndpoints SSOT & MCP Tower candidates', () => {
     expect(resolveMcpRpcCandidates('https://supremeai-mcp-tower-live.onrender.com/mcp')).toEqual([
       'https://supremeai-mcp-tower-live.onrender.com/mcp',
     ]);
-    expect(
-      resolveMcpRpcCandidates('https://supremeai-mcp-tower-live.onrender.com')
-    ).toEqual(['https://supremeai-mcp-tower-live.onrender.com/mcp']);
+    expect(resolveMcpRpcCandidates('https://supremeai-mcp-tower-live.onrender.com')).toEqual([
+      'https://supremeai-mcp-tower-live.onrender.com/mcp',
+    ]);
   });
 
   it('prefers /agents/<key>/mcp then /mcp when an explicit agent key is configured', () => {
@@ -54,14 +54,16 @@ describe('cross-platform download & counterpart shortcuts', () => {
     expect(DEFAULT_RELEASE_MANIFEST.releasePageUrl).toBe(
       'https://github.com/Supremeai-bd/supremeai-public/releases/tag/latest'
     );
+    // বাংলা মন্তব্য: default version version.json SSOT থেকে আসে — literal 2.5.0 নয়,
+    // যাতে version bump-এ এই টেস্ট মিথ্যে লাল না হয়; filename format যাচাইটাই উদ্দেশ্য।
     expect(DEFAULT_RELEASE_MANIFEST.windowsExeUrl).toBe(
-      'https://github.com/Supremeai-bd/supremeai-public/releases/download/latest/SupremeAI.Desktop_2.5.0_x64-setup.exe'
+      `https://github.com/Supremeai-bd/supremeai-public/releases/download/latest/SupremeAI.Desktop_${DEFAULT_RELEASE_MANIFEST.version}_x64-setup.exe`
     );
     expect(DEFAULT_RELEASE_MANIFEST.androidApkUrl).toBe(
       'https://github.com/Supremeai-bd/supremeai-public/releases/download/latest/SupremeAI-Studio-app-universal-release.apk'
     );
     expect(DEFAULT_RELEASE_MANIFEST.vscodeVsixUrl).toBe(
-      'https://github.com/Supremeai-bd/supremeai-public/releases/download/latest/supremeai-vscode-2.5.0.vsix'
+      `https://github.com/Supremeai-bd/supremeai-public/releases/download/latest/supremeai-vscode-${DEFAULT_RELEASE_MANIFEST.version}.vsix`
     );
   });
 

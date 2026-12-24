@@ -347,12 +347,17 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
     86_400 * 7,
     false
   );
-  void Promise.all([
+  // বাংলা মন্তব্য: hydration promise expose করা হয় যাতে server boot listen-এর আগে
+  // await করতে পারে — আগে void fire-and-forget-এর কারণে বুটের পর মূহুর্তে বৈধ
+  // Redis-backed session/token "invalid" হয়ে যেত যতক্ষণ hydrate শেষ না হতো।
+  const sessionsReady: Promise<void> = Promise.all([
     activeAdminSessions.hydrateFromRedis(),
     activeAuthSessions.hydrateFromRedis(),
     activeRefreshTokens.hydrateFromRedis(),
     revokedSessionTokenHashes.hydrateFromRedis(),
-  ]).catch(() => {});
+  ])
+    .then(() => undefined)
+    .catch(() => undefined);
 
   const upstreamTokenAdminCache = new Map<
     string,
@@ -761,6 +766,7 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
   };
 
   return {
+    sessionsReady,
     activeAdminSessions,
     activeAuthSessions,
     activeRefreshTokens,

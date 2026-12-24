@@ -1,0 +1,32 @@
+name: Feature or change
+description: Propose a feature, refactor, or DX improvement
+title: '[Feature] '
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / motivation
+      description: What is missing or painful today, and who feels it?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: The smallest self-contained change (one PR-sized slice) that solves it.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: How it will be verified
+      description: Which tests/checks will prove it (npm run typecheck, npm test, targeted vitest file, manual flow…).
+    validations:
+      required: true
+  - type: input
+    id: touching-files
+    attributes:
+      label: Touching files (claim declaration)
+      description: 'Files you expect to change. Required before an agent claims this issue (see AGENTS.md).'
+    validations:
+      required: true

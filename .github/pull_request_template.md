@@ -1,3 +1,14 @@
+## Issue
+
+Fixes #
+
+<!-- PR Claim Gate requires a closing keyword with the issue number above. -->
+
+## Touching files
+
+<!-- List every file this PR changes (must match the claim comment's
+     'Touching files:' declaration on the linked issue). -->
+
 ## What changed
 
 <!-- One or two sentences. Link the issue if there is one. -->
@@ -5,6 +16,16 @@
 ## Why
 
 <!-- The problem being solved. If this fixes a bug, what were the symptoms? -->
+
+## Test Evidence
+
+<!-- PR Claim Gate (Verification Gate) blocks merge without this heading
+     followed by a code fence. Paste the ACTUAL output of the checks you ran
+     (e.g. via ops/ci/capture_test_evidence.sh) — never hand-type "passed". -->
+
+```
+# paste npm run typecheck / npm test / other verification output here
+```
 
 ## How it was verified
 

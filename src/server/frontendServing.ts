@@ -2,6 +2,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
+import { buildContentSecurityPolicy } from '../shared/securityHeaders';
 
 /**
  * Frontend serving + final error handler for the Express bootstrap, moved verbatim
@@ -19,7 +20,6 @@ export function mountFrontend(
   const { isProduction } = ctx;
   let viteServerPromise: ViteServerPromise = null;
   if (isProduction) {
-    app.use(express.static(path.resolve(ctx.rootDir, 'dist')));
     // বাংলা মন্তব্য: index.html একবারই (স্টার্টআপে) মেমরিতে পড়া হয় — প্রতি রিকোয়েস্টে ডিস্ক
     // অ্যাক্সেস নেই (দ্রুত + CodeQL "missing rate limiting on file system access" ঠিক)।
     // ফাইল না থাকলে আগের মতোই 404 error handler-এ যায়।
@@ -34,6 +34,31 @@ export function mountFrontend(
         status: (e as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 500,
       });
     }
+    // বাংলা মন্তব্য: Node-served ডকুমেন্টেও Pages-এর সমান CSP — build-time nonce
+    // index.html-এর meta/script থেকে বের করে একই policy হেডার হিসেবে সেট হয়।
+    // Nonce না মিললে (যেমন Tauri-built dist) CSP বসানো হয় না, কারণ nonce ছাড়া
+    // policy inline script ভেঙে দিত; সেই অবস্থা একবার লগ হয় যাতে নীরব না থাকে।
+    const cspNonce =
+      indexHtml?.match(/name="csp-nonce" content="([^"]+)"/)?.[1] ??
+      indexHtml?.match(/nonce="([^"]+)"/)?.[1] ??
+      null;
+    if (indexHtml !== null && !cspNonce) {
+      console.warn(
+        '[frontendServing] dist/index.html has no CSP nonce — serving without CSP header (non-web build?).'
+      );
+    }
+    if (cspNonce) {
+      const csp = buildContentSecurityPolicy(cspNonce);
+      app.use((req: Request, res: Response, next: NextFunction) => {
+        const isDocumentRequest =
+          (req.method === 'GET' || req.method === 'HEAD') &&
+          !req.path.startsWith('/api') &&
+          (req.path === '/' || req.path === '/index.html' || !/\.[a-z0-9]{1,8}$/i.test(req.path));
+        if (isDocumentRequest) res.setHeader('Content-Security-Policy', csp);
+        next();
+      });
+    }
+    app.use(express.static(path.resolve(ctx.rootDir, 'dist')));
     // Express 5-compatible SPA fallback (avoids path-to-regexp v8 wildcard TypeError)
     app.use((req: Request, res: Response, next: NextFunction) => {
       if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api')) {

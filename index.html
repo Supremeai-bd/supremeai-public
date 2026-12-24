@@ -19,7 +19,10 @@
       content="Bilingual AI workspace and developer studio built with React 19, Tauri v2, Three.js, and xterm.js — synced across Web, Desktop, Android, and VS Code."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="https://supremeai-studio.pages.dev/assets/aistudio/image_b5b290a6.png" />
+    <meta
+      property="og:image"
+      content="https://supremeai-studio.pages.dev/assets/aistudio/image_b5b290a6.png"
+    />
     <meta property="og:url" content="https://supremeai-studio.pages.dev/" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="SupremeAI Studio" />
@@ -46,11 +49,10 @@
     </script>
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <!-- Audit F9 (2026-11-25): the manual /manifest.json link was a duplicate —
-         vite-plugin-pwa generates /manifest.webmanifest and injects its own
-         <link rel="manifest"> at build time (both shipped in the deployed HTML).
-         Keep only the generated manifest; public/manifest.json stays for
-         anything that still fetches it directly. -->
+    <!-- Manifest single source: public/manifest.json (vite-plugin-pwa generation
+         disabled in vite.config.ts) — previously two manifest definitions drifted
+         apart (public copy had lang/categories/orientation the generated one lacked). -->
+    <link rel="manifest" href="/manifest.json" />
     <link rel="canonical" href="https://supremeai-studio.pages.dev/" />
     <link rel="alternate" hreflang="en" href="https://supremeai-studio.pages.dev/" />
     <link rel="alternate" hreflang="bn" href="https://supremeai-studio.pages.dev/?lang=bn" />
@@ -63,7 +65,16 @@
     />
   </head>
   <body>
-    <script>(function(){try{var p=new URLSearchParams(location.search).get("lang");if(p==="bn"||p==="en"){document.documentElement.lang=p;}}catch(e){}})();</script>
+    <script>
+      (function () {
+        try {
+          var p = new URLSearchParams(location.search).get('lang');
+          if (p === 'bn' || p === 'en') {
+            document.documentElement.lang = p;
+          }
+        } catch (e) {}
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

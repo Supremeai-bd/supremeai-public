@@ -1,0 +1,30 @@
+name: Bug fix
+description: Report a reproducible bug in SupremeAI Public
+title: '[Bug] '
+body:
+  - type: textarea
+    id: symptom
+    attributes:
+      label: Symptom
+      description: What happens, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Numbered steps, including platform (web / desktop / Android / VS Code) and version.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Relevant log lines, screenshots, or failing test output. Do NOT paste secrets, tokens, or private user data.
+  - type: input
+    id: touching-files
+    attributes:
+      label: Touching files (claim declaration)
+      description: 'Files you expect to change, e.g. `src/server/routes/auth.ts`. Required before an agent claims this issue (see AGENTS.md).'
+    validations:
+      required: true
