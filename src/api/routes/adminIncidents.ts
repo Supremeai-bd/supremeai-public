@@ -129,7 +129,7 @@ interface SupabaseAdminConfig {
 }
 
 /** env প্রতি request-এ পড়া হয় (টেস্ট stub কাজ করে); key-তে SECRET_KEY fallback superset। */
-function resolveSupabaseAdminConfig(
+export function resolveSupabaseAdminConfig(
   env: Record<string, string | undefined>
 ): SupabaseAdminConfig | null {
   const url = String(env.SUPABASE_URL || env.SUPREMEAI_SUPABASE_URL || env.VITE_SUPABASE_URL || '')

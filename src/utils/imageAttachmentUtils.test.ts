@@ -25,6 +25,25 @@ describe('imageAttachmentUtils', () => {
     expect(isImageAttachment(null)).toBe(false);
   });
 
+  it('detects hosted screenshot URLs without a data: prefix (OA-005)', () => {
+    expect(
+      isImageAttachment({
+        mimeType: '',
+        data: 'https://sb.supabase.co/storage/v1/object/public/chat-screenshots/session/2026-12-24/shot-1.png',
+      })
+    ).toBe(true);
+    expect(
+      isImageAttachment({
+        mimeType: '',
+        data: 'https://cdn.example/preview.jpg?width=800',
+      })
+    ).toBe(true);
+    expect(isImageAttachment({ mimeType: '', data: 'https://example.com/page.html' })).toBe(false);
+    expect(isImageAttachment({ mimeType: '', data: 'https://example.com/script.png.exe' })).toBe(
+      false
+    );
+  });
+
   it('unifies and deduplicates single attachment and attachments array cleanly', () => {
     const img1 = { name: 'a.png', mimeType: 'image/png', data: 'data:image/png;base64,AAA=' };
     const img2 = { name: 'b.jpg', mimeType: 'image/jpeg', data: 'data:image/jpeg;base64,BBB=' };
