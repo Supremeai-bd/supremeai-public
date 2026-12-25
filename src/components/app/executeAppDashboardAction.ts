@@ -13,6 +13,11 @@ import {
   type AiLabSeedImage,
 } from '../../stores/useAiLabSeedStore';
 import { runLatestCodeFromMessages } from '../../utils/runLatestCode';
+import {
+  isVideoSeedAspectRatio,
+  useVideoStudioSeedStore,
+  type VideoSeedAspectRatio,
+} from '../../stores/useVideoStudioSeedStore';
 import { isBanglaAppLanguage } from '../../utils/appLanguage';
 
 export interface DashboardActionContext {
@@ -172,6 +177,35 @@ export function executeAppDashboardAction(
       toast.info(
         bn ? 'AI Lab' : 'AI Lab',
         bn ? 'Chat থেকে AI Lab feature চালু করা হয়েছে।' : 'AI Lab feature launched from chat.'
+      );
+      return true;
+    }
+    case 'open_video_studio': {
+      // বাংলা মন্তব্য: chat থেকে ভিডিও নির্দেশ — payload JSON {idea, aspectRatio?}।
+      // idea থাকলে studio storyboard auto-generate করে; খালি/খারাপ payload-এ
+      // শুধু studio খোলে (draft আগেরটাই থাকে)।
+      let idea = '';
+      let aspectRatio: VideoSeedAspectRatio | undefined;
+      try {
+        const parsed = payload ? (JSON.parse(payload) as Record<string, unknown>) : null;
+        if (parsed && typeof parsed.idea === 'string') idea = parsed.idea.trim();
+        if (parsed && isVideoSeedAspectRatio(parsed.aspectRatio)) {
+          aspectRatio = parsed.aspectRatio;
+        }
+      } catch {
+        // খারাপ payload: seed ছাড়াই studio খুলবে।
+      }
+      useVideoStudioSeedStore.getState().setSeed({ idea, aspectRatio });
+      ctx.handleSelectTab('video-studio');
+      toast.info(
+        bn ? 'ভিডিও স্টুডিও' : 'Video Studio',
+        idea
+          ? bn
+            ? 'Chat থেকে idea নিয়ে ভিডিও তৈরি করা হচ্ছে…'
+            : 'Creating your video from the chat idea…'
+          : bn
+            ? 'Video Studio খোলা হয়েছে।'
+            : 'Video Studio opened.'
       );
       return true;
     }

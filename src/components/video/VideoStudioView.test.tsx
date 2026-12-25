@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { VideoStudioView } from './VideoStudioView';
+import { useVideoStudioSeedStore } from '../../stores/useVideoStudioSeedStore';
 
 // বাংলা মন্তব্য: VideoStudioView কম্পোনেন্ট টেস্ট — AI আইডিয়া জেনারেটর, স্টোরিবোর্ড সিন যোগ/ডিলিট, ভয়েস ও এক্সপোর্ট কন্ট্রোল যাচাই।
 
@@ -58,6 +59,7 @@ vi.mock('./CinematicAudioEngine', () => {
 describe('VideoStudioView', () => {
   beforeEach(() => {
     localStorage.clear();
+    useVideoStudioSeedStore.getState().clearSeed();
   });
 
   afterEach(() => {
@@ -93,6 +95,25 @@ describe('VideoStudioView', () => {
     await waitFor(() => {
       expect(screen.getByDisplayValue('AROMA CAFE')).toBeInTheDocument();
       expect(localStorage.getItem('supremeai_video_studio_draft_v2')).toContain('AROMA CAFE');
+    });
+  });
+
+  it('auto-generates a storyboard when a chat seed arrives', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ error: 'offline' }), { status: 503 })
+    );
+
+    render(<VideoStudioView />);
+
+    act(() => {
+      useVideoStudioSeedStore.getState().setSeed({
+        idea: 'আমাদের নতুন কফি শপ "Aroma Cafe"-র জন্য ২০% ছাড়ের রিলস বানাও',
+        aspectRatio: '9:16',
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('AROMA CAFE')).toBeInTheDocument();
     });
   });
 });

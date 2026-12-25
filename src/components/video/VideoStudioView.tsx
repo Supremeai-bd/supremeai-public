@@ -35,6 +35,7 @@ import { VideoAudioThemeControls } from './VideoAudioThemeControls';
 import { VideoStoryboardPanel } from './VideoStoryboardPanel';
 import { VideoTransportDock } from './VideoTransportDock';
 import { toast } from '../../stores/useToastStore';
+import { useVideoStudioSeedStore } from '../../stores/useVideoStudioSeedStore';
 
 // বাংলা মন্তব্য: আপগ্রেডেড AI ও হাইব্রিড ৩ডি/মিডিয়া ভিডিও স্টুডিও — এক লাইনের আইডিয়া থেকে স্টোরিবোর্ড, কাস্টম ছবি/লোগো, কারাওকে সাবটাইটেল, অটো-ফিট বাংলা ভয়েস ও Full HD MP4/WebM এক্সপোর্ট।
 
@@ -279,14 +280,16 @@ export const VideoStudioView: React.FC = () => {
   }, [updateSpecSynced]);
 
   const handleGenerateFromIdea = useCallback(
-    async (idea: string) => {
+    async (idea: string, aspectOverride?: VideoAspectRatio) => {
       stopPlayback();
       setIsGeneratingAi(true);
       try {
         const result = await generateStoryboardFromIdea({
           idea,
-          aspectRatio: specRef.current.aspectRatio,
-          baseSpec: specRef.current,
+          aspectRatio: aspectOverride ?? specRef.current.aspectRatio,
+          baseSpec: aspectOverride
+            ? { ...specRef.current, aspectRatio: aspectOverride }
+            : specRef.current,
         });
         updateSpecSynced(result.spec);
         if (result.spec.scenes[0]) {
@@ -309,6 +312,19 @@ export const VideoStudioView: React.FC = () => {
     },
     [renderAtTime, stopPlayback, updateSpecSynced]
   );
+
+  // বাংলা মন্তব্য: chat থেকে seed এলে idea (ও aspect hint থাকলে সেটা) দিয়ে
+  // storyboard নিজে থেকে তৈরি হয় — ইউজারকে studio-র idea bar খুঁজতে হয় না।
+  // nonce guard একই seed বারবার generate হতে দেয় না; খালি idea হলে শুধু খোলে।
+  const videoSeed = useVideoStudioSeedStore((state) => state.seed);
+  const lastVideoSeedNonceRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!videoSeed || lastVideoSeedNonceRef.current === videoSeed.nonce) return;
+    lastVideoSeedNonceRef.current = videoSeed.nonce;
+    if (videoSeed.idea.trim()) {
+      void handleGenerateFromIdea(videoSeed.idea, videoSeed.aspectRatio);
+    }
+  }, [videoSeed, handleGenerateFromIdea]);
 
   const handleSynthesizeVoiceover = useCallback(async () => {
     const audio = audioRef.current;
