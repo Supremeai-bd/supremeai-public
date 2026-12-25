@@ -3,6 +3,17 @@ name: Sync Web-Only Branch to supremeAI-trail
 on:
   push:
     branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite*.config.ts'
+      - 'tsconfig*.json'
+      - 'version.json'
+      - 'functions/_lib/**'
+      - 'packages/contracts/**'
   workflow_dispatch:
 
 concurrency:
