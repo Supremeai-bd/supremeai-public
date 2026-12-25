@@ -26,7 +26,7 @@ function stubFetch(
   return spy;
 }
 
-const isBackendCall = (call: unknown[]) => String(call[0]).startsWith(CORE);
+const isBackendCall = (call: unknown[]) => new URL(String(call[0])).origin === CORE;
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -83,7 +83,7 @@ describe('workspace browser-live Pages function', () => {
       const url = String(input);
       // Threat-feed refresh calls (urlhaus/openphish/phishtank) are advisory
       // and must not gate this test; treat them as empty threat lists.
-      if (!url.startsWith(CORE)) {
+      if (new URL(url).origin !== CORE) {
         return new Response('host\n', { status: 200, headers: { 'Content-Type': 'text/plain' } });
       }
       const headers = new Headers(init?.headers);
