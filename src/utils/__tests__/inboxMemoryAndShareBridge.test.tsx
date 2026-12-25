@@ -93,7 +93,7 @@ describe('Inbox + Browser Memory Extractor & Play-Protect-Safe Share Bridge', ()
     ).toBe('mobile-share');
     expect(
       buildMemoryItemsFromSharedText({
-        text: "- Lives in Dhaka\n- Building SupremeAI Studio",
+        text: '- Lives in Dhaka\n- Building SupremeAI Studio',
       })
     ).toEqual(['Lives in Dhaka', 'Building SupremeAI Studio']);
   });
