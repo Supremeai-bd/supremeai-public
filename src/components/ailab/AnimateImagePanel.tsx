@@ -202,12 +202,20 @@ export const AnimateImagePanel: React.FC<{
     void runAnimate(photo, prompt);
   };
 
+  function seedOnceGuardHit(
+    ref: React.MutableRefObject<number | undefined>,
+    nonce: number | undefined
+  ): boolean {
+    if (nonce === undefined || ref.current === nonce) return true;
+    ref.current = nonce;
+    return false;
+  }
+
   // বাংলা মন্তব্য: chat থেকে seed এলে ছবি ও prompt বসে animation নিজে থেকে চলে;
   // ছবি ছাড়া seed হলে শুধু prompt বসে — photo upload/sample ইউজারই দেবেন।
   const lastSeedNonceRef = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (seedNonce === undefined || lastSeedNonceRef.current === seedNonce) return;
-    lastSeedNonceRef.current = seedNonce;
+    if (seedOnceGuardHit(lastSeedNonceRef, seedNonce)) return;
     const finalPrompt = seedPrompt?.trim() ? seedPrompt : prompt;
     if (seedPrompt?.trim()) setPrompt(seedPrompt);
     if (!seedImage) return;

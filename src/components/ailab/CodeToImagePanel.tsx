@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Code2, Download, Image as ImageIcon, Sparkles } from 'lucide-react';
 import {
   exportSvgToPngBlob,
@@ -6,6 +6,7 @@ import {
   sanitizeSvgCode,
   SVG_STARTER_TEMPLATES,
 } from '../../utils/codeToImageRenderer';
+import { useAiLabSeedRun } from './useAiLabSeedRun';
 
 // বাংলা মন্তব্য: কোড (SVG) থেকে সরাসরি লাইভ প্রিভিউ ও হাই-রেজ PNG/SVG ডাউনলোড স্টুডিও।
 
@@ -36,16 +37,11 @@ export const CodeToImagePanel: React.FC<{
     setStatusMsg('SVG vector generated locally — edit the code or export as PNG/SVG.');
   };
 
-  // বাংলা মন্তব্য: chat থেকে seed এলে prompt বসে SVG নিজে থেকে তৈরি হয় (local, সস্তা)।
-  const lastSeedNonceRef = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (seedNonce === undefined || lastSeedNonceRef.current === seedNonce) return;
-    lastSeedNonceRef.current = seedNonce;
-    if (seedPrompt) {
-      setPrompt(seedPrompt);
-      handleGenerateFromPrompt(seedPrompt);
-    }
-  }, [seedNonce]);
+  // বাংলা মন্তব্য: chat seed এলে prompt বসে SVG নিজে থেকে তৈরি হয় (local, সস্তা)।
+  useAiLabSeedRun(seedNonce, seedPrompt, (value) => {
+    setPrompt(value);
+    handleGenerateFromPrompt(value);
+  });
 
   const triggerDownload = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);

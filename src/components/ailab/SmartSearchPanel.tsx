@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AudioLines,
   FileText,
@@ -16,6 +16,7 @@ import {
   geminiStudioService,
   type SemanticSearchApiResponse,
 } from '../../services/geminiStudioService';
+import { useAiLabSeedRun } from './useAiLabSeedRun';
 import type { MatchTier, SemanticCorpusItem } from '../../shared/geminiStudioLogic';
 import { useChatStore } from '../../stores/useChatStore';
 
@@ -257,16 +258,11 @@ export const SmartSearchPanel: React.FC<{
     }
   };
 
-  // বাংলা মন্তব্য: chat থেকে seed এলে query বসে matching নিজে থেকে চলে।
-  const lastSeedNonceRef = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (seedNonce === undefined || lastSeedNonceRef.current === seedNonce) return;
-    lastSeedNonceRef.current = seedNonce;
-    if (seedQuery) {
-      setQueryText(seedQuery);
-      void handleRunSearch(undefined, seedQuery);
-    }
-  }, [seedNonce]);
+  // বাংলা মন্তব্য: chat seed এলে query বসে matching নিজে থেকে চলে।
+  useAiLabSeedRun(seedNonce, seedQuery, (value) => {
+    setQueryText(value);
+    void handleRunSearch(undefined, value);
+  });
 
   return (
     <div className="space-y-6">

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -18,6 +18,7 @@ import {
   type DeepResearchPlanApiResponse,
 } from '../../services/geminiStudioService';
 import { MarkdownBlocks } from './MarkdownBlocks';
+import { useAiLabSeedRun } from './useAiLabSeedRun';
 
 const STARTER_TOPICS = [
   'Compare 2026 open-weight vs frontier multimodal AI models for enterprise deployment',
@@ -61,18 +62,12 @@ export const DeepResearchPanel: React.FC<{
     }
   };
 
-  // বাংলা মন্তব্য: chat থেকে seed এলে topic বসে plan নিজে থেকে draft হয় —
-  // report চালানো ইউজারের angles দেখে confirm-এর পরেই (খরচ-সচেতন)। nonce guard
-  // একই seed বারবার run হতে দেয় না।
-  const lastSeedNonceRef = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (seedNonce === undefined || lastSeedNonceRef.current === seedNonce) return;
-    lastSeedNonceRef.current = seedNonce;
-    if (seedQuery) {
-      setTopic(seedQuery);
-      void handleDraftPlan(undefined, seedQuery);
-    }
-  }, [seedNonce]);
+  // বাংলা মন্তব্য: chat seed এলে topic বসে plan নিজে থেকে draft হয়; paid report
+  // run ইউজারের confirm-এর পরেই (খরচ-সচেতন) — hook nonce অনুযায়ী একবারই চালায়।
+  useAiLabSeedRun(seedNonce, seedQuery, (value) => {
+    setTopic(value);
+    void handleDraftPlan(undefined, value);
+  });
 
   const handleRunResearch = async (overrideTopic?: string, overrideAngles?: string[]) => {
     const cleanTopic = (overrideTopic ?? topic).trim();

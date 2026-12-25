@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { ExternalLink, Globe, Loader2, RotateCcw, Search, Send } from 'lucide-react';
 import { geminiStudioService, type WebSearchApiResponse } from '../../services/geminiStudioService';
 import { MarkdownBlocks } from './MarkdownBlocks';
+import { useAiLabSeedRun } from './useAiLabSeedRun';
 
 const QUICK_SEARCHES = [
   'What are the latest breakthroughs in fusion energy in 2026?',
@@ -46,16 +47,11 @@ export const WebSearchPanel: React.FC<{
     }
   };
 
-  // বাংলা মন্তব্য: chat থেকে seed এলে query বসে search নিজে থেকে চলে।
-  const lastSeedNonceRef = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (seedNonce === undefined || lastSeedNonceRef.current === seedNonce) return;
-    lastSeedNonceRef.current = seedNonce;
-    if (seedQuery) {
-      setQuery(seedQuery);
-      void runQuery(seedQuery);
-    }
-  }, [seedNonce]);
+  // বাংলা মন্তব্য: chat seed এলে query বসে search নিজে থেকে চলে।
+  useAiLabSeedRun(seedNonce, seedQuery, (value) => {
+    setQuery(value);
+    void runQuery(value);
+  });
 
   return (
     <div className="space-y-6">
