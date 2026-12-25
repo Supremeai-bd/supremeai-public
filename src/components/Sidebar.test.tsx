@@ -50,35 +50,30 @@ describe('Sidebar chat search (replaces the All Conversations tab)', () => {
     localStorage.clear();
   });
 
-  it('keeps projects visible and secondary tools available under Workspace', () => {
+  it('keeps projects, boost limit, video studio, and games directly visible in the sidebar', () => {
     const props = renderSidebar([]);
     fireEvent.click(screen.getByText('My Projects'));
     expect(props.onSelectTab).toHaveBeenCalledWith('user-projects');
-    expect(screen.queryByTestId('sidebar-boost-limit')).toBeNull();
-    const workspace = screen.getByRole('button', { name: 'Workspace' });
-    expect(workspace).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(workspace);
-    expect(workspace).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByRole('button', { name: 'Workspace' })).toBeNull();
     fireEvent.click(screen.getByTestId('sidebar-boost-limit'));
     expect(props.onSelectTab).toHaveBeenCalledWith('boost-limit');
+    fireEvent.click(screen.getByTestId('sidebar-games'));
+    expect(props.onSelectTab).toHaveBeenCalledWith('games');
   });
 
-  it('has no Plan & Usage or Team & Members tab (even with Workspace expanded)', () => {
+  it('has no Plan & Usage or Team & Members tab', () => {
     renderSidebar([]);
-    fireEvent.click(screen.getByText('Workspace'));
     expect(screen.queryByText('Plan & Usage')).toBeNull();
     expect(screen.queryByText('Team & Members')).toBeNull();
   });
 
-  it('opens the Video Studio from the Workspace group and marks it active', () => {
+  it('opens the Video Studio directly from the sidebar and marks it active', () => {
     // বাংলা মন্তব্য: আগে VideoStudioView-এর কোনো রুট/লিংক ছিল না — স্টুডিও অদৃশ্য ছিল।
     const props = renderSidebar([]);
-    fireEvent.click(screen.getByText('Workspace'));
     fireEvent.click(screen.getByTestId('sidebar-video-studio'));
     expect(props.onSelectTab).toHaveBeenCalledWith('video-studio');
     cleanup();
     renderSidebar([], { activeTab: 'video-studio' });
-    fireEvent.click(screen.getByText('Workspace'));
     expect(screen.getByTestId('sidebar-video-studio').className).toContain('font-medium');
   });
 
