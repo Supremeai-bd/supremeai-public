@@ -62,8 +62,8 @@
         "def self_test",
         "def main"
       ],
-      "sha256": "ecdb1b5f6ee925f6464f7ec674d8336a5da5406a0e5b3f029e386113506056c0",
-      "normalized_lf_sha256": "ecdb1b5f6ee925f6464f7ec674d8336a5da5406a0e5b3f029e386113506056c0"
+      "sha256": "f73ebd5c6c5c88d9723d645e72038315486d27be9a9febd0e26e60ffc33df908",
+      "normalized_lf_sha256": "f73ebd5c6c5c88d9723d645e72038315486d27be9a9febd0e26e60ffc33df908"
     },
     {
       "path": "ops/ci/test_strip_damage_guard.py",
