@@ -45,12 +45,39 @@
     {
       "path": "ops/ci/workflow_annotation_summary.py",
       "mode": "exact-twin",
-      "rationale": "Issue #996 P0.5 GitHub Actions workflow warning/annotation aggregator",
+      "rationale": "Issue #996 P0.5 GitHub Actions workflow warning/annotation aggregator [2026-12-25 #2746 sync: private error/info সমৃদ্ধ সংস্করণ গৃহীত — forgotten-sync সংশোধন]",
       "required_symbols": [
         "def main"
       ],
-      "sha256": "2920d22cc6d24a3aae67be5e7a85130e78b548cd596560e14e6ebc601340cd7c",
-      "normalized_lf_sha256": "2920d22cc6d24a3aae67be5e7a85130e78b548cd596560e14e6ebc601340cd7c"
+      "sha256": "65def8ef83d11d13bd34b8140ebc8ed62b6dc381e65092a135bede6a7dd35947",
+      "normalized_lf_sha256": "65def8ef83d11d13bd34b8140ebc8ed62b6dc381e65092a135bede6a7dd35947"
+    },
+    {
+      "path": "ops/ci/strip_damage_guard.py",
+      "mode": "exact-twin",
+      "rationale": "#2746 transport-strip damage guard — Tailwind arbitrary-class fragment + bracket-imbalance detector; identical bytes both repos (Rule 10 CI-tooling twin)",
+      "required_symbols": [
+        "def find_damage",
+        "def scan_tree",
+        "def self_test",
+        "def main"
+      ],
+      "sha256": "ecdb1b5f6ee925f6464f7ec674d8336a5da5406a0e5b3f029e386113506056c0",
+      "normalized_lf_sha256": "ecdb1b5f6ee925f6464f7ec674d8336a5da5406a0e5b3f029e386113506056c0"
+    },
+    {
+      "path": "ops/ci/test_strip_damage_guard.py",
+      "mode": "exact-twin",
+      "rationale": "#2746 guard regression tests (unittest) — identical bytes both repos (Rule 10 CI-tooling twin)",
+      "required_symbols": [
+        "unittest",
+        "FragmentDetectorTest",
+        "BracketImbalanceTest",
+        "ScanTreeTest",
+        "CliContractTest"
+      ],
+      "sha256": "ae89a154dce40792dc30c074bb175eff8adeb9b8a534ec8a9014eb81be1d7b11",
+      "normalized_lf_sha256": "ae89a154dce40792dc30c074bb175eff8adeb9b8a534ec8a9014eb81be1d7b11"
     }
   ]
 }
