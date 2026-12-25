@@ -164,6 +164,10 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     outputs:
       risk_tier: ${{ steps.guard.outputs.risk_tier }}
       pr_guard_passed: ${{ steps.guard.outputs.pr_guard_passed }}
@@ -230,12 +234,31 @@ jobs:
         # পাবলিক রিপোতেই নতুন clone ব্লক হবে; sync/patch PR আর বারবার ফেল করবে না।
         run: python3 ops/ci/detect_new_duplicates.py --base-ref "origin/${{ github.base_ref || 'main' }}" --max-new 0
 
+      - name: Early Admin Approval Request (non-blocking — full CI continues)
+        # বাংলা মন্তব্য: supremeai রিপোর মতোই শুরুতেই (t~15s) অ্যাডমিন অ্যাপ্রুভাল রিকোয়েস্ট/লেবেল
+        # দেওয়া হবে, তবে এটি হার্ড-ব্লক করবে না — পুরো CI ওয়ার্কফ্লো সমান্তরালে চলতে থাকবে,
+        # শুধু শেষে অ্যাপ্রুভাল ছাড়া মার্জ হবে না।
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RISK_TIER: ${{ steps.guard.outputs.risk_tier }}
+          PR_GUARD_PASSED: ${{ steps.guard.outputs.pr_guard_passed }}
+          SUPREMEAI_ADMIN_APPROVERS: ${{ vars.SUPREMEAI_ADMIN_APPROVERS }}
+        run: python3 ops/ci/pr_landing_gate.py --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
+
   ci-twin-parity:
     name: 'CI Twin Consistency & Webhook Contract Guard'
     # বাংলা মন্তব্য: PR ও manual dispatch-এই যাচাই হয়ে মার্জ হয়; main পুশে ডাবল রানার বুট বন্ধ।
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     steps:
       - name: Checkout Repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
