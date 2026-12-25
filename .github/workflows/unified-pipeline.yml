@@ -355,11 +355,7 @@ jobs:
     needs: [smart-pr-guard]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || ((github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.scan_js == 'true')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 3
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write0
+    timeout-minutes: 30
     permissions:
       contents: read
       security-events: write
