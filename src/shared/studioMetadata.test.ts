@@ -27,10 +27,14 @@ describe('Studio public metadata and compatibility assets', () => {
   });
 
   it('serves the legacy icon aliases and all manifest icon paths', () => {
-    expect(fs.readFileSync(path.join(root, 'public', 'favicon.ico')).subarray(0, 4)).toEqual(Buffer.from([0, 0, 1, 0]));
+    expect(fs.readFileSync(path.join(root, 'public', 'favicon.ico')).subarray(0, 4)).toEqual(
+      Buffer.from([0, 0, 1, 0])
+    );
     expect(pngSize('icon-192.png')).toEqual([192, 192]);
     expect(pngSize('apple-touch-icon.png')).toEqual([180, 180]);
-    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public', 'manifest.json'), 'utf8')) as { icons: { src: string }[] };
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(root, 'public', 'manifest.json'), 'utf8')
+    ) as { icons: { src: string }[] };
     for (const icon of manifest.icons) {
       expect(fs.existsSync(path.join(root, 'public', icon.src.replace(/^\//, '')))).toBe(true);
     }
