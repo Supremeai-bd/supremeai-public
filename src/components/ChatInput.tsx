@@ -491,10 +491,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         {/* Idle Frost Overlay — appears after 45s of inactivity when composer is empty */}
         <ChatIdleFrostOverlay
           armed={
-            !isLoading &&
-            !isRecording &&
+            !isStreaming &&
+            !isDictating &&
             !isDraggingOver &&
-            !input.trim() &&
+            !inputText.trim() &&
             attachments.length === 0
           }
           onThaw={() => textareaRef.current?.focus()}
