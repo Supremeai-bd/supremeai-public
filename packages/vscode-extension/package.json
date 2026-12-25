@@ -2,7 +2,7 @@
   "name": "supremeai-vscode",
   "displayName": "SupremeAI Federation IDE Bridge",
   "description": "Developer workflow bridge, AI coding chat, and live cross-platform synced models & options across Web, Desktop, Mobile, and VS Code",
-  "version": "2.5.5",
+  "version": "2.5.19",
   "publisher": "supremeai",
   "license": "MIT",
   "repository": {
