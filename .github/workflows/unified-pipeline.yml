@@ -35,8 +35,6 @@ on:
       - 'deploy/admin-redirect/**'
       # বাংলা মন্তব্য: শুধু Rule 10 patch merge হলেও reverse-sync job চালু হবে।
       - '.patches/private/**'
-    tags:
-      - 'v*'
   schedule:
     # Weekly JS/TS + Rust CodeQL baseline and RustSec audit; native smoke builds (Issue #290).
     - cron: '0 3 * * 1'
