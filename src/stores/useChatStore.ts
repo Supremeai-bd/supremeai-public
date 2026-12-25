@@ -58,9 +58,12 @@ import { schedulePreferencesPatch } from '../services/userPreferencesSyncBus';
 import { parseSmartIntent, resolveAutoModel, resolveThinkingParams } from '../utils/chatAutoIntent';
 import {
   buildMemoryContextPrompt,
+  detectChatImageIntent,
   loadUserMemory,
   type IntentOrchestrationResult,
 } from '../services/intentOrchestrator';
+import { generateChatImage } from '../services/chatImageService';
+import { generateLocalPromptSvg } from '../utils/codeToImageRenderer';
 import { getTranslation } from '../utils/i18n';
 import {
   buildAutoRepairPrompt,
@@ -979,6 +982,77 @@ export const useChatStore = create<ChatState>((set, get) => {
           ? Array.from(new Set([...state.generatingTitleIds, current.id]))
           : state.generatingTitleIds,
       }));
+
+      // বাংলা মন্তব্য: chat image generation — "ছবি বানাও…" নির্দেশে LLM clarification-এর
+      // বদলে আসল ছবি তৈরি করে একই thread-এ attachment হিসেবে deliver হয়। Dashboard
+      // action (Lab/Video) প্রযোজ্য হলে এটা চলে না। Server unavailable হলে local SVG
+      // fallback (সৎ নোটসহ) — কখনো শুধু প্রশ্ন করে থেমে যায় না।
+      const chatImageIntent =
+        !precomputedIntent || precomputedIntent.dashboardAction === 'none'
+          ? detectChatImageIntent(text, primaryAttachment)
+          : null;
+      if (chatImageIntent) {
+        const isBnPrompt = /[\u0980-\u09FF]/.test(text);
+        set({
+          streamingContent: isBnPrompt ? '🎨 আপনার ছবি তৈরি হচ্ছে…' : '🎨 Creating your image…',
+        });
+        let assistantContent: string;
+        let imageAttachment: ChatAttachment;
+        try {
+          const generated = await generateChatImage({
+            prompt: chatImageIntent.prompt,
+            aspectRatio: chatImageIntent.aspectRatio,
+          });
+          imageAttachment = {
+            name: 'generated-image.png',
+            mimeType: generated.mimeType,
+            data: generated.dataUrl,
+          };
+          assistantContent = isBnPrompt
+            ? `এই যে আপনার ছবি — “${chatImageIntent.prompt}”`
+            : `Here's your image — “${chatImageIntent.prompt}”`;
+        } catch {
+          const svgBytes = new TextEncoder().encode(generateLocalPromptSvg(chatImageIntent.prompt));
+          let svgBinary = '';
+          svgBytes.forEach((byte) => {
+            svgBinary += String.fromCharCode(byte);
+          });
+          imageAttachment = {
+            name: 'generated-image.svg',
+            mimeType: 'image/svg+xml',
+            data: `data:image/svg+xml;base64,${btoa(svgBinary)}`,
+          };
+          assistantContent = isBnPrompt
+            ? 'সার্ভার ছবি তৈরি করতে পারেনি, তাই লোকাল SVG বিকল্প দিলাম:'
+            : 'The server could not generate the image, so here is a local SVG version:';
+        }
+        const assistantMsg: ChatMessage = {
+          id: `msg_${Date.now()}`,
+          role: 'assistant',
+          content: assistantContent,
+          timestamp: Date.now(),
+          model: effectiveModel.id,
+          roleName: activeRole.name,
+          ...normalizeAttachmentPayload([imageAttachment]),
+          completionStatus: 'complete',
+        };
+        const finalSessions = get().sessions.map((s) =>
+          s.id === current.id
+            ? { ...s, messages: [...s.messages, assistantMsg], updatedAt: Date.now() }
+            : s
+        );
+        persistSessionsSafely(finalSessions);
+        set({
+          sessions: finalSessions,
+          isStreaming: false,
+          streamingContent: '',
+          streamingAgentSteps: [],
+          streamingGroundingSources: [],
+          streamingTokenUsage: null,
+          streamingRouteMeta: null,
+        });
+        return;
+      }
 
       if (shouldAutoTitle) {
         const targetId = current.id;

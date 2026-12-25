@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildMemoryContextPrompt,
   detectAiLabIntent,
+  detectChatImageIntent,
   detectDirectDashboardActionWithPayload,
   detectVideoStudioIntent,
   isRunLastCodeCommand,
@@ -199,5 +200,41 @@ describe('Video Studio chat-trigger (detectVideoStudioIntent)', () => {
       },
     });
     expect(animated.dashboardAction).toBe('open_ai_lab');
+  });
+});
+
+describe('Chat image generation (detectChatImageIntent)', () => {
+  it('creates (not clarifies) for EN/BN/Banglish create-image phrases', () => {
+    // ব্যবহারকারীর আসল কেস: "create a image of flower"
+    const en = detectChatImageIntent('create a image of flower');
+    expect(en?.prompt).toContain('flower');
+    expect(en?.prompt).not.toMatch(/create/i);
+
+    const bn = detectChatImageIntent('একটা ফুলের ছবি বানাও');
+    expect(bn?.prompt).toContain('ফুলের');
+
+    const banglish = detectChatImageIntent('ekta chhobi banao sunset er');
+    expect(banglish?.prompt).toContain('sunset');
+  });
+
+  it('maps aspect hints from the phrase', () => {
+    expect(detectChatImageIntent('make a phone wallpaper of mountains')?.aspectRatio).toBe('9:16');
+    expect(detectChatImageIntent('generate a landscape image of a lake')?.aspectRatio).toBe('16:9');
+    expect(detectChatImageIntent('draw a cat')?.aspectRatio).toBeUndefined();
+  });
+
+  it('leaves questions, animate, code-to-image and attached-image edits to other paths', () => {
+    expect(detectChatImageIntent('how to create an image with AI?')).toBeNull();
+    expect(detectChatImageIntent('animate this image')).toBeNull();
+    expect(detectChatImageIntent('code to image of a chart')).toBeNull();
+    expect(
+      detectChatImageIntent('create a cartoon version of this image', {
+        name: 'me.jpg',
+        mimeType: 'image/jpeg',
+        data: 'data:image/jpeg;base64,AAAA',
+      })
+    ).toBeNull();
+    expect(detectChatImageIntent('search for images of cats')).toBeNull();
+    expect(detectChatImageIntent('what is a beautiful flower?')).toBeNull();
   });
 });
