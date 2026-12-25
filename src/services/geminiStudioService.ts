@@ -193,7 +193,7 @@ async function callResearchEndpoint(
     const obj = s as Record<string, unknown>;
     const url = String(obj.url ?? obj.uri ?? '').trim();
     if (!url) continue;
-    let domain = 'web';
+    let domain: string;
     try {
       domain = new URL(url).hostname;
     } catch {
