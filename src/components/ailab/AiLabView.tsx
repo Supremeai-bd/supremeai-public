@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Clapperboard, Globe, Network, Sparkles } from 'lucide-react';
+import { Clapperboard, Code2, Globe, Network, Sparkles } from 'lucide-react';
 import { DeepResearchPanel } from './DeepResearchPanel';
 import { SmartSearchPanel } from './SmartSearchPanel';
 import { AnimateImagePanel } from './AnimateImagePanel';
 import { WebSearchPanel } from './WebSearchPanel';
+import { CodeToImagePanel } from './CodeToImagePanel';
 
-export type AiLabSectionId = 'deep-research' | 'smart-search' | 'animate-image' | 'web-search';
+export type AiLabSectionId =
+  'deep-research' | 'smart-search' | 'animate-image' | 'web-search' | 'code-to-image';
 
 interface AiLabTabDef {
   id: AiLabSectionId;
@@ -39,6 +41,12 @@ const LAB_TABS: readonly AiLabTabDef[] = [
     description: 'Real-time search grounding & citations',
     icon: Globe,
   },
+  {
+    id: 'code-to-image',
+    label: 'Code-to-Image',
+    description: 'SVG & Canvas vector-to-PNG studio',
+    icon: Code2,
+  },
 ];
 
 export const AiLabView: React.FC = () => {
@@ -59,11 +67,11 @@ export const AiLabView: React.FC = () => {
             </p>
           </div>
 
-          {/* 4-Feature Tab Switcher */}
+          {/* 5-Feature Tab Switcher */}
           <div
             role="tablist"
             aria-label="AI Lab capabilities"
-            className="grid grid-cols-2 lg:grid-cols-4 gap-2.5"
+            className="grid grid-cols-2 lg:grid-cols-5 gap-2.5"
           >
             {LAB_TABS.map((tab) => {
               const Icon = tab.icon;
@@ -111,6 +119,7 @@ export const AiLabView: React.FC = () => {
           {activeSection === 'smart-search' && <SmartSearchPanel />}
           {activeSection === 'animate-image' && <AnimateImagePanel />}
           {activeSection === 'web-search' && <WebSearchPanel />}
+          {activeSection === 'code-to-image' && <CodeToImagePanel />}
         </div>
       </div>
     </div>
