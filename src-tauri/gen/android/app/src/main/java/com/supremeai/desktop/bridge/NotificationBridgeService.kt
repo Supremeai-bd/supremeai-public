@@ -44,6 +44,14 @@ class NotificationBridgeService : NotificationListenerService() {
 
         if (BridgePrefs.isPaused(this)) return
 
+        // বাংলা মন্তব্য (#7): group-summary ও ongoing নোটিফিকেশন বাদ দিলে duplicate capture কমে।
+        val flags = sbn.notification.flags
+        if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0 ||
+            (flags and Notification.FLAG_ONGOING_EVENT) != 0
+        ) {
+            return
+        }
+
         val extracted = extract(sbn.notification) ?: return
         if (extracted.optString("text").isEmpty()) return // বাংলা: খালি text — পাঠাই না।
 
