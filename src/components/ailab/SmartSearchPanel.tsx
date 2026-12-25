@@ -16,6 +16,7 @@ import {
   geminiStudioService,
   type SemanticSearchApiResponse,
 } from '../../services/geminiStudioService';
+import { useAiLabSeedRun } from './useAiLabSeedRun';
 import type { MatchTier, SemanticCorpusItem } from '../../shared/geminiStudioLogic';
 import { useChatStore } from '../../stores/useChatStore';
 
@@ -98,7 +99,10 @@ function tierBadgeStyle(tier: MatchTier): { label: string; className: string } {
   }
 }
 
-export const SmartSearchPanel: React.FC = () => {
+export const SmartSearchPanel: React.FC<{
+  seedQuery?: string;
+  seedNonce?: number;
+}> = ({ seedQuery, seedNonce }) => {
   const sessions = useChatStore((s) => s.sessions);
   const [corpus, setCorpus] = useState<SemanticCorpusItem[]>(INITIAL_CORPUS);
   const [includeChats, setIncludeChats] = useState(true);
@@ -217,9 +221,10 @@ export const SmartSearchPanel: React.FC = () => {
     setError(null);
   };
 
-  const handleRunSearch = async (e?: React.FormEvent) => {
+  const handleRunSearch = async (e?: React.FormEvent, overrideText?: string) => {
     if (e) e.preventDefault();
-    if (!queryText.trim() && !queryMedia) {
+    const cleanQuery = (overrideText ?? queryText).trim();
+    if (!cleanQuery && !queryMedia) {
       setError('Enter a search phrase or attach an image/audio file to match.');
       return;
     }
@@ -231,7 +236,7 @@ export const SmartSearchPanel: React.FC = () => {
     setIsMatching(true);
     try {
       const response = await geminiStudioService.semanticSearch({
-        queryText: queryText.trim() || undefined,
+        queryText: cleanQuery || undefined,
         queryMedia: queryMedia
           ? { mimeType: queryMedia.mimeType, dataBase64: queryMedia.dataBase64 }
           : undefined,
@@ -252,6 +257,12 @@ export const SmartSearchPanel: React.FC = () => {
       setIsMatching(false);
     }
   };
+
+  // বাংলা মন্তব্য: chat seed এলে query বসে matching নিজে থেকে চলে।
+  useAiLabSeedRun(seedNonce, seedQuery, (value) => {
+    setQueryText(value);
+    void handleRunSearch(undefined, value);
+  });
 
   return (
     <div className="space-y-6">

@@ -7,6 +7,7 @@ import {
 } from '../shared/voiceIntent';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { parseSmartIntent, type SmartIntentResult } from '../utils/chatAutoIntent';
+import type { AiLabSectionId, AiLabSeedImage } from '../stores/useAiLabSeedStore';
 import { getWorkspaceAuthHeaders } from '../utils/workspaceAuth';
 import { safeStorage } from '../utils/safeStorage';
 
@@ -42,7 +43,8 @@ export type DashboardActionType =
   | 'open_admin_ai'
   | 'open_admin_security'
   | 'open_admin_releases'
-  | 'toggle_voice';
+  | 'toggle_voice'
+  | 'open_ai_lab';
 
 export interface DashboardActionMatch {
   action: DashboardActionType;
@@ -283,6 +285,110 @@ export function isRunLastCodeCommand(promptText: string): boolean {
   return (
     RUN_LAST_CODE_EN.test(text) || RUN_LAST_CODE_BN.test(text) || RUN_LAST_CODE_BANGLISH.test(text)
   );
+}
+
+// বাংলা মন্তব্য (AI Lab chat-trigger): Lab-এর ৫ feature-এর deterministic EN/BN/
+// Banglish ট্রিগার — ইউজার chat-এ বললেই Lab panel খোলে ও seed নিয়ে নিজে থেকে
+// চলে। Deep Research / Web Search-এর inline chat পথ আগেই auto আছে, তাই সেগুলো
+// Lab intent হিসেবে কেবল lab উল্লেখ থাকলেই ধরা হয়; Animate / Smart Search /
+// Code-to-Image-এর কোনো inline বিকল্প নেই বলে সবসময় ধরা হয়।
+export interface AiLabIntentMatch {
+  section: AiLabSectionId;
+  seed: string;
+  image?: AiLabSeedImage;
+}
+
+const AI_LAB_SEED_STRIP_PATTERNS: RegExp[] = [
+  /\bai\s*lab\b/gi,
+  /\bmedia\s*lab\b/gi,
+  /এআই\s*ল্যাব(ে|এ)?/g,
+  /\banimate\s+(this|the|a|an)?\s*(image|photo|picture|pic)?/gi,
+  /\b(image|photo|picture|pic)\s*(animate|video)\b/gi,
+  /\bimage[- ]to[- ]video\b/gi,
+  /\bphoto[- ]to[- ]video\b/gi,
+  /\bcode[- ]to[- ]image\b/gi,
+  /\bsmart\s*search\b/gi,
+  /\bsemantic\s*search\b/gi,
+  /\bmultimodal\s*search\b/gi,
+  /\bgoogle\s*search\b/gi,
+  /\bweb\s*search\b/gi,
+  /\blive\s*search\b/gi,
+  /\bdeep\s*research\b/gi,
+  /\bsimilar\s+(images?|photos?|pictures?|files?)\b/gi,
+  /অ্যানিমেট\s*(করো|কর|দাও|করে)?/g,
+  /(স্মার্ট|সিম্যান্টিক)\s*সার্চ/g,
+  /গভীর\s*রিসার্চ/g,
+  /\b(koro|kor|dao|করো|দাও)\b/gi,
+];
+
+function cleanAiLabSeed(text: string): string {
+  let seed = text;
+  for (const pattern of AI_LAB_SEED_STRIP_PATTERNS) {
+    seed = seed.replace(pattern, ' ');
+  }
+  return seed
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s:\-–—।.,?'"“”]+/, '')
+    .replace(/[\s:\-–—।.,?'"“”]+$/, '')
+    .trim()
+    .slice(0, 400);
+}
+
+export function detectAiLabIntent(
+  promptText: string,
+  attachment?: ChatAttachment
+): AiLabIntentMatch | null {
+  const trimmed = promptText.trim();
+  if (!trimmed || trimmed.length > 500) return null;
+
+  const hasImage = Boolean(attachment && attachment.mimeType.startsWith('image/'));
+  const image: AiLabSeedImage | undefined =
+    hasImage && attachment
+      ? { name: attachment.name, mimeType: attachment.mimeType, data: attachment.data }
+      : undefined;
+  const mentionsLab = /\bai\s*lab\b|\bmedia\s*lab\b|এআই\s*ল্যাব/i.test(trimmed);
+
+  const animateHit =
+    /\banimat\w*\b[^.]{0,40}\b(image|photo|picture|pic)\b/i.test(trimmed) ||
+    /\b(image|photo|picture|pic)\b[^.]{0,30}\b(video|animat\w*)\b/i.test(trimmed) ||
+    /\bimage[- ]to[- ]video\b|\bphoto[- ]to[- ]video\b/i.test(trimmed) ||
+    /(ছবি|ফটো|ইমেজ)[^.]{0,30}(অ্যানিমেট|ভিডিও|চলমান|মুভি)/.test(trimmed) ||
+    (hasImage &&
+      /(animate|অ্যানিমেট|ভিডিও\s*বানাও|চলমান\s*করো|video\s*banao|animate\s*koro)/i.test(trimmed));
+  if (animateHit) {
+    return { section: 'animate-image', seed: cleanAiLabSeed(trimmed), image };
+  }
+
+  const codeToImageHit =
+    /\bcode[- ]to[- ]image\b/i.test(trimmed) ||
+    /\bsvg\b[^.]{0,30}\b(png|image)\b/i.test(trimmed) ||
+    /\brender\b[^.]{0,30}\b(code|svg)\b[^.]{0,30}\b(image|png)\b/i.test(trimmed) ||
+    /(কোড|svg)[^.]{0,30}(ছবি|ইমেজ|png)/i.test(trimmed);
+  if (codeToImageHit) {
+    const extracted = attachment?.extractedText?.trim();
+    return {
+      section: 'code-to-image',
+      seed: extracted ? extracted.slice(0, 4000) : cleanAiLabSeed(trimmed),
+    };
+  }
+
+  const smartSearchHit =
+    /\bsmart\s*search\b|\bsemantic\s*search\b|\bmultimodal\s*search\b/i.test(trimmed) ||
+    /\bsimilar\s+(images?|photos?|pictures?|files?)\b/i.test(trimmed) ||
+    /(স্মার্ট|সিম্যান্টিক)\s*সার্চ/.test(trimmed) ||
+    /(একই\s*রকম|মিলতি)\s*(ছবি|ফটো|ইমেজ)/.test(trimmed);
+  if (smartSearchHit) {
+    return { section: 'smart-search', seed: cleanAiLabSeed(trimmed) };
+  }
+
+  if (mentionsLab) {
+    if (/\bgoogle\s*search\b|\bweb\s*search\b|\blive\s*search\b/i.test(trimmed)) {
+      return { section: 'web-search', seed: cleanAiLabSeed(trimmed) };
+    }
+    return { section: 'deep-research', seed: cleanAiLabSeed(trimmed) };
+  }
+
+  return null;
 }
 
 export function detectDirectDashboardActionWithPayload(
@@ -638,6 +744,35 @@ export async function orchestrateUserIntent(params: {
     knowledgeDocs,
     enableKnowledgeGroundingPref: true,
   });
+
+  // 0. AI Lab chat-trigger — Lab-এর feature গুলো (Animate Image / Smart Search /
+  //    Code-to-Image, এবং lab উল্লেখে Deep Research / Web Search) chat থেকেই
+  //    চালু হয়: panel খুলবে ও seed নিয়ে নিজে থেকে চলবে। ভয়েস ট্রান্সক্রিপ্টও
+  //    একই পরিষ্কার পথে এখানে ধরা পড়ে।
+  const aiLabMatch = detectAiLabIntent(trimmed, attachment);
+  if (aiLabMatch) {
+    recordUserMemory({
+      language: inferredLanguage,
+      topic: aiLabMatch.seed || undefined,
+      promptText: trimmed,
+    });
+    const labPayload: { section: AiLabSectionId; seed: string; image?: AiLabSeedImage } = {
+      section: aiLabMatch.section,
+      seed: aiLabMatch.seed,
+    };
+    if (aiLabMatch.image) labPayload.image = aiLabMatch.image;
+    return {
+      ...base,
+      primaryGoal: 'dashboard_action',
+      autoOpenDockTab: 'none',
+      dashboardAction: 'open_ai_lab',
+      actionPayload: JSON.stringify(labPayload),
+      needsClarification: false,
+      planSummary: `AI Lab · ${aiLabMatch.section}`,
+      inferredLanguage,
+      source: 'heuristic',
+    };
+  }
 
   // 1. Direct instant check for Chat-Driven Dashboard Actions (0ms latency)
   //    বাংলা মন্তব্য: ভয়েসে ইংরেজি ম্যাচার মিস করা বাংলা/বাংলিশ প্রত্যয়-রূপ

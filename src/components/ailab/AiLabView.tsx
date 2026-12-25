@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Clapperboard, Code2, Globe, Network, Sparkles } from 'lucide-react';
 import { DeepResearchPanel } from './DeepResearchPanel';
 import { SmartSearchPanel } from './SmartSearchPanel';
 import { AnimateImagePanel } from './AnimateImagePanel';
 import { WebSearchPanel } from './WebSearchPanel';
 import { CodeToImagePanel } from './CodeToImagePanel';
+import { useAiLabSeedStore } from '../../stores/useAiLabSeedStore';
 
 export type AiLabSectionId =
   'deep-research' | 'smart-search' | 'animate-image' | 'web-search' | 'code-to-image';
@@ -51,6 +52,12 @@ const LAB_TABS: readonly AiLabTabDef[] = [
 
 export const AiLabView: React.FC = () => {
   const [activeSection, setActiveSection] = useState<AiLabSectionId>('deep-research');
+  // বাংলা মন্তব্য: chat থেকে seed এলে (open_ai_lab) সেই section-এ auto-switch —
+  // panel নিজে seed query নিয়ে auto-run করে। nonce পুরনো seed পুনরায় চালায় না।
+  const labSeed = useAiLabSeedStore((state) => state.seed);
+  useEffect(() => {
+    if (labSeed) setActiveSection(labSeed.section);
+  }, [labSeed]);
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -115,11 +122,37 @@ export const AiLabView: React.FC = () => {
 
         {/* Active Panel */}
         <div role="tabpanel">
-          {activeSection === 'deep-research' && <DeepResearchPanel />}
-          {activeSection === 'smart-search' && <SmartSearchPanel />}
-          {activeSection === 'animate-image' && <AnimateImagePanel />}
-          {activeSection === 'web-search' && <WebSearchPanel />}
-          {activeSection === 'code-to-image' && <CodeToImagePanel />}
+          {activeSection === 'deep-research' && (
+            <DeepResearchPanel
+              seedQuery={labSeed?.section === 'deep-research' ? labSeed.query : undefined}
+              seedNonce={labSeed?.section === 'deep-research' ? labSeed.nonce : undefined}
+            />
+          )}
+          {activeSection === 'smart-search' && (
+            <SmartSearchPanel
+              seedQuery={labSeed?.section === 'smart-search' ? labSeed.query : undefined}
+              seedNonce={labSeed?.section === 'smart-search' ? labSeed.nonce : undefined}
+            />
+          )}
+          {activeSection === 'animate-image' && (
+            <AnimateImagePanel
+              seedImage={labSeed?.section === 'animate-image' ? labSeed.image : undefined}
+              seedPrompt={labSeed?.section === 'animate-image' ? labSeed.query : undefined}
+              seedNonce={labSeed?.section === 'animate-image' ? labSeed.nonce : undefined}
+            />
+          )}
+          {activeSection === 'web-search' && (
+            <WebSearchPanel
+              seedQuery={labSeed?.section === 'web-search' ? labSeed.query : undefined}
+              seedNonce={labSeed?.section === 'web-search' ? labSeed.nonce : undefined}
+            />
+          )}
+          {activeSection === 'code-to-image' && (
+            <CodeToImagePanel
+              seedPrompt={labSeed?.section === 'code-to-image' ? labSeed.query : undefined}
+              seedNonce={labSeed?.section === 'code-to-image' ? labSeed.nonce : undefined}
+            />
+          )}
         </div>
       </div>
     </div>

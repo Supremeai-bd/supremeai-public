@@ -958,8 +958,9 @@ jobs:
       cancel-in-progress: false
     needs: [release-preflight, build-web, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
     # বাংলা মন্তব্য (owner-approved 2026-12-25): main পুশেও স্বয়ংক্রিয়ভাবে নতুন patch (+1)
-    # ট্যাগ কেটে GitHub Release প্রকাশ হবে (verification_only=true বা [skip-release] ছাড়া)।
-    if: ${{ !inputs.verification_only && needs.release-preflight.result == 'success' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native && inputs.publish_release)) }}
+    # ট্যাগ কেটে GitHub Release প্রকাশ হবে (verification_only=true বা কোনো বিল্ড ফেইল ছাড়া);
+    # !cancelled() থাকায় কোনো একটি প্ল্যাটফর্ম বিল্ড স্কিপ হলেও রিলিজ পাবলিশিং আটকাবে না।
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && needs.build-web.result != 'failure' && needs.build-desktop-windows.result != 'failure' && needs.build-android-tauri-apk.result != 'failure' && needs.build-vscode-vsix.result != 'failure' && inputs.verification_only != true && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native && inputs.publish_release)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildMemoryContextPrompt,
+  detectAiLabIntent,
   detectDirectDashboardActionWithPayload,
   isRunLastCodeCommand,
+  orchestrateUserIntent,
 } from './intentOrchestrator';
 
 describe('intentOrchestrator smart commands & adaptive memory', () => {
@@ -79,5 +81,70 @@ describe('run-last-code voice/chat command (replaces chat Run/Preview buttons)',
     ]) {
       expect(isRunLastCodeCommand(phrase), phrase).toBe(false);
     }
+  });
+});
+
+describe('AI Lab chat-trigger (detectAiLabIntent)', () => {
+  const imageAttachment = {
+    name: 'sunset.jpg',
+    mimeType: 'image/jpeg',
+    data: 'data:image/jpeg;base64,AAAA',
+  };
+
+  it('routes animate requests (EN/BN/Banglish) to Animate Image with seed + image', () => {
+    const en = detectAiLabIntent('animate this image of a sunset over the ocean');
+    expect(en?.section).toBe('animate-image');
+    expect(en?.seed).toContain('sunset');
+
+    const bn = detectAiLabIntent('ছবিটা অ্যানিমেট করো', imageAttachment);
+    expect(bn?.section).toBe('animate-image');
+    expect(bn?.image?.data).toContain('base64');
+
+    const banglish = detectAiLabIntent('photo ta animate koro cinematic vabe', imageAttachment);
+    expect(banglish?.section).toBe('animate-image');
+    expect(banglish?.seed).toContain('cinematic');
+  });
+
+  it('routes smart-search and code-to-image phrases to their Lab panels', () => {
+    expect(detectAiLabIntent('smart search for similar images of mountains')?.section).toBe(
+      'smart-search'
+    );
+    expect(detectAiLabIntent('একই রকম ছবি খুঁজে দাও')?.section).toBe('smart-search');
+    expect(detectAiLabIntent('code to image: a blue circle chart')?.section).toBe('code-to-image');
+    expect(detectAiLabIntent('svg code ta png image banaw')?.section).toBe('code-to-image');
+  });
+
+  it('only claims deep-research / web-search when the user mentions the Lab', () => {
+    expect(detectAiLabIntent('AI Lab-এ deep research করো climate change নিয়ে')?.section).toBe(
+      'deep-research'
+    );
+    expect(detectAiLabIntent('AI Lab google search latest typescript version')?.section).toBe(
+      'web-search'
+    );
+    expect(detectAiLabIntent('ai lab kholo')?.section).toBe('deep-research');
+  });
+
+  it('leaves inline chat paths alone (no Lab mention, no dedicated feature word)', () => {
+    expect(detectAiLabIntent('ajker khobor search koro')).toBeNull();
+    expect(detectAiLabIntent('deep research report on quantum computing')).toBeNull();
+    expect(detectAiLabIntent('animate the button in CSS')).toBeNull();
+    expect(detectAiLabIntent('build a dashboard app')).toBeNull();
+    expect(detectAiLabIntent('what is the weather today?')).toBeNull();
+  });
+
+  it('orchestrateUserIntent returns open_ai_lab before any server call', async () => {
+    const result = await orchestrateUserIntent({
+      promptText: 'animate this image golden hour light',
+      attachment: imageAttachment,
+    });
+    expect(result.dashboardAction).toBe('open_ai_lab');
+    const payload = JSON.parse(result.actionPayload || '{}') as {
+      section: string;
+      seed: string;
+      image?: { data: string };
+    };
+    expect(payload.section).toBe('animate-image');
+    expect(payload.seed).toContain('golden hour');
+    expect(payload.image?.data).toContain('base64');
   });
 });

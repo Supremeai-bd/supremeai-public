@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ExternalLink, Globe, Loader2, RotateCcw, Search, Send } from 'lucide-react';
 import { geminiStudioService, type WebSearchApiResponse } from '../../services/geminiStudioService';
 import { MarkdownBlocks } from './MarkdownBlocks';
+import { useAiLabSeedRun } from './useAiLabSeedRun';
 
 const QUICK_SEARCHES = [
   'What are the latest breakthroughs in fusion energy in 2026?',
@@ -10,7 +11,10 @@ const QUICK_SEARCHES = [
   'Current TypeScript and Node.js LTS release versions and key features',
 ];
 
-export const WebSearchPanel: React.FC = () => {
+export const WebSearchPanel: React.FC<{
+  seedQuery?: string;
+  seedNonce?: number;
+}> = ({ seedQuery, seedNonce }) => {
   const [query, setQuery] = useState('');
   const [followUp, setFollowUp] = useState('');
   const [history, setHistory] = useState<Array<{ query: string; response: WebSearchApiResponse }>>(
@@ -42,6 +46,12 @@ export const WebSearchPanel: React.FC = () => {
       setIsSearching(false);
     }
   };
+
+  // বাংলা মন্তব্য: chat seed এলে query বসে search নিজে থেকে চলে।
+  useAiLabSeedRun(seedNonce, seedQuery, (value) => {
+    setQuery(value);
+    void runQuery(value);
+  });
 
   return (
     <div className="space-y-6">
