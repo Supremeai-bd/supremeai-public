@@ -1,0 +1,78 @@
+name: Sync Web-Only Branch to supremeAI-trail
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: sync-web-only-trail
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sync-web-only:
+    name: 1-Way Sync (web-only) → paykaribazaronline/supremeAI-trail
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout supremeai-public
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 1
+
+      - name: Sync lightweight web-only tree to supremeAI-trail (web-only branch)
+        env:
+          SYNC_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.GH_TOKEN }}
+          TARGET_REPO: paykaribazaronline/supremeAI-trail
+          TARGET_BRANCH: web-only
+        run: |
+          set -euo pipefail
+          if [ -z "$SYNC_TOKEN" ]; then
+            echo "::error::Missing SELF_HEAL_PAT / GH_TOKEN secret for 1-way sync."
+            exit 1
+          fi
+
+          STAGE="/tmp/supremeai-trail-stage"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+
+          # Clone existing web-only branch if present; otherwise start a clean orphan branch
+          if git ls-remote --exit-code --heads "https://x-access-token:${SYNC_TOKEN}@github.com/${TARGET_REPO}.git" "$TARGET_BRANCH" >/dev/null 2>&1; then
+            git clone --depth 1 --branch "$TARGET_BRANCH" "https://x-access-token:${SYNC_TOKEN}@github.com/${TARGET_REPO}.git" "$STAGE"
+          else
+            git init "$STAGE"
+            git -C "$STAGE" checkout -b "$TARGET_BRANCH"
+            git -C "$STAGE" remote add origin "https://x-access-token:${SYNC_TOKEN}@github.com/${TARGET_REPO}.git"
+          fi
+
+          # Mirror only lightweight web-app files (exclude heavy/non-web directories)
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='node_modules/' \
+            --exclude='dist/' \
+            --exclude='src-tauri/' \
+            --exclude='knowledge-*' \
+            --exclude='ops/' \
+            --exclude='packages/vscode-*' \
+            --exclude='docs/' \
+            --exclude='examples/' \
+            --exclude='functions/api/' \
+            ./ "$STAGE/"
+
+          cd "$STAGE"
+          git config user.name "SupremeAI Sync Bot"
+          git config user.email "bot@supremeai.com"
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No web-only changes to sync."
+            exit 0
+          fi
+
+          SRC_SHA="${GITHUB_SHA::12}"
+          git commit -m "chore(sync): web-only sync from Supremeai-bd/supremeai-public@${SRC_SHA}"
+          git push origin "$TARGET_BRANCH"
+          echo "✅ Synced web-only tree to ${TARGET_REPO}@${TARGET_BRANCH} (source ${SRC_SHA})"
