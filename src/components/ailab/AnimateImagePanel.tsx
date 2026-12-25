@@ -54,7 +54,50 @@ async function urlToBase64(
   });
 }
 
-export const AnimateImagePanel: React.FC = () => {
+type AnimatePhoto = {
+  name: string;
+  dataUrl: string;
+  base64: string;
+  mimeType: string;
+};
+
+// বাংলা মন্তব্য: chat attachment seed — data URL / raw base64 / http URL তিনটাই নেয়।
+async function resolveSeedPhoto(image: {
+  name: string;
+  mimeType: string;
+  data: string;
+}): Promise<AnimatePhoto> {
+  if (image.data.startsWith('data:')) {
+    const idx = image.data.indexOf(',');
+    return {
+      name: image.name,
+      dataUrl: image.data,
+      base64: idx !== -1 ? image.data.slice(idx + 1) : image.data,
+      mimeType: image.mimeType,
+    };
+  }
+  if (/^https?:\/\//i.test(image.data)) {
+    const loaded = await urlToBase64(image.data);
+    return {
+      name: image.name,
+      dataUrl: loaded.dataUrl,
+      base64: loaded.base64,
+      mimeType: loaded.mimeType,
+    };
+  }
+  return {
+    name: image.name,
+    dataUrl: `data:${image.mimeType};base64,${image.data}`,
+    base64: image.data,
+    mimeType: image.mimeType,
+  };
+}
+
+export const AnimateImagePanel: React.FC<{
+  seedImage?: { name: string; mimeType: string; data: string };
+  seedPrompt?: string;
+  seedNonce?: number;
+}> = ({ seedImage, seedPrompt, seedNonce }) => {
   const [photo, setPhoto] = useState<{
     name: string;
     dataUrl: string;
@@ -116,13 +159,12 @@ export const AnimateImagePanel: React.FC = () => {
     }
   };
 
-  const handleAnimate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!photo) {
+  const runAnimate = async (photoArg: AnimatePhoto | null, promptArg: string) => {
+    if (!photoArg) {
       setError('Upload a photo or pick a sample photo first.');
       return;
     }
-    if (!prompt.trim()) {
+    if (!promptArg.trim()) {
       setError('Describe the camera motion or mood for your video.');
       return;
     }
@@ -131,9 +173,9 @@ export const AnimateImagePanel: React.FC = () => {
     setStage('choreographing');
     try {
       const choreography = await geminiStudioService.choreographImageMotion({
-        imageBase64: photo.base64,
-        mimeType: photo.mimeType,
-        prompt: prompt.trim(),
+        imageBase64: photoArg.base64,
+        mimeType: photoArg.mimeType,
+        prompt: promptArg.trim(),
         aspectRatio,
       });
       setPlan(choreography.plan);
@@ -141,7 +183,7 @@ export const AnimateImagePanel: React.FC = () => {
 
       if (video?.url) URL.revokeObjectURL(video.url);
       const rendered = await renderAnimatedPhotoVideo({
-        imageUrl: photo.dataUrl,
+        imageUrl: photoArg.dataUrl,
         plan: choreography.plan,
         aspectRatio,
         durationSec,
@@ -154,6 +196,46 @@ export const AnimateImagePanel: React.FC = () => {
       setStage('idle');
     }
   };
+
+  const handleAnimate = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runAnimate(photo, prompt);
+  };
+
+  function seedOnceGuardHit(
+    ref: React.MutableRefObject<number | undefined>,
+    nonce: number | undefined
+  ): boolean {
+    if (nonce === undefined || ref.current === nonce) return true;
+    ref.current = nonce;
+    return false;
+  }
+
+  // বাংলা মন্তব্য: chat থেকে seed এলে ছবি ও prompt বসে animation নিজে থেকে চলে;
+  // ছবি ছাড়া seed হলে শুধু prompt বসে — photo upload/sample ইউজারই দেবেন।
+  const lastSeedNonceRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (seedOnceGuardHit(lastSeedNonceRef, seedNonce)) return;
+    const finalPrompt = seedPrompt?.trim() ? seedPrompt : prompt;
+    if (seedPrompt?.trim()) setPrompt(seedPrompt);
+    if (!seedImage) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const resolved = await resolveSeedPhoto(seedImage);
+        if (cancelled) return;
+        setPhoto(resolved);
+        void runAnimate(resolved, finalPrompt);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Could not load the chat image.');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [seedNonce]);
 
   const handleDownload = () => {
     if (!video) return;

@@ -6,10 +6,14 @@ import {
   sanitizeSvgCode,
   SVG_STARTER_TEMPLATES,
 } from '../../utils/codeToImageRenderer';
+import { useAiLabSeedRun } from './useAiLabSeedRun';
 
 // বাংলা মন্তব্য: কোড (SVG) থেকে সরাসরি লাইভ প্রিভিউ ও হাই-রেজ PNG/SVG ডাউনলোড স্টুডিও।
 
-export const CodeToImagePanel: React.FC = () => {
+export const CodeToImagePanel: React.FC<{
+  seedPrompt?: string;
+  seedNonce?: number;
+}> = ({ seedPrompt, seedNonce }) => {
   const [svgCode, setSvgCode] = useState<string>(SVG_STARTER_TEMPLATES[0].code);
   const [prompt, setPrompt] = useState<string>('');
   const [exporting, setExporting] = useState<boolean>(false);
@@ -26,12 +30,18 @@ export const CodeToImagePanel: React.FC = () => {
     return () => URL.revokeObjectURL(url);
   }, [safePreviewSvg]);
 
-  const handleGenerateFromPrompt = () => {
+  const handleGenerateFromPrompt = (overridePrompt?: string) => {
     setError(null);
-    const nextSvg = generateLocalPromptSvg(prompt);
+    const nextSvg = generateLocalPromptSvg(overridePrompt ?? prompt);
     setSvgCode(nextSvg);
     setStatusMsg('SVG vector generated locally — edit the code or export as PNG/SVG.');
   };
+
+  // বাংলা মন্তব্য: chat seed এলে prompt বসে SVG নিজে থেকে তৈরি হয় (local, সস্তা)।
+  useAiLabSeedRun(seedNonce, seedPrompt, (value) => {
+    setPrompt(value);
+    handleGenerateFromPrompt(value);
+  });
 
   const triggerDownload = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
@@ -78,7 +88,7 @@ export const CodeToImagePanel: React.FC = () => {
           />
           <button
             type="button"
-            onClick={handleGenerateFromPrompt}
+            onClick={() => handleGenerateFromPrompt()}
             className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
