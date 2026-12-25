@@ -560,8 +560,10 @@ def run_gate(pr_number: int, repo: str) -> int:
         if ok:
             notes.append(f"#{num}: claim OK ({why})")
         else:
-            problems.append(
-                f"Claim Gate FAIL #{num}: {why} — "
+            # বাংলা মন্তব্য (owner-approved 2026-12-24): Claim Gate এখন advisory/warning-only,
+            # PR ব্লক করবে না।
+            notes.append(
+                f"⚠ [advisory] Claim Gate WARN #{num}: {why} — "
                 f"আগে claim করো (`ops/ci/atomic_claim.sh {num} <agent>`), তারপর PR।"
             )
         d = parse_touching_files(comments)

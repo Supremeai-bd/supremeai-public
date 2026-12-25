@@ -213,74 +213,6 @@ describe('functions/api/[[path]] — same-origin reverse proxy (#589 #11)', () =
     ]);
   });
 
-  it('fails over Live Browser API 404s from the gateway to the core API route', async () => {
-    const urls: string[] = [];
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      urls.push(url);
-      if (new URL(url).origin === GATEWAY_ORIGIN) {
-        return new Response('<!doctype html><title>Not found</title>', {
-          status: 404,
-          headers: { 'Content-Type': 'text/html' },
-        });
-      }
-      return new Response(JSON.stringify({ error: 'A signed-in session is required.' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }) as unknown as typeof fetch;
-
-    const res = await onRequest(
-      makeContext(
-        '/api/workspace/browser-live/sessions',
-        { method: 'GET' },
-        {
-          SUPREMEAI_EDGE_GATEWAY_URL: GATEWAY_ORIGIN,
-          SUPREMEAI_BACKEND_URL: PRIMARY_ORIGIN,
-        }
-      )
-    );
-
-    expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: 'A signed-in session is required.' });
-    expect(urls).toEqual([
-      `${GATEWAY_ORIGIN}/api/workspace/browser-live/sessions`,
-      `${FALLBACK_UPSTREAM_ORIGIN}/api/workspace/browser-live/sessions`,
-    ]);
-  });
-
-  it('fails over Live Browser token 404s from the gateway to the core API route', async () => {
-    const urls: string[] = [];
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      urls.push(url);
-      if (new URL(url).origin === GATEWAY_ORIGIN) {
-        return new Response('not found', { status: 404 });
-      }
-      return new Response(JSON.stringify({ error: 'A signed-in session is required.' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }) as unknown as typeof fetch;
-
-    const res = await onRequest(
-      makeContext(
-        '/api/workspace/browser-token',
-        { method: 'POST', body: JSON.stringify({ session_id: 'browser-1' }) },
-        {
-          SUPREMEAI_EDGE_GATEWAY_URL: GATEWAY_ORIGIN,
-          SUPREMEAI_BACKEND_URL: PRIMARY_ORIGIN,
-        }
-      )
-    );
-
-    expect(res.status).toBe(401);
-    expect(urls).toEqual([
-      `${GATEWAY_ORIGIN}/api/workspace/browser-token`,
-      `${FALLBACK_UPSTREAM_ORIGIN}/api/workspace/browser-token`,
-    ]);
-  });
-
   it('fails over to FALLBACK_UPSTREAM_ORIGIN on 503 and core-route 404 responses', async () => {
     for (const primaryStatus of [503, 404]) {
       const urls: string[] = [];
@@ -407,5 +339,37 @@ describe('functions/api/[[path]] — same-origin reverse proxy (#589 #11)', () =
     expect(res.headers.get('access-control-allow-origin')).toBe(STUDIO_ORIGIN);
     const body = (await res.json()) as { error: string; detail: string };
     expect(body.detail).toBe('ECONNREFUSED');
+  });
+
+  it('fails over to SUPREMEAI_BACKUP_CORE_URL when primary returns 502', async () => {
+    const BACKUP_ORIGIN = 'https://supremeai-api-ulw0.onrender.com';
+    const calls: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (new URL(url).origin === BACKUP_ORIGIN) {
+        return new Response(JSON.stringify({ ok: true, via: 'backup' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('Bad Gateway', { status: 502 });
+    }) as unknown as typeof fetch;
+
+    const res = await onRequest(
+      makeContext(
+        '/api/v1/health',
+        { method: 'GET' },
+        {
+          SUPREMEAI_BACKEND_URL: PRIMARY_ORIGIN,
+          SUPREMEAI_BACKUP_CORE_URL: BACKUP_ORIGIN,
+        }
+      )
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: boolean; via: string };
+    expect(body).toEqual({ ok: true, via: 'backup' });
+    expect(calls.some((u) => new URL(u).origin === BACKUP_ORIGIN)).toBe(true);
   });
 });

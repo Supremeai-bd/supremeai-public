@@ -124,29 +124,42 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         incomingUrl.pathname.startsWith('/api/v1/evolution') ||
         incomingUrl.pathname === '/api/v1/status' ||
         incomingUrl.pathname === '/api/v1/dashboard' ||
-        incomingUrl.pathname === '/api/v1/health/live' ||
-        incomingUrl.pathname.startsWith('/api/workspace/browser-live/') ||
-        incomingUrl.pathname === '/api/workspace/browser-token');
+        incomingUrl.pathname === '/api/v1/health/live');
     if (
       !upstreamResponse.ok &&
       ([502, 503, 504].includes(upstreamResponse.status) || isCfChallenge || isCoreRoute404)
     ) {
-      try {
-        const fallbackTarget = `${FALLBACK_UPSTREAM_ORIGIN}${incomingUrl.pathname}${incomingUrl.search}`;
-        const fallbackRes = await fetch(fallbackTarget, buildInit());
-        if (
-          fallbackRes.ok ||
-          fallbackRes.status === 401 ||
-          fallbackRes.status === 400 ||
-          fallbackRes.status === 422
-        ) {
-          upstreamResponse = fallbackRes;
+      // বাংলা মন্তব্য: প্রাইমারি ডাউন/5xx হলে প্রথমে কনফিগার করা SUPREMEAI_BACKUP_CORE_URL
+      // (বা SUPREMEAI_SECONDARY_BACKEND_URL)-এ এবং পরে FALLBACK_UPSTREAM_ORIGIN-এ ফেইলওভার।
+      const configuredBackup = (
+        env.SUPREMEAI_BACKUP_CORE_URL ||
+        env.SUPREMEAI_SECONDARY_BACKEND_URL ||
+        ''
+      )
+        .trim()
+        .replace(/\/+$/, '');
+      const fallbackOrigins = [configuredBackup, FALLBACK_UPSTREAM_ORIGIN].filter(
+        (origin, idx, arr) => Boolean(origin) && arr.indexOf(origin) === idx
+      );
+      for (const fallbackOrigin of fallbackOrigins) {
+        try {
+          const fallbackTarget = `${fallbackOrigin}${incomingUrl.pathname}${incomingUrl.search}`;
+          const fallbackRes = await fetch(fallbackTarget, buildInit());
+          if (
+            fallbackRes.ok ||
+            fallbackRes.status === 401 ||
+            fallbackRes.status === 400 ||
+            fallbackRes.status === 422
+          ) {
+            upstreamResponse = fallbackRes;
+            break;
+          }
+        } catch (err: unknown) {
+          console.warn(
+            `[edge:proxy] Fallback upstream (${fallbackOrigin}) fetch failed:`,
+            err instanceof Error ? err.message : String(err)
+          );
         }
-      } catch (err: unknown) {
-        console.warn(
-          '[edge:proxy] Fallback upstream fetch failed; retaining primary response:',
-          err instanceof Error ? err.message : String(err)
-        );
       }
     }
 
