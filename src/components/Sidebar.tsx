@@ -23,7 +23,6 @@ import {
   Eye,
   EyeOff,
   Globe,
-  Film,
   Gamepad2,
 } from 'lucide-react';
 import { AppLanguage, ChatSession, AuthUser } from '../types';
@@ -598,20 +597,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {isGuest && <Lock className="w-3 h-3 text-slate-400" />}
           </button>
 
-          {/* বাংলা মন্তব্য: টেক্সট/কোড থেকে ভিডিও — আগে কোনো রুট ছিল না, তাই স্টুডিওতে পৌঁছানো যেত না। */}
-          <button
-            type="button"
-            onClick={() => onSelectTab('video-studio')}
-            data-testid="sidebar-video-studio"
-            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer ${
-              activeTab === 'video-studio'
-                ? 'bg-slate-200/60 dark:bg-slate-800 text-slate-900 dark:text-white font-medium'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <Film className="w-4 h-4 text-fuchsia-500" />
-            <span>{t.subviewVideoStudio}</span>
-          </button>
+          {/* বাংলা মন্তব্য: Video Studio ও AI Lab আলাদা tab নয় — chat-এ "ভিডিও বানাও…" /
+              Lab feature-এর নাম বললেই system নিজে খুলে কাজ শুরু করে (chat-first)। */}
 
           <button
             type="button"
@@ -627,19 +614,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span>{t.subviewGames}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onSelectTab('ai-lab')}
-            data-testid="sidebar-ai-lab"
-            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer ${
-              activeTab === 'ai-lab'
-                ? 'bg-slate-200/60 dark:bg-slate-800 text-slate-900 dark:text-white font-medium'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <Sparkles className="w-4 h-4 text-indigo-500" />
-            <span>AI Lab</span>
-          </button>
           <AiMemoryPanel
             onOpen={() => onSelectTab('ai-memory')}
             active={activeTab === 'ai-memory'}

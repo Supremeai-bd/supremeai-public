@@ -67,14 +67,13 @@ describe('Sidebar chat search (replaces the All Conversations tab)', () => {
     expect(screen.queryByText('Team & Members')).toBeNull();
   });
 
-  it('opens the Video Studio directly from the sidebar and marks it active', () => {
-    // বাংলা মন্তব্য: আগে VideoStudioView-এর কোনো রুট/লিংক ছিল না — স্টুডিও অদৃশ্য ছিল।
-    const props = renderSidebar([]);
-    fireEvent.click(screen.getByTestId('sidebar-video-studio'));
-    expect(props.onSelectTab).toHaveBeenCalledWith('video-studio');
-    cleanup();
-    renderSidebar([], { activeTab: 'video-studio' });
-    expect(screen.getByTestId('sidebar-video-studio').className).toContain('font-medium');
+  it('has no Video Studio or AI Lab tab (chat-first entry)', () => {
+    // বাংলা মন্তব্য: দুটো feature-ই chat থেকে চালু হয় — sidebar-এ আলাদা tab নেই,
+    // তবে route (video-studio/ai-lab) ভেতরে থাকায় chat trigger সেখানে পৌঁছায়।
+    renderSidebar([]);
+    expect(screen.queryByTestId('sidebar-video-studio')).toBeNull();
+    expect(screen.queryByTestId('sidebar-ai-lab')).toBeNull();
+    expect(screen.queryByText('AI Lab')).toBeNull();
   });
 
   it('has no All Conversations tab button', () => {

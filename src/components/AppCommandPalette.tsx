@@ -31,12 +31,12 @@ interface AppCommandPaletteProps {
   onSelectTab: (tab: string) => void;
 }
 
+// বাংলা মন্তব্য: video-studio ও ai-lab palette-এ নেই — chat-first ফিচার,
+// chat-এ নাম/নির্দেশ বললেই system খোলে (route ভেতরে থেকে যায়)।
 const USER_PAGES = [
   'universal-inbox',
   'user-projects',
-  'video-studio',
   'games',
-  'ai-lab',
   'boost-limit',
   'user-team',
   'user-billing',

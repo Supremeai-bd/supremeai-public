@@ -3,6 +3,7 @@ import {
   buildMemoryContextPrompt,
   detectAiLabIntent,
   detectDirectDashboardActionWithPayload,
+  detectVideoStudioIntent,
   isRunLastCodeCommand,
   orchestrateUserIntent,
 } from './intentOrchestrator';
@@ -146,5 +147,57 @@ describe('AI Lab chat-trigger (detectAiLabIntent)', () => {
     expect(payload.section).toBe('animate-image');
     expect(payload.seed).toContain('golden hour');
     expect(payload.image?.data).toContain('base64');
+  });
+});
+
+describe('Video Studio chat-trigger (detectVideoStudioIntent)', () => {
+  it('routes EN/BN/Banglish video-creation phrases with cleaned idea + aspect', () => {
+    const en = detectVideoStudioIntent('make a 20 second reels video for my coffee shop offer');
+    expect(en?.idea).toContain('coffee shop');
+    expect(en?.aspectRatio).toBe('9:16');
+
+    const bn = detectVideoStudioIntent('আমাদের কফি শপের জন্য একটা ভিডিও বানাও');
+    expect(bn?.idea).toContain('কফি শপ');
+
+    const banglish = detectVideoStudioIntent('ekta promo video banao amar dokaner jonno');
+    expect(banglish?.idea).toContain('dokaner');
+
+    const yt = detectVideoStudioIntent('make a youtube video about healthy food habits');
+    expect(yt?.aspectRatio).toBe('16:9');
+  });
+
+  it('opens the studio on bare mention without inventing an idea', () => {
+    const open = detectVideoStudioIntent('video studio kholo');
+    expect(open).not.toBeNull();
+    expect(open?.idea).not.toContain('studio');
+  });
+
+  it('leaves questions and unrelated chat alone', () => {
+    expect(detectVideoStudioIntent('how to make a video with my phone?')).toBeNull();
+    expect(detectVideoStudioIntent('what is a reels video?')).toBeNull();
+    expect(detectVideoStudioIntent('summarize this article about reels marketing')).toBeNull();
+  });
+
+  it('orchestrateUserIntent returns open_video_studio, but animate stays AI Lab', async () => {
+    const video = await orchestrateUserIntent({
+      promptText: 'ekta reels video banao coffee shop er jonno',
+    });
+    expect(video.dashboardAction).toBe('open_video_studio');
+    const payload = JSON.parse(video.actionPayload || '{}') as {
+      idea: string;
+      aspectRatio?: string;
+    };
+    expect(payload.idea).toContain('coffee shop');
+    expect(payload.aspectRatio).toBe('9:16');
+
+    const animated = await orchestrateUserIntent({
+      promptText: 'animate this image into a video',
+      attachment: {
+        name: 'room.jpg',
+        mimeType: 'image/jpeg',
+        data: 'data:image/jpeg;base64,AAAA',
+      },
+    });
+    expect(animated.dashboardAction).toBe('open_ai_lab');
   });
 });

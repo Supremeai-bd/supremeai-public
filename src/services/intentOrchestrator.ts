@@ -8,6 +8,7 @@ import {
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { parseSmartIntent, type SmartIntentResult } from '../utils/chatAutoIntent';
 import type { AiLabSectionId, AiLabSeedImage } from '../stores/useAiLabSeedStore';
+import type { VideoSeedAspectRatio } from '../stores/useVideoStudioSeedStore';
 import { getWorkspaceAuthHeaders } from '../utils/workspaceAuth';
 import { safeStorage } from '../utils/safeStorage';
 
@@ -44,7 +45,8 @@ export type DashboardActionType =
   | 'open_admin_security'
   | 'open_admin_releases'
   | 'toggle_voice'
-  | 'open_ai_lab';
+  | 'open_ai_lab'
+  | 'open_video_studio';
 
 export interface DashboardActionMatch {
   action: DashboardActionType;
@@ -389,6 +391,66 @@ export function detectAiLabIntent(
   }
 
   return null;
+}
+
+// বাংলা মন্তব্য (Video Studio chat-trigger): "ভিডিও বানাও…"-জাতীয় EN/BN/Banglish
+// নির্দেশ chat থেকেই Video Studio খোলে ও idea seed নিয়ে storyboard নিজে থেকে
+// তৈরি করে — আলাদা tab খুঁজতে হয় না। Animate-image আগে ধরা পড়ায় (AiLab step)
+// এটা শুধু নতুন ভিডিও বানানোর নির্দেশে চলে; প্রশ্ন ("how to make a video") চলে না।
+export interface VideoStudioIntentMatch {
+  idea: string;
+  aspectRatio?: VideoSeedAspectRatio;
+}
+
+const VIDEO_SEED_STRIP_PATTERNS: RegExp[] = [
+  /\bvideo\s*studio\b/gi,
+  /ভিডিও\s*স্টুডিও/g,
+  /\b(banao|banaw|baniye\s*daw|baniye|make|create|generate|build|koro|kor)\b/gi,
+  /(বানাও|বানিয়ে\s*দাও|বানিয়ে|তৈরি\s*করো|করো)/g,
+];
+
+function cleanVideoSeed(text: string): string {
+  let seed = text;
+  for (const pattern of VIDEO_SEED_STRIP_PATTERNS) {
+    seed = seed.replace(pattern, ' ');
+  }
+  return seed
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s:\-–—।.,?'"“”]+/, '')
+    .replace(/[\s:\-–—।.,?'"“”]+$/, '')
+    .trim()
+    .slice(0, 600);
+}
+
+export function detectVideoStudioIntent(promptText: string): VideoStudioIntentMatch | null {
+  const trimmed = promptText.trim();
+  if (!trimmed || trimmed.length > 800) return null;
+  // প্রশ্ন-ধাঁচের বাক্য ("how to make a video") নির্দেশ নয় — chat-ই উত্তর দেবে।
+  if (/^(how|what|কীভাবে|কিভাবে|কেন)\b/i.test(trimmed)) return null;
+
+  const mentionsStudio = /\bvideo\s*studio\b|ভিডিও\s*স্টুডিও/i.test(trimmed);
+  const creationHit =
+    /(make|create|generate|build)\b[^.]{0,50}\b(video|reel|promo|commercial|storyboard)\b/i.test(
+      trimmed
+    ) ||
+    /\b(video|reel|promo video|commercial)\b[^.]{0,30}\b(banao|banaw|make|create|generate)\b/i.test(
+      trimmed
+    ) ||
+    /\bvideo\s*(banao|banaw|baniye\s*daw)\b|\breels?\s*(banao|banaw)\b/i.test(trimmed) ||
+    /(ভিডিও|রিলস|রিল|বিজ্ঞাপন|প্রোমো)[^.]{0,40}(বানাও|বানিয়ে|তৈরি)/.test(trimmed) ||
+    /(বানাও|বানিয়ে|তৈরি\s*করো)[^.]{0,40}(ভিডিও|রিলস|রিল)/.test(trimmed);
+  if (!creationHit && !mentionsStudio) return null;
+
+  const aspectRatio: VideoSeedAspectRatio | undefined = /\byoutube\b/i.test(trimmed)
+    ? '16:9'
+    : /\b(reels?|shorts?|tiktok|vertical)\b/i.test(trimmed) || /(রিলস|শর্টস)/.test(trimmed)
+      ? '9:16'
+      : /\bsquare\b/i.test(trimmed)
+        ? '1:1'
+        : undefined;
+  const match: VideoStudioIntentMatch = { idea: cleanVideoSeed(trimmed) };
+  if (aspectRatio) match.aspectRatio = aspectRatio;
+  return match;
 }
 
 export function detectDirectDashboardActionWithPayload(
@@ -769,6 +831,34 @@ export async function orchestrateUserIntent(params: {
       actionPayload: JSON.stringify(labPayload),
       needsClarification: false,
       planSummary: `AI Lab · ${aiLabMatch.section}`,
+      inferredLanguage,
+      source: 'heuristic',
+    };
+  }
+
+  // 0b. Video Studio chat-trigger — "ভিডিও বানাও…" বললেই studio খোলে ও idea
+  //     seed নিয়ে storyboard auto-generate হয়। AiLab-এর animate আগে ধরা
+  //     পড়েছে বলে ছবি-ভিত্তিক নির্দেশ এখানে আসে না।
+  const videoMatch = detectVideoStudioIntent(trimmed);
+  if (videoMatch) {
+    recordUserMemory({
+      language: inferredLanguage,
+      topic: videoMatch.idea || undefined,
+      promptText: trimmed,
+    });
+    return {
+      ...base,
+      primaryGoal: 'dashboard_action',
+      autoOpenDockTab: 'none',
+      dashboardAction: 'open_video_studio',
+      actionPayload: JSON.stringify({
+        idea: videoMatch.idea,
+        ...(videoMatch.aspectRatio ? { aspectRatio: videoMatch.aspectRatio } : {}),
+      }),
+      needsClarification: false,
+      planSummary: videoMatch.aspectRatio
+        ? `Video Studio · ${videoMatch.aspectRatio}`
+        : 'Video Studio',
       inferredLanguage,
       source: 'heuristic',
     };
