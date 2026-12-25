@@ -347,7 +347,7 @@ describe('functions/api/[[path]] — same-origin reverse proxy (#589 #11)', () =
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       calls.push(url);
-      if (url.startsWith(BACKUP_ORIGIN)) {
+      if (new URL(url).origin === BACKUP_ORIGIN) {
         return new Response(JSON.stringify({ ok: true, via: 'backup' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -370,6 +370,6 @@ describe('functions/api/[[path]] — same-origin reverse proxy (#589 #11)', () =
     expect(res.status).toBe(200);
     const body = (await res.json()) as { ok: boolean; via: string };
     expect(body).toEqual({ ok: true, via: 'backup' });
-    expect(calls.some((u) => u.startsWith(BACKUP_ORIGIN))).toBe(true);
+    expect(calls.some((u) => new URL(u).origin === BACKUP_ORIGIN)).toBe(true);
   });
 });
