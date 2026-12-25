@@ -27,8 +27,11 @@ import {
   setDeviceBridgePaused,
   type DeviceBridgeState,
 } from '../../services/deviceBridgeClient';
+import { useAuthStore } from '../../stores/useAuthStore';
 
 export function DeviceBridgePairingCard() {
+  const authUser = useAuthStore((s) => s.authUser);
+  const isGuestSession = !authUser || authUser.id === 'guest' || authUser.role === 'guest';
   const [state, setState] = useState<DeviceBridgeState>(() => getDeviceBridgeState());
   const [pairingCode, setPairingCode] = useState('');
   const [confirmCode, setConfirmCode] = useState('');
@@ -44,6 +47,11 @@ export function DeviceBridgePairingCard() {
   }, [refresh]);
 
   const handlePair = async () => {
+    // বাংলা মন্তব্য (#4 guest-token identity trap): রিয়েল লগইন ছাড়া গেস্ট সেশনে পেয়ারিং ব্লক করা হচ্ছে
+    if (isGuestSession) {
+      setError('Sign in with your SupremeAI account before pairing this Android device.');
+      return;
+    }
     setBusy(true);
     setError(null);
     // বাংলা: pairing-এর সাথে reply-notification permission-ও চাওয়া হয় (API 33+)।
