@@ -20,7 +20,10 @@ API = "https://api.github.com"
 MAX_LOG_BYTES = 5 * 1024 * 1024
 LOG_SCAN_SECONDS = 60
 LOG_PATTERNS = {
+    # বাংলা মন্তব্য: সব জবের লগ থেকে error, warning ও info একসাথে ধরার জন্য সম্পূর্ণ ক্যাটাগরি।
+    "error": re.compile(r"\berror\b|::error::|\b(?:Traceback|Exception|FAIL(?:ED)?|stall-abort)\b", re.I),
     "warning": re.compile(r"\bwarn(?:ing)?\b|::warning::", re.I),
+    "info": re.compile(r"\binfo\b|::notice::", re.I),
     "deprecation": re.compile(r"deprecat|\b(?:FutureWarning|UserWarning)\b", re.I),
     "fallback": re.compile(r"\bfall(?:back|ing[ -]+back)\b", re.I),
     "skip": re.compile(r"\bskip(?:ped|ping)?\b", re.I),
@@ -54,9 +57,10 @@ def job_log(repo: str, job: int, token: str) -> str:
 
 
 def log_report(repo: str, jobs: list, token: str, fetch) -> list[str]:
-    lines = ["", "## Plain job-log warning indicators", "",
-             "| Source | Warning | Deprecation | Fallback | Skip | Details |",
-             "| --- | ---: | ---: | ---: | ---: | --- |"]
+    lines = ["", "## Plain job-log error, warning, and info indicators", "",
+             "| Source | Error | Warning | Info | Deprecation | Fallback | Skip | Details |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
+    totals = Counter()
     scanned = unavailable = skipped = pending = 0
     deadline = time.monotonic() + LOG_SCAN_SECONDS
     for job in jobs:
@@ -75,23 +79,31 @@ def log_report(repo: str, jobs: list, token: str, fetch) -> list[str]:
                 for category, pattern in LOG_PATTERNS.items():
                     counts[category] += bool(pattern.search(line))
             scanned += 1
-            if not (counts['warning'] or counts['deprecation'] or counts['fallback'] or counts['skip']):
+            totals.update(counts)
+            if not any(counts[k] for k in LOG_PATTERNS):
                 continue
             # বাংলা: শুধু count ও যাচাইকৃত numeric job link; raw text/path নয়।
             jid = job["id"]
-            lines.append(f"| Actions job `{jid}` | {counts['warning']} | {counts['deprecation']} | "
-                         f"{counts['fallback']} | {counts['skip']} | "
-                         f"[Open original log](https://github.com/{repo}/actions/runs/{job['_source_run']}/job/{jid}) |")
+            lines.append(
+                f"| Actions job `{jid}` | {counts['error']} | {counts['warning']} | {counts['info']} | "
+                f"{counts['deprecation']} | {counts['fallback']} | {counts['skip']} | "
+                f"[Open original log](https://github.com/{repo}/actions/runs/{job['_source_run']}/job/{jid}) |"
+            )
         except Exception:
             # No exception text: API errors and log bodies may contain secrets.
             unavailable += 1
     if unavailable or pending:
         lines += ["", "**INCOMPLETE LOG SCAN:** unavailable or unfinished jobs are NOT zero warnings."]
-    lines += ["", f"Log coverage: {scanned} scanned, {unavailable} unavailable, {pending} pending, {skipped} skipped.",
-              "Heuristic category counts are per matching line, may overlap and are not exhaustive. "
-              "Annotations are counted separately, not added to log counts. Raw messages are never copied. "
-              "Logs may be unavailable until the source job completes; the reporter itself is still running. "
-              "Each log is bounded to 5 MiB; new downloads stop after a 60-second scan budget."]
+    lines += [
+        "",
+        f"**Log totals:** {totals['error']} error, {totals['warning']} warning, {totals['info']} info, "
+        f"{totals['deprecation']} deprecation, {totals['fallback']} fallback, {totals['skip']} skip.",
+        f"Log coverage: {scanned} scanned, {unavailable} unavailable, {pending} pending, {skipped} skipped.",
+        "Heuristic category counts are per matching line, may overlap and are not exhaustive. "
+        "Annotations are counted separately, not added to log counts. Raw messages are never copied. "
+        "Logs may be unavailable until the source job completes; the reporter itself is still running. "
+        "Each log is bounded to 5 MiB; new downloads stop after a 60-second scan budget.",
+    ]
     return lines
 
 
