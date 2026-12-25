@@ -4,8 +4,8 @@ import android.content.Context
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.HttpURLConnection
-import java.io.URL
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * T5a sync contract client — কেবল SupremeAI backend-এর সাথে কথা বলে।
