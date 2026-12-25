@@ -323,9 +323,10 @@ const AI_LAB_SEED_STRIP_PATTERNS: RegExp[] = [
   /\b(koro|kor|dao|করো|দাও)\b/gi,
 ];
 
-function cleanAiLabSeed(text: string): string {
+// বাংলা মন্তব্য: seed পরিষ্কার shared — pattern তালিকা আলাদা, গোছানো একই।
+function stripSeedText(text: string, patterns: RegExp[], maxLength: number): string {
   let seed = text;
-  for (const pattern of AI_LAB_SEED_STRIP_PATTERNS) {
+  for (const pattern of patterns) {
     seed = seed.replace(pattern, ' ');
   }
   return seed
@@ -333,7 +334,11 @@ function cleanAiLabSeed(text: string): string {
     .replace(/^[\s:\-–—।.,?'"“”]+/, '')
     .replace(/[\s:\-–—।.,?'"“”]+$/, '')
     .trim()
-    .slice(0, 400);
+    .slice(0, maxLength);
+}
+
+function cleanAiLabSeed(text: string): string {
+  return stripSeedText(text, AI_LAB_SEED_STRIP_PATTERNS, 400);
 }
 
 export function detectAiLabIntent(
@@ -410,16 +415,7 @@ const VIDEO_SEED_STRIP_PATTERNS: RegExp[] = [
 ];
 
 function cleanVideoSeed(text: string): string {
-  let seed = text;
-  for (const pattern of VIDEO_SEED_STRIP_PATTERNS) {
-    seed = seed.replace(pattern, ' ');
-  }
-  return seed
-    .replace(/\s+/g, ' ')
-    .replace(/^[\s:\-–—।.,?'"“”]+/, '')
-    .replace(/[\s:\-–—।.,?'"“”]+$/, '')
-    .trim()
-    .slice(0, 600);
+  return stripSeedText(text, VIDEO_SEED_STRIP_PATTERNS, 600);
 }
 
 export function detectVideoStudioIntent(promptText: string): VideoStudioIntentMatch | null {
