@@ -25,6 +25,7 @@ import { useAuthStore } from '../stores/useAuthStore';
 import { useChatStore } from '../stores/useChatStore';
 import type { LiveSessionStatus } from '../hooks/useLiveVoiceSession';
 import { useI18n } from '../utils/i18n';
+import { ChatIdleFrostOverlay } from './chat/ChatIdleFrostOverlay';
 import {
   isAudioAttachment,
   isImageAttachment,
@@ -486,6 +487,18 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             )}
           </div>
         )}
+
+        {/* Idle Frost Overlay — appears after 45s of inactivity when composer is empty */}
+        <ChatIdleFrostOverlay
+          armed={
+            !isLoading &&
+            !isRecording &&
+            !isDraggingOver &&
+            !input.trim() &&
+            attachments.length === 0
+          }
+          onThaw={() => textareaRef.current?.focus()}
+        />
 
         {/* Drag-and-Drop Overlay */}
         {isDraggingOver && (
