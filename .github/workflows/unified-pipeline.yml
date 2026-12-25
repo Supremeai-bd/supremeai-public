@@ -492,6 +492,7 @@ jobs:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           # বাংলা মন্তব্য: Pages /api/live upgrade করে না; Web Voice-কে WS-capable backend-এ পাঠাও।
           VITE_WS_BASE_URL: ${{ vars.SUPREMEAI_BACKEND_WS_URL || 'wss://supremeai-api-ulw0.onrender.com' }}
+          VITE_SUPREMEAI_GATEWAY_URL: ${{ vars.SUPREMEAI_CORE_URL || 'https://supremeai-primary-node-5xso.onrender.com' }}
         run: |
           set -euo pipefail
           npm ci
@@ -815,12 +816,13 @@ jobs:
           set -euo pipefail
           npm ci
           npm run version:sync
-          npm run build:app
+          VITE_SUPREMEAI_GATEWAY_URL="${{ vars.SUPREMEAI_CORE_URL || 'https://supremeai-primary-node-5xso.onrender.com' }}" npm run build:app
 
       - name: Initialize & Build Tauri v2 Android Release APK
         shell: bash
         env:
           SUPREMEAI_SUPABASE_ANON_KEY: ${{ secrets.SUPREMEAI_SUPABASE_ANON_KEY }}
+          VITE_SUPREMEAI_GATEWAY_URL: ${{ vars.SUPREMEAI_CORE_URL || 'https://supremeai-primary-node-5xso.onrender.com' }}
         run: |
           set -euo pipefail
           if [ ! -d "src-tauri/gen/android" ]; then

@@ -59,5 +59,10 @@ object BridgeStore {
     }
 
     private fun read(context: Context): JSONArray =
-        JSONArray(prefs(context).getString(KEY_EVENTS, "[]") ?: "[]")
+        try {
+            JSONArray(prefs(context).getString(KEY_EVENTS, "[]") ?: "[]")
+        } catch (_: Exception) {
+            // বাংলা মন্তব্য (#13): corrupt JSON হলে listener crash না করে খালি queue ফেরত।
+            JSONArray()
+        }
 }

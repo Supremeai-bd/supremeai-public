@@ -35,7 +35,7 @@ object BridgeNotifier {
         }
 
         val remoteInput = RemoteInput.Builder(KEY_REPLY_TEXT)
-            .setLabel("Reply via SupremeAI")
+            .setLabel("Send to SupremeAI Inbox")
             .build()
 
         val replyIntent = Intent(context, ReplyReceiver::class.java).setAction(ACTION_REPLY)
@@ -50,14 +50,14 @@ object BridgeNotifier {
         )
 
         val replyAction = NotificationCompat.Action.Builder(
-            android.R.drawable.ic_menu_send, "Reply", replyPending
+            android.R.drawable.ic_menu_send, "Send to Inbox", replyPending
         ).addRemoteInput(remoteInput).build()
 
         val label = if (title.isNullOrBlank()) channel else title
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("SupremeAI bridge")
-            .setContentText("$label — reply from SupremeAI? (optional)")
+            .setContentTitle("SupremeAI Inbox Bridge")
+            .setContentText("$label — save a reply draft to SupremeAI Inbox? (optional)")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .addAction(replyAction)

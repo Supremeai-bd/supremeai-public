@@ -15,6 +15,12 @@
     public *;
 }
 
+# বাংলা মন্তব্য (OA-007): রিলিজ R8 মিনিফিকেশনে অ্যান্ড্রয়েড ডিভাইস নোটিফিকেশন ব্রিজের @JavascriptInterface মেথড অক্ষুণ্ণ রাখা হচ্ছে
+-keepclassmembers class com.supremeai.desktop.SupremeAiAndroidDeviceBridge {
+    @android.webkit.JavascriptInterface <methods>;
+    public *;
+}
+
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable
