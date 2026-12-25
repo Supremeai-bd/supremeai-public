@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Globe, Loader2, RotateCcw, Search, Send } from 'lucide-react';
 import { geminiStudioService, type WebSearchApiResponse } from '../../services/geminiStudioService';
 import { MarkdownBlocks } from './MarkdownBlocks';
@@ -10,7 +10,10 @@ const QUICK_SEARCHES = [
   'Current TypeScript and Node.js LTS release versions and key features',
 ];
 
-export const WebSearchPanel: React.FC = () => {
+export const WebSearchPanel: React.FC<{
+  seedQuery?: string;
+  seedNonce?: number;
+}> = ({ seedQuery, seedNonce }) => {
   const [query, setQuery] = useState('');
   const [followUp, setFollowUp] = useState('');
   const [history, setHistory] = useState<Array<{ query: string; response: WebSearchApiResponse }>>(
@@ -42,6 +45,17 @@ export const WebSearchPanel: React.FC = () => {
       setIsSearching(false);
     }
   };
+
+  // বাংলা মন্তব্য: chat থেকে seed এলে query বসে search নিজে থেকে চলে।
+  const lastSeedNonceRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (seedNonce === undefined || lastSeedNonceRef.current === seedNonce) return;
+    lastSeedNonceRef.current = seedNonce;
+    if (seedQuery) {
+      setQuery(seedQuery);
+      void runQuery(seedQuery);
+    }
+  }, [seedNonce]);
 
   return (
     <div className="space-y-6">

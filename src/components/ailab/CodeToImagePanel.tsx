@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Download, Image as ImageIcon, Sparkles } from 'lucide-react';
 import {
   exportSvgToPngBlob,
@@ -9,7 +9,10 @@ import {
 
 // বাংলা মন্তব্য: কোড (SVG) থেকে সরাসরি লাইভ প্রিভিউ ও হাই-রেজ PNG/SVG ডাউনলোড স্টুডিও।
 
-export const CodeToImagePanel: React.FC = () => {
+export const CodeToImagePanel: React.FC<{
+  seedPrompt?: string;
+  seedNonce?: number;
+}> = ({ seedPrompt, seedNonce }) => {
   const [svgCode, setSvgCode] = useState<string>(SVG_STARTER_TEMPLATES[0].code);
   const [prompt, setPrompt] = useState<string>('');
   const [exporting, setExporting] = useState<boolean>(false);
@@ -26,12 +29,23 @@ export const CodeToImagePanel: React.FC = () => {
     return () => URL.revokeObjectURL(url);
   }, [safePreviewSvg]);
 
-  const handleGenerateFromPrompt = () => {
+  const handleGenerateFromPrompt = (overridePrompt?: string) => {
     setError(null);
-    const nextSvg = generateLocalPromptSvg(prompt);
+    const nextSvg = generateLocalPromptSvg(overridePrompt ?? prompt);
     setSvgCode(nextSvg);
     setStatusMsg('SVG vector generated locally — edit the code or export as PNG/SVG.');
   };
+
+  // বাংলা মন্তব্য: chat থেকে seed এলে prompt বসে SVG নিজে থেকে তৈরি হয় (local, সস্তা)।
+  const lastSeedNonceRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (seedNonce === undefined || lastSeedNonceRef.current === seedNonce) return;
+    lastSeedNonceRef.current = seedNonce;
+    if (seedPrompt) {
+      setPrompt(seedPrompt);
+      handleGenerateFromPrompt(seedPrompt);
+    }
+  }, [seedNonce]);
 
   const triggerDownload = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
@@ -78,7 +92,7 @@ export const CodeToImagePanel: React.FC = () => {
           />
           <button
             type="button"
-            onClick={handleGenerateFromPrompt}
+            onClick={() => handleGenerateFromPrompt()}
             className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />

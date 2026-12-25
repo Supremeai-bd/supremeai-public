@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines,
   FileText,
@@ -98,7 +98,10 @@ function tierBadgeStyle(tier: MatchTier): { label: string; className: string } {
   }
 }
 
-export const SmartSearchPanel: React.FC = () => {
+export const SmartSearchPanel: React.FC<{
+  seedQuery?: string;
+  seedNonce?: number;
+}> = ({ seedQuery, seedNonce }) => {
   const sessions = useChatStore((s) => s.sessions);
   const [corpus, setCorpus] = useState<SemanticCorpusItem[]>(INITIAL_CORPUS);
   const [includeChats, setIncludeChats] = useState(true);
@@ -217,9 +220,10 @@ export const SmartSearchPanel: React.FC = () => {
     setError(null);
   };
 
-  const handleRunSearch = async (e?: React.FormEvent) => {
+  const handleRunSearch = async (e?: React.FormEvent, overrideText?: string) => {
     if (e) e.preventDefault();
-    if (!queryText.trim() && !queryMedia) {
+    const cleanQuery = (overrideText ?? queryText).trim();
+    if (!cleanQuery && !queryMedia) {
       setError('Enter a search phrase or attach an image/audio file to match.');
       return;
     }
@@ -231,7 +235,7 @@ export const SmartSearchPanel: React.FC = () => {
     setIsMatching(true);
     try {
       const response = await geminiStudioService.semanticSearch({
-        queryText: queryText.trim() || undefined,
+        queryText: cleanQuery || undefined,
         queryMedia: queryMedia
           ? { mimeType: queryMedia.mimeType, dataBase64: queryMedia.dataBase64 }
           : undefined,
@@ -252,6 +256,17 @@ export const SmartSearchPanel: React.FC = () => {
       setIsMatching(false);
     }
   };
+
+  // বাংলা মন্তব্য: chat থেকে seed এলে query বসে matching নিজে থেকে চলে।
+  const lastSeedNonceRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (seedNonce === undefined || lastSeedNonceRef.current === seedNonce) return;
+    lastSeedNonceRef.current = seedNonce;
+    if (seedQuery) {
+      setQueryText(seedQuery);
+      void handleRunSearch(undefined, seedQuery);
+    }
+  }, [seedNonce]);
 
   return (
     <div className="space-y-6">

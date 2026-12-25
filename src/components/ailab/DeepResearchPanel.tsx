@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -25,7 +25,10 @@ const STARTER_TOPICS = [
   'WebGPU adoption across browsers and real-time browser AI inference benchmarks',
 ];
 
-export const DeepResearchPanel: React.FC = () => {
+export const DeepResearchPanel: React.FC<{
+  seedQuery?: string;
+  seedNonce?: number;
+}> = ({ seedQuery, seedNonce }) => {
   const [topic, setTopic] = useState('');
   const [plan, setPlan] = useState<DeepResearchPlanApiResponse | null>(null);
   const [editableAngles, setEditableAngles] = useState<string[]>([]);
@@ -38,9 +41,9 @@ export const DeepResearchPanel: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const handleDraftPlan = async (e?: React.FormEvent) => {
+  const handleDraftPlan = async (e?: React.FormEvent, overrideTopic?: string) => {
     if (e) e.preventDefault();
-    const clean = topic.trim();
+    const clean = (overrideTopic ?? topic).trim();
     if (!clean) {
       setError('Enter a research topic first.');
       return;
@@ -57,6 +60,19 @@ export const DeepResearchPanel: React.FC = () => {
       setIsPlanning(false);
     }
   };
+
+  // বাংলা মন্তব্য: chat থেকে seed এলে topic বসে plan নিজে থেকে draft হয় —
+  // report চালানো ইউজারের angles দেখে confirm-এর পরেই (খরচ-সচেতন)। nonce guard
+  // একই seed বারবার run হতে দেয় না।
+  const lastSeedNonceRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (seedNonce === undefined || lastSeedNonceRef.current === seedNonce) return;
+    lastSeedNonceRef.current = seedNonce;
+    if (seedQuery) {
+      setTopic(seedQuery);
+      void handleDraftPlan(undefined, seedQuery);
+    }
+  }, [seedNonce]);
 
   const handleRunResearch = async (overrideTopic?: string, overrideAngles?: string[]) => {
     const cleanTopic = (overrideTopic ?? topic).trim();
