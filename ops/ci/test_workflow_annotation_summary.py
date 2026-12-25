@@ -31,7 +31,7 @@ class ReporterTests(unittest.TestCase):
     def test_plain_log_counts_without_message_copy(self):
         text = "WARNING SECRET_FIXTURE\nDeprecationWarning SECRET_FIXTURE\nfalling back SECRET_FIXTURE\nskipping SECRET_FIXTURE"
         report = summary.report("org/repo", "5", "2", SHA, "token", source_fetch, log_fetch=lambda *_: text)
-        self.assertIn("| Actions job `10` | 1 | 1 | 1 | 1 |", report)
+        self.assertIn("| Actions job `10` | 0 | 1 | 0 | 1 | 1 | 1 |", report)
         self.assertIn("**Total:** 0 error, 1 warning, 0 hint", report)
         self.assertIn("job/10", report)
         self.assertNotIn("job/99", report)
