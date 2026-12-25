@@ -5,6 +5,11 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Live Voice (JARVIS) ভিশন মোডের জন্য ক্যামেরা — Issue #1320 -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- বাংলা মন্তব্য (T5b/OA-007 restore, owner decision 2026-12-24): POST_NOTIFICATIONS —
+         bridge-এর নিজের reply-option notification-এর জন্য (API 33+, runtime permission)।
+         Notification access (listener) কোনো install-time permission নয় — ইউজার Settings-এ
+         মঞ্জুর করবেন; এটাই user-permission দরজা, unofficial scraping নয়। -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- AndroidTV ও মাইকবিহীন ডিভাইসেও ইনস্টল সচল রাখতে মাইক্রোফোন ঐচ্ছিক -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -26,9 +31,12 @@
         </intent>
     </queries>
 
-    <!-- বাংলা মন্তব্য: সরাসরি GitHub Release / ব্রাউজার থেকে সাইডলোড করা APK-তে Google Play Protect
-         Enhanced Fraud Protection যেন সংবেদনশীল ফ্রড-পারমিশনের (SMS, Accessibility, NotificationListener)
-         কারণে ইনস্টল ব্লক না করে, তাই শুধুমাত্র নিরাপদ নেটওয়ার্ক ও ভয়েস মেসেজ/মাইক্রোফোন পারমিশন রাখা হয়েছে। -->
+    <!-- বাংলা মন্তব্য: SMS / Accessibility-এর মতো সংবেদনশীল ফ্রড-পারমিশন এখনো রাখা হয়নি —
+         Play Protect Enhanced Fraud Protection-এর ব্লক এড়াতে (androidPlayProtectGuard)।
+         একমাত্র ব্যতিক্রম OA-007 Notification Bridge (নিচে service): owner সিদ্ধান্ত
+         2026-12-24 — Universal Inbox-এর WhatsApp/Messenger/Instagram sync-এর একমাত্র
+         official দরজা। Trade-off গৃহীত: কিছু ডিভাইসে Play Protect সাইডলোড সতর্কতা দিতে পারে;
+         ইউজার Play Protect settings থেকে whitelist করতে পারেন। -->
     <application
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -60,6 +68,23 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- বাংলা মন্তব্য (T5b/OA-007): user-permission notification bridge —
+             কেবল official NotificationListenerService API; capture হওয়া ইভেন্ট
+             SupremeAI-র T5a sync contract (POST /api/v1/devices/sync) দিয়ে যায়। -->
+        <service
+            android:name=".bridge.NotificationBridgeService"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- বাংলা: নিজের reply-option notification-এর RemoteInput receiver (exported=false)। -->
+        <receiver
+            android:name=".bridge.ReplyReceiver"
+            android:exported="false" />
 
         <provider
           android:name="androidx.core.content.FileProvider"

@@ -56,6 +56,7 @@ import {
 import { useChatStore } from '../../stores/useChatStore';
 import { useI18n } from '../../utils/i18n';
 import { chatSnippet, sortInboxChats } from './InboxAiChats';
+import { DeviceBridgePairingCard } from './DeviceBridgePairingCard';
 import type { ChatSession } from '../../types';
 import type {
   InboxAvailability,
@@ -698,6 +699,9 @@ export const UniversalInboxPanel: React.FC<UniversalInboxPanelProps> = ({ onOpen
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
             <span>{t.inboxSyncNow}</span>
           </button>
+          {/* বাংলা মন্তব্য (OA-007): WhatsApp/Messenger/Instagram-এর একমাত্র official
+              দরজা Android bridge — pairing card এখানেই, disconnect কারণের ঠিক নিচে। */}
+          {activeTab !== 'telegram' && <DeviceBridgePairingCard />}
         </div>
       );
     }
