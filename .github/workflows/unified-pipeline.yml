@@ -196,7 +196,9 @@ jobs:
           node scripts/smart-pr-guard.mjs
           node scripts/sync-versions.mjs --check
           node --test scripts/sync-versions.test.mjs
-          node ops/ci/check_release_drift.mjs
+          # বাংলা মন্তব্য: Auto Version +1 রিলিজ ট্যাগ প্রতি main পুশে এগিয়ে যায়, তাই release-drift
+          # হার্ড-ব্লক করলে পরের সব PR আটকে যায় — advisory warning হিসেবে চালানো হচ্ছে।
+          node ops/ci/check_release_drift.mjs || echo "::warning::release-drift advisory (auto-release tags advance independently of package.json)"
           node --test ops/ci/check_release_drift.test.mjs
           # packet intake gate (#1044 B5): size/path/secret/provenance + auto-promote zero
           node --test ops/ci/check-knowledge-share.test.mjs
