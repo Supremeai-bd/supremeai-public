@@ -6,6 +6,8 @@
  * স্যানিটাইজ করে তারপর নিরাপদ SVG প্রিভিউ ও হাই-রেজ PNG এক্সপোর্ট করা হয়।
  */
 
+import DOMPurify from 'dompurify';
+
 export interface SvgTemplate {
   id: string;
   label: string;
@@ -75,36 +77,18 @@ export const SVG_STARTER_TEMPLATES: readonly SvgTemplate[] = [
 ];
 
 /**
- * Sanitizes SVG markup using the browser/jsdom XML DOMParser (zero regex HTML filtering):
- * removes <script>/<foreignObject> nodes, inline on* event attributes, and javascript: URIs.
+ * Sanitizes SVG markup using DOMPurify's SVG profile (CodeQL-verified sanitizer):
+ * removes <script>/<foreignObject>, inline on* handlers, and unsafe URL schemes.
  */
 export function sanitizeSvgCode(raw: string): string {
   const trimmed = raw.trim();
   const start = trimmed.toLowerCase().indexOf('<svg');
   const end = trimmed.toLowerCase().lastIndexOf('</svg>');
   const candidate = start !== -1 && end > start ? trimmed.slice(start, end + 6) : trimmed;
-
-  if (typeof DOMParser !== 'undefined' && typeof XMLSerializer !== 'undefined') {
-    const doc = new DOMParser().parseFromString(candidate, 'image/svg+xml');
-    const root = doc.documentElement;
-    if (root && root.nodeName.toLowerCase() === 'svg') {
-      for (const bad of Array.from(root.querySelectorAll('script, foreignObject'))) {
-        bad.remove();
-      }
-      const all = [root, ...Array.from(root.querySelectorAll('*'))];
-      for (const el of all) {
-        for (const attr of Array.from(el.attributes)) {
-          const name = attr.name.toLowerCase();
-          const val = attr.value.trim().toLowerCase();
-          if (name.startsWith('on') || val.startsWith('javascript:')) {
-            el.removeAttribute(attr.name);
-          }
-        }
-      }
-      return new XMLSerializer().serializeToString(root);
-    }
-  }
-  return candidate;
+  return DOMPurify.sanitize(candidate, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    FORBID_TAGS: ['script', 'foreignObject'],
+  });
 }
 
 /** Generates a clean local SVG card when no LLM endpoint is reachable. */
