@@ -93,7 +93,7 @@ describe('Inbox + Browser Memory Extractor & Play-Protect-Safe Share Bridge', ()
     ).toBe('mobile-share');
     expect(
       buildMemoryItemsFromSharedText({
-        text: "- Lives in Dhaka\n- Building SupremeAI Studio",
+        text: '- Lives in Dhaka\n- Building SupremeAI Studio',
       })
     ).toEqual(['Lives in Dhaka', 'Building SupremeAI Studio']);
   });
@@ -105,7 +105,12 @@ describe('Inbox + Browser Memory Extractor & Play-Protect-Safe Share Bridge', ()
     );
     expect(manifest).toContain('android.intent.action.SEND');
     expect(manifest).toContain('android.intent.action.PROCESS_TEXT');
-    expect(manifest).not.toContain('BIND_NOTIFICATION_LISTENER_SERVICE');
+    // বাংলা (OA-007, owner decision 2026-12-24): listener service এখন অনুমোদিত ব্যতিক্রম —
+    // তবে SMS/Accessibility-এর মতো dangerous permission এখনো শূন্য।
+    expect(manifest).toContain('android.permission.BIND_NOTIFICATION_LISTENER_SERVICE');
+    expect(manifest).not.toContain('BIND_ACCESSIBILITY_SERVICE');
+    expect(manifest).not.toContain('android.permission.RECEIVE_SMS');
+    expect(manifest).not.toContain('android.permission.READ_SMS');
 
     const mainActivity = readFileSync(
       resolve(

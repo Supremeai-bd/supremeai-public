@@ -6,7 +6,9 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +21,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.supremeai.desktop.bridge.BridgePrefs
+import com.supremeai.desktop.bridge.BridgeStore
+import com.supremeai.desktop.bridge.BridgeSyncClient
+import com.supremeai.desktop.bridge.NotificationBridgeService
 import org.json.JSONObject
 
 // বাংলা মন্তব্য: অ্যান্ড্রয়েড APK-তে WebView ভয়েস মেসেজ রেকর্ডিং পারমিশন এবং নেটিভ OS স্পিচ-টু-টেক্সট ফলব্যাক ব্রিজ
@@ -47,6 +53,80 @@ class SupremeAiAndroidVoiceBridge(private val activity: MainActivity) {
   }
 }
 
+// বাংলা মন্তব্য (OA-007): ডিভাইস-ব্রিজ JS ইন্টারফেস — WebView UI (Universal Inbox)
+// থেকে pairing: configure (gateway base + user token) → register (server pairing code
+// দেয়) → ইউজার code confirm করে → তবেই server device active করে, sync শুরু হয়।
+// network কাজ background thread-এ; ফলাফল 'supremeai-device-bridge' CustomEvent-এ
+// detail JSON হিসেবে ফেরে। ব্যর্থতা error ফিল্ডে — ভান করা success নেই।
+class SupremeAiAndroidDeviceBridge(private val activity: MainActivity) {
+  @JavascriptInterface
+  fun configure(apiBase: String?, token: String?): String {
+    BridgePrefs.setApiBase(activity, apiBase ?: "")
+    BridgePrefs.setToken(activity, token ?: "")
+    return activity.bridgeStateJson()
+  }
+
+  @JavascriptInterface
+  fun registerDevice() {
+    Thread {
+      val result = BridgeSyncClient.register(activity)
+      val detail = if (result != null) {
+        JSONObject().apply {
+          put("type", "register-result")
+          put("ok", true)
+          put("deviceId", result.deviceId)
+          put("pairingCode", result.pairingCode)
+          put("status", result.status)
+        }
+      } else {
+        JSONObject().apply {
+          put("type", "register-result")
+          put("ok", false)
+          put("error", "Registration failed — check gateway URL and sign-in, then retry.")
+        }
+      }.toString()
+      activity.dispatchWebViewCustomEvent("supremeai-device-bridge", detail)
+    }.start()
+  }
+
+  @JavascriptInterface
+  fun confirmPairing(code: String?) {
+    Thread {
+      val ok = BridgeSyncClient.confirm(activity, code ?: "")
+      val detail = JSONObject().apply {
+        put("type", "confirm-result")
+        put("ok", ok)
+        if (!ok) put("error", "Pairing code not accepted — device stays pending. Read the 6-digit code and retry.")
+      }.toString()
+      activity.dispatchWebViewCustomEvent("supremeai-device-bridge", detail)
+      if (ok) BridgeSyncClient.flush(activity)
+    }.start()
+  }
+
+  @JavascriptInterface
+  fun getState(): String = activity.bridgeStateJson()
+
+  @JavascriptInterface
+  fun setPaused(paused: Boolean) {
+    BridgePrefs.setPaused(activity, paused)
+  }
+
+  @JavascriptInterface
+  fun resetBridge() {
+    BridgePrefs.reset(activity)
+  }
+
+  @JavascriptInterface
+  fun openNotificationAccessSettings() {
+    activity.runOnUiThread { activity.openNotificationAccessSettings() }
+  }
+
+  @JavascriptInterface
+  fun requestNotificationPermission() {
+    activity.runOnUiThread { activity.requestNotificationPermissionFromJs() }
+  }
+}
+
 class MainActivity : TauriActivity() {
   private var bridgeAttached = false
 
@@ -61,6 +141,17 @@ class MainActivity : TauriActivity() {
         put("granted", granted)
       }.toString()
       dispatchWebViewCustomEvent("supremeai-mic-permission", detail)
+    }
+
+  // বাংলা (OA-007): API 33+ POST_NOTIFICATIONS — bridge-এর নিজের reply-option
+  // notification দেখানোর জন্য runtime permission (install-time নয়)।
+  private val notificationPermissionLauncher =
+    registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      val detail = JSONObject().apply {
+        put("type", "notification-permission")
+        put("granted", granted)
+      }.toString()
+      dispatchWebViewCustomEvent("supremeai-device-bridge", detail)
     }
 
   private val speechRecognizerLauncher =
@@ -151,7 +242,45 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  private fun dispatchWebViewCustomEvent(eventName: String, detailJson: String) {
+  internal fun bridgeStateJson(): String {
+    return JSONObject().apply {
+      put("supported", true)
+      put("configured", BridgePrefs.apiBase(this@MainActivity).isNotEmpty())
+      put("paired", BridgePrefs.isPaired(this@MainActivity))
+      put("active", BridgePrefs.isConfirmed(this@MainActivity))
+      put("deviceId", BridgePrefs.deviceId(this@MainActivity))
+      put("pairingCode", BridgePrefs.pairingCode(this@MainActivity))
+      put("listenerBound", NotificationBridgeService.isListenerBound(this@MainActivity))
+      put("paused", BridgePrefs.isPaused(this@MainActivity))
+      put("queuedEvents", BridgeStore.size(this@MainActivity))
+    }.toString()
+  }
+
+  internal fun openNotificationAccessSettings() {
+    try {
+      startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    } catch (ignored: ActivityNotFoundException) {
+      try {
+        startActivity(Intent(Settings.ACTION_SETTINGS))
+      } catch (ignored2: ActivityNotFoundException) {
+        // বাংলা: Settings খোলা না গেলে UI-তে সৎ state-ই দেখাবে; crash নয়।
+      }
+    }
+  }
+
+  internal fun requestNotificationPermissionFromJs() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    } else {
+      val detail = JSONObject().apply {
+        put("type", "notification-permission")
+        put("granted", true)
+      }.toString()
+      dispatchWebViewCustomEvent("supremeai-device-bridge", detail)
+    }
+  }
+
+  internal fun dispatchWebViewCustomEvent(eventName: String, detailJson: String) {
     val root = window?.decorView ?: return
     val webView = findWebView(root) ?: return
     val script =
@@ -193,6 +322,11 @@ class MainActivity : TauriActivity() {
         webView.addJavascriptInterface(
           SupremeAiAndroidVoiceBridge(this),
           "__SUPREMEAI_ANDROID_VOICE__"
+        )
+        // বাংলা (OA-007): ডিভাইস ব্রিজ — একই reload-এ voice + device দুই ইন্টারফেসই পেজ পায়।
+        webView.addJavascriptInterface(
+          SupremeAiAndroidDeviceBridge(this),
+          "__SUPREMEAI_ANDROID_BRIDGE__"
         )
         // বাংলা মন্তব্য: এই ইন্টারফেসটি WebView তৈরি হওয়ার কিছুক্ষণ পর (postDelayed পোলিং লুপে)
         // যুক্ত হয় —ততক্ষণে প্রথম পেজ-লোড শুরু হয়ে গেলে window.__SUPREMEAI_ANDROID_VOICE__

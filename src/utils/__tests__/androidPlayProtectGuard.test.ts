@@ -5,22 +5,20 @@ import { describe, expect, it } from 'vitest';
 const REPO_ROOT = resolve(__dirname, '../../..');
 const ANDROID_MANIFEST_PATH = resolve(
   REPO_ROOT,
-  'src-tauri/gen/android/app/src/main/AndroidManifest.xml',
+  'src-tauri/gen/android/app/src/main/AndroidManifest.xml'
 );
 const ANDROID_STRINGS_PATH = resolve(
   REPO_ROOT,
-  'src-tauri/gen/android/app/src/main/res/values/strings.xml',
+  'src-tauri/gen/android/app/src/main/res/values/strings.xml'
 );
-const ANDROID_BUILD_GRADLE_PATH = resolve(
-  REPO_ROOT,
-  'src-tauri/gen/android/app/build.gradle.kts',
-);
+const ANDROID_BUILD_GRADLE_PATH = resolve(REPO_ROOT, 'src-tauri/gen/android/app/build.gradle.kts');
 
 // বাংলা মন্তব্য: Google Play Protect Enhanced Fraud Protection সাইডলোড করা APK-তে এই পারমিশনগুলো
 // থাকলে ইনস্টল সরাসরি হার্ড-ব্লক করে দেয় ("This app can request access to sensitive data")।
+// OA-007 (owner decision, 2026-12-24): NotificationListenerService একমাত্র ব্যতিক্রম —
+// Universal Inbox-এর WhatsApp/Messenger/Instagram sync-এর official user-permission দরজা
+// হিসেবে পুনরায় যোগ করা হয়েছে; SMS/Accessibility/Call-log নিষেধাজ্ঞা অপরিবর্তিত।
 const PLAY_PROTECT_BLOCKED_SIDELOAD_PERMISSIONS = [
-  'BIND_NOTIFICATION_LISTENER_SERVICE',
-  'NotificationListenerService',
   'BIND_ACCESSIBILITY_SERVICE',
   'AccessibilityService',
   'RECEIVE_SMS',
@@ -39,6 +37,14 @@ describe('Android APK Google Play Protect sideload safety guard', () => {
       expect(manifest).not.toContain(forbidden);
     }
     expect(manifest).toContain('android.permission.INTERNET');
+    // বাংলা (OA-007): bridge service + reply receiver + POST_NOTIFICATIONS উপস্থিত থাকতে হবে।
+    expect(manifest).toContain('android:name=".bridge.NotificationBridgeService"');
+    expect(manifest).toContain(
+      'android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"'
+    );
+    expect(manifest).toContain('android.service.notification.NotificationListenerService');
+    expect(manifest).toContain('android:name=".bridge.ReplyReceiver"');
+    expect(manifest).toContain('android.permission.POST_NOTIFICATIONS');
     expect(manifest).toContain('android.permission.RECORD_AUDIO');
     expect(manifest).toContain('android.permission.MODIFY_AUDIO_SETTINGS');
     expect(manifest).toContain('android.hardware.microphone');
@@ -47,12 +53,31 @@ describe('Android APK Google Play Protect sideload safety guard', () => {
     expect(gitignore).toContain('src-tauri/Cargo.lock');
   });
 
-  it('excludes NotificationListenerService spyware-heuristic bytecode classes from the Android source tree', () => {
-    const removedBridgeService = resolve(
+  it('ships the OA-007 Kotlin bridge sources wired to the T5a sync contract', () => {
+    const bridgeDir = resolve(
       REPO_ROOT,
-      'src-tauri/gen/android/app/src/main/java/com/supremeai/desktop/bridge/NotificationBridgeService.kt',
+      'src-tauri/gen/android/app/src/main/java/com/supremeai/desktop/bridge'
     );
-    expect(existsSync(removedBridgeService)).toBe(false);
+    for (const file of [
+      'NotificationBridgeService.kt',
+      'BridgeSyncClient.kt',
+      'BridgeStore.kt',
+      'BridgePrefs.kt',
+      'Replies.kt',
+    ]) {
+      expect(existsSync(resolve(bridgeDir, file)), `missing bridge source ${file}`).toBe(true);
+    }
+    const syncClient = readFileSync(resolve(bridgeDir, 'BridgeSyncClient.kt'), 'utf8');
+    expect(syncClient).toContain('/api/v1/devices/register');
+    expect(syncClient).toContain('/api/v1/devices/sync');
+    const listener = readFileSync(resolve(bridgeDir, 'NotificationBridgeService.kt'), 'utf8');
+    expect(listener).toContain('NotificationListenerService()');
+    const replies = readFileSync(resolve(bridgeDir, 'Replies.kt'), 'utf8');
+    expect(replies).toContain('RemoteInput');
+    // বাংলা: whitelist-এর বাইরের প্যাকেজ capture নয় — official user apps ছাড়া কিছুই নয়।
+    expect(listener).toContain('com.whatsapp');
+    expect(listener).toContain('com.facebook.orca');
+    expect(listener).toContain('com.instagram.android');
   });
 
   it('ships official SupremeAI Studio branding and stable Android targetSdk', () => {
@@ -65,7 +90,7 @@ describe('Android APK Google Play Protect sideload safety guard', () => {
 
     const adaptiveLauncher = resolve(
       REPO_ROOT,
-      'src-tauri/gen/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
+      'src-tauri/gen/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml'
     );
     expect(existsSync(adaptiveLauncher)).toBe(true);
   });
