@@ -50,6 +50,7 @@ export const SUBVIEW_TITLES: Record<string, string> = {
   'user-api-keys': 'API Keys & Providers',
   'boost-limit': 'Boost Limit — Add Your Free AI Keys',
   'ai-memory': 'AI Memory',
+  'ai-lab': 'AI Lab',
   'video-studio': 'Video Studio',
   games: 'Games Arcade',
   'user-team': 'Team & Members',

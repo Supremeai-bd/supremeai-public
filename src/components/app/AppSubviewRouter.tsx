@@ -26,6 +26,9 @@ const VideoStudioView = React.lazy(() =>
 const GamesHubView = React.lazy(() =>
   import('../games/GamesHubView').then((m) => ({ default: m.GamesHubView }))
 );
+const AiLabView = React.lazy(() =>
+  import('../ailab/AiLabView').then((m) => ({ default: m.AiLabView }))
+);
 const UserProjectsView = React.lazy(() =>
   import('../user/UserProjectsView').then((m) => ({ default: m.UserProjectsView }))
 );
@@ -417,6 +420,8 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
                 {activeTab === 'video-studio' && <VideoStudioView />}
 
                 {activeTab === 'games' && <GamesHubView />}
+
+                {activeTab === 'ai-lab' && <AiLabView />}
 
                 {activeTab === 'user-team' && (
                   <UserTeamView
