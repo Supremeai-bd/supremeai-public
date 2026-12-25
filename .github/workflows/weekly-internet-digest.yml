@@ -1,0 +1,93 @@
+name: Weekly Internet Digest (Phase C)
+# OA-006 (spec: supremeai#970): internet_monitor → weekly admin digest.
+# Daily job samples the core monitor's rolling 24h window into an artifact;
+# Monday job re-collects the week's samples, renders the brief and upserts it
+# onto the permanent "Weekly Internet Digests" issue. Missing secrets degrade
+# to a NOTICE (owner-queue follow-up), never a red run.
+on:
+  schedule:
+    - cron: '23 3 * * *' # daily capture (off-minute, UTC)
+    - cron: '37 6 * * 1' # Monday compile + deliver (off-minute, UTC)
+  workflow_dispatch:
+concurrency:
+  group: weekly-internet-digest
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+jobs:
+  capture:
+    name: 'Daily monitor capture (24h window)'
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '23 3 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version-file: .github/python-version
+      - name: Check core provisioning (fail-open, warn only)
+        id: provision
+        env:
+          CORE_URL: ${{ vars.SUPREMEAI_CORE_URL }}
+          CORE_TOKEN: ${{ secrets.SUPREMEAI_API_KEY }}
+        run: |
+          if [ -z "$CORE_URL" ] || [ -z "$CORE_TOKEN" ]; then
+            echo "::notice::OA-006 daily capture skipped — SUPREMEAI_CORE_URL/SUPREMEAI_API_KEY not provisioned (owner queue follow-up)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Snapshot internet-monitor window
+        if: steps.provision.outputs.ready == 'true'
+        env:
+          CORE_URL: ${{ vars.SUPREMEAI_CORE_URL }}
+          CORE_TOKEN: ${{ secrets.SUPREMEAI_API_KEY }}
+        run: |
+          python3 ops/ci/weekly_digest.py capture \
+            --core-url "$CORE_URL" \
+            --token "$CORE_TOKEN" \
+            --out "capture/daily-capture-$(date -u +%Y-%m-%d).json"
+      - name: Upload daily capture artifact
+        if: steps.provision.outputs.ready == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: daily-capture
+          path: capture/*.json
+          retention-days: 30
+          if-no-files-found: error
+
+  compile:
+    name: 'Weekly brief compile + delivery'
+    needs: capture
+    # Skipped capture (unprovisioned/weekly cron) must not skip the weekly brief —
+    # the empty-state digest keeps the gap visible instead.
+    if: always() && !cancelled() && (github.event_name == 'workflow_dispatch' || github.event.schedule == '37 6 * * 1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version-file: .github/python-version
+      - name: Run digest unit tests (fail-closed)
+        run: python3 -m unittest discover -s ops/ci -p 'test_weekly_digest.py'
+      - name: Collect last 7 days of daily captures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 ops/ci/weekly_digest.py fetch-captures \
+            --repo "$GITHUB_REPOSITORY" \
+            --window-days 7 \
+            --out-dir captures/
+      - name: Compile weekly brief
+        run: python3 ops/ci/weekly_digest.py compile --captures-dir captures/ --out digest.md
+      - name: Upsert brief onto the digest issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ops/ci/weekly_digest.py deliver --repo "$GITHUB_REPOSITORY" --body-file digest.md
