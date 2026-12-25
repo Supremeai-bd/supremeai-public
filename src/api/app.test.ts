@@ -48,6 +48,7 @@ describe('createApiApp — route registry', () => {
       '/api/internal/alerts',
       '/api/llm-gateway/latency',
       '/api/mcp/memory',
+      '/api/media/generate-image',
       '/api/media/screenshots',
       '/api/models',
       '/api/packages',
