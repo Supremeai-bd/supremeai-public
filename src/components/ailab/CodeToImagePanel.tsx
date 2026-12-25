@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Code2, Download, Image as ImageIcon, Sparkles } from 'lucide-react';
 import {
   exportSvgToPngBlob,
@@ -17,6 +17,14 @@ export const CodeToImagePanel: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const safePreviewSvg = useMemo(() => sanitizeSvgCode(svgCode), [svgCode]);
+  const [previewUrl, setPreviewUrl] = useState<string>('');
+
+  useEffect(() => {
+    const blob = new Blob([safePreviewSvg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [safePreviewSvg]);
 
   const handleGenerateFromPrompt = () => {
     setError(null);
@@ -149,8 +157,15 @@ export const CodeToImagePanel: React.FC = () => {
           <div
             data-testid="code-to-image-preview"
             className="flex-1 min-h-[260px] rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-950/90 flex items-center justify-center p-3 overflow-hidden"
-            dangerouslySetInnerHTML={{ __html: safePreviewSvg }}
-          />
+          >
+            {previewUrl ? (
+              <img
+                src={previewUrl}
+                alt="Live SVG preview"
+                className="max-w-full max-h-[340px] object-contain"
+              />
+            ) : null}
+          </div>
 
           {error && <p className="text-xs text-rose-500">{error}</p>}
           {statusMsg && !error && <p className="text-xs text-emerald-500">{statusMsg}</p>}
