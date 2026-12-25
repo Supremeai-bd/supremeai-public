@@ -68,6 +68,14 @@ const SUPABASE_STORAGE_TIMEOUT_MS = 10_000;
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 const GEMINI_PRO_URL =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent';
+/** বাংলা মন্তব্য: chat থেকে ছবি তৈরির model — generateContent + responseModalities IMAGE। */
+const GEMINI_IMAGE_URL =
+  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent';
+export const IMAGE_GEN_MODEL = 'gemini-2.5-flash-image';
+export const IMAGE_GEN_MAX_BODY_BYTES = 64 * 1024;
+const IMAGE_GEN_TIMEOUT_MS = 60_000;
+const IMAGE_GEN_ASPECT_RATIOS = ['1:1', '16:9', '9:16'] as const;
+type ImageGenAspectRatio = (typeof IMAGE_GEN_ASPECT_RATIOS)[number];
 
 export const INTENT_SYSTEM_INSTRUCTION = `You are SupremeAI's zero-friction Intent Orchestrator. Understand English, Bengali (বাংলা), and Banglish seamlessly.
 Decide what the user truly wants so they NEVER need to manually choose models, toggles, or dashboard tabs.
@@ -397,6 +405,48 @@ async function analyzeWithGemini(
   return result.ok ? result.parsed : null;
 }
 
+/**
+ * বাংলা মন্তব্য: Gemini flash-image REST — প্রথম inlineData part base64 ছবি।
+ * upstream fail / ছবি না এলে null (route 502 দেয়, ভুয়া সাফল্য নয়)।
+ */
+async function generateImageWithGemini(
+  send: typeof fetch,
+  apiKey: string,
+  prompt: string,
+  aspectRatio?: ImageGenAspectRatio
+): Promise<{ dataUrl: string; mimeType: string } | null> {
+  const res = await send(GEMINI_IMAGE_URL, {
+    method: 'POST',
+    signal: AbortSignal.timeout(IMAGE_GEN_TIMEOUT_MS),
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': 'aistudio-build',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseModalities: ['IMAGE'],
+        ...(aspectRatio ? { imageConfig: { aspectRatio } } : {}),
+      },
+    }),
+  });
+  if (!res.ok) return null;
+  const json = (await res.json().catch(() => null)) as {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }>;
+      };
+    }>;
+  } | null;
+  const inline = json?.candidates?.[0]?.content?.parts?.find(
+    (part) => part.inlineData?.data
+  )?.inlineData;
+  if (!inline?.data) return null;
+  const mimeType = inline.mimeType || 'image/png';
+  return { dataUrl: `data:${mimeType};base64,${inline.data}`, mimeType };
+}
+
 async function analyzeWithGateway(
   request: Request,
   env: Env,
@@ -574,6 +624,8 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     intent: createSlidingWindowRateLimiter({ maxEvents: 60, windowMs: 60_000 }),
     avatar: createSlidingWindowRateLimiter({ maxEvents: 60, windowMs: 60_000 }),
     screenshots: createSlidingWindowRateLimiter({ maxEvents: 30, windowMs: 60_000 }),
+    // বাংলা মন্তব্য: ছবি তৈরি ধীর ও ব্যয়বহুল — intent-এর 60/মিনিটের বদলে 10/মিনিট।
+    imagegen: createSlidingWindowRateLimiter({ maxEvents: 10, windowMs: 60_000 }),
   };
 
   const guard = (c: ApiContext, bucket: keyof typeof limiters): Response | null => {
@@ -807,9 +859,49 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     return c.json({ url, path, bucket, bytes, mimeType }, 200, NO_STORE);
   });
 
+  /**
+   * বাংলা মন্তব্য: chat image generation — prompt (+ aspect hint) → Gemini
+   * flash-image → data URL। Key না থাকলে সৎ 503 (client local SVG fallback নেয়)।
+   */
+  app.post('/api/media/generate-image', async (c) => {
+    const blocked = guard(c, 'imagegen');
+    if (blocked) return blocked;
+    const parsed = await readJsonBody(c, IMAGE_GEN_MAX_BODY_BYTES);
+    if (!parsed.ok) return parsed.response;
+    const { body } = parsed;
+
+    const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+    if (!prompt) return c.json({ error: 'prompt is required.' }, 400, NO_STORE);
+    if (prompt.length > 1000) return c.json({ error: 'prompt is too long.' }, 400, NO_STORE);
+    const aspectRatio = (IMAGE_GEN_ASPECT_RATIOS as readonly unknown[]).includes(body.aspectRatio)
+      ? (body.aspectRatio as ImageGenAspectRatio)
+      : undefined;
+
+    const env = (c.env ?? {}) as Env;
+    const geminiKey = env.GEMINI_API_KEY?.trim();
+    if (!geminiKey || geminiKey === 'MY_GEMINI_API_KEY') {
+      return c.json({ error: 'Image generation is not configured on the server.' }, 503, NO_STORE);
+    }
+    try {
+      const generated = await generateImageWithGemini(
+        deps.fetch ?? fetch,
+        geminiKey,
+        prompt,
+        aspectRatio
+      );
+      if (!generated) {
+        return c.json({ error: 'Image provider did not return an image.' }, 502, NO_STORE);
+      }
+      return c.json({ ...generated, model: IMAGE_GEN_MODEL }, 200, NO_STORE);
+    } catch {
+      return c.json({ error: 'Image generation request failed.' }, 502, NO_STORE);
+    }
+  });
+
   app.all('/api/transcribe', methodNotAllowed);
   app.all('/api/intent/analyze', methodNotAllowed);
   app.all('/api/avatar/analyze-face', methodNotAllowed);
   app.all('/api/media/screenshots', methodNotAllowed);
+  app.all('/api/media/generate-image', methodNotAllowed);
   return app;
 }

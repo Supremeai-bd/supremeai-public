@@ -449,6 +449,59 @@ export function detectVideoStudioIntent(promptText: string): VideoStudioIntentMa
   return match;
 }
 
+// বাংলা মন্তব্য (Chat image generation): "ছবি বানাও…" EN/BN/Banglish নির্দেশে
+// LLM-এর clarification-এর বদলে আসল ছবি তৈরি হয়ে chat-এই deliver হয় (chat store
+// branch)। Animate / Code-to-Image আলাদা Lab পথে যায় বলে এখানে বাদ; ছবি attach
+// থাকলে (edit/animate ধরনের) স্বাভাবিক vision chat-ই সামলায়; প্রশ্ন বাক্য নয়।
+export interface ChatImageIntentMatch {
+  prompt: string;
+  aspectRatio?: '1:1' | '16:9' | '9:16';
+}
+
+const CHAT_IMAGE_STRIP_PATTERNS: RegExp[] = [
+  /^(create|generate|make|draw|design|produce)\s+(a|an|one)?\s*/i,
+  /\b(create|generate|make|draw|design|produce)\s+(a|an|one)?\s*(image|picture|photo|illustration|drawing|artwork)?\s*(of\s+)?/gi,
+  /\b(banao|banaw|baniye\s*daw|baniye)\b/gi,
+  /(একটা|একটি)?\s*(ছবি|ইমেজ|ফটো)\s*(বানাও|বানিয়ে\s*দাও|বানিয়ে|তৈরি\s*করো|আঁকো|এঁকে\s*দাও)?/g,
+  /(বানাও|বানিয়ে\s*দাও|বানিয়ে|তৈরি\s*করো|আঁকো|এঁকে\s*দাও)/g,
+];
+
+export function detectChatImageIntent(
+  promptText: string,
+  attachment?: ChatAttachment
+): ChatImageIntentMatch | null {
+  const trimmed = promptText.trim();
+  if (!trimmed || trimmed.length > 800) return null;
+  if (/^(how|what|why|কীভাবে|কিভাবে|কেন)\b/i.test(trimmed)) return null;
+  if (attachment && attachment.mimeType.startsWith('image/')) return null;
+  if (/\banimat/i.test(trimmed) || /code[- ]to[- ]image/i.test(trimmed)) return null;
+
+  const creationHit =
+    /\b(create|generate|make|draw|design|produce)\b[^.]{0,40}\b(image|picture|photo|illustration|drawing|artwork|painting|wallpaper)\b/i.test(
+      trimmed
+    ) ||
+    /\b(image|picture|photo|illustration)\b[^.]{0,30}\b(banao|banaw|make|create|generate|draw)\b/i.test(
+      trimmed
+    ) ||
+    /\b(image|chhobi|photo|pic)\b[^.]{0,20}\b(banao|banaw|baniye)\b/i.test(trimmed) ||
+    /(ছবি|ইমেজ|ফটো)[^.]{0,30}(বানাও|বানিয়ে|তৈরি|আঁকো|এঁকে)/.test(trimmed) ||
+    /(বানাও|আঁকো|তৈরি\s*করো|এঁকে\s*দাও)[^.]{0,30}(ছবি|ইমেজ|ফটো)/.test(trimmed);
+  if (!creationHit) return null;
+
+  const aspectRatio: ChatImageIntentMatch['aspectRatio'] =
+    /16:9|landscape|desktop wallpaper|youtube thumbnail/i.test(trimmed)
+      ? '16:9'
+      : /9:16|portrait|vertical|phone wallpaper|mobile wallpaper/i.test(trimmed)
+        ? '9:16'
+        : /square|স্বয়ার|profile picture|profile pic/i.test(trimmed)
+          ? '1:1'
+          : undefined;
+  const cleaned = stripSeedText(trimmed, CHAT_IMAGE_STRIP_PATTERNS, 600);
+  const match: ChatImageIntentMatch = { prompt: cleaned.length >= 2 ? cleaned : trimmed };
+  if (aspectRatio) match.aspectRatio = aspectRatio;
+  return match;
+}
+
 export function detectDirectDashboardActionWithPayload(
   promptText: string,
   isAdmin: boolean

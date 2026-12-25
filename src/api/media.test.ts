@@ -493,3 +493,62 @@ describe('POST /api/media/screenshots (OA-005 hosting)', () => {
     });
   });
 });
+
+describe('POST /api/media/generate-image (chat image generation)', () => {
+  it('returns data URL from Gemini flash-image inlineData with aspect config', async () => {
+    let sent: { body?: string; headers?: HeadersInit } = {};
+    const fetchStub = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      sent = { body: String(init?.body), headers: init?.headers };
+      return Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [{ inlineData: { data: 'aGVsbG8=', mimeType: 'image/png' } }],
+            },
+          },
+        ],
+      });
+    }) as unknown as typeof fetch;
+    const res = await createApiApp({ fetch: fetchStub }).fetch(
+      post('/api/media/generate-image', { prompt: 'a flower', aspectRatio: '9:16' }),
+      { GEMINI_API_KEY: 'real-gemini-key' }
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      dataUrl: 'data:image/png;base64,aGVsbG8=',
+      mimeType: 'image/png',
+      model: 'gemini-2.5-flash-image',
+    });
+    const body = JSON.parse(sent.body || '{}');
+    expect(body.generationConfig.responseModalities).toEqual(['IMAGE']);
+    expect(body.generationConfig.imageConfig).toEqual({ aspectRatio: '9:16' });
+    expect(new Headers(sent.headers).get('x-goog-api-key')).toBe('real-gemini-key');
+  });
+
+  it('honestly 503s without a real key and 400s without a prompt', async () => {
+    const app = createApiApp({});
+    const noPrompt = await app.fetch(post('/api/media/generate-image', {}), {
+      GEMINI_API_KEY: 'real-gemini-key',
+    });
+    expect(noPrompt.status).toBe(400);
+
+    const noKey = await app.fetch(post('/api/media/generate-image', { prompt: 'a flower' }), {
+      GEMINI_API_KEY: 'MY_GEMINI_API_KEY',
+    });
+    expect(noKey.status).toBe(503);
+    expect(await noKey.json()).toMatchObject({
+      error: expect.stringContaining('not configured'),
+    });
+  });
+
+  it('502s when the provider returns no image', async () => {
+    const fetchStub = vi.fn(async () =>
+      Response.json({ candidates: [{ content: { parts: [{ text: 'no image' }] } }] })
+    ) as unknown as typeof fetch;
+    const res = await createApiApp({ fetch: fetchStub }).fetch(
+      post('/api/media/generate-image', { prompt: 'a flower' }),
+      { GEMINI_API_KEY: 'real-gemini-key' }
+    );
+    expect(res.status).toBe(502);
+  });
+});
