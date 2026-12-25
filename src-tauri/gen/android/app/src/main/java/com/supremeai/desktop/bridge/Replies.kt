@@ -21,7 +21,7 @@ import androidx.core.app.RemoteInput
  */
 object BridgeNotifier {
     private const val CHANNEL_ID = "supremeai_bridge_replies"
-    private const val KEY_REPLY_TEXT = "key_reply_text"
+    const val KEY_REPLY_TEXT = "key_reply_text"
     const val ACTION_REPLY = "com.supremeai.desktop.bridge.ACTION_REPLY"
     const val EXTRA_CHANNEL = "extra_channel"
     const val EXTRA_NOTIFY_ID = "extra_notify_id"
