@@ -139,7 +139,8 @@ function buildMotionPlanFromPrompt(prompt: string): MotionChoreographyPlan {
     panY,
     rotationDeg: p.includes('tilt') || p.includes('drift') ? 1.6 : 0.6,
     effect,
-    accentColor: effect === 'golden-glow' ? '#f59e0b' : effect === 'cool-mist' ? '#38bdf8' : '#a855f7',
+    accentColor:
+      effect === 'golden-glow' ? '#f59e0b' : effect === 'cool-mist' ? '#38bdf8' : '#a855f7',
     caption: prompt.trim().slice(0, 64) || undefined,
   };
 }

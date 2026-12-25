@@ -1,16 +1,6 @@
 import React, { useState } from 'react';
-import {
-  ExternalLink,
-  Globe,
-  Loader2,
-  RotateCcw,
-  Search,
-  Send,
-} from 'lucide-react';
-import {
-  geminiStudioService,
-  type WebSearchApiResponse,
-} from '../../services/geminiStudioService';
+import { ExternalLink, Globe, Loader2, RotateCcw, Search, Send } from 'lucide-react';
+import { geminiStudioService, type WebSearchApiResponse } from '../../services/geminiStudioService';
 import { MarkdownBlocks } from './MarkdownBlocks';
 
 const QUICK_SEARCHES = [
@@ -40,11 +30,11 @@ export const WebSearchPanel: React.FC = () => {
     try {
       const lastTurn = history[history.length - 1];
       const context =
-        isFollowUp && lastTurn
-          ? `Q: ${lastTurn.query}\nA: ${lastTurn.response.answer}`
-          : undefined;
+        isFollowUp && lastTurn ? `Q: ${lastTurn.query}\nA: ${lastTurn.response.answer}` : undefined;
       const response = await geminiStudioService.webSearch(clean, context);
-      setHistory((prev) => (isFollowUp ? [...prev, { query: clean, response }] : [{ query: clean, response }]));
+      setHistory((prev) =>
+        isFollowUp ? [...prev, { query: clean, response }] : [{ query: clean, response }]
+      );
       if (isFollowUp) setFollowUp('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google Search grounding request failed.');
@@ -163,9 +153,7 @@ export const WebSearchPanel: React.FC = () => {
           className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/90 dark:bg-slate-900/85 p-5 sm:p-6 space-y-5"
         >
           <div className="space-y-2 pb-3 border-b border-slate-200/70 dark:border-slate-800">
-            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-              {turn.query}
-            </h3>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">{turn.query}</h3>
             {turn.response.searchQueries.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] text-slate-400">Searched:</span>

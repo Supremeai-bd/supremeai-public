@@ -46,7 +46,8 @@ function loadHtmlImage(src: string): Promise<HTMLImageElement> {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Could not decode the uploaded image for video rendering.'));
+    img.onerror = () =>
+      reject(new Error('Could not decode the uploaded image for video rendering.'));
     img.src = src;
   });
 }
@@ -81,9 +82,9 @@ function createParticles(count: number, width: number, height: number): BokehPar
   const out: BokehParticle[] = [];
   for (let i = 0; i < count; i += 1) {
     const seed = (i + 1) * 9301 + 49297;
-    const randA = ((seed % 233280) / 233280);
-    const randB = (((seed * 7) % 233280) / 233280);
-    const randC = (((seed * 13) % 233280) / 233280);
+    const randA = (seed % 233280) / 233280;
+    const randB = ((seed * 7) % 233280) / 233280;
+    const randC = ((seed * 13) % 233280) / 233280;
     out.push({
       x: randA * width,
       y: randB * height,
@@ -120,7 +121,7 @@ export function drawAnimatedPhotoFrame(
   const scale = plan.startScale + (plan.endScale - plan.startScale) * eased;
   const offsetX = (0.5 - plan.focalX) * baseW * 0.35 + plan.panX * width * (eased - 0.5) * 2;
   const offsetY = (0.5 - plan.focalY) * baseH * 0.35 + plan.panY * height * (eased - 0.5) * 2;
-  const rotRad = ((plan.rotationDeg * (eased - 0.5)) * Math.PI) / 180;
+  const rotRad = (plan.rotationDeg * (eased - 0.5) * Math.PI) / 180;
 
   ctx.save();
   ctx.translate(width / 2 + offsetX, height / 2 + offsetY);
@@ -240,7 +241,8 @@ export async function renderAnimatedPhotoVideo(
       }
       resolve(blob);
     };
-    recorder.onerror = () => reject(new Error('MediaRecorder encountered an error while encoding.'));
+    recorder.onerror = () =>
+      reject(new Error('MediaRecorder encountered an error while encoding.'));
   });
 
   drawAnimatedPhotoFrame(ctx, img, dims.width, dims.height, options.plan, 0, particles);

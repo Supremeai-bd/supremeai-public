@@ -32,7 +32,9 @@ const SAMPLE_PHOTOS = [
   { id: 'lake', label: 'Celestial Lake', src: celestialLakePhoto, mimeType: 'image/jpeg' },
 ];
 
-async function urlToBase64(url: string): Promise<{ base64: string; mimeType: string; dataUrl: string }> {
+async function urlToBase64(
+  url: string
+): Promise<{ base64: string; mimeType: string; dataUrl: string }> {
   const res = await fetch(url);
   const blob = await res.blob();
   const mimeType = blob.type || 'image/jpeg';

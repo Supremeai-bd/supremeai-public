@@ -57,7 +57,9 @@ const INITIAL_CORPUS: SemanticCorpusItem[] = [
   },
 ];
 
-function readFileAsDataUrl(file: File): Promise<{ dataUrl: string; base64: string; mimeType: string }> {
+function readFileAsDataUrl(
+  file: File
+): Promise<{ dataUrl: string; base64: string; mimeType: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -138,29 +140,32 @@ export const SmartSearchPanel: React.FC = () => {
       }));
   }, [sessions, includeChats]);
 
-  const effectiveCorpus = useMemo(
-    () => [...corpus, ...chatCorpusItems],
-    [corpus, chatCorpusItems]
-  );
+  const effectiveCorpus = useMemo(() => [...corpus, ...chatCorpusItems], [corpus, chatCorpusItems]);
 
-  const handleQueryFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const pickMediaFile = (e: React.ChangeEvent<HTMLInputElement>, invalidMsg: string) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!file) return null;
     const isImg = file.type.startsWith('image/');
     const isAud = file.type.startsWith('audio/');
     if (!isImg && !isAud) {
-      setError('Attach a PNG/JPEG/WebP image or MP3/WAV/OGG/WebM audio file.');
-      return;
+      setError(invalidMsg);
+      return null;
     }
+    return { file, isImg };
+  };
+
+  const handleQueryFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = pickMediaFile(e, 'Attach a PNG/JPEG/WebP image or MP3/WAV/OGG/WebM audio file.');
+    if (!picked) return;
     try {
-      const read = await readFileAsDataUrl(file);
+      const read = await readFileAsDataUrl(picked.file);
       setQueryMedia({
-        name: file.name,
+        name: picked.file.name,
         mimeType: read.mimeType,
         dataBase64: read.base64,
-        previewUrl: isImg ? read.dataUrl : undefined,
-        kind: isImg ? 'image' : 'audio',
+        previewUrl: picked.isImg ? read.dataUrl : undefined,
+        kind: picked.isImg ? 'image' : 'audio',
       });
       setError(null);
     } catch (err) {
@@ -169,15 +174,9 @@ export const SmartSearchPanel: React.FC = () => {
   };
 
   const handleCorpusMediaUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    const isImg = file.type.startsWith('image/');
-    const isAud = file.type.startsWith('audio/');
-    if (!isImg && !isAud) {
-      setError('Corpus media must be an image or audio file.');
-      return;
-    }
+    const picked = pickMediaFile(e, 'Corpus media must be an image or audio file.');
+    if (!picked) return;
+    const { file, isImg } = picked;
     try {
       const read = await readFileAsDataUrl(file);
       const item: SemanticCorpusItem = {

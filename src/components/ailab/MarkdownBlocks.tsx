@@ -60,7 +60,10 @@ export const MarkdownBlocks: React.FC<MarkdownBlocksProps> = ({ markdown }) => {
     listItems = [];
     if (orderedList) {
       elements.push(
-        <ol key={`${keyPrefix}-ol`} className="list-decimal pl-5 space-y-1.5 text-sm leading-relaxed">
+        <ol
+          key={`${keyPrefix}-ol`}
+          className="list-decimal pl-5 space-y-1.5 text-sm leading-relaxed"
+        >
           {items.map((item, i) => (
             <li key={i}>{renderInline(item)}</li>
           ))}
@@ -88,10 +91,7 @@ export const MarkdownBlocks: React.FC<MarkdownBlocksProps> = ({ markdown }) => {
     if (h3) {
       flushList(`h3-${idx}`);
       elements.push(
-        <h4
-          key={`h3-${idx}`}
-          className="text-sm font-semibold text-slate-900 dark:text-white pt-2"
-        >
+        <h4 key={`h3-${idx}`} className="text-sm font-semibold text-slate-900 dark:text-white pt-2">
           {renderInline(h3[1])}
         </h4>
       );

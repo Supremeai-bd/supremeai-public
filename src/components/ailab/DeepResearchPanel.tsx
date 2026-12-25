@@ -257,9 +257,7 @@ export const DeepResearchPanel: React.FC = () => {
                   <button
                     type="button"
                     aria-label={`Remove research angle ${idx + 1}`}
-                    onClick={() =>
-                      setEditableAngles((prev) => prev.filter((_, i) => i !== idx))
-                    }
+                    onClick={() => setEditableAngles((prev) => prev.filter((_, i) => i !== idx))}
                     className="p-2 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -320,7 +318,11 @@ export const DeepResearchPanel: React.FC = () => {
                 onClick={() => void handleCopyReport()}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-cyan-500 cursor-pointer"
               >
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
                 <span>{copied ? 'Copied' : 'Copy Markdown'}</span>
               </button>
             </div>

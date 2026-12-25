@@ -179,7 +179,9 @@ export function isSafeHttpUrl(rawUrl: string): boolean {
 }
 
 /** Extracts concatenated text from all `model_output` steps (falling back to `output_text` / `outputs`). */
-export function extractInteractionText(interaction: RawInteractionShape | null | undefined): string {
+export function extractInteractionText(
+  interaction: RawInteractionShape | null | undefined
+): string {
   if (!interaction) return '';
   const chunks: string[] = [];
   if (Array.isArray(interaction.steps)) {
@@ -208,7 +210,9 @@ export function extractInteractionText(interaction: RawInteractionShape | null |
 }
 
 /** Extracts unique Google Search queries executed during an Interactions API call. */
-export function extractSearchQueries(interaction: RawInteractionShape | null | undefined): string[] {
+export function extractSearchQueries(
+  interaction: RawInteractionShape | null | undefined
+): string[] {
   if (!interaction?.steps) return [];
   const seen = new Set<string>();
   const queries: string[] = [];
@@ -255,17 +259,28 @@ export function extractInteractionCitations(
     });
   };
 
+  const collectBlockCitations = (
+    blocks:
+      | readonly {
+          annotations?: readonly {
+            type?: string;
+            url?: string;
+            title?: string;
+            cited_text?: string;
+          }[];
+        }[]
+      | undefined
+  ) => {
+    for (const block of blocks ?? []) {
+      for (const ann of block?.annotations ?? []) {
+        if (ann?.type === 'url_citation') register(ann.url, ann.title, ann.cited_text);
+      }
+    }
+  };
+
   for (const step of interaction.steps ?? []) {
     if (step?.type === 'model_output' && Array.isArray(step.content)) {
-      for (const block of step.content) {
-        if (Array.isArray(block?.annotations)) {
-          for (const ann of block.annotations) {
-            if (ann?.type === 'url_citation') {
-              register(ann.url, ann.title, ann.cited_text);
-            }
-          }
-        }
-      }
+      collectBlockCitations(step.content);
     }
     if (step?.type === 'google_search_result' && Array.isArray(step.result)) {
       for (const r of step.result) {
@@ -274,15 +289,7 @@ export function extractInteractionCitations(
     }
   }
 
-  for (const block of interaction.outputs ?? []) {
-    if (Array.isArray(block?.annotations)) {
-      for (const ann of block.annotations) {
-        if (ann?.type === 'url_citation') {
-          register(ann.url, ann.title, ann.cited_text);
-        }
-      }
-    }
-  }
+  collectBlockCitations(interaction.outputs);
 
   return [...byUrl.values()];
 }
@@ -342,31 +349,25 @@ export function normalizeMotionPlan(
 
 /** Strips optional markdown code fences and parses a JSON object safely. */
 export function parseLooseJsonObject(raw: string): Record<string, unknown> | null {
-  const cleaned = raw
+  const tryRecord = (s: string): Record<string, unknown> | null => {
+    try {
+      const val: unknown = JSON.parse(s);
+      return val && typeof val === 'object' && !Array.isArray(val)
+        ? (val as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const stripped = raw
     .trim()
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
+    .replace(/^```(?:json)?\s*/i, '')
     .replace(/```\s*$/i, '')
     .trim();
-  if (!cleaned) return null;
-  try {
-    const parsed: unknown = JSON.parse(cleaned);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (start !== -1 && end > start) {
-      try {
-        const sliced: unknown = JSON.parse(cleaned.slice(start, end + 1));
-        if (sliced && typeof sliced === 'object' && !Array.isArray(sliced)) {
-          return sliced as Record<string, unknown>;
-        }
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
+  if (!stripped) return null;
+  const direct = tryRecord(stripped);
+  if (direct) return direct;
+  const start = stripped.indexOf('{');
+  const end = stripped.lastIndexOf('}');
+  return start !== -1 && end > start ? tryRecord(stripped.slice(start, end + 1)) : null;
 }
