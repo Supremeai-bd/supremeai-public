@@ -31,7 +31,7 @@ import { useAuthStore } from '../../stores/useAuthStore';
 
 export function DeviceBridgePairingCard() {
   const authUser = useAuthStore((s) => s.authUser);
-  const isGuestSession = !authUser || authUser.id === 'guest' || authUser.role === 'guest';
+  const isGuestSession = !authUser || authUser.id === 'guest';
   const [state, setState] = useState<DeviceBridgeState>(() => getDeviceBridgeState());
   const [pairingCode, setPairingCode] = useState('');
   const [confirmCode, setConfirmCode] = useState('');
