@@ -54,7 +54,7 @@ jobs:
             --exclude='node_modules/' \
             --exclude='dist/' \
             --exclude='src-tauri/' \
-            --exclude='knowledge-share/' \
+            --exclude='knowledge-*' \
             --exclude='ops/' \
             --exclude='packages/vscode-*' \
             --exclude='docs/' \
