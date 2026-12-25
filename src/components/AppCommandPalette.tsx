@@ -36,6 +36,7 @@ const USER_PAGES = [
   'user-projects',
   'video-studio',
   'games',
+  'ai-lab',
   'boost-limit',
   'user-team',
   'user-billing',

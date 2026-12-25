@@ -627,6 +627,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span>{t.subviewGames}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => onSelectTab('ai-lab')}
+            data-testid="sidebar-ai-lab"
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer ${
+              activeTab === 'ai-lab'
+                ? 'bg-slate-200/60 dark:bg-slate-800 text-slate-900 dark:text-white font-medium'
+                : 'hover:bg-slate-100 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <Sparkles className="w-4 h-4 text-indigo-500" />
+            <span>AI Lab</span>
+          </button>
           <AiMemoryPanel
             onOpen={() => onSelectTab('ai-memory')}
             active={activeTab === 'ai-memory'}
