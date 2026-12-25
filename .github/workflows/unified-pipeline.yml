@@ -830,7 +830,19 @@ jobs:
           fi
           chmod +x src-tauri/gen/android/gradlew 2>/dev/null || true
           # বাংলা মন্তব্য: শুধু আধুনিক ৬৪-বিট (arm64-v8a) ডিভাইসের জন্য APK বিল্ড করা হচ্ছে যাতে সাইজ ও বিল্ড টাইম ~৪০% কমে।
-          npm run tauri -- android build --apk --target aarch64 --ci -- --locked
+          # বাংলা (OA-007): বিল্ড output log-এ ধরে ব্যর্থতায় compiler/lint error গুলো
+          # annotation হিসেবে তোলে — যাতে log দেখা না গেলেও (sandbox/API সীমাবদ্ধতা)
+          # সঠিক Kotlin/Gradle ত্রুটি PR-এর check-run annotation-এ পড়া যায়।
+          BUILD_LOG="$RUNNER_TEMP/android-build.log"
+          BUILD_RC=0
+          npm run tauri -- android build --apk --target aarch64 --ci -- --locked 2>&1 | tee "$BUILD_LOG" || BUILD_RC=${PIPESTATUS[0]}
+          if [ "$BUILD_RC" -ne 0 ]; then
+            echo "Android build failed (rc=$BUILD_RC) — surfacing compiler/lint errors as annotations:"
+            grep -E '^e: |error:|Execution failed|FAILED|Lint found|What went wrong' "$BUILD_LOG" 2>/dev/null \
+              | head -40 \
+              | while IFS= read -r line; do echo "::error::$(printf '%s' "$line" | cut -c1-480)"; done
+            exit "$BUILD_RC"
+          fi
 
       - name: Sign Android APK (v2/v3 apksigner for Android 11-15+)
         shell: bash
