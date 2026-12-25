@@ -947,19 +947,7 @@ jobs:
     needs: [release-preflight, build-web, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
     # বাংলা মন্তব্য (owner-approved 2026-12-25): main পুশেও স্বয়ংক্রিয়ভাবে নতুন patch (+1)
     # ট্যাগ কেটে GitHub Release প্রকাশ হবে (verification_only=true বা [skip-release] ছাড়া)।
-    if: >-
-      ${{
-        always() &&
-        !inputs.verification_only &&
-        needs.release-preflight.result == 'success' &&
-        needs.build-web.result == 'success' &&
-        !contains(github.event.head_commit.message, '[skip-release]') &&
-        (
-          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-          startsWith(github.ref, 'refs/tags/v') ||
-          (github.event_name == 'workflow_dispatch' && inputs.publish_release)
-        )
-      }}
+    if: ${{ !inputs.verification_only && needs.release-preflight.result == 'success' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native && inputs.publish_release)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
