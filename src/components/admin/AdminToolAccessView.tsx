@@ -232,7 +232,7 @@ export const AdminToolAccessView: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="flex-1 overflow-y-auto w-full space-y-6">
       <div className="flex items-center justify-between">
         <DataSourceBadge
           source={error ? 'degraded' : 'live'}

@@ -519,7 +519,7 @@ export const AdminArchitectureTopologyView: React.FC<AdminArchitectureTopologyVi
   };
 
   return (
-    <div className="bg-slate-950/80 backdrop-blur-md border border-slate-800/80 rounded-2xl p-5 text-slate-100 shadow-2xl space-y-4">
+    <div className="flex-1 overflow-y-auto w-full bg-slate-950/80 backdrop-blur-md border border-slate-800/80 rounded-2xl p-5 text-slate-100 shadow-2xl space-y-4">
       <TopologyHeaderAndStrips
         title={t.topologyTitle}
         liveProbeTitle={t.liveProbeBtn}

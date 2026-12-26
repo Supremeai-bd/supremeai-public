@@ -348,7 +348,10 @@ export const AiMemoryView: React.FC<AiMemoryViewProps> = ({ isGuest = false }) =
         : t.memStyleAuto;
 
   return (
-    <div data-testid="ai-memory-view" className="max-w-4xl mx-auto p-4 sm:p-6 space-y-5">
+    <div
+      data-testid="ai-memory-view"
+      className="flex-1 overflow-y-auto w-full max-w-4xl mx-auto p-4 sm:p-6 space-y-5"
+    >
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
