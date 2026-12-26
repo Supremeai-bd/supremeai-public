@@ -60,6 +60,7 @@ import {
   createRateLimiter,
   isHttpsRequest,
   resolveTrustProxyHops,
+  shouldSendHsts,
   routeRateLimit,
   safeFetchWithRedirectCheck,
 } from './src/server/httpGuards';
@@ -152,7 +153,7 @@ async function startServer() {
     for (const [name, value] of Object.entries(BASELINE_SECURITY_HEADERS)) {
       res.setHeader(name, value);
     }
-    if (isProduction && isHttpsRequest(req)) {
+    if (shouldSendHsts(req, isProduction)) {
       res.setHeader('Strict-Transport-Security', HSTS_HEADER_VALUE);
     }
     next();
