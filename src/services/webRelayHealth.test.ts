@@ -61,6 +61,11 @@ describe('webRelayHealth', () => {
     expect(isWebRelayFailure('Stealth Webhook relay is currently unconfigured')).toBe(true);
     expect(isWebRelayFailure('Webhook relay is currently offline or unreachable.')).toBe(true);
     expect(isWebRelayFailure('Server is temporarily rate-limited (429).')).toBe(false);
+    // বাংলা মন্তব্য: gateway HTTP 500 (কোনো টোকেন আসার আগে) relay লেন ব্যর্থতা হিসেবে
+    // গণ্য — wrapper একবার API pool-এ আবার চেষ্টা করবে, হার্ড এরর নয়।
+    expect(
+      isWebRelayFailure('The AI service hit a temporary error (HTTP 500: Internal Server Error).')
+    ).toBe(true);
     expect(isWebRelayFailure('')).toBe(false);
   });
 

@@ -490,4 +490,77 @@ describe('chatService', () => {
     expect(chunks.join('')).toContain('Security & Architecture Review');
     expect(finalOut).toContain('Security & Architecture Review');
   });
+
+  // বাংলা মন্তব্য: HTTP 500-ও failover পাবে (502/503/504-এর মতো) — transient upstream
+  // 500 সরাসরি হার্ড এরর হবে না; সব লেন ব্যর্থ হলেই human-friendly বার্তা।
+  it('recovers from an HTTP 500 via the sync /api/chat fallback instead of erroring', async () => {
+    // সাইন-ইন টোকেন থাকলে failover guest-token mint-এর দরকার হয় না (mock fetch-এ
+    // অপ্রত্যাশিত URL throw করলে পুরো failover try/catch-এ আটকে যেত)।
+    localStorage.setItem('supremeai_access_token', 'test-token');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === resolveApiUrl('/api/chat')) {
+        return new Response(JSON.stringify({ text: 'fallback answer after 500' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/v1/stream/chat')) {
+        return new Response(JSON.stringify({ error: { message: 'boom' } }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    const chunks: string[] = [];
+    let finalOut = '';
+    let errorMessage = '';
+    await chatService.streamChat({
+      model: 'supremeai-api',
+      messages: [{ id: 'q500', role: 'user', content: 'what do u know about me', timestamp: 1000 }],
+      language: 'en',
+      onChunk: (c) => chunks.push(c),
+      onDone: (full) => {
+        finalOut = full;
+      },
+      onError: (err) => {
+        errorMessage = err.message;
+      },
+    });
+
+    expect(errorMessage).toBe('');
+    expect(chunks.join('')).toContain('fallback answer after 500');
+    expect(finalOut).toContain('fallback answer after 500');
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('/api/chat'))).toBe(true);
+  });
+
+  it('surfaces a friendly message only after every lane returns HTTP 500', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      return new Response(JSON.stringify({ error: { message: 'kaboom' } }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    let errorMessage = '';
+    await chatService.streamChat({
+      model: 'supremeai-api',
+      messages: [
+        { id: 'q500b', role: 'user', content: 'what do u know about me', timestamp: 1000 },
+      ],
+      language: 'en',
+      onChunk: () => {},
+      onDone: () => {},
+      onError: (err) => {
+        errorMessage = err.message;
+      },
+    });
+
+    expect(errorMessage).toContain('temporary error');
+    expect(errorMessage).toContain('HTTP 500');
+    expect(errorMessage).toContain('kaboom');
+    expect(errorMessage).not.toContain('Upstream API Gateway returned');
+  });
 });
