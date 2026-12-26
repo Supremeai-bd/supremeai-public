@@ -47,7 +47,13 @@ two_way:
 # Phase 2/3: exists (public side / both) but the engine NEVER syncs it — drift is
 # expected; the copier must never "fix" it (fail-closed, derived scope excludes).
 unsynced:
-  dirs: []
+  dirs:
+    # B1 twin surface (ops/ci) + patch protocol dir — exist on both sides by
+    # design, managed by the twin guard / patch lane, NEVER auto-synced or
+    # evicted (core manifest twin, #1199). The public drift gate forbids dual
+    # zone declaration, so these live ONLY here (removed from private_only).
+    - ops/ci
+    - .patches
   files:
     - LICENSE
     - .gitattributes
@@ -79,8 +85,35 @@ private_only:
   - gateway/**
   - browser/**
   - infra/**
-  - ops/**
-  - .patches/**
+  # ops/** minus ops/ci (unsynced twin surface above) — enumerated from core ops/ at #1199 adoption
+  - ops/advanced_analysis/**
+  - ops/agents/**
+  - ops/audit/**
+  - ops/backup/**
+  - ops/billing/**
+  - ops/db/**
+  - ops/deploy/**
+  - ops/dev/**
+  - ops/devops/**
+  - ops/eval/**
+  - ops/git/**
+  - ops/governance/**
+  - ops/knowledge/**
+  - ops/lib/**
+  - ops/maintenance/**
+  - ops/monitoring/**
+  - ops/operations/**
+  - ops/ops/**
+  - ops/orchestrator/**
+  - ops/quality/**
+  - ops/runtime/**
+  - ops/scout/**
+  - ops/security/**
+  - ops/supremeai_toolkit/**
+  - ops/testenv/**
+  - ops/testing/**
+  - ops/tooling/**
+  - ops/tower/**
 
 # Zone 4 — Ignored from Both Repos (never synced in either direction)
 ignore_both:
