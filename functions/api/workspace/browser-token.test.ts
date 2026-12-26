@@ -114,7 +114,7 @@ describe('browser-token — ownership + issuance', () => {
           Authorization: 'Bearer tok_user_session',
           Accept: 'application/json',
         }),
-        redirect: 'error',
+        redirect: 'manual',
         signal: expect.any(AbortSignal),
       })
     );
@@ -123,7 +123,7 @@ describe('browser-token — ownership + issuance', () => {
   it('upgrades HTTP backend configuration before the ownership lookup', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       expect(String(input)).toBe(`${CORE}/api/browser/automation/sessions`);
-      expect(init?.redirect).toBe('error');
+      expect(init?.redirect).toBe('manual');
       return ownedSessions();
     });
     const res = await onRequest(

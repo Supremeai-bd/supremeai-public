@@ -199,9 +199,13 @@ export function createBrowserLiveRoutes(deps: BrowserLiveDeps = {}): Hono<ApiEnv
         ...init,
         headers,
         signal: controller.signal,
-        // Never forward an end-user bearer through an upstream redirect.
-        redirect: 'error',
+        // Cloudflare Workers fetch() does not support redirect:'error' (throws TypeError).
+        // Use redirect:'manual' and reject any 3xx response so bearer tokens are never forwarded.
+        redirect: 'manual',
       });
+      if (response.status >= 300 && response.status < 400) {
+        return c.json({ error: 'The browser backend returned an unexpected redirect.' }, 502, NO_STORE);
+      }
       const payload = await response.json().catch(() => null);
       return { response, payload };
     } catch {

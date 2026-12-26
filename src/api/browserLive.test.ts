@@ -53,7 +53,7 @@ describe('owner-scoped live browser routes', () => {
   it('upgrades a configured HTTP backend before forwarding a bearer and never follows redirects', async () => {
     const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       expect(String(input)).toBe('https://core.example.test/api/browser/automation/sessions');
-      expect(init?.redirect).toBe('error');
+      expect(init?.redirect).toBe('manual');
       expect(new Headers(init?.headers).get('authorization')).toBe('Bearer signed-in-user-token');
       return Response.json({ sessions: [] });
     });
