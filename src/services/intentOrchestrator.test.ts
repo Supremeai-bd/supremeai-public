@@ -8,6 +8,8 @@ import {
   detectVideoStudioIntent,
   isRunLastCodeCommand,
   orchestrateUserIntent,
+  sanitizeSemanticFeatures,
+  toBrainSemanticIntentHint,
 } from './intentOrchestrator';
 import { stubAnalyzerIntent as stubAnalyzer } from '../test/analyzerFetchStub';
 
@@ -366,5 +368,80 @@ describe('orchestrateUserIntent analyzer-first studio/image arbitration', () => 
     expect(detectPromptLanguage('dhonnobad bondhu, ami bhalo achi')).toBe('banglish');
     expect(detectPromptLanguage('hello there friend')).toBe('en');
     expect(detectPromptLanguage('আমি ভালো আছি')).toBe('bn');
+  });
+});
+
+describe('semantic contract v2 (Tiny Brain hint)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('merges analyzer v2 fields (sanitized) and builds a Tiny Brain hint', async () => {
+    stubAnalyzer({
+      brainGoal: 'ai_lab.animate_image',
+      confidence: 1.7,
+      semanticFeatures: ['animate_image', 'bogus_feature', 'animate_image'],
+      preferredCapabilities: ['image_animate', 'bad name!'],
+    });
+    const result = await orchestrateUserIntent({
+      promptText: 'what did we discuss about the picnic plans?',
+    });
+    expect(result.brainGoal).toBe('ai_lab.animate_image');
+    expect(result.confidence).toBe(1);
+    expect(result.abstain).toBeUndefined();
+    expect(result.semanticFeatures).toEqual(['animate_image']);
+    expect(result.preferredCapabilities).toEqual(['image_animate']);
+    expect(toBrainSemanticIntentHint(result)).toMatchObject({
+      goal: 'ai_lab.animate_image',
+      confidence: 1,
+      abstain: false,
+      preferred_capabilities: ['image_animate'],
+    });
+  });
+
+  it('turns low analyzer confidence into an explicit abstain', async () => {
+    stubAnalyzer({ brainGoal: 'general', confidence: 0.2 });
+    const result = await orchestrateUserIntent({
+      promptText: 'what did we discuss about the picnic plans?',
+    });
+    expect(result.confidence).toBe(0.2);
+    expect(result.abstain).toBe(true);
+    expect(toBrainSemanticIntentHint(result)).toMatchObject({ abstain: true });
+  });
+
+  it('drops unknown/duplicate features and non-array input', () => {
+    expect(sanitizeSemanticFeatures(['generate_image', 'nope', 'generate_image', 7])).toEqual([
+      'generate_image',
+    ]);
+    expect(sanitizeSemanticFeatures('generate_image')).toBeUndefined();
+  });
+
+  it('returns null hint when the analyzer supplied no v2 meaning', () => {
+    expect(
+      toBrainSemanticIntentHint({
+        primaryGoal: 'chat',
+        enableSearchGrounding: false,
+        needsClarification: false,
+        recommendedThinkingLevel: 'LOW',
+      })
+    ).toBeNull();
+  });
+
+  it('falls back to semantic features as preferred capabilities for the brain', () => {
+    const hint = toBrainSemanticIntentHint({
+      primaryGoal: 'chat',
+      brainGoal: 'create_video',
+      confidence: 0.8,
+      semanticFeatures: ['create_video'],
+      enableSearchGrounding: false,
+      needsClarification: false,
+      recommendedThinkingLevel: 'MEDIUM',
+    });
+    expect(hint).toMatchObject({
+      goal: 'create_video',
+      complexity: 'medium',
+      preferred_capabilities: ['create_video'],
+    });
   });
 });
