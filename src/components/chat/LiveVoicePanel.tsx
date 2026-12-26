@@ -216,7 +216,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
       </div>
 
       {/* সরল ও এক-ক্লিক ভয়েস কন্ট্রোল (অপ্রয়োজনীয় স্লাইডার সরানো হয়েছে) */}
-      {/* বাংলা মন্তব্য: pb-[max(...)] ইচ্ছাকৃত — ইস্যু-প্যাচের pb-ax(...) strip-ক্ষত সংশোধন;
+      {/* বাংলা মন্তব্য: pb-[max(...)] ইচ্ছাকৃত — ইস্যু-প্যাচের pb-ax(...) strip-ক্ষত সংশোধন; strip-damage-allow
           মোবাইলে safe-area-aware নিচের ফাঁক দরকার (env(safe-area-inset-bottom))। */}
       <div className="flex flex-col items-center gap-2.5 px-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2 sm:pb-5 sm:pt-0">
         <div className="inline-flex items-center gap-2 text-[11px] font-medium tracking-wide text-slate-600/90 dark:text-cyan-200/85 drop-shadow-[0_1px_6px_rgba(255,255,255,0.65)] dark:drop-shadow-[0_1px_8px_rgba(0,0,0,0.8)] whitespace-nowrap">
