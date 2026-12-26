@@ -72,6 +72,10 @@ describe('WebSocket bridge security hardening (wsBridge)', () => {
     expect(isAllowedWsOrigin('https://evil-attacker.example', 'supremeai.studio', true)).toBe(
       false
     );
+    // বাংলা (#1178 public finding 9): production-এ Origin ছাড়া handshake প্রত্যাখ্যান।
+    expect(isAllowedWsOrigin(undefined, 'supremeai.studio', true)).toBe(false);
+    expect(isAllowedWsOrigin('', 'supremeai.studio', true)).toBe(false);
+    expect(isAllowedWsOrigin(undefined, 'supremeai.studio', false)).toBe(true);
   });
 
   it('blocks cross-site Origins, WAF-blocked X-Forwarded-For IPs, and production tok_guest_* tokens, while allowing authenticated /ws clients', async () => {
@@ -95,6 +99,7 @@ describe('WebSocket bridge security hardening (wsBridge)', () => {
 
         // 2. Blocked client IP behind proxy (X-Forwarded-For) is rejected with 403
         const blockedIpStatus = await expectUpgradeRejected(`ws://127.0.0.1:${port}/api/live`, {
+          Origin: 'https://supremeai.studio',
           'X-Forwarded-For': '198.51.100.77',
           Authorization: 'Bearer valid-prod-token',
         });
@@ -102,22 +107,25 @@ describe('WebSocket bridge security hardening (wsBridge)', () => {
 
         // 3. Synthetic tok_guest_* token (and query-string ?token= leak vector) is rejected with 401 in production
         const guestBypassStatus = await expectUpgradeRejected(`ws://127.0.0.1:${port}/api/live`, {
+          Origin: 'https://supremeai.studio',
           Authorization: 'Bearer tok_guest_spoofed',
         });
         expect(guestBypassStatus).toBe(401);
 
         const queryTokenLeakStatus = await expectUpgradeRejected(
-          `ws://127.0.0.1:${port}/api/live?token=valid-prod-token`
+          `ws://127.0.0.1:${port}/api/live?token=valid-prod-token`,
+          { Origin: 'https://supremeai.studio' }
         );
         expect(queryTokenLeakStatus).toBe(401);
 
         // 4. Valid authenticated token via Sec-WebSocket-Protocol connects to /ws broadcaster and receives pong
         const messages: Array<Record<string, unknown>> = [];
         await new Promise<void>((resolve, reject) => {
-          const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, [
-            'supremeai-v1',
-            'bearer.valid-prod-token',
-          ]);
+          const ws = new WebSocket(
+            `ws://127.0.0.1:${port}/ws`,
+            ['supremeai-v1', 'bearer.valid-prod-token'],
+            { origin: 'https://supremeai.studio' }
+          );
           ws.on('message', (raw) => {
             const parsed = JSON.parse(raw.toString()) as Record<string, unknown>;
             messages.push(parsed);
