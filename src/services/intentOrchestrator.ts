@@ -4,6 +4,10 @@ import {
   analyzeVoiceCommand,
   cleanVoiceTranscript,
   resolveSttLanguageHint,
+  SPOKEN_DARK_MODE_RE,
+  SPOKEN_LANG_BN_RE,
+  SPOKEN_LANG_EN_RE,
+  SPOKEN_LIGHT_MODE_RE,
 } from '../shared/voiceIntent';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { detectBengaliOrBanglish } from '../shared/speechText';
@@ -645,13 +649,15 @@ export function detectDirectDashboardActionWithPayload(
     /\b(speak|reply|talk|switch|change|use)\s+(to\s+|in\s+)?(bangla|bengali)\b/i.test(t) ||
     /(বাংলায়\s*(কথা\s*বলো|বলো|চালু|দাও|করো)|বাংলা\s*(মোড|ভাষা|করো|দাও)|bangla\s*(koro|bolo|te\s*kotha))/i.test(
       promptText
-    )
+    ) ||
+    SPOKEN_LANG_BN_RE.test(promptText)
   ) {
     return { action: 'switch_lang_bn' };
   }
   if (
     /\b(speak|reply|talk|switch|change|use)\s+(to\s+|in\s+)?english\b/i.test(t) ||
-    /(ইংরেজিতে\s*(বলো|কথা\s*বলো|দাও)|ইংরেজি\s*(করো|চালু)|english\s*(koro|bolo))/i.test(promptText)
+    /(ইংরেজিতে\s*(বলো|কথা\s*বলো|দাও)|ইংরেজি\s*(করো|চালু)|english\s*(koro|bolo))/i.test(promptText) ||
+    SPOKEN_LANG_EN_RE.test(promptText)
   ) {
     return { action: 'switch_lang_en' };
   }
@@ -659,7 +665,8 @@ export function detectDirectDashboardActionWithPayload(
   // Theme switches (Dark / Light + Live Screen backdrops + Motion)
   if (
     /\b(dark\s*mode|dark\s*theme)\b/i.test(t) ||
-    /(ডার্ক\s*(মোড|থিম)|dark\s*(koro|kor|on|enable))/i.test(promptText)
+    /(ডার্ক\s*(মোড|থিম)|dark\s*(koro|kor|on|enable))/i.test(promptText) ||
+    SPOKEN_DARK_MODE_RE.test(promptText)
   ) {
     if (!/\b(build|create|code|css|tailwind|component|app)\b/i.test(t)) {
       return { action: 'toggle_dark_mode' };
@@ -667,7 +674,8 @@ export function detectDirectDashboardActionWithPayload(
   }
   if (
     /\b(light\s*mode|light\s*theme)\b/i.test(t) ||
-    /(লাইট\s*(মোড|থিম)|light\s*(koro|kor|on|enable))/i.test(promptText)
+    /(লাইট\s*(মোড|থিম)|light\s*(koro|kor|on|enable))/i.test(promptText) ||
+    SPOKEN_LIGHT_MODE_RE.test(promptText)
   ) {
     if (!/\b(build|create|code|css|tailwind|component|app)\b/i.test(t)) {
       return { action: 'toggle_light_mode' };

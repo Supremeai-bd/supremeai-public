@@ -39,6 +39,20 @@ describe('intentOrchestrator smart commands & adaptive memory', () => {
     expect(theme.payload).toBe('cyberpunk');
   });
 
+  it('direct matcher gains spoken suffix forms from the shared patterns', () => {
+    // Suffix-tolerant voice forms now single-sourced in voiceIntent and
+    // OR-ed into the typed direct matcher (previously typed-only misses).
+    expect(detectDirectDashboardActionWithPayload('বাংলা বলেন', false).action).toBe(
+      'switch_lang_bn'
+    );
+    expect(detectDirectDashboardActionWithPayload('কালো থিম করেন', false).action).toBe(
+      'toggle_dark_mode'
+    );
+    expect(detectDirectDashboardActionWithPayload('ইংরেজিতে কন', false).action).toBe(
+      'switch_lang_en'
+    );
+  });
+
   it('embeds learned brevity and language preferences cleanly into memory prompt', () => {
     const prompt = buildMemoryContextPrompt({
       preferredLanguage: 'bn',

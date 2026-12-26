@@ -103,6 +103,12 @@ describe('detectSpokenDashboardAction — Bangla suffix-tolerant voice commands'
     expect(detectSpokenDashboardAction('আমাদের গ্রামের গল্প বলো').action).toBe('none');
     expect(detectSpokenDashboardAction('').action).toBe('none');
   });
+
+  it('accepts the shared kor/enable verb forms without firing on questions', () => {
+    expect(detectSpokenDashboardAction('dark mode kor').action).toBe('toggle_dark_mode');
+    expect(detectSpokenDashboardAction('light mode enable').action).toBe('toggle_light_mode');
+    expect(detectSpokenDashboardAction('ডার্ক মোড কীভাবে কাজ করে').action).toBe('none');
+  });
 });
 
 describe('detectSpeechControlCommand — conversational pace control', () => {

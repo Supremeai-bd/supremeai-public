@@ -246,6 +246,22 @@ export function stripVoiceWakePrefix(text: string): string {
 }
 
 /**
+ * Shared suffix-tolerant spoken command patterns (BN/EN) — single source
+ * for the voice matcher below and the typed direct matcher in
+ * intentOrchestrator, which ORs these after its bare-phrase branches.
+ * The trailing-verb requirement is deliberate voice semantics: questions
+ * like "ডার্ক মোড কীভাবে কাজ করে" must never fire a dashboard action.
+ */
+export const SPOKEN_DARK_MODE_RE =
+  /(?:ডার্ক|কালো|dark)\s*(?:মোড|থিম|mode|theme)?\s*(?:চালু\s*)?(?:করেন|করো|কইরা\s*দেন|দেন|koro|kor|kore\s*den|chalu|on|enable)/iu;
+export const SPOKEN_LIGHT_MODE_RE =
+  /(?:লাইট|উজ্জ্বল|light)\s*(?:মোড|থিম|mode|theme)?\s*(?:চালু\s*)?(?:করেন|করো|কইরা\s*দেন|দেন|koro|kor|kore\s*den|chalu|on|enable)/iu;
+export const SPOKEN_LANG_BN_RE =
+  /(?:বাংলা(?:য়|য়)?|bangla(?:y)?)\s*(?:কথা\s*)?(?:বলেন|বলো|কন|করেন|কইরা\s*দেন|bolen|bolo|koro|koren)/iu;
+export const SPOKEN_LANG_EN_RE =
+  /(?:ইংরেজি(?:তে|য়)?|english)\s*(?:কথা\s*)?(?:বলেন|বলো|কন|করেন|bolen|bolo|koro|koren|reply)/iu;
+
+/**
  * ভয়েসে ড্যাশবোর্ড-অ্যাকশনের বাংলা প্রত্যয়-সহনশীল ম্যাচার। `detectDirectDashboardActionWithPayload`
  * ইংরেজি ফ্রেজ ধরে; এখানে বাংলা ক্রিয়া-রূপ ("করেন", "বলেন", "কইরা দেন") ও মাইক/ভয়েস নিয়ন্ত্রণ যোগ হয়।
  */
@@ -284,34 +300,18 @@ export function detectSpokenDashboardAction(
   }
 
   // বাংলা মন্তব্য: ডার্ক/লাইট মোড — "করেন", "কইরা দেন", "kore den" সহ।
-  if (
-    /(?:ডার্ক|কালো|dark)\s*(?:মোড|থিম|mode|theme)?\s*(?:চালু\s*)?(?:করেন|করো|কইরা\s*দেন|দেন|koro|kore\s*den|chalu|on)/iu.test(
-      t
-    )
-  ) {
+  if (SPOKEN_DARK_MODE_RE.test(t)) {
     return { action: 'toggle_dark_mode' };
   }
-  if (
-    /(?:লাইট|উজ্জ্বল|light)\s*(?:মোড|থিম|mode|theme)?\s*(?:চালু\s*)?(?:করেন|করো|কইরা\s*দেন|দেন|koro|kore\s*den|chalu|on)/iu.test(
-      t
-    )
-  ) {
+  if (SPOKEN_LIGHT_MODE_RE.test(t)) {
     return { action: 'toggle_light_mode' };
   }
 
   // বাংলা মন্তব্য: ভাষা বদল — "বাংলায় বলেন", "ইংরেজিতে কন", "banglay bolen"।
-  if (
-    /(?:বাংলা(?:য়|য়)?|bangla(?:y)?)\s*(?:কথা\s*)?(?:বলেন|বলো|কন|করেন|কইরা\s*দেন|bolen|bolo|koro|koren)/iu.test(
-      t
-    )
-  ) {
+  if (SPOKEN_LANG_BN_RE.test(t)) {
     return { action: 'switch_lang_bn' };
   }
-  if (
-    /(?:ইংরেজি(?:তে|য়)?|english)\s*(?:কথা\s*)?(?:বলেন|বলো|কন|করেন|bolen|bolo|koro|koren|reply)/iu.test(
-      t
-    )
-  ) {
+  if (SPOKEN_LANG_EN_RE.test(t)) {
     return { action: 'switch_lang_en' };
   }
 
