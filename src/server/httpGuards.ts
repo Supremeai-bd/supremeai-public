@@ -58,6 +58,21 @@ export const isHttpsRequest = (req: Request): boolean => {
   return false;
 };
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/**
+ * বাংলা মন্তব্য: HSTS কখন পাঠাবো। আগে শুধু production-এ পাঠানো হতো, ফলে ZCode preview
+ * (HTTPS, non-production) হেডারবিহীন থাকত (audit #2818 / #1277)। এখন যেকোনো *প্রমাণিত*
+ * HTTPS অনুরোধে পাঠানো হয়; তবে loopback হোস্টে (local HTTPS dev) কখনো নয়, যাতে
+ * localhost-এ দীর্ঘমেয়াদি HSTS পিন না হয়।
+ */
+export const shouldSendHsts = (req: Request, isProduction: boolean): boolean => {
+  if (!isHttpsRequest(req)) return false;
+  if (isProduction) return true;
+  const host = String(req.hostname ?? '').toLowerCase();
+  return !LOOPBACK_HOSTS.has(host);
+};
+
 // SSRF-hardened outbound fetch helper: validates hostname + resolved DNS IPs on initial request and every redirect hop
 export const safeFetchWithRedirectCheck = async (
   initialUrl: string | URL,
