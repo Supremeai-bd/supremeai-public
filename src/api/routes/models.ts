@@ -7,17 +7,30 @@ export function createModelsRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
   const routes = new Hono<ApiEnv>();
   routes.get('/api/models', async (c) => {
     let remote: Record<string, unknown> | null = null;
-    try {
-      const data = await deps.fetchGatewayJson?.('/api/v1/models');
-      if (data && typeof data === 'object' && !Array.isArray(data)) {
-        remote = data as Record<string, unknown>;
+    for (const path of ['/api/v1/models', '/v1/models']) {
+      try {
+        const data = await deps.fetchGatewayJson?.(path);
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+          remote = data as Record<string, unknown>;
+          break;
+        }
+      } catch {
+        // বাংলা মন্তব্য: /api/v1/models না থাকলে canonical /v1/models-এ ফলব্যাক, তাও না হলে canonical catalog।
       }
-    } catch {
-      // বাংলা মন্তব্য: পুরনো Node cache helper-ও failure-এ fallback করে; injection ব্যর্থ হলেও একই contract।
     }
-    const remoteModels = remote?.models;
-    const hasRemoteMap =
-      remoteModels && typeof remoteModels === 'object' && !Array.isArray(remoteModels);
+    let remoteModels: Record<string, unknown> | null = null;
+    if (remote?.models && typeof remote.models === 'object' && !Array.isArray(remote.models)) {
+      remoteModels = remote.models as Record<string, unknown>;
+    } else if (Array.isArray(remote?.data)) {
+      const mapped: Record<string, unknown> = {};
+      for (const item of remote.data) {
+        if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
+          mapped[(item as { id: string }).id] = item;
+        }
+      }
+      if (Object.keys(mapped).length > 0) remoteModels = mapped;
+    }
+    const hasRemoteMap = Boolean(remoteModels);
     return c.json({
       models: hasRemoteMap
         ? { ...CANONICAL_SERVER_MODELS, ...remoteModels }
