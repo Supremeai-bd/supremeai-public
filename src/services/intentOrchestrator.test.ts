@@ -8,6 +8,8 @@ import {
   detectVideoStudioIntent,
   isRunLastCodeCommand,
   orchestrateUserIntent,
+  sanitizeSemanticFeatures,
+  toBrainSemanticIntentHint,
 } from './intentOrchestrator';
 import { stubAnalyzerIntent as stubAnalyzer } from '../test/analyzerFetchStub';
 
@@ -278,6 +280,101 @@ describe('orchestrateUserIntent answer-source planning', () => {
     });
     expect(result.source).toBe('gemini');
     expect(result.answerSources).toEqual(['memories', 'history']);
+  });
+
+  it('merges semantic contract v2 fields (sanitized) and builds a Tiny Brain hint', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              source: 'gemini',
+              intent: {
+                brainGoal: 'ai_lab.animate_image',
+                confidence: 1.7,
+                semanticFeatures: ['animate_image', 'bogus_feature', 'animate_image'],
+                preferredCapabilities: ['image_animate', 'bad name!'],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+      )
+    );
+    const result = await orchestrateUserIntent({
+      promptText: 'what did we discuss about the picnic plans?',
+    });
+    expect(result.brainGoal).toBe('ai_lab.animate_image');
+    expect(result.confidence).toBe(1);
+    expect(result.abstain).toBeUndefined();
+    expect(result.semanticFeatures).toEqual(['animate_image']);
+    expect(result.preferredCapabilities).toEqual(['image_animate']);
+    const hint = toBrainSemanticIntentHint(result);
+    expect(hint).toMatchObject({
+      goal: 'ai_lab.animate_image',
+      confidence: 1,
+      abstain: false,
+      preferred_capabilities: ['image_animate'],
+    });
+  });
+
+  it('turns low analyzer confidence into an explicit abstain', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              source: 'gemini',
+              intent: { brainGoal: 'general', confidence: 0.2 },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+      )
+    );
+    const result = await orchestrateUserIntent({
+      promptText: 'what did we discuss about the picnic plans?',
+    });
+    expect(result.confidence).toBe(0.2);
+    expect(result.abstain).toBe(true);
+    expect(toBrainSemanticIntentHint(result)).toMatchObject({ abstain: true });
+  });
+});
+
+describe('semantic contract v2 sanitizers + brain hint builder', () => {
+  it('drops unknown/duplicate features and non-array input', () => {
+    expect(sanitizeSemanticFeatures(['generate_image', 'nope', 'generate_image', 7])).toEqual([
+      'generate_image',
+    ]);
+    expect(sanitizeSemanticFeatures('generate_image')).toBeUndefined();
+  });
+
+  it('returns null hint when the analyzer supplied no v2 meaning', () => {
+    expect(
+      toBrainSemanticIntentHint({
+        primaryGoal: 'chat',
+        enableSearchGrounding: false,
+        needsClarification: false,
+        recommendedThinkingLevel: 'LOW',
+      })
+    ).toBeNull();
+  });
+
+  it('falls back to semantic features as preferred capabilities for the brain', () => {
+    const hint = toBrainSemanticIntentHint({
+      primaryGoal: 'chat',
+      brainGoal: 'create_video',
+      confidence: 0.8,
+      semanticFeatures: ['create_video'],
+      enableSearchGrounding: false,
+      needsClarification: false,
+      recommendedThinkingLevel: 'MEDIUM',
+    });
+    expect(hint).toMatchObject({
+      goal: 'create_video',
+      complexity: 'medium',
+      preferred_capabilities: ['create_video'],
+    });
   });
 });
 
