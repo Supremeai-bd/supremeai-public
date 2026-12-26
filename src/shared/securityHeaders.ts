@@ -58,7 +58,11 @@ export function buildContentSecurityPolicy(nonce?: string): string {
   return [
     `default-src 'self'`,
     `script-src 'self'${noncePart} 'wasm-unsafe-eval' https://unpkg.com https://cdn.jsdelivr.net https://esm.sh https://challenges.cloudflare.com https://accounts.google.com https://apis.google.com`,
-    `style-src 'self'${noncePart} https://fonts.googleapis.com https://accounts.google.com`,
+    // Bengali: #1273 — first-party constant <style> blocks (WorkspaceTipsAndSurvey
+    // keyframes, admin graph animations) are rendered by React without a nonce,
+    // so pin their exact sha256 hashes here. securityHeaders.test.ts recomputes
+    // the hashes from source and fails CI if the CSS text drifts.
+    `style-src 'self'${noncePart} 'sha256-0dRZQxHL7MSmqiSOAjPf00PKpNgb36G86AKBhnDD3E0=' 'sha256-oqIpuTzO8C5nQrkdEYrTnWkh9ppE+eyFDHCn87xcbF8=' https://fonts.googleapis.com https://accounts.google.com`,
     `font-src 'self' data: https://fonts.gstatic.com`,
     `img-src 'self' data: blob: https:`,
     `media-src 'self' data: blob: https:`,
