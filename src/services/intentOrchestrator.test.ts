@@ -4,6 +4,7 @@ import {
   detectAiLabIntent,
   detectChatImageIntent,
   detectDirectDashboardActionWithPayload,
+  detectPromptLanguage,
   detectVideoStudioIntent,
   isRunLastCodeCommand,
   orchestrateUserIntent,
@@ -276,5 +277,105 @@ describe('orchestrateUserIntent answer-source planning', () => {
     });
     expect(result.source).toBe('gemini');
     expect(result.answerSources).toEqual(['memories', 'history']);
+  });
+});
+
+describe('orchestrateUserIntent analyzer-first studio/image arbitration', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const stubAnalyzer = (intent: Record<string, unknown>) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ source: 'gemini', intent }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+      )
+    );
+
+  it('analyzer open_ai_lab wins and the detector supplies the payload', async () => {
+    stubAnalyzer({
+      primaryGoal: 'dashboard_action',
+      dashboardAction: 'open_ai_lab',
+      answerSources: ['web'],
+    });
+    const result = await orchestrateUserIntent({
+      promptText: 'animate this image golden hour light',
+      attachment: {
+        name: 'sunset.jpg',
+        mimeType: 'image/jpeg',
+        data: 'data:image/jpeg;base64,AAAA',
+      },
+    });
+    expect(result.source).toBe('gemini');
+    expect(result.dashboardAction).toBe('open_ai_lab');
+    expect(result.answerSources).toEqual(['web']);
+    const payload = JSON.parse(result.actionPayload || '{}') as { section: string; seed: string };
+    expect(payload.section).toBe('animate-image');
+    expect(payload.seed).toContain('golden hour');
+  });
+
+  it('detector still decides studio routing when the analyzer returns plain chat', async () => {
+    stubAnalyzer({
+      primaryGoal: 'chat',
+      dashboardAction: 'none',
+      answerSources: ['history'],
+    });
+    const result = await orchestrateUserIntent({
+      promptText: 'ekta reels video banao coffee shop er jonno',
+    });
+    expect(result.source).toBe('gemini');
+    expect(result.dashboardAction).toBe('open_video_studio');
+    expect(result.answerSources).toEqual(['history']);
+    const payload = JSON.parse(result.actionPayload || '{}') as {
+      idea: string;
+      aspectRatio?: string;
+    };
+    expect(payload.idea).toContain('coffee shop');
+    expect(payload.aspectRatio).toBe('9:16');
+  });
+
+  it('analyzer build goal overrides the video keyword detector', async () => {
+    stubAnalyzer({
+      primaryGoal: 'build_app',
+      enableProjectBuilder: true,
+      dashboardAction: 'none',
+    });
+    const result = await orchestrateUserIntent({
+      promptText: 'make a reels video app landing page',
+    });
+    expect(result.primaryGoal).toBe('build_app');
+    expect(result.dashboardAction).toBe('none');
+  });
+
+  it('passes the generate_image goal + sanitized payload; drops malformed payloads', async () => {
+    stubAnalyzer({
+      primaryGoal: 'generate_image',
+      dashboardAction: 'none',
+      actionPayload: JSON.stringify({ prompt: 'a red rose', aspectRatio: '16:9' }),
+    });
+    const ok = await orchestrateUserIntent({ promptText: 'create a image of a flower' });
+    expect(ok.primaryGoal).toBe('generate_image');
+    expect(ok.actionPayload).toContain('a red rose');
+
+    stubAnalyzer({
+      primaryGoal: 'generate_image',
+      dashboardAction: 'none',
+      actionPayload: 'not json!!',
+    });
+    const bad = await orchestrateUserIntent({ promptText: 'create a image of a flower' });
+    expect(bad.primaryGoal).toBe('generate_image');
+    expect(bad.actionPayload).toBeUndefined();
+  });
+
+  it('detectPromptLanguage uses the shared Banglish markers', () => {
+    expect(detectPromptLanguage('dhonnobad bondhu, ami bhalo achi')).toBe('banglish');
+    expect(detectPromptLanguage('hello there friend')).toBe('en');
+    expect(detectPromptLanguage('আমি ভালো আছি')).toBe('bn');
   });
 });

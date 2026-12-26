@@ -6,6 +6,7 @@ import {
   resolveSttLanguageHint,
 } from '../shared/voiceIntent';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
+import { detectBengaliOrBanglish } from '../shared/speechText';
 import { parseSmartIntent, type SmartIntentResult } from '../utils/chatAutoIntent';
 import { sanitizeAnswerSources, type AnswerSourceId } from './answerSources';
 import type { AiLabSectionId, AiLabSeedImage } from '../stores/useAiLabSeedStore';
@@ -20,7 +21,8 @@ export type IntentPrimaryGoal =
   | 'live_web'
   | 'file_analysis'
   | 'schedule_task'
-  | 'dashboard_action';
+  | 'dashboard_action'
+  | 'generate_image';
 
 export type AutoDockTab = 'none' | 'preview' | 'code' | 'browser' | 'schedule';
 
@@ -94,18 +96,14 @@ export interface UserMemoryProfile {
 
 const USER_MEMORY_STORAGE_KEY = 'supremeai_user_memory_v1';
 
-const BANGLISH_PATTERNS =
-  /\b(ami|amar|amader|tumi|tomar|ekta|akta|koro|korbo|korte|lagbe|chai|chao|banao|banabo|dekhao|bolo|thik|kivabe|keno|ajker|dokan|hisab|kaj|shuru|chalu|bondho)\b/i;
-
 const BENGALI_SCRIPT_REGEX = /[\u0980-\u09FF]/;
-
-
-
-
 
 export function detectPromptLanguage(text: string): 'en' | 'bn' | 'banglish' {
   if (BENGALI_SCRIPT_REGEX.test(text)) return 'bn';
-  if (BANGLISH_PATTERNS.test(text)) return 'banglish';
+  // Single shared Banglish marker list (speechText) — this file previously
+  // kept a smaller duplicate, so the same text could classify differently
+  // in chat intent vs TTS reply-language paths.
+  if (detectBengaliOrBanglish(text)) return 'banglish';
   return 'en';
 }
 
@@ -675,7 +673,6 @@ export function detectDirectDashboardActionWithPayload(
   return { action: 'none' };
 }
 
-
 function buildPlanSummary(params: {
   primaryGoal: IntentPrimaryGoal;
   enableSearchGrounding: boolean;
@@ -693,6 +690,8 @@ function buildPlanSummary(params: {
     parts.push(bn ? 'গভীর রিসার্চ' : 'Deep Research');
   } else if (params.primaryGoal === 'live_web' || params.enableSearchGrounding) {
     parts.push(bn ? 'লাইভ ওয়েব সার্চ' : 'Live Web Search');
+  } else if (params.primaryGoal === 'generate_image') {
+    parts.push(bn ? 'ছবি তৈরি' : 'Image Generation');
   } else if (params.primaryGoal === 'file_analysis') {
     parts.push(bn ? 'ফাইল ও ইমেজ বিশ্লেষণ' : 'File & Vision Analysis');
   } else if (params.primaryGoal === 'schedule_task') {
@@ -716,6 +715,21 @@ function buildPlanSummary(params: {
   }
 
   return parts.slice(0, 3).join(' · ');
+}
+
+/** Analyzer actionPayload sanitize: short JSON object string (or plain theme-id token) only. */
+function sanitizeActionPayload(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2000) return undefined;
+  if (/^[a-z0-9][a-z0-9-_]*$/i.test(trimmed)) return trimmed;
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return parsed && typeof parsed === 'object' ? trimmed : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function orchestrateUserIntent(params: {
@@ -755,64 +769,57 @@ export async function orchestrateUserIntent(params: {
     enableKnowledgeGroundingPref: true,
   });
 
-  // 0. AI Lab chat-trigger — Lab-এর feature গুলো (Animate Image / Smart Search /
-  //    Code-to-Image, এবং lab উল্লেখে Deep Research / Web Search) chat থেকেই
-  //    চালু হয়: panel খুলবে ও seed নিয়ে নিজে থেকে চলবে। ভয়েস ট্রান্সক্রিপ্টও
-  //    একই পরিষ্কার পথে এখানে ধরা পড়ে।
+  // 0. AI Lab / Video Studio chat-triggers are computed now but do NOT
+  //    pre-empt the semantic analyzer (step 3 owns routing): the analyzer
+  //    can already return open_ai_lab / open_video_studio, and only it can
+  //    supply answerSources/model/thinking for these turns. Detector
+  //    matches are applied after the semantic result (payload extraction
+  //    plus offline fallback) — see applyStudioMatch + arbitration below.
   const aiLabMatch = detectAiLabIntent(trimmed, attachment);
-  if (aiLabMatch) {
-    recordUserMemory({
-      language: inferredLanguage,
-      topic: aiLabMatch.seed || undefined,
-      promptText: trimmed,
-    });
-    const labPayload: { section: AiLabSectionId; seed: string; image?: AiLabSeedImage } = {
-      section: aiLabMatch.section,
-      seed: aiLabMatch.seed,
-    };
-    if (aiLabMatch.image) labPayload.image = aiLabMatch.image;
-    return {
-      ...base,
-      primaryGoal: 'dashboard_action',
-      autoOpenDockTab: 'none',
-      dashboardAction: 'open_ai_lab',
-      actionPayload: JSON.stringify(labPayload),
-      needsClarification: false,
-      planSummary: `AI Lab · ${aiLabMatch.section}`,
-      inferredLanguage,
-      source: 'heuristic',
-    };
-  }
+  const videoMatch = !aiLabMatch ? detectVideoStudioIntent(trimmed) : null;
 
-  // 0b. Video Studio chat-trigger — "ভিডিও বানাও…" বললেই studio খোলে ও idea
-  //     seed নিয়ে storyboard auto-generate হয়। AiLab-এর animate আগে ধরা
-  //     পড়েছে বলে ছবি-ভিত্তিক নির্দেশ এখানে আসে না।
-  const videoMatch = detectVideoStudioIntent(trimmed);
-  if (videoMatch) {
-    recordUserMemory({
-      language: inferredLanguage,
-      topic: videoMatch.idea || undefined,
-      promptText: trimmed,
-    });
-    return {
-      ...base,
-      primaryGoal: 'dashboard_action',
-      autoOpenDockTab: 'none',
-      dashboardAction: 'open_video_studio',
-      actionPayload: JSON.stringify({
-        idea: videoMatch.idea,
-        ...(videoMatch.aspectRatio ? { aspectRatio: videoMatch.aspectRatio } : {}),
-      }),
-      needsClarification: false,
-      planSummary: videoMatch.aspectRatio
-        ? `Video Studio · ${videoMatch.aspectRatio}`
-        : 'Video Studio',
-      inferredLanguage,
-      source: 'heuristic',
-    };
-  }
+  const applyStudioMatch = (
+    current: IntentOrchestrationResult,
+    kind: 'lab' | 'video'
+  ): IntentOrchestrationResult => {
+    if (kind === 'lab' && aiLabMatch) {
+      const labPayload: { section: AiLabSectionId; seed: string; image?: AiLabSeedImage } = {
+        section: aiLabMatch.section,
+        seed: aiLabMatch.seed,
+      };
+      if (aiLabMatch.image) labPayload.image = aiLabMatch.image;
+      return {
+        ...current,
+        primaryGoal: 'dashboard_action',
+        autoOpenDockTab: 'none',
+        dashboardAction: 'open_ai_lab',
+        actionPayload: JSON.stringify(labPayload),
+        needsClarification: false,
+        inferredTopic: aiLabMatch.seed || undefined,
+        planSummary: `AI Lab · ${aiLabMatch.section}`,
+      };
+    }
+    if (kind === 'video' && videoMatch) {
+      return {
+        ...current,
+        primaryGoal: 'dashboard_action',
+        autoOpenDockTab: 'none',
+        dashboardAction: 'open_video_studio',
+        actionPayload: JSON.stringify({
+          idea: videoMatch.idea,
+          ...(videoMatch.aspectRatio ? { aspectRatio: videoMatch.aspectRatio } : {}),
+        }),
+        needsClarification: false,
+        inferredTopic: videoMatch.idea || undefined,
+        planSummary: videoMatch.aspectRatio
+          ? `Video Studio · ${videoMatch.aspectRatio}`
+          : 'Video Studio',
+      };
+    }
+    return current;
+  };
 
-  // 1. Direct instant check for Chat-Driven Dashboard Actions (0ms latency)
+  // 1. Direct instant checkctions (0ms latency)
   //    বাংলা মন্তব্য: ভয়েসে ইংরেজি ম্যাচার মিস করা বাংলা/বাংলিশ প্রত্যয়-রূপ
   //    ("ডার্ক মোড করেন", "ভয়েস বন্ধ", "আস্তে বলো") shared spoken-matcher ধরে।
   const directMatch = !attachment
@@ -941,6 +948,7 @@ export async function orchestrateUserIntent(params: {
             planSummary: string;
             inferredLanguage: 'en' | 'bn' | 'banglish';
             inferredTopic: string;
+            actionPayload?: string;
             answerSources?: unknown;
           }>;
         };
@@ -984,16 +992,34 @@ export async function orchestrateUserIntent(params: {
             planSummary: ai.planSummary?.trim() || result.planSummary,
             inferredLanguage: ai.inferredLanguage || result.inferredLanguage,
             inferredTopic: ai.inferredTopic?.trim(),
+            actionPayload: sanitizeActionPayload(ai.actionPayload) ?? result.actionPayload,
             source: 'gemini',
             // বাংলা মন্তব্য: analyzer-এর semantic পরিকল্পনা থাকলে সেটাই; field না
             // থাকলে signals fallback-ই থাকবে (sanitize null = absent)।
             answerSources: sanitizeAnswerSources(ai.answerSources) ?? result.answerSources,
           };
+
+          // Studio arbitration: analyzer routing wins; the detector
+          // payload enriches its own action, and the detector may still
+          // decide when the analyzer returned a plain chat goal.
+          if (result.dashboardAction === 'open_ai_lab') {
+            result = applyStudioMatch(result, 'lab');
+          } else if (result.dashboardAction === 'open_video_studio') {
+            result = applyStudioMatch(result, 'video');
+          } else if (result.dashboardAction === 'none' && result.primaryGoal === 'chat') {
+            result = applyStudioMatch(result, aiLabMatch ? 'lab' : 'video');
+          }
         }
       }
     } catch {
       // Fall back cleanly to instant bilingual heuristics
     }
+  }
+
+  // Semantic analyzer unavailable/failed: keyword studio detectors are
+  // the fallback deciders (same precedence as before: Lab before Video).
+  if (result.source === 'heuristic') {
+    result = applyStudioMatch(result, aiLabMatch ? 'lab' : 'video');
   }
 
   recordUserMemory({
