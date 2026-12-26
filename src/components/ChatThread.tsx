@@ -286,23 +286,26 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
   const resolvedErrorTitle = useMemo(() => {
     const cat: VisionErrorCategory | undefined = inferenceErrorMeta?.category;
     if (!cat || cat === 'unknown') return t.modelNoticeTitle;
+    // বাংলা (#1129 B): "Vision" শিরোনাম শুধু ছবিওয়ালা turn-এর জন্য — text turn-এর
+    // quota error-এ সৎ জেনেরিক শিরোনাম (আগে ছবি না পাঠালেও "Free Vision Quota" দেখাত)।
+    const turnHasImage = lastUserImages.length > 0;
     switch (cat) {
       case 'quota_rate_limit':
-        return t.visionErrQuotaTitle;
+        return turnHasImage ? t.visionErrQuotaTitle : t.errQuotaTitle;
       case 'auth_forbidden':
-        return t.visionErrAuthTitle;
+        return turnHasImage ? t.visionErrAuthTitle : t.modelNoticeTitle;
       case 'model_not_found':
-        return t.visionErrModelTitle;
+        return turnHasImage ? t.visionErrModelTitle : t.modelNoticeTitle;
       case 'bad_request':
-        return t.visionErrBadRequestTitle;
+        return turnHasImage ? t.visionErrBadRequestTitle : t.modelNoticeTitle;
       case 'timeout':
-        return t.visionErrTimeoutTitle;
+        return turnHasImage ? t.visionErrTimeoutTitle : t.modelNoticeTitle;
       case 'gateway_unavailable':
-        return t.visionErrGatewayTitle;
+        return turnHasImage ? t.visionErrGatewayTitle : t.modelNoticeTitle;
       default:
         return t.modelNoticeTitle;
     }
-  }, [inferenceErrorMeta?.category, t]);
+  }, [inferenceErrorMeta?.category, t, lastUserImages]);
 
   useEffect(() => {
     if (!error) {
