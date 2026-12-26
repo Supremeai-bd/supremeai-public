@@ -105,6 +105,11 @@ import {
   getCachedSavedMemories,
   userMemoryService,
 } from '../services/userMemoryService';
+import {
+  buildLocalPersonalRecallAnswer,
+  buildPersonalRecallGrounding,
+  detectPersonalMemoryQuestion,
+} from '../services/personalMemoryRecall';
 import { safeStorage } from '../utils/safeStorage';
 
 // বাংলা মন্তব্য (root-fix): আগের গাইডে ২ নম্বর ধাপ ছিল "Transcribe visible text ... before
@@ -1108,6 +1113,16 @@ export const useChatStore = create<ChatState>((set, get) => {
           );
         }
       }
+      // বাংলা মন্তব্য: "তুমি আমার সম্পর্কে কী জানো?" — প্রশ্নটি চিনে local memory থেকে
+      // focused grounding দেওয়া হয়; gateway ব্যর্থ হলে একই data থেকে local উত্তরই
+      // দেওয়া হবে (onError seam), raw 500 banner নয়।
+      const personalRecall = detectPersonalMemoryQuestion(text);
+      const recallMemories = personalRecall ? getCachedSavedMemories() : [];
+      const recallProfile = personalRecall ? loadUserMemory() : null;
+      if (personalRecall) {
+        docGroundingBlocks.push(buildPersonalRecallGrounding(recallMemories, recallProfile));
+      }
+
       const groundingContext =
         docGroundingBlocks.length > 0 ? docGroundingBlocks.join('\n\n') : undefined;
 
@@ -1630,7 +1645,7 @@ When the user asks to create, build, design, or fix a project, app, website, das
           ? `${baseSystemInstruction}\n\n${buildBrowserSystemContext(browserIntent, browserSnapshot)}`
           : hasImageInput && !shouldInjectStudioBuilder
             ? `${baseSystemInstruction}${VISION_ANALYSIS_GUIDANCE}`
-            : isTrivialQuery
+            : isTrivialQuery || personalRecall
               ? baseSystemInstruction
               : `${baseSystemInstruction}${hasImageInput ? `${VISION_ANALYSIS_GUIDANCE}${studioWorkspaceGuidance}` : studioWorkspaceGuidance}`;
 
@@ -1864,9 +1879,31 @@ When the user asks to create, build, design, or fix a project, app, website, das
           streamDoneText = fullText;
         },
         onError: (err) => {
+          const hasPartial = accumulatedStreamText.trim().length > 0;
+          // বাংলা মন্তব্য: ব্যক্তিগত recall প্রশ্নে gateway ব্যর্থ হলেও ব্যবহারকারীর
+          // memory তার ডিভাইসেই আছে — local সারাংশই উত্তর, error banner নয়।
+          if (personalRecall && !hasPartial && !controller.signal.aborted) {
+            const localAnswer = buildLocalPersonalRecallAnswer(
+              recallMemories,
+              recallProfile,
+              isBanglaAppLanguage(preferredLanguage) ? 'bn' : 'en'
+            );
+            streamDoneText = localAnswer;
+            streamFailed = false;
+            clearStreamCheckpoint();
+            pushAgentStep({
+              id: `step_recall_local_${Date.now()}`,
+              label: isBanglaAppLanguage(preferredLanguage)
+                ? 'সার্ভিস সাময়িকভাবে পৌঁছানো যাচ্ছে না — সেভ করা memory থেকে উত্তর'
+                : 'Service temporarily unreachable — answered from saved memories',
+              tool: 'memory_recall',
+              status: 'done',
+            });
+            set({ streamingContent: localAnswer });
+            return;
+          }
           streamFailed = true;
           clearArtifactThrottle();
-          const hasPartial = accumulatedStreamText.trim().length > 0;
           if (hasPartial) {
             persistPartialDraftMessage({
               sessionId: current.id,

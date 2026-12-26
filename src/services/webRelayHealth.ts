@@ -25,6 +25,9 @@ const RELAY_FAILURE_PATTERNS: RegExp[] = [
   /webhook\s+relay\s+is\s+(currently\s+)?(offline|unavailable|unconfigured|unreachable)/i,
   /web\s+relay\s+(is\s+)?(offline|unavailable|unreachable)/i,
   /relay[-\s]only/i,
+  // বাংলা মন্তব্য: relay লেন থেকে কোনো টোকেন আসার আগে gateway HTTP 500 দিলেও
+  // একই চেষ্টা API pool-এ হবে — transient 500-কে হার্ড এরর হতে দেওয়া হয় না।
+  /HTTP 500/i,
 ];
 
 /** True when an error message is the gateway telling us the web relay lane is down. */

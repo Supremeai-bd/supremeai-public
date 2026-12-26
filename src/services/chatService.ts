@@ -529,12 +529,15 @@ export const chatService = {
         }
       }
 
-      // বাংলা মন্তব্য: Cloudflare Pages -> Render প্রক্সিতে 403/429 চ্যালেঞ্জ বা 502/503/504 হলে ব্রাউজার থেকে সরাসরি Render গেটওয়েতে স্ট্রিমিং ও সিঙ্ক্রোনাস চ্যাট ফেইলওভার করা হচ্ছে
+      // বাংলা মন্তব্য: Cloudflare Pages -> Render প্রক্সিতে 403/429 চ্যালেঞ্জ বা 500/502/503/504 হলে
+      // ব্রাউজার থেকে সরাসরি Render গেটওয়েতে স্ট্রিমিং ও সিঙ্ক্রোনাস চ্যাট ফেইলওভার করা হচ্ছে।
+      // 500 আগে failover list-এ ছিল না — একটা transient upstream 500 সরাসরি হার্ড এরর হয়ে যেত।
       if (
         !response.ok &&
         !env.apiBaseUrl &&
         (response.status === 403 ||
           response.status === 429 ||
+          response.status === 500 ||
           response.status === 502 ||
           response.status === 503 ||
           response.status === 504)
@@ -626,7 +629,9 @@ export const chatService = {
           (rawErrText && rawErrText.length < 240 ? rawErrText.trim() : '');
         const errorMsg =
           response.status === 500
-            ? `Upstream API Gateway returned HTTP 500 (${extractedMsg || 'Internal Server Error'}).`
+            ? isBanglaAppLanguage(language)
+              ? `AI সার্ভিসে সাময়িক ত্রুটি হয়েছে (HTTP 500${extractedMsg ? `: ${extractedMsg}` : ''})। আপনার মেসেজ চ্যাটে আছে — একটু পর আবার চেষ্টা করুন।`
+              : `The AI service hit a temporary error (HTTP 500${extractedMsg ? `: ${extractedMsg}` : ''}). Your message is saved in this chat — please try again in a moment.`
             : response.status === 429
               ? extractedMsg ||
                 (isBanglaAppLanguage(language)
