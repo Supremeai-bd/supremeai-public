@@ -1334,10 +1334,9 @@ export const useChatStore = create<ChatState>((set, get) => {
               : 'nothing relevant in local data';
         pushAgentStep({
           id: `step_info_sources_${Date.now()}`,
-          label:
-            isBanglaAppLanguage(planLang)
-              ? `তথ্যের উৎস খোঁজা হচ্ছে: ${plannedLabels}${routingRecipe ? ' (শেখা recipe)' : ''}`
-              : `Looking for the answer in: ${plannedLabels}${routingRecipe ? ' (learned recipe)' : ''}`,
+          label: isBanglaAppLanguage(planLang)
+            ? `তথ্যের উৎস খোঁজা হচ্ছে: ${plannedLabels}${routingRecipe ? ' (শেখা recipe)' : ''}`
+            : `Looking for the answer in: ${plannedLabels}${routingRecipe ? ' (learned recipe)' : ''}`,
           tool: 'info_collection',
           status: 'done',
           detail: foundDetail,

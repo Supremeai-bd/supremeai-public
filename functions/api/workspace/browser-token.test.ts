@@ -127,20 +127,27 @@ describe('browser-token — ownership + issuance', () => {
       return ownedSessions();
     });
     const res = await onRequest(
-      { request: post({ session_id: SESSION }), env: makeEnv({ SUPREMEAI_CORE_URL: 'http://core.supremeai.example/' }) },
+      {
+        request: post({ session_id: SESSION }),
+        env: makeEnv({ SUPREMEAI_CORE_URL: 'http://core.supremeai.example/' }),
+      },
       fetchMock as unknown as typeof fetch
     );
     expect(res.status).toBe(200);
   });
 
   it('reports a gateway method mismatch as 502, not a caller-auth failure', async () => {
-    const fetchMock = vi.fn(async () => Response.json({ detail: 'Method Not Allowed' }, { status: 405 }));
+    const fetchMock = vi.fn(async () =>
+      Response.json({ detail: 'Method Not Allowed' }, { status: 405 })
+    );
     const res = await onRequest(
       { request: post({ session_id: SESSION }), env: makeEnv() },
       fetchMock as unknown as typeof fetch
     );
     expect(res.status).toBe(502);
-    await expect(res.json()).resolves.toEqual({ error: 'Backend session lookup failed (fail-closed).' });
+    await expect(res.json()).resolves.toEqual({
+      error: 'Backend session lookup failed (fail-closed).',
+    });
   });
 
   it('403 when the session belongs to someone else', async () => {

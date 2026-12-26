@@ -141,7 +141,8 @@ export async function onRequest(
   if (!coreBase) {
     return jsonResponse(
       {
-        error: 'SUPREMEAI_CORE_URL / SUPREMEAI_BACKEND_URL is not configured or is invalid (fail-closed).',
+        error:
+          'SUPREMEAI_CORE_URL / SUPREMEAI_BACKEND_URL is not configured or is invalid (fail-closed).',
       },
       500,
       request,

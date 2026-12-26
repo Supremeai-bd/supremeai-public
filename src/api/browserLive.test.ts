@@ -68,11 +68,19 @@ describe('owner-scoped live browser routes', () => {
   });
 
   it('maps a gateway 405 to a backend contract failure, not a network failure', async () => {
-    const fetch = vi.fn(async () => Response.json({ detail: 'Method Not Allowed' }, { status: 405 }));
+    const fetch = vi.fn(async () =>
+      Response.json({ detail: 'Method Not Allowed' }, { status: 405 })
+    );
     const app = createBrowserLiveRoutes({ fetch: fetch as typeof globalThis.fetch });
-    const response = await app.request('/api/workspace/browser-live/sessions', { headers: bearer() }, env);
+    const response = await app.request(
+      '/api/workspace/browser-live/sessions',
+      { headers: bearer() },
+      env
+    );
     expect(response.status).toBe(502);
-    await expect(response.json()).resolves.toEqual({ error: 'The browser backend could not complete this request.' });
+    await expect(response.json()).resolves.toEqual({
+      error: 'The browser backend could not complete this request.',
+    });
   });
 
   it('maps human takeover and hand-back to the backend owner pause/resume contract', async () => {
