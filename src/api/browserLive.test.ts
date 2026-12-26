@@ -50,6 +50,31 @@ describe('owner-scoped live browser routes', () => {
     });
   });
 
+  it('upgrades a configured HTTP backend before forwarding a bearer and never follows redirects', async () => {
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe('https://core.example.test/api/browser/automation/sessions');
+      expect(init?.redirect).toBe('error');
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer signed-in-user-token');
+      return Response.json({ sessions: [] });
+    });
+    const app = createBrowserLiveRoutes({ fetch: fetch as typeof globalThis.fetch });
+    const response = await app.request(
+      '/api/workspace/browser-live/sessions',
+      { headers: bearer() },
+      { ...env, SUPREMEAI_CORE_URL: 'http://core.example.test/' }
+    );
+    expect(response.status).toBe(200);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('maps a gateway 405 to a backend contract failure, not a network failure', async () => {
+    const fetch = vi.fn(async () => Response.json({ detail: 'Method Not Allowed' }, { status: 405 }));
+    const app = createBrowserLiveRoutes({ fetch: fetch as typeof globalThis.fetch });
+    const response = await app.request('/api/workspace/browser-live/sessions', { headers: bearer() }, env);
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toEqual({ error: 'The browser backend could not complete this request.' });
+  });
+
   it('maps human takeover and hand-back to the backend owner pause/resume contract', async () => {
     const calls: Array<{
       url: string;
