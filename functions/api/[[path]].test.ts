@@ -237,6 +237,30 @@ describe('functions/api/[[path]] — same-origin reverse proxy (#589 #11)', () =
     }
   });
 
+  // বাংলা মন্তব্য (#1175 P1): browser-live route-এ stale upstream 404 এলে core
+  // fallback-এ যেতে হবে (isCoreRoute404 list) — নীরব 404 pass-through নয়।
+  it('fails over on core-route 404 for browser-live paths (#1175)', async () => {
+    const urls: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      urls.push(url);
+      if (new URL(url).origin === PRIMARY_ORIGIN) {
+        return new Response('down', { status: 404 });
+      }
+      return new Response(JSON.stringify({ live: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    const res = await onRequest(makeContext('/api/workspace/browser-live/sessions'));
+    expect(res.status).toBe(200);
+    expect(urls).toEqual([
+      `${PRIMARY_ORIGIN}/api/workspace/browser-live/sessions`,
+      `${FALLBACK_UPSTREAM_ORIGIN}/api/workspace/browser-live/sessions`,
+    ]);
+  });
+
   it('converts persistent HTML Cloudflare challenges into JSON 503 with CF_EDGE_CHALLENGE', async () => {
     globalThis.fetch = vi.fn(
       async () =>

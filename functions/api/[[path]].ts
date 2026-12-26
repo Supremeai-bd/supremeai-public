@@ -124,7 +124,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         incomingUrl.pathname.startsWith('/api/v1/evolution') ||
         incomingUrl.pathname === '/api/v1/status' ||
         incomingUrl.pathname === '/api/v1/dashboard' ||
-        incomingUrl.pathname === '/api/v1/health/live');
+        incomingUrl.pathname === '/api/v1/health/live' ||
+        incomingUrl.pathname.startsWith('/api/workspace/browser-live'));
     if (
       !upstreamResponse.ok &&
       ([502, 503, 504].includes(upstreamResponse.status) || isCfChallenge || isCoreRoute404)
