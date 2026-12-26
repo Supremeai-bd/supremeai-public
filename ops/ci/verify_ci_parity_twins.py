@@ -30,15 +30,15 @@ def normalized_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
-def verify_manifest(private_root: Path | None = None) -> list[str]:
+def verify_manifest(private_root: Path | None = None) -> tuple[list[str], int]:
     errors: list[str] = []
     if not MANIFEST_PATH.is_file():
-        return [f"Missing manifest: {MANIFEST_PATH}"]
+        return [f"Missing manifest: {MANIFEST_PATH}"], 0
 
     data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     twins = data.get("twins")
     if not isinstance(twins, list) or not twins:
-        return ["ci-parity-twins.json must contain a non-empty 'twins' list."]
+        return ["ci-parity-twins.json must contain a non-empty 'twins' list."], 0
 
     for entry in twins:
         rel = str(entry.get("path") or "").strip()
@@ -80,7 +80,7 @@ def verify_manifest(private_root: Path | None = None) -> list[str]:
                         f"public={actual_norm[:12]}… vs private={priv_norm[:12]}…"
                     )
 
-    return errors
+    return errors, len(twins)
 
 
 def main() -> int:
@@ -100,7 +100,7 @@ def main() -> int:
     priv = Path(args.private_root).resolve() if args.private_root else (ROOT.parent / "supremeai")
     private_root = priv if priv.is_dir() else None
 
-    errors = verify_manifest(private_root=private_root)
+    errors, twin_count = verify_manifest(private_root=private_root)
     if errors:
         for err in errors:
             print(f"[ci-twin-parity] FAIL: {err}", file=sys.stderr)
@@ -115,7 +115,7 @@ def main() -> int:
             return proc.returncode
 
     scope = f" + cross-repo ({private_root})" if private_root else ""
-    print(f"[ci-twin-parity] PASS: 5 declared CI parity twins verified{scope}.")
+    print(f"[ci-twin-parity] PASS: {twin_count} declared CI parity twins verified{scope}.")
     return 0
 
 
