@@ -1011,6 +1011,7 @@ export const EN_DICT = {
   stepLowLatency: 'Low-Latency · Fast response',
   // Vision Diagnostics & Browser OCR Fallback
   visionErrQuotaTitle: 'Free Vision Quota / Rate Limit (429)',
+  errQuotaTitle: 'Free Quota / Rate Limit (429)',
   visionErrAuthTitle: 'Vision API Authentication / Key Error (401/403)',
   visionErrModelTitle: 'Vision Model Unavailable (404)',
   visionErrBadRequestTitle: 'Image Request Rejected (400)',
