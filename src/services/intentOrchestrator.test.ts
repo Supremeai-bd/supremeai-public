@@ -6,6 +6,7 @@ import {
   detectDirectDashboardActionWithPayload,
   detectPromptLanguage,
   detectVideoStudioIntent,
+  isContentCreationPrompt,
   isRunLastCodeCommand,
   loadUserMemory,
   orchestrateUserIntent,
@@ -544,5 +545,95 @@ describe('preferredResponseStyle: analyzer-first, regex fallback', () => {
     });
     expect(result.primaryGoal).toBe('build_app');
     expect(result.autoOpenDockTab).toBe('code');
+  });
+});
+
+describe('intent dock paraphrase regression (#1294)', () => {
+  // Fixture pinning slice-A verb+noun co-requirement (#1129): a creation verb
+  // alone is never code evidence — content nouns route to chat/none even when
+  // the analyzer (stubbed here) insists on build_app/code; code-artifact nouns
+  // preserve the build decision. Known coverage gap for follow-up slices
+  // B/C/D: content nouns such as "blog"/"caption" are not yet in
+  // CONTENT_CREATION_NOUN, so those prompts are intentionally NOT in this set.
+  const CONTENT_PROMPTS: string[] = [
+    'akta golpo create koro',
+    'একটা গল্প তৈরি করো',
+    'ekta kobita likhe dao',
+    'আমার জন্য একটা কবিতা লিখে দাও',
+    'write me a poem about the monsoon rain',
+    'create a short story for kids',
+    'bacchader jonno ekta kahini baniye dao',
+    'একটা চিঠি লিখে দাও বন্ধুর জন্য',
+    'write an essay about clean water',
+    'ekta uponyas lekhar idea dao',
+    'আমাকে একটা প্রবন্ধ লিখে দাও',
+    'tell me a story about a river',
+  ];
+
+  const CODE_PROMPTS: string[] = [
+    'create a calculator app for me',
+    'build a todo app with local storage',
+    'ekta website baniye dao',
+    'আমার জন্য একটা ওয়েবসাইট তৈরি করো',
+    'fix the bug in the login script',
+    'login function ta fix koro',
+    'make a dashboard component in React',
+    'একটা portfolio page বানাও',
+    'deploy the docker project',
+    'refactor the plugin code',
+    'একটা গেম বানাও',
+    'write a script to resize images',
+  ];
+
+  it('content paraphrases never open the code dock', async () => {
+    for (const promptText of CONTENT_PROMPTS) {
+      window.localStorage.removeItem('supremeai_user_memory_v1');
+      stubAnalyzer({
+        primaryGoal: 'build_app',
+        autoOpenDockTab: 'code',
+        enableProjectBuilder: true,
+      });
+      const result = await orchestrateUserIntent({ promptText });
+      expect(result.primaryGoal, promptText).toBe('chat');
+      expect(result.autoOpenDockTab, promptText).toBe('none');
+      expect(result.enableProjectBuilder, promptText).toBe(false);
+    }
+  });
+
+  it('code paraphrases keep the build decision', async () => {
+    for (const promptText of CODE_PROMPTS) {
+      window.localStorage.removeItem('supremeai_user_memory_v1');
+      stubAnalyzer({
+        primaryGoal: 'build_app',
+        autoOpenDockTab: 'code',
+        enableProjectBuilder: true,
+      });
+      const result = await orchestrateUserIntent({ promptText });
+      expect(result.primaryGoal, promptText).toBe('build_app');
+      expect(result.autoOpenDockTab, promptText).toBe('code');
+      expect(result.enableProjectBuilder, promptText).toBe(true);
+    }
+  });
+
+  it('mixed content+code nouns resolve to code (precedence pin)', async () => {
+    window.localStorage.removeItem('supremeai_user_memory_v1');
+    stubAnalyzer({
+      primaryGoal: 'build_app',
+      autoOpenDockTab: 'code',
+      enableProjectBuilder: true,
+    });
+    const result = await orchestrateUserIntent({
+      promptText: 'write a story about a robot that builds an app',
+    });
+    expect(result.primaryGoal).toBe('build_app');
+    expect(result.autoOpenDockTab).toBe('code');
+  });
+
+  it('isContentCreationPrompt unit pins', () => {
+    expect(isContentCreationPrompt('ekta kobita likho')).toBe(true);
+    expect(isContentCreationPrompt('একটা গল্প লিখো')).toBe(true);
+    expect(isContentCreationPrompt('make a website')).toBe(false);
+    expect(isContentCreationPrompt('write a story about an app')).toBe(false);
+    expect(isContentCreationPrompt('what is the weather today')).toBe(false);
   });
 });
