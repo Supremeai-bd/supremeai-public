@@ -608,14 +608,15 @@ describe('chatService', () => {
   // বাংলা (#1129 B): ছবিহীন turn-এ legacy "Vision model unavailable" quota ফ্রেম
   // এলেও vision লেবেল বসে না — text classifier-এর সৎ quota summary যায়।
   it('labels a text-turn quota stream error as quota, never vision (#1129 B)', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      new Response(
-        createSseStream([
-          'data: {"error":{"message":"Vision model unavailable: Gemini API quota exhausted or rate-limited","status":429}}\n\n',
-          'data: [DONE]\n\n',
-        ]),
-        { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
-      )
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(
+          createSseStream([
+            'data: {"error":{"message":"Vision model unavailable: Gemini API quota exhausted or rate-limited","status":429}}\n\n',
+            'data: [DONE]\n\n',
+          ]),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+        )
     );
     let captured: unknown = null;
     await chatService.streamChat({
@@ -635,14 +636,15 @@ describe('chatService', () => {
   });
 
   it('keeps the vision quota label when the turn actually sent an image (#1129 B control)', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      new Response(
-        createSseStream([
-          'data: {"error":{"message":"Vision model unavailable: Gemini API quota exhausted or rate-limited","status":429}}\n\n',
-          'data: [DONE]\n\n',
-        ]),
-        { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
-      )
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(
+          createSseStream([
+            'data: {"error":{"message":"Vision model unavailable: Gemini API quota exhausted or rate-limited","status":429}}\n\n',
+            'data: [DONE]\n\n',
+          ]),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+        )
     );
     let captured: unknown = null;
     await chatService.streamChat({
