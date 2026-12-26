@@ -6,6 +6,7 @@ import {
   isHttpsRequest,
   resolveTrustProxyHops,
   safeFetchWithRedirectCheck,
+  shouldSendHsts,
 } from './httpGuards';
 import { createMcpClusterServices } from './mcpClusterServices';
 
@@ -37,6 +38,39 @@ function res() {
     },
   }) as unknown as Response & { statusCode: number };
 }
+
+describe('shouldSendHsts', () => {
+  const withHost = (hostname: string, headers: Record<string, string> = {}, secure = true) =>
+    req(headers, { hostname, secure } as Partial<Request>);
+
+  it('sends HSTS on any proven HTTPS request, including non-production previews', () => {
+    expect(shouldSendHsts(withHost('studio.zai-ai.site'), false)).toBe(true);
+    expect(shouldSendHsts(withHost('studio.zai-ai.site'), true)).toBe(true);
+  });
+
+  it('never sends HSTS over plain HTTP, even in production', () => {
+    expect(shouldSendHsts(withHost('studio.zai-ai.site', {}, false), true)).toBe(false);
+    expect(
+      shouldSendHsts(withHost('studio.zai-ai.site', { 'x-forwarded-proto': 'http' }, false), false)
+    ).toBe(false);
+  });
+
+  it('does not pin loopback hosts in non-production HTTPS dev', () => {
+    expect(shouldSendHsts(withHost('localhost'), false)).toBe(false);
+    expect(shouldSendHsts(withHost('127.0.0.1'), false)).toBe(false);
+    expect(shouldSendHsts(withHost('::1'), false)).toBe(false);
+    // production keeps the header regardless of host
+    expect(shouldSendHsts(withHost('localhost'), true)).toBe(true);
+  });
+
+  it('ignores a spoofed x-forwarded-proto from a public peer', () => {
+    const spoofed = req({ 'x-forwarded-proto': 'https' }, {
+      hostname: 'studio.zai-ai.site',
+      socket: { remoteAddress: '203.0.113.9' },
+    } as Partial<Request>);
+    expect(shouldSendHsts(spoofed, false)).toBe(false);
+  });
+});
 
 describe('isHttpsRequest', () => {
   it('detects HTTPS from the TLS socket or Express trust-proxy-validated req.secure', () => {
