@@ -16,6 +16,7 @@ import { startUnifiedPlatformSync } from './sync/unifiedSyncCoordinator';
 import {
   orchestrateUserIntent,
   type DashboardActionType,
+  type IntentOrchestrationResult,
   type PendingClarification,
 } from './services/intentOrchestrator';
 import { classifySpokenJarvisCommand, computeJarvisToggleState } from './utils/jarvisVoiceRouter';
@@ -559,27 +560,30 @@ export default function App() {
     attachments?: ChatAttachment[],
     skipClarification = false,
     fromVoiceCommand = false,
-    deepResearchOverride?: boolean
+    deepResearchOverride?: boolean,
+    precomputedIntent?: IntentOrchestrationResult
   ) => {
     setPendingClarification(null);
     const trimmed = text.trim();
     const attCount = attachments?.length || (attachment ? 1 : 0);
     recordTokenUsage(Math.ceil(trimmed.length / 4) + attCount * 258);
 
-    const intent = trimmed
-      ? await orchestrateUserIntent({
-          promptText: trimmed,
-          attachment: attachments?.[0] || attachment,
-          knowledgeDocs,
-          recentMessages: currentSession?.messages || [],
-          isAdmin: effectiveRole === 'admin',
-          skipClarification: skipClarification || isLiveVoiceOpen,
-          // বাংলা মন্তব্য: JARVIS/লাইভ ভয়েস থেকে আসা অনুরোধ → সার্ভারে একই ভয়েস-cleaner ও
-          // intent-হিন্ট; ডায়ালেক্ট কোড (bn-ctg…) STT/ইনটেন্ট ভাষা-হিন্টে নরমালাইজ হয়।
-          voice: fromVoiceCommand || isLiveVoiceOpen,
-          language: appLanguage,
-        })
-      : undefined;
+    const intent =
+      precomputedIntent ??
+      (trimmed
+        ? await orchestrateUserIntent({
+            promptText: trimmed,
+            attachment: attachments?.[0] || attachment,
+            knowledgeDocs,
+            recentMessages: currentSession?.messages || [],
+            isAdmin: effectiveRole === 'admin',
+            skipClarification: skipClarification || isLiveVoiceOpen,
+            // বাংলা মন্তব্য: JARVIS/লাইভ ভয়েস থেকে আসা অনুরোধ → সার্ভারে একই ভয়েস-cleaner ও
+            // intent-হিন্ট; ডায়ালেক্ট কোড (bn-ctg…) STT/ইনটেন্ট ভাষা-হিন্টে নরমালাইজ হয়।
+            voice: fromVoiceCommand || isLiveVoiceOpen,
+            language: appLanguage,
+          })
+        : undefined);
 
     if (intent && intent.dashboardAction !== 'none') {
       if (
@@ -651,7 +655,7 @@ export default function App() {
     if (isLiveVoiceOpen) speakLatestAssistantReply();
   };
 
-  liveTurnCommittedHandlerRef.current = (userText, assistantText, _voice, meta) => {
+  liveTurnCommittedHandlerRef.current = async (userText, assistantText, _voice, meta) => {
     // বাংলা মন্তব্য (root-fix): সিদ্ধান্ত-লজিক এখন `planLiveVoiceTurn`-এ (pure, tested) —
     // App.tsx কেবল executor। এতে App.tsx-এর লাইন-বাজেট অটুট থাকে এবং নতুন ভয়েস-ইনটেন্ট
     // (পেজ-কন্ট্রোল সহ) সেখানে যোগ করলেই হয়।
@@ -659,7 +663,7 @@ export default function App() {
       userText,
       assistantText,
       fromTeardown: meta?.fromTeardown,
-      classification: classifySpokenJarvisCommand({
+      classification: await classifySpokenJarvisCommand({
         transcript: userText,
         isAdmin: effectiveRole === 'admin',
         workspaceFileCount: useWorkspaceStore.getState().projectFiles.length,
@@ -699,7 +703,15 @@ export default function App() {
       case 'autonomous_task':
         liveVoice.interruptPlayback();
         jarvisService.notifyTaskAccepted(toChatLanguage(plan.language));
-        void handleSendMessageWrapper(plan.cleanedTranscript, undefined, undefined, true, true);
+        void handleSendMessageWrapper(
+          plan.cleanedTranscript,
+          undefined,
+          undefined,
+          true,
+          true,
+          undefined,
+          plan.intent
+        );
         return;
     }
   };

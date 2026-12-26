@@ -2,7 +2,9 @@ import type { KnowledgeDoc } from '../types';
 import {
   detectDirectDashboardActionWithPayload,
   detectPromptLanguage,
+  orchestrateUserIntent,
   type DashboardActionMatch,
+  type IntentOrchestrationResult,
 } from '../services/intentOrchestrator';
 import { parseSmartIntent } from './chatAutoIntent';
 import { shouldRouteToAutonomousAgent } from '../shared/agentTypes';
@@ -66,9 +68,16 @@ export interface SpokenCommandClassification {
     | 'live_web'
     | 'file_analysis'
     | 'schedule_task'
-    | 'dashboard_action';
+    | 'dashboard_action'
+    | 'generate_image';
   autoOpenDockTab: 'none' | 'preview' | 'code' | 'browser' | 'schedule';
   shouldInterruptLiveReply: boolean;
+  /**
+   * বাংলা মন্তব্য: semantic analyzer-এর পূর্ণ intent — শুধু analyzer উত্তর
+   * দিলেই (source==='gemini') সেট হয়। App.tsx autonomous task-এ এটা reuse
+   * করে দ্বিতীয় analyzer call এড়ায়; keyword fallback path-এ undefined।
+   */
+  intent?: IntentOrchestrationResult;
 }
 
 const SPOKEN_BUILD_REGEX =
@@ -89,12 +98,12 @@ const CASUAL_CONVERSATION_REGEX =
  *   - 'autonomous_task' (অ্যাপ বিল্ড, ওয়েব সার্চ, শিডিউল বা অটোনমাস এজেন্ট টাস্ক)
  *   - 'live_chat' (সাধারণ কথোপকথন — Gemini Live নিজ থেকেই কথা বলে উত্তর দেবে)
  */
-export function classifySpokenJarvisCommand(params: {
+export async function classifySpokenJarvisCommand(params: {
   transcript: string;
   isAdmin?: boolean;
   workspaceFileCount?: number;
   knowledgeDocs?: KnowledgeDoc[];
-}): SpokenCommandClassification {
+}): Promise<SpokenCommandClassification> {
   // বাংলা মন্তব্য: STT কাঁচা টেক্সট → shared cleaner → wake-word strip। আগে `ধন্যবাদ.`,
   // `Thank you for watching!`, স্টটার ("আমি আমি") বা ভাঙা যুক্তাক্ষর সরাসরি ইনটেন্টে যেত।
   const raw = cleanVoiceTranscript(params.transcript || '');
@@ -150,6 +159,89 @@ export function classifySpokenJarvisCommand(params: {
     };
   }
 
+  // Analyzer-first task routing: the same semantic intent analyzer typed
+  // chat uses now decides autonomous_task vs live_chat from meaning, not
+  // spoken keyword templates. Instant paths above (dashboard actions,
+  // speech control, casual openers) stay local for zero-latency voice UX;
+  // the analyzer result is attached as `intent` so App.tsx reuses it
+  // instead of analyzing the same transcript a second time. When the
+  // analyzer is unreachable its result is heuristic and we fall through
+  // to the keyword fallback below.
+  try {
+    const analyzed = await orchestrateUserIntent({
+      promptText: cleanedTranscript,
+      knowledgeDocs: params.knowledgeDocs || [],
+      isAdmin,
+      voice: true,
+    });
+    if (analyzed.source === 'gemini') {
+      const analyzedLanguage = analyzed.inferredLanguage || language;
+      if (analyzed.dashboardAction && analyzed.dashboardAction !== 'none') {
+        return {
+          kind: 'dashboard_action',
+          cleanedTranscript,
+          language: analyzedLanguage,
+          dashboardMatch: { action: analyzed.dashboardAction, payload: analyzed.actionPayload },
+          intent: analyzed,
+          primaryGoal: 'dashboard_action',
+          autoOpenDockTab: analyzed.dashboardAction === 'open_workspace_dock' ? 'preview' : 'none',
+          shouldInterruptLiveReply: true,
+        };
+      }
+      const taskGoal: SpokenCommandClassification['primaryGoal'] | null =
+        analyzed.primaryGoal === 'build_app' ||
+        analyzed.primaryGoal === 'deep_research' ||
+        analyzed.primaryGoal === 'live_web' ||
+        analyzed.primaryGoal === 'schedule_task' ||
+        analyzed.primaryGoal === 'generate_image'
+          ? analyzed.primaryGoal
+          : analyzed.enableProjectBuilder
+            ? 'build_app'
+            : analyzed.enableDeepResearch
+              ? 'deep_research'
+              : analyzed.autoOpenDockTab === 'schedule'
+                ? 'schedule_task'
+                : analyzed.enableSearchGrounding
+                  ? 'live_web'
+                  : null;
+      const isMultiStep = shouldRouteToAutonomousAgent({
+        promptText: cleanedTranscript,
+        intent: analyzed,
+        hasAttachments: false,
+        deepResearch: Boolean(analyzed.enableDeepResearch),
+        workspaceFileCount: params.workspaceFileCount || 0,
+      });
+      if (taskGoal || isMultiStep) {
+        return {
+          kind: 'autonomous_task',
+          cleanedTranscript,
+          language: analyzedLanguage,
+          dashboardMatch,
+          intent: analyzed,
+          primaryGoal: taskGoal ?? 'chat',
+          autoOpenDockTab: analyzed.autoOpenDockTab,
+          shouldInterruptLiveReply: true,
+        };
+      }
+      return {
+        kind: 'live_chat',
+        cleanedTranscript,
+        language: analyzedLanguage,
+        dashboardMatch,
+        intent: analyzed,
+        primaryGoal: 'chat',
+        autoOpenDockTab: 'none',
+        shouldInterruptLiveReply: false,
+      };
+    }
+  } catch {
+    // Analyzer threw unexpectedly — keyword fallback below still classifies.
+  }
+
+  // Keyword fallback (only when the semantic analyzer was unavailable):
+  // spoken build/search/research/schedule templates from before the
+  // analyzer-first routing. Kept so voice classification still works
+  // fully offline with the same decisions as before.
   const smartIntent = parseSmartIntent({
     promptText: cleanedTranscript,
     knowledgeDocs: params.knowledgeDocs || [],

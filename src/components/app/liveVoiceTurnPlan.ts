@@ -1,5 +1,8 @@
 import { isBanglaAppLanguage } from '../../utils/appLanguage';
-import type { DashboardActionType } from '../../services/intentOrchestrator';
+import type {
+  DashboardActionType,
+  IntentOrchestrationResult,
+} from '../../services/intentOrchestrator';
 import {
   type SpokenCommandClassification,
   type SpokenCommandKind,
@@ -38,6 +41,8 @@ export type LiveVoiceTurnPlan =
       kind: 'autonomous_task';
       cleanedTranscript: string;
       language: SpokenCommandClassification['language'];
+      /** Analyzer intent (when present) — App.tsx reuses it, no second analyzer call. */
+      intent?: IntentOrchestrationResult;
     };
 
 /** ড্যাশবোর্ড অ্যাকশনের পর ব্যবহারকারীকে শোনানো নিশ্চয়তা-বাক্য (ভাষা-সচেতন)। */
@@ -101,6 +106,7 @@ export function planLiveVoiceTurn(params: {
       kind: 'autonomous_task',
       cleanedTranscript: classification.cleanedTranscript,
       language: classification.language,
+      intent: classification.intent,
     };
   }
 
