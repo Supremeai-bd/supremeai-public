@@ -180,6 +180,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
           max_tokens,
           thinking_budget,
           run_config: runConfigRaw,
+          semantic_intent: semanticIntentRaw,
         } = body;
         const runConfig = runConfigRaw as ChatRunConfigPayload | undefined;
         const rawConversationId = body.conversation_id ?? body.session_id;
@@ -238,7 +239,7 @@ export function createChatNodeBackend(ctx: ChatNodeContext): ChatBackend {
           return json({ error: 'Messages array is required and must not be empty.' }, 400);
         }
 
-        const resolvedModel = ctx.resolveServerAutoModel(model, messages);
+        const resolvedModel = ctx.resolveServerAutoModel(model, messages, semanticIntentRaw);
         const validatedModel = ctx.SUPPORTED_MODELS[resolvedModel]
           ? resolvedModel
           : 'supreme-spark';

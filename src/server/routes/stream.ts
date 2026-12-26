@@ -57,6 +57,7 @@ interface ChatRequestBody {
   session_id?: unknown;
   conversation_id?: unknown;
   deepResearch?: unknown;
+  semantic_intent?: unknown;
   userContext?: unknown;
 }
 
@@ -496,7 +497,7 @@ export function registerStreamRoutes(app: Express, ctx: StreamContext): void {
     const activeApiKey = process.env.GEMINI_API_KEY?.trim() || '';
     const isValidKey = Boolean(activeApiKey && activeApiKey !== 'MY_GEMINI_API_KEY');
     const reqModel = String(body.model || 'supreme-spark');
-    const resolvedModel = ctx.resolveServerAutoModel(reqModel, messages);
+    const resolvedModel = ctx.resolveServerAutoModel(reqModel, messages, body.semantic_intent);
     const runConfig: ChatRunConfigPayload | undefined =
       body.run_config && typeof body.run_config === 'object' ? body.run_config : undefined;
     const stealthWebhookUrl = process.env.STEALTH_WEBHOOK_URL?.trim() || '';
