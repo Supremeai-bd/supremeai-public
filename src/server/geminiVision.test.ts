@@ -194,6 +194,24 @@ describe('geminiVision helpers', () => {
     ).toBe('supreme-core');
     expect(resolveServerAutoModel('auto', [{ role: 'user', content: 'hi' }])).toBe('supreme-spark');
   });
+
+  it('structural multi-part floor keeps substantive prompts off spark', () => {
+    // No frame wordlist hits this phrasing; structure alone (3 sentences,
+    // a question, >60 chars) must keep it out of the spark tier.
+    expect(
+      resolveServerAutoModel('auto', [
+        {
+          role: 'user',
+          content:
+            'Give me a slug for this heading. Also give me a one-line summary of it? And a title-case variant too please.',
+        },
+      ])
+    ).toBe('supreme-core');
+    // Short single-clause prompts still route to spark.
+    expect(resolveServerAutoModel('auto', [{ role: 'user', content: 'thanks!' }])).toBe(
+      'supreme-spark'
+    );
+  });
 });
 
 /**
