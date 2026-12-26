@@ -513,4 +513,36 @@ describe('preferredResponseStyle: analyzer-first, regex fallback', () => {
     await orchestrateUserIntent({ promptText: 'give me a brief answer about gravity' });
     expect(loadUserMemory().preferredResponseStyle).toBe('concise');
   });
+
+  // বাংলা মন্তব্য (#1129 A): story/poem prompt-এ analyzer ভুল করে build_app/code
+  // dock বললেও শেষ ফলাফল chat + dock none হতে হবে; code-artifact prompt অপরিবর্তিত।
+  it('content prompts never open the code dock even if the analyzer says build (#1129)', async () => {
+    stubAnalyzer({
+      primaryGoal: 'build_app',
+      autoOpenDockTab: 'code',
+      enableProjectBuilder: true,
+    });
+    const en = await orchestrateUserIntent({ promptText: 'akta golpo create koro' });
+    expect(en.primaryGoal).toBe('chat');
+    expect(en.autoOpenDockTab).toBe('none');
+    expect(en.enableProjectBuilder).toBe(false);
+
+    const bn = await orchestrateUserIntent({ promptText: 'একটা গল্প তৈরি করো' });
+    expect(bn.primaryGoal).toBe('chat');
+    expect(bn.autoOpenDockTab).toBe('none');
+    expect(bn.enableProjectBuilder).toBe(false);
+  });
+
+  it('code-artifact prompts keep the analyzer build decision (#1129 positive control)', async () => {
+    stubAnalyzer({
+      primaryGoal: 'build_app',
+      autoOpenDockTab: 'code',
+      enableProjectBuilder: true,
+    });
+    const result = await orchestrateUserIntent({
+      promptText: 'create a calculator app for me',
+    });
+    expect(result.primaryGoal).toBe('build_app');
+    expect(result.autoOpenDockTab).toBe('code');
+  });
 });

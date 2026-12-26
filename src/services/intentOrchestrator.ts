@@ -878,6 +878,19 @@ function sanitizeActionPayload(raw: unknown): string | undefined {
   }
 }
 
+// বাংলা মন্তব্য (#1129 A): content-creation prompt (গল্প/story/poem...) code-artifact
+// noun ছাড়া এলে dock খোলা যাবে না — analyzer create-verb দেখে build_app বললেও
+// orchestrator-এর শেষ deterministic guard এটা chat-এ নামিয়ে আনে।
+const CONTENT_CREATION_NOUN =
+  /\b(golpo|story|stories|kahini|poem|poems|poetry|kobita|essay|novel|uponyas|article|letter|chithi)\b|গল্প|কাহিনি|কাহিনী|কবিতা|উপন্যাস|প্রবন্ধ|চিঠি/i;
+const CODE_ARTIFACT_NOUN =
+  /\b(app|apps|website|webpage|web\s*page|page|script|code|coding|component|project|bot|game|dashboard|landing\s*page|portfolio|calculator|library|plugin|extension)\b|অ্যাপ|ওয়েবসাইট|ওয়েবপেজ|পেজ|স্ক্রিপ্ট|কোড|কম্পোনেন্ট|প্রজেক্ট|গেম|ড্যাশবোর্ড/i;
+
+/** True when the prompt asks to create content (story/poem/essay…) with no code-artifact noun. */
+export function isContentCreationPrompt(promptText: string): boolean {
+  return CONTENT_CREATION_NOUN.test(promptText) && !CODE_ARTIFACT_NOUN.test(promptText);
+}
+
 export async function orchestrateUserIntent(params: {
   promptText: string;
   attachment?: ChatAttachment;
@@ -1185,6 +1198,30 @@ export async function orchestrateUserIntent(params: {
   // the fallback deciders (same precedence as before: Lab before Video).
   if (result.source === 'heuristic') {
     result = applyStudioMatch(result, aiLabMatch ? 'lab' : 'video');
+  }
+
+  // বাংলা মন্তব্য (#1129 A): গল্প/কবিতা-জাতীয় content prompt-এ code dock খুলবে না —
+  // analyzer build_app/code বললেও শেষ সিদ্ধান্ত chat/none; attachment থাকলে প্রযোজ্য নয়
+  // (file_analysis বৈধ intent)।
+  if (!attachment && isContentCreationPrompt(trimmed)) {
+    result = {
+      ...result,
+      primaryGoal: 'chat',
+      autoOpenDockTab: 'none',
+      enableProjectBuilder: false,
+      enableLiveArtifactSync: false,
+      brainGoal: undefined,
+      dashboardAction:
+        result.dashboardAction === 'open_workspace_dock' ? 'none' : result.dashboardAction,
+      planSummary: buildPlanSummary({
+        primaryGoal: 'chat',
+        enableSearchGrounding: result.enableSearchGrounding,
+        enableRag: result.enableRag,
+        thinkingLevel: result.recommendedThinkingLevel,
+        autoOpenDockTab: 'none',
+        lang: result.inferredLanguage,
+      }),
+    };
   }
 
   recordUserMemory({
