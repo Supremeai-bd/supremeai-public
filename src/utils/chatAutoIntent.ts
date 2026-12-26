@@ -7,6 +7,7 @@ import {
   UserRole,
   WorkbenchThinkingLevel,
 } from '../types';
+import { fallbackAnswerSourcePlan, type AnswerSourceId } from '../services/answerSources';
 import type { ProjectRuntime } from './artifactStreamParser';
 
 const TIER_RANK: Record<PlanTier, number> = {
@@ -59,6 +60,9 @@ const JSON_OUTPUT_ASCII =
 const JSON_OUTPUT_BN = /(শুধু\s*JSON|JSON\s*ফরম্যাটে|JSON\s*আকারে\s*(?:দাও|উত্তর))/i;
 
 export interface SmartIntentResult {
+  /** বাংলা মন্তব্য: answer-source পরিকল্পনা — signals fallback; semantic
+   *  analyzer (precomputedIntent) এলে orchestrator সেটা override করে। */
+  answerSources: AnswerSourceId[];
   enableRag: boolean;
   matchedDocs: KnowledgeDoc[];
   ragReason: 'explicit-active' | 'title-match' | 'topic-match' | 'knowledge-query' | 'none';
@@ -363,6 +367,7 @@ export function parseSmartIntent(params: {
   }
 
   return {
+    answerSources: fallbackAnswerSourcePlan(trimmed),
     enableRag: matchedDocs.length > 0,
     matchedDocs,
     ragReason,
@@ -417,4 +422,3 @@ export function resolveThinkingParams(level: WorkbenchThinkingLevel): ResolvedTh
       };
   }
 }
-

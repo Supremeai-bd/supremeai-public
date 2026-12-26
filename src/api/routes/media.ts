@@ -84,7 +84,8 @@ Rules:
 1. dashboardAction: set ONLY when the user is explicitly asking to control the app UI/settings/view (e.g. "dark mode on koro" -> toggle_dark_mode, "light theme dao" -> toggle_light_mode, "show usage/plan" -> open_usage, "open settings" -> open_settings, "open knowledge/files" -> open_knowledge, "show chat history" -> open_history, "turn on voice mode" -> toggle_voice, or admin ops like "check server health" -> open_admin_health, "check ai gateway/models" -> open_admin_ai, "show customers/security" -> open_admin_security, "open github pipeline/releases" -> open_admin_releases, or chat-triggered AI Lab features like "animate this image" / "AI Lab-এ deep research করো" / "smart search করো" -> open_ai_lab, or video creation requests like "make a reels video for my cafe" / "ভিডিও বানাও" / "video studio kholo" -> open_video_studio). Otherwise "none".
 2. needsClarification: set true ONLY when the user makes a very vague, underspecified build/planning request with zero concrete details (like "build an app", "ekta website banao", "make a dashboard", "ekta business plan dao") AND there is no recent context answering it AND hasAttachment is false. Keep clarificationQuestion to 1 short sentence and clarificationOptions to 3-4 crisp clickable options in the SAME language the user wrote in (Bangla/Banglish/English). For normal questions, specific requests, greetings, or dashboard actions, ALWAYS set needsClarification = false.
 3. autoOpenDockTab: "preview" for UI/app/website creation, "code" for code/script tasks, "browser" for browsing a URL, "schedule" for recurring reminders/schedules, otherwise "none".
-4. planSummary: short clean human phrase separated by " · " (e.g. "App Builder · Live Preview" or "Live Web Search · Fast Answer" or "Deep Reasoning · Analysis"). No emojis, no technical jargon.`;
+4. planSummary: short clean human phrase separated by " · " (e.g. "App Builder · Live Preview" or "Live Web Search · Fast Answer" or "Deep Reasoning · Analysis"). No emojis, no technical jargon.
+5. answerSources: which of the user's own in-app knowledge stores likely hold (part of) the answer — "memories" (facts/preferences saved or learned about the user), "profile" (learned language/response style/recent topics), "history" (previous conversations), "projects" (the user's saved projects), "web" (current or external information needed). Think about WHERE the answer lives BEFORE deciding: a question about the user themself -> memories/profile; about something discussed earlier -> history; about a named project -> projects; about today's weather/news/prices/scores -> web. Include EVERY store that plausibly holds part of the answer; use an empty array when the answer is general knowledge that needs no store.`;
 
 const stringEnum = (values: string[]) => ({ type: 'STRING', enum: values });
 
@@ -144,6 +145,10 @@ const INTENT_RESPONSE_SCHEMA = {
     planSummary: { type: 'STRING' },
     inferredLanguage: stringEnum(['en', 'bn', 'banglish']),
     inferredTopic: { type: 'STRING' },
+    answerSources: {
+      type: 'ARRAY',
+      items: stringEnum(['memories', 'profile', 'history', 'projects', 'web']),
+    },
   },
   required: [
     'primaryGoal',

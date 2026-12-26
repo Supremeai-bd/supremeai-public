@@ -106,10 +106,12 @@ import {
   userMemoryService,
 } from '../services/userMemoryService';
 import {
-  buildLocalPersonalRecallAnswer,
-  buildPersonalRecallGrounding,
-  detectPersonalMemoryQuestion,
-} from '../services/personalMemoryRecall';
+  answerSourceLabel,
+  buildCollectedGrounding,
+  executeAnswerSourcePlan,
+  presentCollectedLocally,
+  type CollectedSourceInfo,
+} from '../services/answerSources';
 import { safeStorage } from '../utils/safeStorage';
 
 // বাংলা মন্তব্য (root-fix): আগের গাইডে ২ নম্বর ধাপ ছিল "Transcribe visible text ... before
@@ -1113,15 +1115,24 @@ export const useChatStore = create<ChatState>((set, get) => {
           );
         }
       }
-      // বাংলা মন্তব্য: "তুমি আমার সম্পর্কে কী জানো?" — প্রশ্নটি চিনে local memory থেকে
-      // focused grounding দেওয়া হয়; gateway ব্যর্থ হলে একই data থেকে local উত্তরই
-      // দেওয়া হবে (onError seam), raw 500 banner নয়।
-      const personalRecall = detectPersonalMemoryQuestion(text);
-      const recallMemories = personalRecall ? getCachedSavedMemories() : [];
-      const recallProfile = personalRecall ? loadUserMemory() : null;
-      if (personalRecall) {
-        docGroundingBlocks.push(buildPersonalRecallGrounding(recallMemories, recallProfile));
-      }
+      // বাংলা মন্তব্য: answer-source routing — smartIntent-এর পরিকল্পনা (analyzer-এর
+      // semantic সিদ্ধান্ত, না পেলে generic signals fallback) অনুযায়ী ব্যবহারকারীর
+      // নিজের data (memories/profile/history/projects) থেকে প্রাসঙ্গিক info collect
+      // করে grounding দেওয়া হয়। নির্দিষ্ট প্রশ্ন hardcode নয় — যেকোনো প্রশ্নে প্রযোজ্য।
+      const collectedInfo: CollectedSourceInfo[] = executeAnswerSourcePlan(
+        smartIntent.answerSources,
+        {
+          question: text,
+          memories: getCachedSavedMemories(),
+          profile: loadUserMemory(),
+          sessions: get().sessions,
+          currentSessionId: activeSessionId,
+          projects: useCustomerStore.getState().userProjects,
+        }
+      );
+      const collectedGrounding = buildCollectedGrounding(collectedInfo);
+      if (collectedGrounding) docGroundingBlocks.push(collectedGrounding);
+      const hasLocalAnswerPlan = collectedInfo.length > 0;
 
       const groundingContext =
         docGroundingBlocks.length > 0 ? docGroundingBlocks.join('\n\n') : undefined;
@@ -1247,6 +1258,31 @@ export const useChatStore = create<ChatState>((set, get) => {
         // বাংলা মন্তব্য: JARVIS মোড চালু থাকলে চলমান ধাপ ভয়েসে ঘোষিত হয় (আঞ্চলিক ডায়ালেক্টসহ, Issue #307)।
         jarvisService.notifyStep(step, { language: toChatLanguage(preferredLanguage) });
       };
+
+      if (smartIntent.answerSources.length > 0) {
+        const planLang = isBanglaAppLanguage(preferredLanguage) ? 'bn' : 'en';
+        const plannedLabels = smartIntent.answerSources
+          .map((id) => answerSourceLabel(id, planLang))
+          .join(', ');
+        const foundDetail =
+          collectedInfo.length > 0
+            ? collectedInfo
+                .map((c) => `${answerSourceLabel(c.source, planLang)}: ${c.items.length}`)
+                .join(' · ')
+            : planLang === 'bn'
+              ? 'local data-তে প্রাসঙ্গিক কিছু পাওয়া যায়নি'
+              : 'nothing relevant in local data';
+        pushAgentStep({
+          id: `step_info_sources_${Date.now()}`,
+          label:
+            planLang === 'bn'
+              ? `তথ্যের উৎস খোঁজা হচ্ছে: ${plannedLabels}`
+              : `Looking for the answer in: ${plannedLabels}`,
+          tool: 'info_collection',
+          status: 'done',
+          detail: foundDetail,
+        });
+      }
 
       const tr = getTranslation(selectedLanguage);
       const thinkingParams = resolveThinkingParams(effectiveThinkingLevel);
@@ -1645,7 +1681,7 @@ When the user asks to create, build, design, or fix a project, app, website, das
           ? `${baseSystemInstruction}\n\n${buildBrowserSystemContext(browserIntent, browserSnapshot)}`
           : hasImageInput && !shouldInjectStudioBuilder
             ? `${baseSystemInstruction}${VISION_ANALYSIS_GUIDANCE}`
-            : isTrivialQuery || personalRecall
+            : isTrivialQuery || hasLocalAnswerPlan
               ? baseSystemInstruction
               : `${baseSystemInstruction}${hasImageInput ? `${VISION_ANALYSIS_GUIDANCE}${studioWorkspaceGuidance}` : studioWorkspaceGuidance}`;
 
@@ -1880,23 +1916,22 @@ When the user asks to create, build, design, or fix a project, app, website, das
         },
         onError: (err) => {
           const hasPartial = accumulatedStreamText.trim().length > 0;
-          // বাংলা মন্তব্য: ব্যক্তিগত recall প্রশ্নে gateway ব্যর্থ হলেও ব্যবহারকারীর
-          // memory তার ডিভাইসেই আছে — local সারাংশই উত্তর, error banner নয়।
-          if (personalRecall && !hasPartial && !controller.signal.aborted) {
-            const localAnswer = buildLocalPersonalRecallAnswer(
-              recallMemories,
-              recallProfile,
+          // বাংলা মন্তব্য: gateway ব্যর্থ হলেও এই প্রশ্নের জন্য collect করা তথ্য
+          // ডিভাইসেই আছে — সেটাই local উত্তর, error banner নয়।
+          if (collectedInfo.length > 0 && !hasPartial && !controller.signal.aborted) {
+            const localAnswer = presentCollectedLocally(
+              collectedInfo,
               isBanglaAppLanguage(preferredLanguage) ? 'bn' : 'en'
             );
             streamDoneText = localAnswer;
             streamFailed = false;
             clearStreamCheckpoint();
             pushAgentStep({
-              id: `step_recall_local_${Date.now()}`,
+              id: `step_info_local_${Date.now()}`,
               label: isBanglaAppLanguage(preferredLanguage)
-                ? 'সার্ভিস সাময়িকভাবে পৌঁছানো যাচ্ছে না — সেভ করা memory থেকে উত্তর'
-                : 'Service temporarily unreachable — answered from saved memories',
-              tool: 'memory_recall',
+                ? 'সার্ভিস সাময়িকভাবে পৌঁছানো যাচ্ছে না — সংগ্রহ করা তথ্য থেকে উত্তর'
+                : 'Service temporarily unreachable — answered from collected information',
+              tool: 'info_collection',
               status: 'done',
             });
             set({ streamingContent: localAnswer });
