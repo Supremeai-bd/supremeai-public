@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildMemoryContextPrompt,
   detectAiLabIntent,
@@ -236,5 +236,45 @@ describe('Chat image generation (detectChatImageIntent)', () => {
     ).toBeNull();
     expect(detectChatImageIntent('search for images of cats')).toBeNull();
     expect(detectChatImageIntent('what is a beautiful flower?')).toBeNull();
+  });
+});
+
+describe('orchestrateUserIntent answer-source planning', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('falls back to signal-based sources when the analyzer is unreachable', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('network down');
+      })
+    );
+    const result = await orchestrateUserIntent({ promptText: 'what do u know about me' });
+    expect(result.source).toBe('heuristic');
+    expect(result.answerSources).toEqual(['memories', 'profile']);
+  });
+
+  it('lets the analyzer semantic plan override the fallback (unknown ids dropped)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              source: 'gemini',
+              intent: { answerSources: ['history', 'bogus-source', 'memories'] },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+      )
+    );
+    const result = await orchestrateUserIntent({
+      promptText: 'did we talk about my Comilla move before?',
+    });
+    expect(result.source).toBe('gemini');
+    expect(result.answerSources).toEqual(['memories', 'history']);
   });
 });

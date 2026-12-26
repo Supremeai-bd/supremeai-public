@@ -7,6 +7,7 @@ import {
 } from '../shared/voiceIntent';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { parseSmartIntent, type SmartIntentResult } from '../utils/chatAutoIntent';
+import { sanitizeAnswerSources, type AnswerSourceId } from './answerSources';
 import type { AiLabSectionId, AiLabSeedImage } from '../stores/useAiLabSeedStore';
 import type { VideoSeedAspectRatio } from '../stores/useVideoStudioSeedStore';
 import { getWorkspaceAuthHeaders } from '../utils/workspaceAuth';
@@ -75,6 +76,9 @@ export interface IntentOrchestrationResult extends SmartIntentResult {
   inferredLanguage: 'en' | 'bn' | 'banglish';
   inferredTopic?: string;
   source: 'gemini' | 'heuristic';
+  /** বাংলা মন্তব্য: semantic planner (analyzer) বা signals fallback — কোন কোন
+   *  in-app knowledge store থেকে উত্তর collect করতে হবে। */
+  answerSources: AnswerSourceId[];
 }
 
 export interface UserMemoryProfile {
@@ -1071,6 +1075,7 @@ export async function orchestrateUserIntent(params: {
             planSummary: string;
             inferredLanguage: 'en' | 'bn' | 'banglish';
             inferredTopic: string;
+            answerSources?: unknown;
           }>;
         };
 
@@ -1114,6 +1119,9 @@ export async function orchestrateUserIntent(params: {
             inferredLanguage: ai.inferredLanguage || result.inferredLanguage,
             inferredTopic: ai.inferredTopic?.trim(),
             source: 'gemini',
+            // বাংলা মন্তব্য: analyzer-এর semantic পরিকল্পনা থাকলে সেটাই; field না
+            // থাকলে signals fallback-ই থাকবে (sanitize null = absent)।
+            answerSources: sanitizeAnswerSources(ai.answerSources) ?? result.answerSources,
           };
         }
       }
