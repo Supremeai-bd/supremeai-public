@@ -5,18 +5,29 @@ import { toast } from '../../stores/useToastStore';
 import { useI18n } from '../../utils/i18n';
 import { logger } from '../../utils/logger';
 import { safeStorage } from '../../utils/safeStorage';
+import { useThemeStore, selectThemeMotionEnabled } from '../../stores/useThemeStore';
 
 export interface WorkspaceTipItem {
   id: string;
   title: string;
   description: string;
   actionLabel?: string;
-  actionType: 'open-settings' | 'open-knowledge' | 'open-recipes' | 'prefill-research';
+  actionType:
+    | 'open-settings'
+    | 'open-knowledge'
+    | 'open-recipes'
+    | 'prefill-research'
+    | 'open-video-studio'
+    | 'open-ai-lab'
+    | 'try-voice'
+    | 'open-schedule'
+    | 'insert-prompt';
+  prompt?: string;
 }
 
 interface WorkspaceTipBarProps {
   visible: boolean;
-  onAction: (actionType: WorkspaceTipItem['actionType']) => void;
+  onAction: (actionType: WorkspaceTipItem['actionType'], prompt?: string) => void;
   onMuteTips?: () => void;
 }
 
@@ -26,7 +37,9 @@ export const WorkspaceTipBar: React.FC<WorkspaceTipBarProps> = ({
   onMuteTips,
 }) => {
   const { t } = useI18n();
+  const motionEnabled = useThemeStore(selectThemeMotionEnabled);
   const [dismissedThisSession, setDismissedThisSession] = useState(false);
+  const [paused, setPaused] = useState(false);
 
   const tips = useMemo<WorkspaceTipItem[]>(
     () => [
@@ -35,7 +48,8 @@ export const WorkspaceTipBar: React.FC<WorkspaceTipBarProps> = ({
         title: t.tipDevTitle,
         description: t.tipDevDesc,
         actionLabel: t.starterBuildAppTitle,
-        actionType: 'open-recipes',
+        actionType: 'insert-prompt',
+        prompt: t.starterBuildAppPrompt,
       },
       {
         id: 'tip-knowledge-rag',
@@ -65,11 +79,65 @@ export const WorkspaceTipBar: React.FC<WorkspaceTipBarProps> = ({
         actionLabel: t.tipActionCustomize,
         actionType: 'open-settings',
       },
+      {
+        id: 'tip-video-studio',
+        title: t.tipVideoTitle,
+        description: t.tipVideoDesc,
+        actionLabel: t.tipLearnMore,
+        actionType: 'open-video-studio',
+      },
+      {
+        id: 'tip-image-generate',
+        title: t.tipImageTitle,
+        description: t.tipImageDesc,
+        actionLabel: t.tipLearnMore,
+        actionType: 'open-ai-lab',
+      },
+      {
+        id: 'tip-voice-jarvis',
+        title: t.tipVoiceTitle,
+        description: t.tipVoiceDesc,
+        actionLabel: t.tipTryVoice,
+        actionType: 'try-voice',
+      },
+      {
+        id: 'tip-schedule',
+        title: t.tipScheduleTitle,
+        description: t.tipScheduleDesc,
+        actionLabel: t.tipLearnMore,
+        actionType: 'open-schedule',
+      },
+      {
+        id: 'tip-inbox-memory',
+        title: t.tipInboxTitle,
+        description: t.tipInboxDesc,
+        actionLabel: t.tipLearnMore,
+        actionType: 'insert-prompt',
+        prompt: t.tipInboxPrompt,
+      },
+      {
+        id: 'tip-personal-answers',
+        title: t.tipMemoryTitle,
+        description: t.tipMemoryDesc,
+        actionLabel: t.tipLearnMore,
+        actionType: 'insert-prompt',
+        prompt: t.tipMemoryPrompt,
+      },
     ],
     [t]
   );
 
-  const [tipIndex, setTipIndex] = useState(() => Math.floor(Math.random() * 5));
+  const [tipIndex, setTipIndex] = useState(() => Math.floor(Math.random() * tips.length));
+
+  // Auto-rotate with a gentle re-entry animation; paused while the
+  // user hovers/focuses the bar, disabled when theme motion is off.
+  useEffect(() => {
+    if (!visible || dismissedThisSession || paused || !motionEnabled) return;
+    const id = setInterval(() => {
+      setTipIndex((prev) => (prev + 1) % tips.length);
+    }, 7000);
+    return () => clearInterval(id);
+  }, [visible, dismissedThisSession, paused, motionEnabled, tips.length]);
 
   if (!visible || dismissedThisSession) return null;
 
@@ -80,11 +148,21 @@ export const WorkspaceTipBar: React.FC<WorkspaceTipBarProps> = ({
   };
 
   return (
-    <div className="w-full max-w-3xl mx-auto mt-4">
+    <div
+      className="w-full max-w-3xl mx-auto mt-4"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+    >
       <div className="px-3.5 py-2.5 rounded-xl bg-white/75 dark:bg-slate-900/75 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-left shadow-xs">
         <div className="flex items-start sm:items-center gap-2.5 min-w-0">
           <Lightbulb className="w-4 h-4 theme-accent-text shrink-0 mt-0.5 sm:mt-0" />
-          <div className="min-w-0 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          <div
+            key={tip.id}
+            aria-live="polite"
+            className={`min-w-0 text-xs leading-relaxed text-slate-600 dark:text-slate-300${motionEnabled ? ' tip-enter' : ''}`}
+          >
             <span className="font-semibold text-slate-900 dark:text-white mr-1.5">
               {tip.title}:
             </span>
@@ -96,7 +174,7 @@ export const WorkspaceTipBar: React.FC<WorkspaceTipBarProps> = ({
           {tip.actionLabel && (
             <button
               type="button"
-              onClick={() => onAction(tip.actionType)}
+              onClick={() => onAction(tip.actionType, tip.prompt)}
               className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
             >
               {tip.actionLabel}
@@ -105,10 +183,10 @@ export const WorkspaceTipBar: React.FC<WorkspaceTipBarProps> = ({
           <button
             type="button"
             onClick={handleNext}
-            title={t.tipNext}
+            title={t.tipSkip}
             className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            <span>{t.tipNext}</span>
+            <span>{t.tipSkip}</span>
             <ChevronRight className="w-3 h-3" />
           </button>
           {onMuteTips && (
