@@ -52,7 +52,7 @@ describe('LiveVoicePanel — অবতারের ব্যাকগ্রা�
     // present verbatim on the controls container (descendant of the panel root).
     const panel = screen.getByTestId('live-voice-panel');
     const hasSafeAreaPadding = Array.from(panel.querySelectorAll('*')).some((el) =>
-      el.className.split(/\s+/).includes('pb-[max(1.25rem,env(safe-area-inset-bottom))]'),
+      el.className.split(/\s+/).includes('pb-[max(1.25rem,env(safe-area-inset-bottom))]')
     );
     expect(hasSafeAreaPadding).toBe(true);
     expect(classes).toContain('sm:static');
