@@ -175,6 +175,12 @@ export interface ChatStreamOptions {
   maxTokens?: number;
   thinkingBudget?: number;
   runConfig?: WorkbenchRunSettings;
+  /** Tiny Brain semantic contract v2: advisory meaning hint from the intent
+   *  analyzer (built by toBrainSemanticIntentHint). Forwarded verbatim to the
+   *  Gateway, which validates again; absent = legacy brain path. */
+  semanticIntent?: Record<string, unknown> | null;
+  /** Tiny Brain planner mode forwarded with the hint (e.g. 'shadow'). */
+  brainPlannerMode?: string;
   userContext?: {
     email?: string;
     role?: 'admin' | 'user';
@@ -260,6 +266,8 @@ export const chatService = {
       maxTokens,
       thinkingBudget,
       runConfig,
+      semanticIntent,
+      brainPlannerMode,
       userContext,
       signal,
       idleTimeoutMs = STREAM_IDLE_TIMEOUT_MS,
@@ -499,6 +507,8 @@ export const chatService = {
           ? { thinking_budget: effectiveThinkingBudget }
           : {}),
         ...(serializedRunConfig ? { run_config: serializedRunConfig } : {}),
+        ...(semanticIntent ? { semantic_intent: semanticIntent } : {}),
+        ...(brainPlannerMode ? { brain_planner_mode: brainPlannerMode } : {}),
         userContext,
       });
 
@@ -949,6 +959,8 @@ export const chatService = {
                     ? { thinking_budget: effectiveThinkingBudget }
                     : {}),
                   ...(serializedRunConfig ? { run_config: serializedRunConfig } : {}),
+                  ...(semanticIntent ? { semantic_intent: semanticIntent } : {}),
+                  ...(brainPlannerMode ? { brain_planner_mode: brainPlannerMode } : {}),
                   userContext,
                 }),
               });
