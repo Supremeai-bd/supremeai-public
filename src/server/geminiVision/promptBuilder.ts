@@ -143,7 +143,7 @@ const BUILD_VERB_WIDE_RE =
 const BUILD_VERB_CORE_RE =
   /\b(build|create|scaffold|generate|make|set\s*up|setup|develop|implement|bootstrap|spin\s*up|stand\s*up|wire\s*up|rewrite|migrate|migration)\b|(বানাও|বানিয়ে|তৈরি\s*করো|সেট\s*আপ|বানাবো|বানাতে\s*চাই|তৈরি\s*করতে\s*চাই|দরকার)/i;
 
-export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[]): string {
+function resolveServerAutoModelFromFrames(reqModel: string, messages: MaybeMessage[]): string {
   const clean = String(reqModel || '').trim();
   if (clean && clean !== 'auto' && clean !== 'default') {
     return normalizeModelSelection(clean, false);
@@ -171,10 +171,10 @@ export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[
   // Tier-2 note: the frame wordlists remain the semantic signal, but
   // structural floors (length, error shape, multi-part shape, vision/
   // attachments) guarantee substance never silently sinks to spark.
-  // Analyzer intent is not forwarded to this server router yet — the
-  // client analyzer runs on a different request path; threading its
-  // complexity/goal here (chatService body -> chatNodeBackend ctx ->
-  // optional hint parameter) is a tracked follow-up.
+  // Analyzer hint threading: routes forward the client semantic_intent
+  // (complexity/goal/needs_web) as an untrusted hint; the wrapper below
+  // sanitizes it and applies it as a floor only — never lowering the
+  // frame-decided tier, never overriding an explicit client model.
   const formalOrCorrectness =
     /\b(architect(?:ure)?|security|vulnerabilit(?:y|ies)|threat|attack\s*surface|exploit|proof(?!read)|prov(?:e|es|en|ing|ed)(?!nance)|audit(?!\s+(?:log|logs|trail|table|records?|history))|theorem|lemma|invariants?|idempoten(?:t|ce)|race\s*conditions?|deadlocks?|root\s*cause|formal(?:ly)?|optimal(?:ity)?|correctness|consisten(?:cy|t)|isolation|linearizab(?:le|ility)|distributed|consensus|fault[-\s]?toleran(?:t|ce)|mission[-\s]?critical|disagree(?:ment)?|mid-?commit|durabilit(?:y|ies)|weaken|strengthen|data\s*loss|ledger)\b|(আর্কিটেকচার|অডিট|নিরাপত্তা|ঝুঁকি|রুট\s*কজ|ডিস্ট্রিবিউটেড|থ্রেট\s*মডেল|কনসিস্টেন্সি|ইনভ্যারিয়েন্ট|লস|হারাবে|কোনটা\s*থাকবে|কারণসহ|কারণ\s*বলো|একই\s*রেকর্ড)/i.test(
       lastText
@@ -390,6 +390,76 @@ export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[
   }
   // fail-open: অজানা মাঝারি অনুরোধে সস্তা tier নয় — সাধারণ কাজের tier।
   return 'supreme-core';
+}
+
+export interface AutoModelIntentHint {
+  complexity?: 'simple' | 'medium' | 'complex';
+  goal?: string;
+  needsWeb?: boolean;
+}
+
+/**
+ * Validate the untrusted client analyzer hint (`semantic_intent` body
+ * field, forwarded by chatService from toBrainSemanticIntentHint).
+ * Anything malformed — or an explicit analyzer abstain — yields no hint.
+ */
+export function sanitizeAutoModelIntentHint(raw: unknown): AutoModelIntentHint | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (r.abstain === true) return undefined;
+  const complexity =
+    r.complexity === 'simple' || r.complexity === 'medium' || r.complexity === 'complex'
+      ? r.complexity
+      : undefined;
+  const goal =
+    typeof r.goal === 'string' && r.goal.trim().length > 0 && r.goal.length <= 64
+      ? r.goal.trim()
+      : undefined;
+  const needsWeb = r.needs_web === true ? true : undefined;
+  if (!complexity && !goal && !needsWeb) return undefined;
+  return { complexity, goal, needsWeb };
+}
+
+// Tier ranks mirror resolveServerAutoModelFromFrames precedence:
+// reason > deep > web > core > spark.
+const AUTO_MODEL_BY_RANK = [
+  'supreme-spark',
+  'supreme-core',
+  'supremeai-web',
+  'supreme-deep',
+  'supreme-reason',
+] as const;
+
+function autoModelHintFloorRank(hint?: AutoModelIntentHint): number {
+  if (!hint) return -1;
+  let rank = -1;
+  if (hint.complexity === 'medium') rank = Math.max(rank, 1);
+  if (hint.complexity === 'complex') rank = Math.max(rank, 3);
+  if (hint.needsWeb) rank = Math.max(rank, 2);
+  const goal = hint.goal || '';
+  if (goal.startsWith('deep_research')) rank = Math.max(rank, 3);
+  else if (goal === 'live_web') rank = Math.max(rank, 2);
+  else if (goal === 'build_app') rank = Math.max(rank, 1);
+  return rank;
+}
+
+/**
+ * Auto-model entry: server frame rules decide first; a sanitized client
+ * analyzer hint can only RAISE the tier (floor), never lower it, and is
+ * ignored entirely when the client picked an explicit model.
+ */
+export function resolveServerAutoModel(
+  reqModel: string,
+  messages: MaybeMessage[],
+  intentHint?: unknown
+): string {
+  const framed = resolveServerAutoModelFromFrames(reqModel, messages);
+  const clean = String(reqModel || '').trim();
+  if (clean && clean !== 'auto' && clean !== 'default') return framed;
+  const floor = autoModelHintFloorRank(sanitizeAutoModelIntentHint(intentHint));
+  if (floor < 1) return framed;
+  const framedRank = AUTO_MODEL_BY_RANK.indexOf(framed as (typeof AUTO_MODEL_BY_RANK)[number]);
+  return framedRank >= floor ? framed : AUTO_MODEL_BY_RANK[floor];
 }
 
 /**

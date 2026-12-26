@@ -2,6 +2,7 @@ export {
   resolveThinkingLevel,
   resolveReasoningEffort,
   resolveServerAutoModel,
+  sanitizeAutoModelIntentHint,
   resolveBrandEngineProfile,
   resolveUpstreamEngine,
   resolveUpstreamGeminiModel,
@@ -27,6 +28,7 @@ export type {
   VisionTokenUsage,
   GeminiStreamChunkLike,
   BrandEngineProfile,
+  AutoModelIntentHint,
 } from './promptBuilder';
 export { extractGeminiUsageForLedger, collectGroundingSourcesAndUsage } from './usageLedger';
 export { extractSdkErrorMetadata } from './responseParser';
