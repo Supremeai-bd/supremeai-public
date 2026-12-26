@@ -19,6 +19,7 @@ import {
   applyLudoRoll,
   chooseLudoAiMove,
   createInitialLudoState,
+  getObviousTokenId,
   getTokenCoord,
   rollLudoDie,
   type LudoColor,
@@ -319,8 +320,21 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     state,
   ]);
 
-  // Auto-move when only one token is legal for a snappy experience? Keep manual unless user clicks or hits Enter,
-  // but ensure focus stays in bounds.
+  // বাংলা মন্তব্য: obvious move automatic — একটাই legal token (বা একই step-এ
+  // stacked, একই ফল) হলে নিজে থেকে move হয়, tap/Enter লাগে না। User আগেই
+  // tap করলে phase বদলে timeout বাতিল হয়ে যায়। Bot turn bot-effect সামলায়।
+  const obviousTokenId = useMemo(
+    () =>
+      isMyTurn && rollingFace === null && !activePlayer.isBot ? getObviousTokenId(state) : null,
+    [activePlayer.isBot, isMyTurn, rollingFace, state]
+  );
+  useEffect(() => {
+    if (obviousTokenId === null) return;
+    const t = window.setTimeout(() => executeMove(obviousTokenId), 450);
+    return () => window.clearTimeout(t);
+  }, [executeMove, obviousTokenId]);
+
+  // Keep keyboard focus in bounds when the legal set shrinks.
   useEffect(() => {
     if (state.phase === 'move' && focusedTokenIdx >= state.selectableTokenIds.length) {
       setFocusedTokenIdx(0);

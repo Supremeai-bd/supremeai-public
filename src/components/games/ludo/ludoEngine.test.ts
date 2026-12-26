@@ -9,6 +9,7 @@ import {
   createInitialLudoState,
   getGlobalTrackIndex,
   getLegalTokenIds,
+  getObviousTokenId,
   getTokenCoord,
 } from './ludoEngine';
 
@@ -114,5 +115,48 @@ describe('Ludo engine', () => {
     expect(getGlobalTrackIndex('yellow', 0)).toBe(26);
     expect(getGlobalTrackIndex('blue', 13)).toBe(0);
     expect(getTokenCoord({ id: 0, color: 'red', step: 51 })).toEqual({ row: 7, col: 1 });
+  });
+
+  it('flags the obvious move: single legal token, stacked tokens, or all-yard six', () => {
+    // Single legal token (others already home) → obvious, text says auto-moving
+    const single = createInitialLudoState({ playerCount: 2 });
+    single.players[0].tokens[0].step = 10;
+    single.players[0].tokens[1].step = HOME_STEP;
+    single.players[0].tokens[2].step = HOME_STEP;
+    single.players[0].tokens[3].step = HOME_STEP;
+    const rolledSingle = applyLudoRoll(single, 3);
+    expect(rolledSingle.selectableTokenIds).toEqual([0]);
+    expect(getObviousTokenId(rolledSingle)).toBe(0);
+    expect(rolledSingle.lastEvent?.text).toContain('Auto-moving');
+
+    // Two tokens stacked on the same step → either pick is identical → obvious
+    const stacked = createInitialLudoState({ playerCount: 2 });
+    stacked.players[0].tokens[0].step = 10;
+    stacked.players[0].tokens[1].step = 10;
+    stacked.players[0].tokens[2].step = HOME_STEP;
+    stacked.players[0].tokens[3].step = HOME_STEP;
+    const rolledStacked = applyLudoRoll(stacked, 2);
+    expect(rolledStacked.selectableTokenIds).toEqual([0, 1]);
+    expect(getObviousTokenId(rolledStacked)).toBe(0);
+
+    // All four in the yard + a six → every pick enters the board identically
+    const yard = createInitialLudoState({ playerCount: 2 });
+    const rolledSix = applyLudoRoll(yard, 6);
+    expect(getObviousTokenId(rolledSix)).toBe(0);
+  });
+
+  it('keeps real choices manual: distinct legal steps are not obvious', () => {
+    const s = createInitialLudoState({ playerCount: 2 });
+    s.players[0].tokens[0].step = 10;
+    s.players[0].tokens[1].step = 20;
+    s.players[0].tokens[2].step = HOME_STEP;
+    s.players[0].tokens[3].step = HOME_STEP;
+    const rolled = applyLudoRoll(s, 2);
+    expect(rolled.selectableTokenIds).toEqual([0, 1]);
+    expect(getObviousTokenId(rolled)).toBeNull();
+    expect(rolled.lastEvent?.text).toContain('Choose a token');
+
+    // Not in move phase → never obvious
+    expect(getObviousTokenId(createInitialLudoState({ playerCount: 2 }))).toBeNull();
   });
 });
