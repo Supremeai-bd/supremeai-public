@@ -78,13 +78,16 @@ describe('WorkspaceTipBar feature tips', () => {
     expect(screen.queryByRole('button', { name: /Skip/ })).toBeNull();
   });
 
-  it('auto-rotates every 7s while motion is enabled', () => {
+  it('auto-hides after display window and blooms back with a new tip after interval while motion is enabled', () => {
     vi.useFakeTimers();
     render(<WorkspaceTipBar visible onAction={vi.fn()} onMuteTips={vi.fn()} />);
     const before = document.body.textContent;
-    act(() => vi.advanceTimersByTime(7000));
-    expect(document.body.textContent).not.toBe(before);
     expect(document.querySelector('.tip-enter')).toBeTruthy();
+    act(() => vi.advanceTimersByTime(8500));
+    expect(document.querySelector('.tip-enter')).toBeNull();
+    act(() => vi.advanceTimersByTime(180_000));
+    expect(document.querySelector('.tip-enter')).toBeTruthy();
+    expect(document.body.textContent).not.toBe(before);
   });
 
   it('does not auto-rotate or animate when motion is reduced', () => {
