@@ -1,7 +1,7 @@
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { buildContentSecurityPolicy } from '../shared/securityHeaders';
+import { buildContentSecurityPolicy, HSTS_HEADER_VALUE } from '../shared/securityHeaders';
 // বাংলা মন্তব্য: ZCode preview build-এ vite শুধু devDependency, তাই import টাইপ-অনলি —
 // কম্পাইল টাইমেই erase হয়ে যায়, ফলে production bundle/runtime-এ vite কখনোই লোড হয় না।
 import type { ViteDevServer } from 'vite';
@@ -60,6 +60,16 @@ export function mountFrontend(
         next();
       });
     }
+    // বাংলা মন্তব্য (issue #1277): Node-served (ZCode preview) পাথে HSTS ছিল না —
+    // Cloudflare Pages platform-level HSTS পাঠায়, কিন্তু Node express.static আগে
+    // কোনো Strict-Transport-Security বসাত না, তাই preview host-এ first-navigation
+    // TLS-downgrade window খোলা ছিল। Pages Functions (functions/_middleware.ts)
+    // ইতিমধ্যে একই shared HSTS_HEADER_VALUE পাঠায়; এখানে production Node পাথে
+    // একই মান বসানো হলো (nonce-বিহীন build-এও — HSTS nonce-নিরপেক্ষ)।
+    app.use((_req: Request, res: Response, next: NextFunction) => {
+      res.setHeader('Strict-Transport-Security', HSTS_HEADER_VALUE);
+      next();
+    });
     app.use(express.static(path.resolve(ctx.rootDir, 'dist')));
     // Express 5-compatible SPA fallback (avoids path-to-regexp v8 wildcard TypeError)
     app.use((req: Request, res: Response, next: NextFunction) => {
