@@ -27,6 +27,7 @@ import {
   isImageAttachment,
 } from '../utils/imageAttachmentUtils';
 import { classifyVisionHttpError, type ClassifiedVisionError } from '../shared/visionRouting';
+import { classifyChatError } from '../shared/chatErrorRouting';
 import { buildAudioAnalysisPrompt, buildVisionAnalysisPrompt } from '../shared/imageAnalysis';
 import { getMeasuredImageFacts } from '../utils/imageVisualAnalysis';
 import { buildVoiceContextNote } from '../shared/voiceIntent';
@@ -848,7 +849,10 @@ export const chatService = {
               // Non-json SSE data frame ignored safely
             }
             if (frameError) {
-              if (hasImageAttachment || frameErrorObj?.ocrSuggested || /vision/i.test(frameError)) {
+              // বাংলা (#1129 B): vision শ্রেণিবিন্যাস শুধু আসল ছবিওয়ালা turn-এ।
+              // আগে /vision/i টেক্সট-ম্যাচ text turn-কেও vision banner-এ পাঠাত —
+              // ছবি না পাঠালেও "Free Vision Quota (429)" দেখাত।
+              if (hasImageAttachment) {
                 const classified = classifyVisionHttpError({
                   status:
                     typeof frameErrorObj?.status === 'number' ? frameErrorObj.status : undefined,
@@ -856,10 +860,36 @@ export const chatService = {
                   retryAfterHeader: frameErrorObj?.retryAfterSeconds
                     ? String(frameErrorObj.retryAfterSeconds)
                     : null,
-                  provider: frameErrorObj?.provider || activeRouteMeta.provider,
-                  model: frameErrorObj?.model || activeRouteMeta.engine,
+                  provider: frameErrorObj?.provider || activeRouteMeta.provider || undefined,
+                  model: frameErrorObj?.model || activeRouteMeta.engine || undefined,
                 });
                 throw new VisionRequestError(classified.safeSummary, classified);
+              }
+              // ছবিহীন turn: gateway-এর legacy "Vision model unavailable" বার্তা
+              // এলেও text classifier দিয়ে সৎ quota meta যায় (banner-এ Vision নয়);
+              // quota ছাড়া বাকি text error আগের মতো plain Error — soft-stream
+              // fallback (VisionRequestError নয় শর্ত) অটুট থাকে।
+              const classifiedText = classifyChatError({
+                status:
+                  typeof frameErrorObj?.status === 'number' ? frameErrorObj.status : undefined,
+                message: frameError,
+                retryAfterHeader: frameErrorObj?.retryAfterSeconds
+                  ? String(frameErrorObj.retryAfterSeconds)
+                  : null,
+              });
+              if (classifiedText.category === 'quota_rate_limit') {
+                throw new VisionRequestError(classifiedText.safeSummary, {
+                  category: 'quota_rate_limit',
+                  status:
+                    typeof frameErrorObj?.status === 'number'
+                      ? frameErrorObj.status
+                      : classifiedText.httpStatus,
+                  retryAfterSeconds: classifiedText.retryAfterSeconds,
+                  provider: frameErrorObj?.provider || activeRouteMeta.provider || undefined,
+                  model: frameErrorObj?.model || activeRouteMeta.engine || undefined,
+                  safeSummary: classifiedText.safeSummary,
+                  ocrSuggested: false,
+                });
               }
               throw new Error(frameError);
             }
