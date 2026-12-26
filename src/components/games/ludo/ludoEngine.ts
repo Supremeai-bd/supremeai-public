@@ -324,6 +324,21 @@ export function getLegalTokenIds(player: LudoPlayerState, dice: number): number[
     .map((t) => t.id);
 }
 
+/**
+ * বাংলা মন্তব্য: obvious move — legal token একটাই, বা সব legal token একই
+ * step-এ stacked (যেকোনোটা নিলেও একই ফল)। থাকলে পছন্দের কিছু নেই: UI/screen
+ * নিজে থেকে সেই token move করে দেয়, tap/Enter-এর অপেক্ষা করে না।
+ */
+export function getObviousTokenId(state: LudoState): number | null {
+  if (state.phase !== 'move') return null;
+  const ids = state.selectableTokenIds;
+  if (ids.length === 0) return null;
+  const player = state.players[state.activeIndex];
+  if (!player) return null;
+  const steps = new Set(ids.map((id) => player.tokens.find((t) => t.id === id)?.step));
+  return steps.size === 1 ? ids[0] : null;
+}
+
 function hasPlayerFinished(player: LudoPlayerState): boolean {
   return player.tokens.every((t) => t.step === HOME_STEP);
 }
@@ -408,7 +423,7 @@ export function applyLudoRoll(state: LudoState, value: number): LudoState {
     return advanceTurn(withLog);
   }
 
-  return {
+  const rolledState: LudoState = {
     ...state,
     dice,
     consecutiveSixes: nextSixes,
@@ -420,6 +435,18 @@ export function applyLudoRoll(state: LudoState, value: number): LudoState {
       text: `${active.name} rolled ${dice}. Choose a token.`,
     },
   };
+  // বাংলা মন্তব্য: একটাই obvious move হলে board নিজে থেকে সেটা নেয় — text-ও তাই বলে।
+  if (getObviousTokenId(rolledState) !== null) {
+    return {
+      ...rolledState,
+      lastEvent: {
+        kind: 'roll',
+        color: active.color,
+        text: `${active.name} rolled ${dice}. Auto-moving…`,
+      },
+    };
+  }
+  return rolledState;
 }
 
 export function applyLudoMove(state: LudoState, tokenId: number): LudoState {
