@@ -131,9 +131,9 @@ export default defineConfig(({ command }) => {
             'console.log': 'console.debug',
           }
         : undefined,
-    esbuild: {
-      pure: ['console.log', 'console.debug'],
-    },
+    // Vite 8: `esbuild` config option is deprecated (auto-converted to `oxc`).
+    // The old `esbuild.pure: ['console.log', 'console.debug']` minify-stage
+    // dropping now lives in build.rolldownOptions.output.minify.compress.dropConsole.
     plugins: [
       react(),
       tailwindcss(),
@@ -213,8 +213,14 @@ export default defineConfig(({ command }) => {
       outDir: 'dist',
       emptyOutDir: true,
       chunkSizeWarningLimit: 600,
-      rollupOptions: {
+      rolldownOptions: {
         output: {
+          minify: {
+            compress: {
+              // Replaces deprecated esbuild.pure console stripping (warning-scan #6 item 7).
+              dropConsole: true,
+            },
+          },
           manualChunks(id: string) {
             if (
               id.includes('node_modules/react/') ||

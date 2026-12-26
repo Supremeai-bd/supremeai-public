@@ -193,12 +193,13 @@ async function callResearchEndpoint(
     const obj = s as Record<string, unknown>;
     const url = String(obj.url ?? obj.uri ?? '').trim();
     if (!url) continue;
-    let domain: string;
-    try {
-      domain = new URL(url).hostname;
-    } catch {
-      domain = 'web';
-    }
+    const domain = ((): string => {
+      try {
+        return new URL(url).hostname;
+      } catch {
+        return 'web';
+      }
+    })();
     citations.push({
       title: String(obj.title ?? url),
       url,

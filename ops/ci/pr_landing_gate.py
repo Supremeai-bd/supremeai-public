@@ -278,7 +278,9 @@ def _ensure_label_definition(repo: str, name: str, repo_labels: set[str]) -> Non
             {"name": name, "color": color, "description": desc},
         )
     except urllib.error.HTTPError as exc:
-        if getattr(exc, "code", None) != 422:
+        code = getattr(exc, "code", None)
+        exc.close()
+        if code != 422:
             raise
     repo_labels.add(name)
 
@@ -309,7 +311,9 @@ def reconcile_pr_labels(
                 f"/repos/{repo}/issues/{pr_number}/labels/{quote(name, safe='')}",
             )
         except urllib.error.HTTPError as exc:
-            if getattr(exc, "code", None) != 404:
+            code = getattr(exc, "code", None)
+            exc.close()
+            if code != 404:
                 raise
 
 

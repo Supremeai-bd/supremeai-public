@@ -88,6 +88,12 @@ export function sanitizeSvgCode(raw: string): string {
   return DOMPurify.sanitize(candidate, {
     USE_PROFILES: { svg: true, svgFilters: true },
     FORBID_TAGS: ['script', 'foreignObject'],
+    // Explicit URI scheme policy (DOMPurify default-equivalent): http(s)/mailto/tel/
+    // callto/cid/xmpp/matrix and raster/svg data URIs only — javascript:/vbscript:/
+    // data:text/html can never reach the preview <img>. Answers CodeQL
+    // js/incomplete-url-scheme-check by making the scheme allowlist visible in code.
+    ALLOWED_URI_REGEXP:
+      /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|cid|xmpp|matrix|data:image\/(?:png|gif|jpeg|webp|svg\+xml))|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
   });
 }
 
