@@ -26,8 +26,8 @@
   ],
   "confidence": "high — সব দাবি ফাইল-পড়া প্রমাণে সমর্থিত; লাইভ planner টেস্ট/ট্রেন চালানো হয়নি (সৎ সীমাবদ্ধতা, issue #2819-তে ঘোষিত)",
   "provenance": {
-    "created_at": "2026-12-26T10:25:00Z",
-    "repo": "Supremeai-bd/supremeai",
+    "created_at": "2026-12-26",
+    "repo": "Supremeai-bd/supremeai-public",
     "issue": 2819
   }
 }
