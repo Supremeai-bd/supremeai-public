@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { quotaErrorTitleKey } from './visionRouting';
 import {
   buildFreeVisionCandidates,
   classifyVisionHttpError,
@@ -245,5 +246,14 @@ describe('chatService prepareConversationMessagesForGateway', () => {
 
     expect(hasImageAttachment).toBe(true);
     expect(preparedMessages[0].attachment?.name).toBe('ok.png');
+  });
+});
+
+describe('quotaErrorTitleKey (#2580 B)', () => {
+  it('uses the Vision label only when the request carried an image', () => {
+    expect(quotaErrorTitleKey(true)).toBe('visionErrQuotaTitle');
+  });
+  it('uses the generic AI-provider label for text-only requests', () => {
+    expect(quotaErrorTitleKey(false)).toBe('textErrQuotaTitle');
   });
 });
