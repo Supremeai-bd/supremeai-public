@@ -47,7 +47,14 @@ describe('LiveVoicePanel — অবতারের ব্যাকগ্রা�
     expect(classes).toContain('inset-0');
     expect(classes).toContain('w-full');
     expect(classes).not.toContain('relative');
-    expect(classes).not.toContain('w-in(86vw,300px)]');
+    expect(classes).not.toContain('w-in(86vw,300px)]'); // strip-damage-allow: negative pin — damaged fragment must stay absent
+    // Positive pin (#1207): the safe-area-aware bottom padding class must be
+    // present verbatim on the controls container (descendant of the panel root).
+    const panel = screen.getByTestId('live-voice-panel');
+    const hasSafeAreaPadding = Array.from(panel.querySelectorAll('*')).some((el) =>
+      el.className.split(/\s+/).includes('pb-[max(1.25rem,env(safe-area-inset-bottom))]')
+    );
+    expect(hasSafeAreaPadding).toBe(true);
     expect(classes).toContain('sm:static');
     expect(classes).toContain('bg-white/85');
   });

@@ -267,6 +267,10 @@ jobs:
         run: |
           # বাংলা মন্তব্য: ops/ci unittest ইতিমধ্যে smart-pr-guard-এ চলে; এখানে ডুপ্লিকেট --run-tests বাদ।
           python3 ops/ci/verify_ci_parity_twins.py
+          # বাংলা মন্তব্য: #1207 — transport-strip গার্ড (#2746 Part-2): Tailwind arbitrary-class
+          # ফ্র্যাগমেন্ট ক্ষত CI-তেই ধরা পড়ে; core-এ একই গার্ড run_all_guards থেকে চলে।
+          python3 ops/ci/strip_damage_guard.py --self-test
+          python3 ops/ci/strip_damage_guard.py --check
           # রুট config ↔ manifest drift gate (#1044 B3): server.ts সহ রুটের
           # build config অবশ্যই ঠিক একটি sync zone-এ classified থাকবে।
           python3 ops/ci/check_root_config_drift.py
