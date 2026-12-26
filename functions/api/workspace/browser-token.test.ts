@@ -110,9 +110,44 @@ describe('browser-token — ownership + issuance', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       `${CORE}/api/browser/automation/sessions`,
       expect.objectContaining({
-        headers: { Authorization: 'Bearer tok_user_session' },
+        headers: expect.objectContaining({
+          Authorization: 'Bearer tok_user_session',
+          Accept: 'application/json',
+        }),
+        redirect: 'error',
+        signal: expect.any(AbortSignal),
       })
     );
+  });
+
+  it('upgrades HTTP backend configuration before the ownership lookup', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe(`${CORE}/api/browser/automation/sessions`);
+      expect(init?.redirect).toBe('error');
+      return ownedSessions();
+    });
+    const res = await onRequest(
+      {
+        request: post({ session_id: SESSION }),
+        env: makeEnv({ SUPREMEAI_CORE_URL: 'http://core.supremeai.example/' }),
+      },
+      fetchMock as unknown as typeof fetch
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it('reports a gateway method mismatch as 502, not a caller-auth failure', async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({ detail: 'Method Not Allowed' }, { status: 405 })
+    );
+    const res = await onRequest(
+      { request: post({ session_id: SESSION }), env: makeEnv() },
+      fetchMock as unknown as typeof fetch
+    );
+    expect(res.status).toBe(502);
+    await expect(res.json()).resolves.toEqual({
+      error: 'Backend session lookup failed (fail-closed).',
+    });
   });
 
   it('403 when the session belongs to someone else', async () => {

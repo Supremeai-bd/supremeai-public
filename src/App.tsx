@@ -42,8 +42,7 @@ import { useThemeAutoRotate } from './hooks/useThemeAutoRotate';
 import { LiveScreenBackdrop } from './components/theme/LiveScreenBackdrop';
 import type { ChatAttachment, UserProject } from './types';
 import { useI18n } from './utils/i18n';
-import { executeScheduledTaskOnce, loadScheduledTasks } from './services/browserVaultService';
-import { getCronMinuteKey, matchesCronAtDate } from './shared/cronMatcher';
+import { useScheduledTasksRunner } from './hooks/useScheduledTasksRunner';
 import { executeAppDashboardAction } from './components/app/executeAppDashboardAction';
 import {
   buildDashboardActionConfirmation,
@@ -441,29 +440,7 @@ export default function App() {
     return () => window.removeEventListener('supremeai-open-schedule-tab', handleOpenScheduleTab);
   }, [isGuest, setActiveTab, setActiveDockTab, setDockOpen, t.wsScheduleTabTitle]);
 
-  const lastCronMinuteByTaskRef = useRef<Map<string, string>>(new Map());
-  useEffect(() => {
-    if (isGuest) return;
-    const tickSchedules = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      const now = new Date();
-      const minuteKey = getCronMinuteKey(now);
-      const tasks = loadScheduledTasks();
-      for (const task of tasks) {
-        if (!task.enabled || !task.cronExpression) continue;
-        if (lastCronMinuteByTaskRef.current.get(task.id) === minuteKey) continue;
-        if (matchesCronAtDate(task.cronExpression, now)) {
-          lastCronMinuteByTaskRef.current.set(task.id, minuteKey);
-          void executeScheduledTaskOnce(task).then((res) => {
-            window.dispatchEvent(new CustomEvent('supremeai-schedules-updated'));
-            toast.info(t.wsScheduleRunHistoryToast, `${task.title}: ${res.summary}`);
-          });
-        }
-      }
-    };
-    const timer = window.setInterval(tickSchedules, 30000);
-    return () => window.clearInterval(timer);
-  }, [isGuest, t.wsScheduleRunHistoryToast]);
+  useScheduledTasksRunner(isGuest, t.wsScheduleRunHistoryToast);
 
   const handleSelectTab = (tab: string) => {
     if (!isRoutableTab(tab)) {

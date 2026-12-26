@@ -12,6 +12,7 @@ import {
   isRestrictedEdgeHost,
   resolveUpstreamOrigin,
 } from '../../../functions/_lib/edgeHelpers';
+import { normalizeBrowserAutomationOrigin } from '../../shared/browserAutomationOrigin';
 import { allowMethods } from '../../shared/honoWorkspaceCommon';
 import { createSlidingWindowRateLimiter, extractClientIp } from '../../shared/requestGuard';
 import {
@@ -25,7 +26,7 @@ const SESSION_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const DEFAULT_TOKEN_TTL_SECONDS = 300;
 const MIN_TOKEN_TTL_SECONDS = 60;
 const MAX_TOKEN_TTL_SECONDS = 3600;
-const BACKEND_TIMEOUT_MS = 6500;
+const BACKEND_TIMEOUT_MS = 15_000;
 const BROWSER_API_PATH = '/api/browser/automation/sessions';
 const BROWSER_SAVED_SESSIONS_PATH = '/api/browser/automation/saved-sessions';
 const BROWSER_VAULT_PATH = '/api/browser/automation/vault';
@@ -181,7 +182,12 @@ export function createBrowserLiveRoutes(deps: BrowserLiveDeps = {}): Hono<ApiEnv
     path: string,
     init: RequestInit = {}
   ): Promise<{ response: Response; payload: unknown } | Response> => {
-    const origin = resolveUpstreamOrigin((c.env ?? {}) as Record<string, string | undefined>);
+    const origin = normalizeBrowserAutomationOrigin(
+      resolveUpstreamOrigin((c.env ?? {}) as Record<string, string | undefined>)
+    );
+    if (!origin) {
+      return c.json({ error: 'The browser backend origin is invalid.' }, 503, NO_STORE);
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), BACKEND_TIMEOUT_MS);
     const headers = new Headers(init.headers);
