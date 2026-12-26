@@ -563,4 +563,45 @@ describe('chatService', () => {
     expect(errorMessage).toContain('kaboom');
     expect(errorMessage).not.toContain('Upstream API Gateway returned');
   });
+
+  it('forwards Tiny Brain semantic_intent + brain_planner_mode only when supplied', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body || '{}')));
+      return new Response(createSseStream(['data: [DONE]\n\n']), {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    });
+    const messages: ChatMessage[] = [
+      { id: 'm-brain', role: 'user', content: 'hello brain', timestamp: 1000 },
+    ];
+
+    await chatService.streamChat({
+      model: 'supreme-spark',
+      messages,
+      semanticIntent: { goal: 'generate_image', confidence: 0.9 },
+      brainPlannerMode: 'shadow',
+      onChunk: () => {},
+      onDone: () => {},
+      onError: (err) => {
+        throw err;
+      },
+    });
+    expect(bodies[0]?.semantic_intent).toEqual({ goal: 'generate_image', confidence: 0.9 });
+    expect(bodies[0]?.brain_planner_mode).toBe('shadow');
+
+    bodies.length = 0;
+    await chatService.streamChat({
+      model: 'supreme-spark',
+      messages,
+      onChunk: () => {},
+      onDone: () => {},
+      onError: (err) => {
+        throw err;
+      },
+    });
+    expect(bodies[0]?.semantic_intent).toBeUndefined();
+    expect(bodies[0]?.brain_planner_mode).toBeUndefined();
+  });
 });
