@@ -1,7 +1,7 @@
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { buildContentSecurityPolicy } from '../shared/securityHeaders';
+import { buildContentSecurityPolicy, HSTS_HEADER_VALUE } from '../shared/securityHeaders';
 // বাংলা মন্তব্য: ZCode preview build-এ vite শুধু devDependency, তাই import টাইপ-অনলি —
 // কম্পাইল টাইমেই erase হয়ে যায়, ফলে production bundle/runtime-এ vite কখনোই লোড হয় না।
 import type { ViteDevServer } from 'vite';
@@ -49,17 +49,22 @@ export function mountFrontend(
         '[frontendServing] dist/index.html has no CSP nonce — serving without CSP header (non-web build?).'
       );
     }
-    if (cspNonce) {
-      const csp = buildContentSecurityPolicy(cspNonce);
-      app.use((req: Request, res: Response, next: NextFunction) => {
-        const isDocumentRequest =
-          (req.method === 'GET' || req.method === 'HEAD') &&
-          !req.path.startsWith('/api') &&
-          (req.path === '/' || req.path === '/index.html' || !/\.[a-z0-9]{1,8}$/i.test(req.path));
-        if (isDocumentRequest) res.setHeader('Content-Security-Policy', csp);
-        next();
-      });
-    }
+    const csp = cspNonce ? buildContentSecurityPolicy(cspNonce) : null;
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      const isDocumentRequest =
+        (req.method === 'GET' || req.method === 'HEAD') &&
+        !req.path.startsWith('/api') &&
+        (req.path === '/' || req.path === '/index.html' || !/\.[a-z0-9]{1,8}$/i.test(req.path));
+      if (isDocumentRequest) {
+        if (csp) res.setHeader('Content-Security-Policy', csp);
+        // বাংলা মন্তব্য (#1277): Node-served ডকুমেন্টেও HSTS — server.ts-এর গ্লোবাল
+        // মিডলওয়্যার শুধু direct-TLS/trusted-proxy-তে বসায়, proxy-পেছনের preview
+        // হোস্টে (ZCode/Z.ai) সেটা মিস হতো। Edge পথ (_headers/_middleware) অপরিবর্তিত;
+        // setHeader একই নামে overwrite করে বলে duplicate header হয় না।
+        res.setHeader('Strict-Transport-Security', HSTS_HEADER_VALUE);
+      }
+      next();
+    });
     app.use(express.static(path.resolve(ctx.rootDir, 'dist')));
     // Express 5-compatible SPA fallback (avoids path-to-regexp v8 wildcard TypeError)
     app.use((req: Request, res: Response, next: NextFunction) => {
