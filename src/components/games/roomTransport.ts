@@ -30,6 +30,8 @@ const GAME_COLORS: Record<GameId, string[]> = {
   ludo: ['#ef4444', '#22c55e', '#eab308', '#3b82f6'],
   carrom: ['#f8fafc', '#1e293b', '#f8fafc', '#1e293b'],
   chess: ['#f8fafc', '#1e293b'],
+  'teen-patti': ['#e11d48', '#2563eb', '#f59e0b', '#16a34a'],
+  poker: ['#e11d48', '#2563eb', '#f59e0b', '#16a34a'],
 };
 
 function getWsUrl(): string | null {

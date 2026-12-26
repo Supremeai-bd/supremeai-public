@@ -42,6 +42,8 @@ import {
 import { LudoBoard } from './ludo/LudoBoard';
 import { CarromBoard } from './carrom/CarromBoard';
 import { ChessBoard } from './chess/ChessBoard';
+import { TeenPattiBoard } from './teenpatti/TeenPattiBoard';
+import { PokerBoard } from './poker/PokerBoard';
 
 function GameCardArtwork({ game }: { game: GameId }) {
   if (game === 'ludo') {
@@ -128,6 +130,69 @@ function GameCardArtwork({ game }: { game: GameId }) {
         />
         <circle cx="90" cy="95" r="8.5" fill="#fde68a" stroke="#78350f" strokeWidth="2" />
         <circle cx="90" cy="95" r="4" fill="none" stroke="#0ea5e9" strokeWidth="1.6" />
+      </svg>
+    );
+  }
+  if (game === 'teen-patti') {
+    return (
+      <svg viewBox="0 0 180 120" className="w-full h-full">
+        <rect width="180" height="120" fill="#065f46" />
+        <ellipse cx="90" cy="62" rx="74" ry="44" fill="#047857" stroke="#34d399" strokeWidth="3" />
+        <g transform="translate(52, 22) rotate(-9, 30, 42)">
+          <rect width="60" height="84" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
+          <text x="10" y="24" fontSize="20" fontWeight="800" fill="#dc2626">
+            A
+          </text>
+          <text x="32" y="62" fontSize="30" fill="#dc2626">
+            ♥
+          </text>
+        </g>
+        <g transform="translate(88, 26) rotate(7, 30, 42)">
+          <rect width="60" height="84" rx="8" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
+          <text x="10" y="24" fontSize="20" fontWeight="800" fill="#0f172a">
+            K
+          </text>
+          <text x="32" y="62" fontSize="30" fill="#0f172a">
+            ♠
+          </text>
+        </g>
+        <circle cx="140" cy="36" r="11" fill="#f59e0b" stroke="#92400e" strokeWidth="3" />
+        <circle cx="140" cy="36" r="5" fill="none" stroke="#92400e" strokeWidth="1.6" />
+        <circle cx="152" cy="52" r="11" fill="#a855f7" stroke="#581c87" strokeWidth="3" />
+        <circle cx="152" cy="52" r="5" fill="none" stroke="#581c87" strokeWidth="1.6" />
+      </svg>
+    );
+  }
+  if (game === 'poker') {
+    return (
+      <svg viewBox="0 0 180 120" className="w-full h-full">
+        <rect width="180" height="120" fill="#0f3d2e" />
+        <ellipse cx="90" cy="60" rx="76" ry="46" fill="#115e43" stroke="#d4af37" strokeWidth="3" />
+        <g transform="translate(38, 30) rotate(-12, 24, 34)">
+          <rect width="48" height="68" rx="7" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
+          <text x="8" y="20" fontSize="16" fontWeight="800" fill="#0f172a">
+            Q
+          </text>
+          <text x="26" y="50" fontSize="24" fill="#0f172a">
+            ♠
+          </text>
+        </g>
+        <g transform="translate(94, 30) rotate(10, 24, 34)">
+          <rect width="48" height="68" rx="7" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
+          <text x="8" y="20" fontSize="16" fontWeight="800" fill="#dc2626">
+            Q
+          </text>
+          <text x="26" y="50" fontSize="24" fill="#dc2626">
+            ♥
+          </text>
+        </g>
+        <g transform="translate(70, 76)">
+          <rect width="40" height="28" rx="4" fill="#b45309" />
+          <rect x="4" y="4" width="32" height="20" rx="2" fill="#fbbf24" />
+          <text x="20" y="19" fontSize="10" fontWeight="800" fill="#78350f" textAnchor="middle">
+            POKER
+          </text>
+        </g>
       </svg>
     );
   }
@@ -249,7 +314,10 @@ export const GamesHubView: React.FC = () => {
       const params = new URLSearchParams(window.location.search);
       const g = params.get('game') as GameId | null;
       const r = params.get('room');
-      if (g && (g === 'ludo' || g === 'carrom' || g === 'chess')) {
+      if (
+        g &&
+        (g === 'ludo' || g === 'carrom' || g === 'chess' || g === 'teen-patti' || g === 'poker')
+      ) {
         setSelectedGame(g);
       }
       if (r && r.trim().length >= 4) {
@@ -258,7 +326,11 @@ export const GamesHubView: React.FC = () => {
         setJoinCodeInput(cleanCode);
         void transport.joinRoom({
           code: cleanCode,
-          game: g && (g === 'ludo' || g === 'carrom' || g === 'chess') ? g : 'ludo',
+          game:
+            g &&
+            (g === 'ludo' || g === 'carrom' || g === 'chess' || g === 'teen-patti' || g === 'poker')
+              ? g
+              : 'ludo',
           playerId: selfIdRef.current,
           playerName: selfName,
         });
@@ -303,7 +375,9 @@ export const GamesHubView: React.FC = () => {
   }, [playMode, selectedTeammates, selfName, teamMembers]);
 
   const launchGame = async (game: GameId, modeOverride?: PlayMode) => {
-    const mode = modeOverride ?? playMode;
+    // বাংলা মন্তব্য: card games v1 solo-vs-bots — hidden cards online sync নেই বলে room তৈরি হয় না।
+    const mode: PlayMode =
+      game === 'teen-patti' || game === 'poker' ? 'solo' : (modeOverride ?? playMode);
     setPlayMode(mode);
     setRoomError(null);
     setIncomingAction(null);
@@ -385,12 +459,24 @@ export const GamesHubView: React.FC = () => {
     if (!reaction) setChatInput('');
   };
 
-  const totalWins = stats.ludo.wins + stats.carrom.wins + stats.chess.wins;
-  const totalPlayed = stats.ludo.played + stats.carrom.played + stats.chess.played;
+  const totalWins =
+    stats.ludo.wins +
+    stats.carrom.wins +
+    stats.chess.wins +
+    stats['teen-patti'].wins +
+    stats.poker.wins;
+  const totalPlayed =
+    stats.ludo.played +
+    stats.carrom.played +
+    stats.chess.played +
+    stats['teen-patti'].played +
+    stats.poker.played;
   const bestStreak = Math.max(
     stats.ludo.bestStreak,
     stats.carrom.bestStreak,
-    stats.chess.bestStreak
+    stats.chess.bestStreak,
+    stats['teen-patti'].bestStreak,
+    stats.poker.bestStreak
   );
 
   const isWaitingRoom =
@@ -647,9 +733,9 @@ export const GamesHubView: React.FC = () => {
             {roomError && <p className="text-xs font-medium text-rose-500">{roomError}</p>}
           </div>
 
-          {/* 3 Game Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {(['ludo', 'carrom', 'chess'] as GameId[]).map((gid) => {
+          {/* Game Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {(['ludo', 'carrom', 'chess', 'teen-patti', 'poker'] as GameId[]).map((gid) => {
               const meta = GAME_META[gid];
               const gStat = stats[gid];
               return (
@@ -900,8 +986,8 @@ export const GamesHubView: React.FC = () => {
             <span className="hidden sm:inline">Arcade</span>
           </button>
 
-          <div className="flex items-center gap-1 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800">
-            {(['ludo', 'carrom', 'chess'] as GameId[]).map((gid) => (
+          <div className="flex items-center gap-1 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 overflow-x-auto">
+            {(['ludo', 'carrom', 'chess', 'teen-patti', 'poker'] as GameId[]).map((gid) => (
               <button
                 key={gid}
                 type="button"
@@ -918,7 +1004,7 @@ export const GamesHubView: React.FC = () => {
                     : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
               >
-                {gid}
+                {gid === 'teen-patti' ? 'Teen Patti' : gid === 'poker' ? 'Poker' : gid}
               </button>
             ))}
           </div>
@@ -1008,6 +1094,24 @@ export const GamesHubView: React.FC = () => {
                 selfSeat={selfSeat}
                 incomingAction={incomingAction}
                 onSendAction={handleSendAction}
+                onGameEnd={handleGameEnd}
+                onStateSummary={setSummary}
+              />
+            )}
+            {selectedGame === 'teen-patti' && (
+              <TeenPattiBoard
+                mode="solo"
+                difficulty={difficulty}
+                playerNames={playerNames}
+                onGameEnd={handleGameEnd}
+                onStateSummary={setSummary}
+              />
+            )}
+            {selectedGame === 'poker' && (
+              <PokerBoard
+                mode="solo"
+                difficulty={difficulty}
+                playerNames={playerNames}
                 onGameEnd={handleGameEnd}
                 onStateSummary={setSummary}
               />

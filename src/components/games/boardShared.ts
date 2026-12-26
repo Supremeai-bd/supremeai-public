@@ -134,3 +134,59 @@ export function useBoardKeyboard(opts: {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 }
+
+/**
+ * বাংলা মন্তব্য: bot turn timer — turnKey বদলালেই (পরের player/action) নতুন
+ * timeout; enabled না হলে কিছুই না। Card boards (Teen Patti/Poker) shared।
+ */
+export function useBotTurnTimer(opts: {
+  turnKey: string;
+  enabled: boolean;
+  delayMs: number;
+  run: () => void;
+}): void {
+  const runRef = useRef(opts.run);
+  runRef.current = opts.run;
+  const { turnKey, enabled, delayMs } = opts;
+  useEffect(() => {
+    if (!enabled) return;
+    const t = window.setTimeout(() => runRef.current(), delayMs);
+    return () => window.clearTimeout(t);
+  }, [turnKey, enabled, delayMs]);
+}
+
+/** বাংলা মন্তব্য: solo-vs-bots boards-এর shared 4-seat config (seat 0 = human)। */
+export function buildSoloConfigs(playerNames: string[]): Array<{ name: string; isBot: boolean }> {
+  return [0, 1, 2, 3].map((idx) => ({
+    name: playerNames[idx] || (idx === 0 ? 'You' : `Bot ${idx}`),
+    isBot: idx !== 0,
+  }));
+}
+
+/**
+ * বাংলা মন্তব্য: card hand শেষ হলে hub stats-এ একবারই win/loss/draw রেকর্ড করে
+ * (fold = draw) — Teen Patti/Poker shared।
+ */
+export function useCardHandResult(opts: {
+  done: boolean;
+  handNumber: number;
+  won: boolean;
+  folded: boolean;
+  onGameEnd?: (outcome: 'win' | 'loss' | 'draw') => void;
+}): void {
+  const recordedRef = useRef(0);
+  const { done, handNumber, won, folded, onGameEnd } = opts;
+  useEffect(() => {
+    if (!done || recordedRef.current === handNumber) return;
+    recordedRef.current = handNumber;
+    if (won) {
+      onGameEnd?.('win');
+      gameAudio.victory();
+    } else if (folded) {
+      onGameEnd?.('draw');
+    } else {
+      onGameEnd?.('loss');
+      gameAudio.foul();
+    }
+  }, [done, folded, handNumber, onGameEnd, won]);
+}

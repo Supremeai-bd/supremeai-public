@@ -18,6 +18,8 @@ export function getEmptyStats(): AllGameStats {
     ludo: EMPTY_STAT(),
     carrom: EMPTY_STAT(),
     chess: EMPTY_STAT(),
+    'teen-patti': EMPTY_STAT(),
+    poker: EMPTY_STAT(),
   };
 }
 
@@ -28,6 +30,8 @@ export function loadGameStats(): AllGameStats {
     ludo: { ...EMPTY_STAT(), ...(parsed.ludo || {}) },
     carrom: { ...EMPTY_STAT(), ...(parsed.carrom || {}) },
     chess: { ...EMPTY_STAT(), ...(parsed.chess || {}) },
+    'teen-patti': { ...EMPTY_STAT(), ...(parsed['teen-patti'] || {}) },
+    poker: { ...EMPTY_STAT(), ...(parsed.poker || {}) },
   };
 }
 
