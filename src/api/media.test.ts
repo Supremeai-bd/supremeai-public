@@ -172,6 +172,39 @@ describe('POST /api/intent/analyze (unified)', () => {
     expect(new Headers(sent.headers).get('x-goog-api-key')).toBe('real-gemini-key');
   });
 
+  it('semantic contract v2: schema advertises brain fields; route clamps confidence and drops unknown features/goals', async () => {
+    let sentBody = '';
+    const fetchStub = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      sentBody = String(init?.body);
+      return geminiReply({
+        primaryGoal: 'chat',
+        brainGoal: 'ai_lab.animate_image',
+        confidence: 1.7,
+        abstain: 'yes',
+        semanticFeatures: ['animate_image', 'bogus_feature', 'animate_image', 'generate_image'],
+        preferredCapabilities: ['image_generate', 'bad name!', 'image_generate'],
+      });
+    }) as unknown as typeof fetch;
+    const res = await createApiApp({ fetch: fetchStub }).fetch(
+      post('/api/intent/analyze', { prompt: 'make this photo move like a movie' }),
+      { GEMINI_API_KEY: 'real-gemini-key' }
+    );
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { source: string; intent: Record<string, unknown> };
+    expect(json.intent).toEqual({
+      primaryGoal: 'chat',
+      brainGoal: 'ai_lab.animate_image',
+      confidence: 1,
+      semanticFeatures: ['animate_image', 'generate_image'],
+      preferredCapabilities: ['image_generate'],
+    });
+    const schemaProps = JSON.parse(sentBody).generationConfig.responseSchema.properties;
+    expect(schemaProps.brainGoal).toBeDefined();
+    expect(schemaProps.confidence).toBeDefined();
+    expect(schemaProps.semanticFeatures).toBeDefined();
+    expect(schemaProps.preferredCapabilities).toBeDefined();
+  });
+
   it('voice=true ইনপুট পরিষ্কার করে, ভয়েস-হিন্ট পাঠায় এবং খালি ট্রান্সক্রিপ্টে 400 নয় — noSpeech', async () => {
     let sentBody = '';
     const fetchStub = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
