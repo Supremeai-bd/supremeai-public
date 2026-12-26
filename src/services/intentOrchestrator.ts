@@ -81,6 +81,133 @@ export interface IntentOrchestrationResult extends SmartIntentResult {
   /** বাংলা মন্তব্য: semantic planner (analyzer) বা signals fallback — কোন কোন
    *  in-app knowledge store থেকে উত্তর collect করতে হবে। */
   answerSources: AnswerSourceId[];
+  /** Semantic contract v2 (Tiny Brain): meaning-only advisory fields from the
+   *  analyzer. Present only when the analyzer supplied them; local heuristic
+   *  detectors remain the fallback and structural validators still own URLs,
+   *  cron expressions, counts and other payload details. */
+  brainGoal?: string;
+  confidence?: number;
+  abstain?: boolean;
+  semanticFeatures?: SemanticFeatureId[];
+  preferredCapabilities?: string[];
+}
+
+/**
+ * Structural feature registry (dispatch surface, NOT intent vocabulary).
+ * The analyzer picks IDs by meaning; unknown IDs are dropped client-side so
+ * a hallucinated feature can never dispatch. Mirrors SEMANTIC_FEATURE_IDS in
+ * src/api/routes/media.ts — keep the two in sync.
+ */
+export const SEMANTIC_FEATURE_IDS = [
+  'generate_image',
+  'edit_image',
+  'animate_image',
+  'deep_research',
+  'smart_search',
+  'create_video',
+  'open_browser',
+  'create_schedule',
+  'dashboard_control',
+  'theme_style',
+  'run_last_code',
+  'citation_search',
+] as const;
+export type SemanticFeatureId = (typeof SEMANTIC_FEATURE_IDS)[number];
+
+const SEMANTIC_FEATURE_SET = new Set<string>(SEMANTIC_FEATURE_IDS);
+const BRAIN_GOAL_RE = /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}$/;
+const CAPABILITY_NAME_RE = /^[A-Za-z0-9_-]{1,96}$/;
+
+export function sanitizeBrainGoal(value: unknown): string | undefined {
+  return typeof value === 'string' && BRAIN_GOAL_RE.test(value.trim())
+    ? value.trim()
+    : undefined;
+}
+
+export function sanitizeConfidence(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(1, Math.max(0, value))
+    : undefined;
+}
+
+export function sanitizeSemanticFeatures(value: unknown): SemanticFeatureId[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const features: SemanticFeatureId[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim();
+    if (SEMANTIC_FEATURE_SET.has(clean) && !seen.has(clean)) {
+      seen.add(clean);
+      features.push(clean as SemanticFeatureId);
+      if (features.length >= 8) break;
+    }
+  }
+  return features;
+}
+
+export function sanitizePreferredCapabilities(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim();
+    if (CAPABILITY_NAME_RE.test(clean) && !seen.has(clean)) {
+      seen.add(clean);
+      names.push(clean);
+      if (names.length >= 12) break;
+    }
+  }
+  return names;
+}
+
+/** Confidence below this (or explicit abstain) means: do not guess a feature. */
+export const SEMANTIC_ABSTAIN_CONFIDENCE = 0.35;
+
+/**
+ * Build the bounded SemanticIntentHint the core Tiny Brain accepts
+ * (POST /v1/brain/route `semantic_intent`). Returns null when the analyzer
+ * supplied no v2 meaning at all — callers then use the legacy path. The hint
+ * is advisory only: the brain may raise risk/complexity from it but never
+ * lowers catalog-risk boundaries, and execution stays in Gateway/MCP policy.
+ */
+export function toBrainSemanticIntentHint(
+  result: Pick<
+    IntentOrchestrationResult,
+    | 'primaryGoal'
+    | 'brainGoal'
+    | 'confidence'
+    | 'abstain'
+    | 'semanticFeatures'
+    | 'preferredCapabilities'
+    | 'enableSearchGrounding'
+    | 'needsClarification'
+    | 'recommendedThinkingLevel'
+  >
+): Record<string, unknown> | null {
+  const goal = sanitizeBrainGoal(result.brainGoal) ?? result.primaryGoal;
+  const confidence = sanitizeConfidence(result.confidence);
+  const semanticFeatures = sanitizeSemanticFeatures(result.semanticFeatures) ?? [];
+  const preferredCapabilities =
+    sanitizePreferredCapabilities(result.preferredCapabilities) ?? [];
+  if (!result.brainGoal && confidence === undefined && semanticFeatures.length === 0 && preferredCapabilities.length === 0) {
+    return null;
+  }
+  const thinking = result.recommendedThinkingLevel;
+  const complexity =
+    thinking === 'LOW' ? 'simple' : thinking === 'MEDIUM' ? 'medium' : 'complex';
+  return {
+    goal,
+    ...(confidence !== undefined ? { confidence } : {}),
+    abstain: result.abstain === true || (confidence !== undefined && confidence < SEMANTIC_ABSTAIN_CONFIDENCE),
+    needs_web: Boolean(result.enableSearchGrounding),
+    complexity,
+    requires_confirmation: Boolean(result.needsClarification),
+    preferred_capabilities: preferredCapabilities.length
+      ? preferredCapabilities
+      : semanticFeatures,
+  };
 }
 
 export interface UserMemoryProfile {
@@ -950,6 +1077,11 @@ export async function orchestrateUserIntent(params: {
             inferredTopic: string;
             actionPayload?: string;
             answerSources?: unknown;
+            brainGoal?: unknown;
+            confidence?: unknown;
+            abstain?: unknown;
+            semanticFeatures?: unknown;
+            preferredCapabilities?: unknown;
           }>;
         };
 
@@ -997,6 +1129,18 @@ export async function orchestrateUserIntent(params: {
             // বাংলা মন্তব্য: analyzer-এর semantic পরিকল্পনা থাকলে সেটাই; field না
             // থাকলে signals fallback-ই থাকবে (sanitize null = absent)।
             answerSources: sanitizeAnswerSources(ai.answerSources) ?? result.answerSources,
+            // Semantic contract v2: sanitize-then-keep. Low confidence becomes
+            // an explicit abstain instead of a guessed feature dispatch.
+            brainGoal: sanitizeBrainGoal(ai.brainGoal),
+            confidence: sanitizeConfidence(ai.confidence),
+            abstain:
+              ai.abstain === true ||
+              (sanitizeConfidence(ai.confidence) !== undefined &&
+                (sanitizeConfidence(ai.confidence) as number) < SEMANTIC_ABSTAIN_CONFIDENCE)
+                ? true
+                : undefined,
+            semanticFeatures: sanitizeSemanticFeatures(ai.semanticFeatures),
+            preferredCapabilities: sanitizePreferredCapabilities(ai.preferredCapabilities),
           };
 
           // Studio arbitration: analyzer routing wins; the detector
