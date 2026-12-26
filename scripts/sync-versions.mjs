@@ -220,7 +220,13 @@ export function runVersionSyncCli(argv = process.argv) {
     process.exit(1);
   }
 
-  const contractFiles = ['models.json', 'roles.json', 'themes.json', 'sync-protocol.json'];
+  const contractFiles = [
+    'models.json',
+    'roles.json',
+    'themes.json',
+    'sync-protocol.json',
+    'catalog.ts',
+  ];
   const tauriConfPath = path.join(root, 'src-tauri', 'tauri.conf.json');
   const cargoPath = path.join(root, 'src-tauri', 'Cargo.toml');
   const lockOnly = argv.includes('--native-lock-only');

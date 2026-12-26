@@ -7,10 +7,17 @@ import modelsContract from './contracts/models.json';
 import rolesContract from './contracts/roles.json';
 import syncContract from './contracts/sync-protocol.json';
 import themesContract from './contracts/themes.json';
+import {
+  mapContractRoles,
+  resolveDefaultLiveThemeId,
+  resolveDefaultModelId,
+  resolveDefaultRoleId,
+  type ContractThemeMode,
+} from './contracts/catalog';
 
 export type ThinkingLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
 export type AppLanguage = 'en' | 'bn';
-export type ThemeMode = 'system' | 'light' | 'dark';
+export type ThemeMode = ContractThemeMode;
 
 export interface ModelTier {
   id: string;
@@ -44,8 +51,8 @@ export interface ThemePreset {
   recommendedScheme: string;
 }
 
-export const DEFAULT_MODEL_ID = modelsContract.defaultModelId || 'supreme-core';
-export const DEFAULT_ROLE_ID = rolesContract.defaultRoleId || 'supreme-general';
+export const DEFAULT_MODEL_ID = resolveDefaultModelId(modelsContract);
+export const DEFAULT_ROLE_ID = resolveDefaultRoleId(rolesContract);
 
 export const FOUNDATION_MODELS: ModelTier[] = modelsContract.models.map((m) => ({
   id: m.id,
@@ -99,16 +106,10 @@ export function modelToTier(model: string): string {
   return FOUNDATION_MODELS.some((m) => m.id === resolved) ? resolved : DEFAULT_MODEL_ID;
 }
 
-export const SYSTEM_ROLES: RolePersona[] = rolesContract.roles.map((r) => ({
-  id: r.id,
-  name: r.name,
-  badge: r.badge,
-  tagline: r.tagline,
-  description: r.description,
-  suggestedModel: r.suggestedModel,
-  systemInstruction: r.systemInstruction,
-  quickPrompts: [...r.quickPrompts],
-}));
+export const SYSTEM_ROLES: RolePersona[] = mapContractRoles(
+  rolesContract.roles,
+  (suggestedModel) => suggestedModel
+);
 
 export function resolveRoleById(roleId?: string | null): RolePersona {
   const clean = String(roleId || '').trim();
@@ -159,8 +160,7 @@ export const DEFAULT_SYNCED_OPTIONS = {
   themeMode: (syncContract.defaultFeatureOptions.themeMode || 'system') as ThemeMode,
   liveTheme:
     syncContract.defaultFeatureOptions.liveTheme ||
-    themesContract.themes[0]?.id ||
-    'alpine-dunes',
+    resolveDefaultLiveThemeId(themesContract.themes),
   thinkingLevel: (syncContract.defaultFeatureOptions.thinkingLevel || 'MEDIUM') as ThinkingLevel,
   temperature: Number(syncContract.defaultFeatureOptions.temperature ?? 0.7),
   maxOutputTokens: Number(syncContract.defaultFeatureOptions.maxOutputTokens ?? 8192),

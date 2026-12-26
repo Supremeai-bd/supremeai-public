@@ -12,8 +12,9 @@ import {
   type PhotoPackThemeId,
 } from './themePresetsPhotoPack';
 import type { ThemeAutoRotate } from './themeAutoRotate';
+import type { ContractThemeMode } from '../../packages/contracts/catalog';
 
-export type ThemeMode = 'system' | 'light' | 'dark';
+export type ThemeMode = ContractThemeMode;
 export type ResolvedColorScheme = 'light' | 'dark';
 export type SurfaceTone = 'adaptive' | 'monochrome';
 export type MotionSpeed = 'calm' | 'normal' | 'dynamic';

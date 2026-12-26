@@ -7,6 +7,13 @@ import modelsContract from '../../packages/contracts/models.json';
 import rolesContract from '../../packages/contracts/roles.json';
 import syncContract from '../../packages/contracts/sync-protocol.json';
 import themesContract from '../../packages/contracts/themes.json';
+import {
+  contractThemeIds,
+  mapContractRoles,
+  resolveDefaultLiveThemeId,
+  resolveDefaultModelId,
+  resolveDefaultRoleId,
+} from '../../packages/contracts/catalog';
 import type {
   ModelDetail,
   ModelPolicy,
@@ -57,10 +64,11 @@ export interface SyncedFeatureOptions {
   streamResponses: boolean;
 }
 
-export const DEFAULT_MODEL_ID: CanonicalModelId =
-  (modelsContract.defaultModelId as CanonicalModelId) || 'supreme-core';
+export const DEFAULT_MODEL_ID: CanonicalModelId = resolveDefaultModelId(
+  modelsContract
+) as CanonicalModelId;
 
-export const DEFAULT_ROLE_ID: string = rolesContract.defaultRoleId || 'supreme-general';
+export const DEFAULT_ROLE_ID: string = resolveDefaultRoleId(rolesContract);
 
 export const AUTO_MODEL_OPTION: ModelDetail = {
   id: modelsContract.autoOption.id,
@@ -72,8 +80,8 @@ export const AUTO_MODEL_OPTION: ModelDetail = {
   idealFor: modelsContract.autoOption.idealFor,
   latencyRating: modelsContract.autoOption.latencyRating as ModelDetail['latencyRating'],
   contextTokens: modelsContract.autoOption.contextTokens,
-  reasoningCapability:
-    modelsContract.autoOption.reasoningCapability as ModelDetail['reasoningCapability'],
+  reasoningCapability: modelsContract.autoOption
+    .reasoningCapability as ModelDetail['reasoningCapability'],
   tier: modelsContract.autoOption.tier as ModelDetail['tier'],
 };
 
@@ -92,8 +100,10 @@ export const CANONICAL_MODELS: ModelDetail[] = modelsContract.models.map((m) => 
   tier: m.tier as ModelDetail['tier'],
 }));
 
-export const MODEL_ALIASES: Record<string, SelectableModelId> =
-  modelsContract.aliases as Record<string, SelectableModelId>;
+export const MODEL_ALIASES: Record<string, SelectableModelId> = modelsContract.aliases as Record<
+  string,
+  SelectableModelId
+>;
 
 // বাংলা মন্তব্য: যেকোনো পুরনো বা অ্যালায়াস মডেল আইডিকে ক্যানোনিকাল আইডিতে রূপান্তর করে
 export function normalizeModelSelection(
@@ -166,16 +176,10 @@ export const DEFAULT_MODEL_POLICIES: Record<string, ModelPolicy> = (() => {
   return policies;
 })();
 
-export const CANONICAL_ROLES: RolePersona[] = rolesContract.roles.map((r) => ({
-  id: r.id,
-  name: r.name,
-  badge: r.badge,
-  tagline: r.tagline,
-  description: r.description,
-  suggestedModel: normalizeConcreteModelId(r.suggestedModel),
-  systemInstruction: r.systemInstruction,
-  quickPrompts: [...r.quickPrompts],
-}));
+export const CANONICAL_ROLES: RolePersona[] = mapContractRoles(
+  rolesContract.roles,
+  normalizeConcreteModelId
+);
 
 export function resolveCanonicalRole(roleId?: string | null): RolePersona {
   const clean = String(roleId || '').trim();
@@ -188,7 +192,7 @@ export function resolveCanonicalRole(roleId?: string | null): RolePersona {
 
 export const SYNC_PLATFORMS = [...syncContract.platforms] as const;
 export const SYNC_DOMAINS = [...syncContract.domains] as const;
-export const CANONICAL_THEME_IDS = themesContract.themes.map((p) => p.id);
+export const CANONICAL_THEME_IDS = contractThemeIds(themesContract.themes);
 
 export const DEFAULT_SYNCED_FEATURE_OPTIONS: SyncedFeatureOptions = {
   selectedModelId: normalizeConcreteModelId(syncContract.defaultFeatureOptions.selectedModelId),
@@ -203,8 +207,7 @@ export const DEFAULT_SYNCED_FEATURE_OPTIONS: SyncedFeatureOptions = {
       : 'system',
   liveTheme:
     syncContract.defaultFeatureOptions.liveTheme ||
-    themesContract.themes[0]?.id ||
-    'alpine-dunes',
+    resolveDefaultLiveThemeId(themesContract.themes),
   thinkingLevel:
     (syncContract.defaultFeatureOptions.thinkingLevel as WorkbenchThinkingLevel) || 'MEDIUM',
   temperature: Number(syncContract.defaultFeatureOptions.temperature ?? 0.7),

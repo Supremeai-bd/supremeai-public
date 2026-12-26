@@ -77,6 +77,10 @@ DEFAULT_IGNORES = (
     # ops/ci/mirror_drift_guard.py). Mirror similarity is expected, not a
     # defect, so it is excluded here; drift itself is covered by that guard.
     "scripts/ops/**,"
+    # packages/vscode-extension/src/contracts/** is the byte-synced twin of
+    # packages/contracts/** (scripts/sync-versions.mjs); similarity is expected,
+    # drift is covered by version:sync --check + contract:verify (#1282).
+    "packages/vscode-extension/src/contracts/**,"
     "docs/**,"
     ".agents/**,"
     # বাংলা মন্তব্য: Rule 10 ক্রস-রিপো ট্রানজিট `.patch`/`.diff` ফাইলগুলো সোর্স কোড নয়, তাই jscpd ক্লোন স্ক্যান থেকে বাদ (#377)

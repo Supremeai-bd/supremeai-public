@@ -27,8 +27,8 @@
       "mode": "directional-twin",
       "rationale": "Issue #990 zero-new-clone PR gate with per-repo ignore surface",
       "required_symbols": ["def main"],
-      "sha256": "7fa49b14a182c870ef0e9c5233a80215ba1743a99d19a1f210fcd0e4f2226dca",
-      "normalized_lf_sha256": "7fa49b14a182c870ef0e9c5233a80215ba1743a99d19a1f210fcd0e4f2226dca"
+      "sha256": "aef0ae9b62ea4de085808b85d1e37e11ea6024eb381d9b28d3aa1834d82cafe3",
+      "normalized_lf_sha256": "aef0ae9b62ea4de085808b85d1e37e11ea6024eb381d9b28d3aa1834d82cafe3"
     },
     {
       "path": "ops/ci/test_apply_cross_repo_patch.py",
