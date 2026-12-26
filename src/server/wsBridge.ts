@@ -56,7 +56,10 @@ export function isAllowedWsOrigin(
   isProduction: boolean
 ): boolean {
   const origin = String(originHeader || '').trim();
-  if (!origin) return true;
+  // বাংলা (#1178 public finding 9): production-এ Origin হেডার আবশ্যক — ব্রাউজার
+  // সবসময় পাঠায় তাই বৈধ browser client প্রভাবিত হয় না; হেডার ছাড়া handshake
+  // production-এ প্রত্যাখ্যান (local dev / non-production-এ অনুমোদিত)।
+  if (!origin) return !isProduction;
   if (DEFAULT_WS_ALLOWED_ORIGINS.has(origin) || origin.startsWith('vscode-webview://')) {
     return true;
   }
