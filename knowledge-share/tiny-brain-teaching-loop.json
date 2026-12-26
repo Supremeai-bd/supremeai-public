@@ -24,5 +24,10 @@
     "tower: memory_learning_stats (8 trusted, routing-recall 0)",
     "tower: agent_context_bootstrap (PR rules + invariants)"
   ],
-  "confidence": "high — সব দাবি ফাইল-পড়া প্রমাণে সমর্থিত; লাইভ planner টেস্ট/ট্রেন চালানো হয়নি (সৎ সীমাবদ্ধতা, issue #2819-তে ঘোষিত)"
+  "confidence": "high — সব দাবি ফাইল-পড়া প্রমাণে সমর্থিত; লাইভ planner টেস্ট/ট্রেন চালানো হয়নি (সৎ সীমাবদ্ধতা, issue #2819-তে ঘোষিত)",
+  "provenance": {
+    "created_at": "2026-12-26T10:25:00Z",
+    "repo": "Supremeai-bd/supremeai",
+    "issue": 2819
+  }
 }
