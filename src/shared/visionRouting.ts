@@ -89,9 +89,30 @@ export function classifyVisionHttpError(input: {
   const safeSummary = sanitizeVisionErrorMessage(rawMessage);
   const retryAfterSeconds = parseRetryAfterSeconds(input.retryAfterHeader, safeSummary);
 
-  let category: VisionErrorCategory = 'unknown';
+  // Status-first: a numeric HTTP status from the provider is authoritative.
+  // The message-text patterns below stay as fallback-only signals for
+  // missing/unmapped statuses, so a stray "quota" word in a 403 body can
+  // no longer override the real auth category (and vice versa).
+  const statusCategory: VisionErrorCategory | undefined =
+    status === 429
+      ? 'quota_rate_limit'
+      : status === 401 || status === 403
+        ? 'auth_forbidden'
+        : status === 404
+          ? 'model_not_found'
+          : status === 400 || status === 413 || status === 422
+            ? 'bad_request'
+            : status === 408 || status === 504
+              ? 'timeout'
+              : status === 500 || status === 502 || status === 503
+                ? 'gateway_unavailable'
+                : undefined;
 
-  if (
+  let category: VisionErrorCategory = statusCategory ?? 'unknown';
+
+  if (statusCategory) {
+    category = statusCategory;
+  } else if (
     status === 429 ||
     /\b429\b|quota|rate[_\s-]?limit|resource[_\s-]?exhausted|too\s+many\s+requests/i.test(
       safeSummary

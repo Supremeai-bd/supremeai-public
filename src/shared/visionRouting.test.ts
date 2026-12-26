@@ -56,6 +56,34 @@ describe('visionRouting', () => {
     expect(parseRetryAfterSeconds(null, 'Please retry after 18s')).toBe(18);
   });
 
+  it('treats numeric status as authoritative over conflicting message text', () => {
+    expect(
+      classifyVisionHttpError({ status: 403, message: 'quota exceeded, rate limit reached' })
+        .category
+    ).toBe('auth_forbidden');
+    expect(
+      classifyVisionHttpError({ status: 500, message: 'unauthorized: invalid api key' }).category
+    ).toBe('gateway_unavailable');
+    expect(classifyVisionHttpError({ status: 400, message: 'service overloaded' }).category).toBe(
+      'bad_request'
+    );
+  });
+
+  it('falls back to message patterns only when status is missing or unmapped', () => {
+    expect(classifyVisionHttpError({ message: 'RESOURCE_EXHAUSTED: quota' }).category).toBe(
+      'quota_rate_limit'
+    );
+    expect(classifyVisionHttpError({ message: 'Service unavailable' }).category).toBe(
+      'gateway_unavailable'
+    );
+    expect(classifyVisionHttpError({ status: 418, message: 'model not found' }).category).toBe(
+      'model_not_found'
+    );
+    expect(classifyVisionHttpError({ message: 'something entirely different' }).category).toBe(
+      'unknown'
+    );
+  });
+
   it('enforces strict :free suffix on OpenRouter models', () => {
     expect(isStrictFreeOpenRouterModel('google/gemma-3-27b-it:free')).toBe(true);
     expect(isStrictFreeOpenRouterModel('qwen/qwen2.5-vl-72b-instruct:free')).toBe(true);
