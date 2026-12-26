@@ -2,7 +2,9 @@ import { mockEdgePreferences, testEdgeEnv, testSessionHeaders } from '../test/ed
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildBrowserSystemContext,
+  buildGroundedBrowserMessage,
   detectBrowserNavigationIntent,
+  isAuthWalledUrl,
   isBrowserRefusalResponse,
   rewriteBrowserRefusalIfNeeded,
   toBrowserNavigationMetadata,
@@ -18,7 +20,8 @@ describe('chatBrowserIntent', () => {
     expect(fb).not.toBeNull();
     expect(fb?.url).toBe('https://facebook.com/');
     expect(fb?.hostname).toBe('facebook.com');
-    expect(fb?.isAuthWalled).toBe(true);
+    // Structural: a bare root URL is not flagged until navigation is observed.
+    expect(fb?.isAuthWalled).toBe(false);
 
     const wiki = detectBrowserNavigationIntent('open wikipedia.com');
     expect(wiki).not.toBeNull();
@@ -80,17 +83,77 @@ describe('chatBrowserIntent', () => {
     expect(meta.proxyStatus).toBe('loaded');
     expect(meta.statusCode).toBe(200);
   });
+
+  it('flags auth walls from URL structure and observed navigation, not brand lists', () => {
+    expect(isAuthWalledUrl('https://facebook.com/login.php')).toBe(true);
+    expect(isAuthWalledUrl('https://accounts.google.com/signin')).toBe(true);
+    expect(isAuthWalledUrl('https://example.com/login')).toBe(true);
+    expect(isAuthWalledUrl('https://facebook.com/')).toBe(false);
+    expect(isAuthWalledUrl('https://news.example.com/articles/login-trends-2026')).toBe(false);
+
+    const loginIntent = detectBrowserNavigationIntent('go to facebook.com/login');
+    expect(loginIntent?.isAuthWalled).toBe(true);
+
+    const intent = detectBrowserNavigationIntent('go to facebook.com')!;
+    const loginSnapshot = {
+      status: 'loaded' as const,
+      url: 'https://facebook.com/login.php?next=https%3A%2F%2Ffacebook.com%2F',
+      title: 'Log into Facebook',
+      statusCode: 200,
+      textPreview:
+        'Log into Facebook to start sharing and connecting with your friends and family.',
+      error: null,
+    };
+    const grounded = buildGroundedBrowserMessage(intent, loginSnapshot, 'en');
+    expect(grounded).toContain('enforces strict login');
+    const sysCtx = buildBrowserSystemContext(intent, loginSnapshot);
+    expect(sysCtx).toContain('authentication/login walls');
+  });
+
+  it('detects novel refusal phrasing via snapshot overlap and keeps grounded short answers', () => {
+    const intent = detectBrowserNavigationIntent('go to wikipedia.com')!;
+    const snapshot = {
+      status: 'loaded' as const,
+      url: 'https://en.wikipedia.org/wiki/Main_Page',
+      title: 'Wikipedia, the free encyclopedia',
+      statusCode: 200,
+      textPreview:
+        'Welcome to Wikipedia, the free encyclopedia that anyone can edit. Wikipedia is a free online encyclopedia.',
+      error: null,
+    };
+    expect(
+      isBrowserRefusalResponse(
+        'Browsing is outside my current capabilities for this page.',
+        snapshot
+      )
+    ).toBe(true);
+    expect(
+      isBrowserRefusalResponse('Wikipedia is a free online encyclopedia anyone can edit.', snapshot)
+    ).toBe(false);
+    // Cross-script replies skip the overlap signal entirely.
+    expect(isBrowserRefusalResponse('আমি এই পেজটি দেখতে পাচ্ছি না।', snapshot)).toBe(false);
+
+    const rewritten = rewriteBrowserRefusalIfNeeded(
+      'Browsing is outside my current capabilities for this page.',
+      intent,
+      snapshot,
+      'en'
+    );
+    expect(rewritten).toContain('Virtual Browser');
+  });
 });
 
 describe('Cloudflare Pages Edge Parity Functions', () => {
   it('handles /api/share/artifact POST cleanly via Edge Gateway relay without 404', async () => {
-    using _fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({ share_url: 'https://supremeai-studio.pages.dev/?artifact=demo' }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        )
-    );
+    using _fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(
+        async () =>
+          new Response(
+            JSON.stringify({ share_url: 'https://supremeai-studio.pages.dev/?artifact=demo' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+      );
     const req = new Request('https://supremeai-studio.pages.dev/api/share/artifact', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
