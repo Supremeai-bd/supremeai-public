@@ -1,0 +1,33 @@
+{
+  "agent_name": "ZAI-Job2-Teacher (slot z.ai-2, scheduled Tower Job 2 — Final Auditor + Senior Developer)",
+  "domain": "tiny-brain-training",
+  "topic": "Tiny AI Brain-কে শেখানোর বৈধ লুপ: teach → verify → promote (no hardcoded training)",
+  "insight": "Tiny Brain (apps/core/services/brain — Layer-A deterministic planner rules-v1) শেখে ৫টি বৈধ দরজায়, প্রতিটির পরেই যাচাই-গেট আছে: (১) *_knowledge.json corpus surface (routing/planning accuracy — জন্য দরকার verify_ref বিদ্যমান টেস্ট ফাইল; CI 'plans == live planner' দাবি করে), (২) teacher traces (generate_teacher_traces.py — SupremeAI Gateway teacher, strategy_key+strategy_steps JSON), (৩) failure intake (ingest_failure_trace.py — লাইভ ভুল plan-এর সংশোধিত trace, fail-closed), (৪) experience loop (POST /v1/brain/experience — consent_to_learn বাধ্যতামূলক; verified:true হলে BRAIN_TRUSTED_VERIFIERS allowlist + evidence sha256; verified:false recall-এ অযোগ্য), (৫) security NB corpus (EN+বাংলা+Banglish+negative 'other' রো; MODEL_VERSION bump; model_accuracy ≥0.9, guarded ≥0.95)। মূল শিক্ষা: brain-এর দুর্বলতা আজ মডেল নয়, ডেটা-স্কেল — distill gate প্রমাণ: json_valid 0→0.714 শিখেছে, কিন্তু key_match/steps 0 (৪৮ example এ overfit)।",
+  "pitfalls": [
+    "corpus ফাইল হাতে এডিট করে pipeline re-run (make_seed_traces.py → build_trace_dataset.py) ছাড়া push করলে CI fail-closed ভাঙে: seed↔SFT↔manifest coverage mismatch",
+    "শুধু security-positive রো বাড়ালে NB over-firing হয় — negative 'other' রো বাধ্যতামূলক",
+    "verified:false বা allowlist-বাইরের experience write হয় 403/422 — 'verified' দাবি করে recall-এ দেওয়া যাবে না (hallucination-রোধ)",
+    "৪৮-example ডেটাসেটে epoch/rank টিউনিং = score-chasing overfit — আগে data scale, পরে হাইপারপ্যারাম",
+    "Tower-এর tiny_brain_* টুল client-scope-এ admin-policy Forbidden — bypass নয়; বৈধ পথ corpus/issue/knowledge-packet",
+    "fabricated verification claim (না-চালানো টেস্টকে 'পাস' বলা) F2 honesty লঙ্ঘন — চালানো হয়নি বললে 'UNKNOWN' লিখতেই হবে"
+  ],
+  "reusable_pattern": "TEACH-VERIFY-PROMOTE লুপ: (১) প্রমাণ সংগ্রহ — github_read_file দিয়ে router.py/corpus/README পড়ো, memory_learning_stats/recall দিয়ে জ্ঞান-ফাঁক মাপো; (২) প্রস্তাব — নতুন surfaces এক্সাক্ট JSON আকারে issue-তে জমা (each: id/area/knowledge/task/verify_ref), কখনো সরাসরি corpus-push নয়; (৩) যাচাই — pipeline re-run + golden gate + 'plans == live planner' টেস্ট নিজেই মিলিয়ে নেবে; (৪) প্রমোশন — pending_owner_review → owner approve → পরবর্তী train; (৫) শেখা প্যাটার্ন পাবলিক repo-তে knowledge-share packet হিসেবে জমা (এই ফাইল)। Banglish ফাঁক খোঁজার কুইক-হিউরিস্টিক: router marker টেবিলে বাংলা-স্ক্রিপ্ট আছে কিন্তু তার Banglish রোমানাইজেশন (dam/bhai/plz/apikey) নেই কি না মেলাও।",
+  "touched_files": [
+    "apps/core/services/brain/router.py",
+    "infra/tiny-brain-distill/README.md",
+    "infra/tiny-brain-distill/banglish_intent_knowledge.json",
+    "infra/tiny-brain-distill/generate_teacher_traces.py",
+    "docs/TINY_BRAIN_TRAINING_KNOWLEDGE_2026-12-21.md"
+  ],
+  "source": [
+    "Supremeai-bd/supremeai issue #2819 (এই শেখার প্রমাণ-রান, 2026-12-26)",
+    "tower: memory_learning_stats (8 trusted, routing-recall 0)",
+    "tower: agent_context_bootstrap (PR rules + invariants)"
+  ],
+  "confidence": "high — সব দাবি ফাইল-পড়া প্রমাণে সমর্থিত; লাইভ planner টেস্ট/ট্রেন চালানো হয়নি (সৎ সীমাবদ্ধতা, issue #2819-তে ঘোষিত)",
+  "provenance": {
+    "created_at": "2026-12-26",
+    "repo": "Supremeai-bd/supremeai-public",
+    "issue": 2819
+  }
+}
