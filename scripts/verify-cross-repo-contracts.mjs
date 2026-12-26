@@ -188,6 +188,19 @@ for (const jsonName of ['models.json', 'roles.json', 'themes.json', 'sync-protoc
   }
 }
 
+// 5a. Verify catalog.ts twin parity (byte-identical; synced by `npm run version:sync`)
+{
+  const canonicalCatalog = join(contractsDir, 'catalog.ts');
+  const vsixCatalog = join(vsixContractsDir, 'catalog.ts');
+  if (existsSync(canonicalCatalog) && existsSync(vsixCatalog)) {
+    if (readFileSync(canonicalCatalog, 'utf8') !== readFileSync(vsixCatalog, 'utf8')) {
+      errors.push(
+        `Contract drift between packages/contracts/catalog.ts and packages/vscode-extension/src/contracts/catalog.ts. Run: npm run version:sync`
+      );
+    }
+  }
+}
+
 // 5b. Verify `studio-runtime-spec.json` and generated Studio contract surface (`src/contracts.ts`)
 const runtimeSpec = readJson(
   join(contractsDir, 'studio-runtime-spec.json'),
