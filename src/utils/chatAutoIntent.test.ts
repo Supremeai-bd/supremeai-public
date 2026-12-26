@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   resolveAutoModel,
-  shouldAutoTriggerDeepResearch,
   resolveAutoGroundingDocs,
   parseSmartIntent,
   resolveThinkingParams,
@@ -11,75 +10,22 @@ import { KnowledgeDoc, PlatformConfig } from '../types';
 
 const DEFAULT_FALLBACK = SUPREMEAI_MODELS[1]; // supreme-core
 
+const ATTACHMENT = {
+  name: 'arch.png',
+  mimeType: 'image/png',
+  data: 'data:image/png;base64,abc',
+};
+
 describe('chatAutoIntent', () => {
   describe('resolveAutoModel', () => {
-    it('routes deep architectural or security audit prompts to supreme-reason', () => {
+    it('routes attachment turns to the reasoning/deep tier', () => {
       const result = resolveAutoModel({
-        promptText: 'Perform a security audit and find the root cause of the race condition.',
+        promptText: 'Analyze this diagram',
+        attachment: ATTACHMENT,
         models: SUPREMEAI_MODELS,
         fallbackModel: DEFAULT_FALLBACK,
       });
       expect(result.id).toBe('supreme-reason');
-    });
-
-    it('routes short code/component prompts to supreme-core and complex app builds to supreme-deep', () => {
-      const quickSnippet = resolveAutoModel({
-        promptText: 'Create a TypeScript helper function to format dates',
-        models: SUPREMEAI_MODELS,
-        fallbackModel: DEFAULT_FALLBACK,
-      });
-      expect(quickSnippet.id).toBe('supreme-core');
-
-      const complexApp = resolveAutoModel({
-        promptText: 'Build a full-stack e-commerce dashboard web app with analytics charts',
-        models: SUPREMEAI_MODELS,
-        fallbackModel: DEFAULT_FALLBACK,
-      });
-      expect(complexApp.id).toBe('supreme-deep');
-
-      const phpProject = resolveAutoModel({
-        promptText: 'create a php project',
-        models: SUPREMEAI_MODELS,
-        fallbackModel: DEFAULT_FALLBACK,
-      });
-      expect(phpProject.id).toBe('supreme-deep');
-
-      const bnApp = resolveAutoModel({
-        promptText: 'আমার জন্য একটি সুন্দর ড্যাশবোর্ড অ্যাপ তৈরি করো',
-        models: SUPREMEAI_MODELS,
-        fallbackModel: DEFAULT_FALLBACK,
-      });
-      expect(bnApp.id).toBe('supreme-deep');
-    });
-
-    it('routes image or document attachments to build/multimodal tier', () => {
-      const result = resolveAutoModel({
-        promptText: 'Analyze this diagram',
-        attachment: {
-          name: 'arch.png',
-          mimeType: 'image/png',
-          data: 'data:image/png;base64,abc',
-        },
-        models: SUPREMEAI_MODELS,
-        fallbackModel: DEFAULT_FALLBACK,
-      });
-      expect(['supreme-core', 'supreme-deep']).toContain(result.id);
-    });
-
-    it('routes live news/web prompts to supremeai-web even if mentioning tech nouns', () => {
-      const result = resolveAutoModel({
-        promptText: 'What is the latest news about React 19 today?',
-        models: SUPREMEAI_MODELS,
-        fallbackModel: DEFAULT_FALLBACK,
-      });
-      expect(result.id).toBe('supremeai-web');
-
-      const bnWeb = resolveAutoModel({
-        promptText: 'আজকের আবহাওয়ার সর্বশেষ খবর কী?',
-        models: SUPREMEAI_MODELS,
-        fallbackModel: DEFAULT_FALLBACK,
-      });
-      expect(bnWeb.id).toBe('supremeai-web');
     });
 
     it('routes short everyday queries to supreme-spark and long prompts to supreme-core', () => {
@@ -91,10 +37,7 @@ describe('chatAutoIntent', () => {
       expect(shortPrompt.id).toBe('supreme-spark');
 
       const longPrompt = resolveAutoModel({
-        promptText:
-          'Summarize the following operational checklist and compare the tradeoffs carefully. '.repeat(
-            5
-          ),
+        promptText: 'Summarize the following operational checklist carefully. '.repeat(8),
         models: SUPREMEAI_MODELS,
         fallbackModel: DEFAULT_FALLBACK,
       });
@@ -116,7 +59,8 @@ describe('chatAutoIntent', () => {
       };
 
       const freeUser = resolveAutoModel({
-        promptText: 'Run a distributed security audit and architecture review.',
+        promptText: 'Look at this architecture diagram',
+        attachment: ATTACHMENT,
         models: SUPREMEAI_MODELS,
         platformConfig: config,
         userTier: 'Free',
@@ -126,7 +70,8 @@ describe('chatAutoIntent', () => {
       expect(freeUser.id).toBe('supreme-core');
 
       const adminUser = resolveAutoModel({
-        promptText: 'Run a distributed security audit and architecture review.',
+        promptText: 'Look at this architecture diagram',
+        attachment: ATTACHMENT,
         models: SUPREMEAI_MODELS,
         platformConfig: config,
         userTier: 'Free',
@@ -134,29 +79,6 @@ describe('chatAutoIntent', () => {
         fallbackModel: DEFAULT_FALLBACK,
       });
       expect(adminUser.id).toBe('supreme-reason');
-    });
-  });
-
-  describe('shouldAutoTriggerDeepResearch', () => {
-    it('detects English and Bengali deep research requests', () => {
-      expect(
-        shouldAutoTriggerDeepResearch(
-          'Run deep research on serverless edge databases with citations'
-        )
-      ).toBe(true);
-      expect(shouldAutoTriggerDeepResearch('বাংলায় একটি গভীর রিসার্চ রিপোর্ট তৈরি করো')).toBe(true);
-    });
-
-    it('returns false for regular questions, empty input, or attachments', () => {
-      expect(shouldAutoTriggerDeepResearch('Build a calculator app')).toBe(false);
-      expect(shouldAutoTriggerDeepResearch('   ')).toBe(false);
-      expect(
-        shouldAutoTriggerDeepResearch('Run deep research report', {
-          name: 'doc.pdf',
-          mimeType: 'application/pdf',
-          data: 'data:application/pdf;base64,123',
-        })
-      ).toBe(false);
     });
   });
 
@@ -247,19 +169,12 @@ describe('chatAutoIntent', () => {
       expect(res.matchedDocs[0].id).toBe('doc-rag-1');
     });
 
-    it('auto-enables PHP project builder and live artifact sync for "create a php project"', () => {
-      const res = parseSmartIntent({
-        promptText: 'create a php project',
-        knowledgeDocs: docs,
-      });
-      expect(res.enableProjectBuilder).toBe(true);
-      expect(res.enableLiveArtifactSync).toBe(true);
-      expect(res.projectRuntimeHint).toBe('php');
-      expect(res.enableDeepResearch).toBe(false);
-      expect(res.recommendedModelId).toBe('supreme-deep');
-    });
+    it('detects explicitly named project runtimes without enabling the builder locally', () => {
+      const php = parseSmartIntent({ promptText: 'create a php project', knowledgeDocs: docs });
+      expect(php.projectRuntimeHint).toBe('php');
+      expect(php.enableProjectBuilder).toBe(false);
+      expect(php.enableLiveArtifactSync).toBe(false);
 
-    it('detects Python, Node, and React project runtimes automatically', () => {
       expect(
         parseSmartIntent({ promptText: 'Build a python Flask script' }).projectRuntimeHint
       ).toBe('python');
@@ -271,65 +186,35 @@ describe('chatAutoIntent', () => {
       ).toBe('react');
     });
 
-    it('auto-enables Deep Research only for genuine research queries', () => {
-      const res = parseSmartIntent({
-        promptText: 'Do deep research on WebAssembly vs containers in 2026',
+    it('keeps intent-bearing flags neutral for the semantic analyzer to decide', () => {
+      for (const promptText of [
+        'Return only valid JSON with today latest price',
+        'What is the latest news and weather in Dhaka today?',
+        'Do deep research on WebAssembly vs containers in 2026',
+        'Build a calculator app',
+        'আজকের আবহাওয়ার সর্বশেষ খবর কী?',
+      ]) {
+        const res = parseSmartIntent({ promptText });
+        expect(res.enableJsonOutput).toBe(false);
+        expect(res.enableSearchGrounding).toBe(false);
+        expect(res.enableDeepResearch).toBe(false);
+        expect(res.enableProjectBuilder).toBe(false);
+      }
+    });
+
+    it('uses deterministic thinking/model defaults from length and attachments only', () => {
+      const short = parseSmartIntent({ promptText: 'What is HTTP 200?' });
+      expect(short.recommendedThinkingLevel).toBe('LOW');
+      expect(short.recommendedModelId).toBe('supreme-spark');
+
+      const long = parseSmartIntent({ promptText: 'Explain '.repeat(30) });
+      expect(long.recommendedThinkingLevel).toBe('MEDIUM');
+
+      const withAttachment = parseSmartIntent({
+        promptText: 'Inspect this screenshot',
+        attachment: ATTACHMENT,
       });
-      expect(res.enableDeepResearch).toBe(true);
-      expect(res.enableProjectBuilder).toBe(false);
-    });
-
-    it('auto-assigns recommendedThinkingLevel across Q&A, live web, vision/coding, and security/architecture audits', () => {
-      expect(parseSmartIntent({ promptText: 'What is HTTP 200?' }).recommendedThinkingLevel).toBe(
-        'LOW'
-      );
-      expect(
-        parseSmartIntent({ promptText: 'What is the latest Bitcoin price today?' })
-          .recommendedThinkingLevel
-      ).toBe('MEDIUM');
-      expect(
-        parseSmartIntent({
-          promptText: 'Inspect this screenshot',
-          attachment: {
-            name: 'ui.png',
-            mimeType: 'image/png',
-            data: 'data:image/png;base64,abc',
-          },
-        }).recommendedThinkingLevel
-      ).toBe('HIGH');
-      expect(
-        parseSmartIntent({ promptText: 'Perform a security audit and find the root cause.' })
-          .recommendedThinkingLevel
-      ).toBe('XHIGH');
-    });
-
-    it('auto-enables search grounding for live-web queries unless JSON output or Deep Research is active', () => {
-      expect(
-        parseSmartIntent({ promptText: 'What is the latest news and weather in Dhaka today?' })
-          .enableSearchGrounding
-      ).toBe(true);
-      expect(
-        parseSmartIntent({ promptText: 'আজকের আবহাওয়ার সর্বশেষ খবর কী?' }).enableSearchGrounding
-      ).toBe(true);
-      expect(
-        parseSmartIntent({ promptText: 'Explain closures in JavaScript' }).enableSearchGrounding
-      ).toBe(false);
-      const jsonReq = parseSmartIntent({
-        promptText: 'Return only valid JSON with today latest price',
-      });
-      expect(jsonReq.enableJsonOutput).toBe(true);
-      expect(jsonReq.enableSearchGrounding).toBe(false);
-    });
-
-    it('auto-triggers HIGH thinking for analytical, tradeoff, and Bengali step-by-step queries', () => {
-      expect(
-        parseSmartIntent({ promptText: 'Compare PostgreSQL and Redis tradeoffs carefully' })
-          .recommendedThinkingLevel
-      ).toBe('HIGH');
-      expect(
-        parseSmartIntent({ promptText: 'এই দুইটি পদ্ধতির ধাপে ধাপে বিশ্লেষণ ও তুলনা দাও' })
-          .recommendedThinkingLevel
-      ).toBe('HIGH');
+      expect(withAttachment.recommendedThinkingLevel).toBe('MEDIUM');
     });
   });
 

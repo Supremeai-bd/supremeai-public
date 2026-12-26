@@ -99,17 +99,9 @@ const BANGLISH_PATTERNS =
 
 const BENGALI_SCRIPT_REGEX = /[\u0980-\u09FF]/;
 
-const BANGLISH_BUILD_PATTERNS =
-  /\b(app|website|site|dashboard|hisab|shop|dokan|store|portfolio|landing\s*page|software|tool|system|calculator|form|page|bot)\b.*\b(banao|banabo|banai|lagbe|chai|create|build|make|design)\b|\b(banao|banabo|create|build|make|design)\b.*\b(app|website|site|dashboard|hisab|shop|dokan|store|portfolio|software|tool|system)\b/i;
 
-const BANGLISH_WEB_PATTERNS =
-  /\b(ajker|ekhonkar|latest|today|khobor|news|dam|price|weather|abohawa|score|stock|dollar\s*rate|gold\s*price|search\s*koro|khuje\s*dao)\b/i;
 
-const BANGLISH_SCHEDULE_PATTERNS =
-  /\b(protidin|everyday|every\s*day|daily|weekly|remind\s*me|reminder|schedule|shokal|ratre|sokal)\b/i;
 
-const DEVELOPER_WORKFLOW_REGEX =
-  /\b(typescript|javascript|python|rust|react|vite|next\.?js|tailwind|docker|kubernetes|api\s*key|webhook|github|gitlab|git\s+push|branch|pull\s*request|terminal|cli|regex|sql|database|schema|refactor|debug|stack\s*trace|npm\s+run|tsconfig|package\.json)\b/i;
 
 export function detectPromptLanguage(text: string): 'en' | 'bn' | 'banglish' {
   if (BENGALI_SCRIPT_REGEX.test(text)) return 'bn';
@@ -177,7 +169,6 @@ export function recordUserMemory(update: {
   }
 
   const promptSignal = update.promptText || '';
-  const devDelta = DEVELOPER_WORKFLOW_REGEX.test(promptSignal) ? 1 : 0;
   const conciseSignal = /\b(short|brief|concise|tldr|সংক্ষেপে|ছোট\s*করে)\b/i.test(promptSignal);
   const detailedSignal = /\b(detailed|step[\s-]+by[\s-]+step|deep\s+dive|বিস্তারিত)\b/i.test(
     promptSignal
@@ -187,7 +178,7 @@ export function recordUserMemory(update: {
     preferredLanguage: update.language || current.preferredLanguage,
     recentTopics: nextTopics,
     interactionCount: current.interactionCount + 1,
-    developerAffinityScore: Math.min(20, current.developerAffinityScore + devDelta),
+    developerAffinityScore: current.developerAffinityScore,
     preferredThemeId: update.preferredThemeId || current.preferredThemeId,
     preferredResponseStyle: conciseSignal
       ? 'concise'
@@ -684,102 +675,6 @@ export function detectDirectDashboardActionWithPayload(
   return { action: 'none' };
 }
 
-function buildHeuristicClarification(
-  promptText: string,
-  lang: 'en' | 'bn' | 'banglish',
-  hasAttachment: boolean,
-  hasConversationHistory: boolean
-): { question: string; options: string[] } | null {
-  if (hasAttachment || hasConversationHistory) return null;
-  const trimmed = promptText.trim();
-  const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
-  // Only clarify genuinely short & underspecified broad creation requests (<= 6 words)
-  if (wordCount > 6) return null;
-
-  const isVagueWebsite =
-    /^(build|create|make|design)\s+(me\s+)?(a\s+|an\s+)?(website|web\s*app|landing\s*page|site)\.?$/i.test(
-      trimmed
-    ) ||
-    /^(একটা\s*)?(ওয়েবসাইট|সাইট|ল্যান্ডিং\s*পেজ)\s*(বানাও|তৈরি\s*করো|দাও)\.?$/i.test(trimmed) ||
-    /^(ekta|akta)\s+(website|site|web\s*app)\s+(banao|banabo|lagbe|dao)\.?$/i.test(trimmed);
-
-  if (isVagueWebsite) {
-    if (isBanglaAppLanguage(lang)) {
-      return {
-        question: 'কোন ধরনের ওয়েবসাইট বানাতে চান?',
-        options: [
-          'ব্যবসা বা অনলাইন শপ (E-commerce)',
-          'পার্সোনাল পোর্টফোলিও সাইট',
-          'সার্ভিস বা এজেন্সি ল্যান্ডিং পেজ',
-          'ড্যাশবোর্ড / ম্যানেজমেন্ট ওয়েব অ্যাপ',
-        ],
-      };
-    }
-    if (lang === 'banglish') {
-      return {
-        question: 'Kon dhoroner website banate chan?',
-        options: [
-          'Online shop / E-commerce site',
-          'Personal portfolio website',
-          'Business / Agency landing page',
-          'Dashboard / Management web app',
-        ],
-      };
-    }
-    return {
-      question: 'What type of website would you like to build?',
-      options: [
-        'Online store / E-commerce',
-        'Personal portfolio',
-        'Business or SaaS landing page',
-        'Interactive management dashboard',
-      ],
-    };
-  }
-
-  const isVagueApp =
-    /^(build|create|make|design)\s+(me\s+)?(a\s+|an\s+)?(app|application|dashboard|project|software)\.?$/i.test(
-      trimmed
-    ) ||
-    /^(একটা\s*)?(অ্যাপ|ড্যাশবোর্ড|প্রজেক্ট|সফটওয়্যার)\s*(বানাও|তৈরি\s*করো|দাও)\.?$/i.test(trimmed) ||
-    /^(ekta|akta)\s+(app|dashboard|project|software)\s+(banao|banabo|lagbe|dao)\.?$/i.test(trimmed);
-
-  if (isVagueApp) {
-    if (isBanglaAppLanguage(lang)) {
-      return {
-        question: 'এই অ্যাপটির মূল কাজ কী হবে?',
-        options: [
-          'দোকান / ব্যবসার হিসাব ও ইনভয়েস',
-          'দৈনন্দিন টাস্ক ও নোট ম্যানেজার',
-          'বিজনেস অ্যানালিটিক্স ড্যাশবোর্ড',
-          'বুকিং বা কাস্টমার ম্যানেজমেন্ট',
-        ],
-      };
-    }
-    if (lang === 'banglish') {
-      return {
-        question: 'App-tir mul kaj ki hobe?',
-        options: [
-          'Dokan / Business hisab & invoice',
-          'Daily task & note manager',
-          'Analytics & sales dashboard',
-          'Booking / Customer tracker',
-        ],
-      };
-    }
-    return {
-      question: 'What should this app focus on?',
-      options: [
-        'Business inventory & invoicing',
-        'Personal tasks & notes tracker',
-        'Sales & analytics dashboard',
-        'Client booking & CRM tool',
-      ],
-    };
-  }
-
-  return null;
-}
 
 function buildPlanSummary(params: {
   primaryGoal: IntentPrimaryGoal;
@@ -951,17 +846,13 @@ export async function orchestrateUserIntent(params: {
     }
   }
 
-  // 2. Enhanced Banglish / Bilingual local heuristics
-  const isBanglishBuild = BANGLISH_BUILD_PATTERNS.test(trimmed);
-  const isBanglishWeb = BANGLISH_WEB_PATTERNS.test(trimmed);
-  const isBanglishSchedule = BANGLISH_SCHEDULE_PATTERNS.test(trimmed);
-
-  const enableProjectBuilder = base.enableProjectBuilder || isBanglishBuild;
-  const enableLiveArtifactSync = base.enableLiveArtifactSync || isBanglishBuild;
+  // 2. Local base intent. The semantic analyzer below owns intent
+  // decisions; no keyword overlays here (they duplicated analyzer calls
+  // and misfired on paraphrases).
+  const enableProjectBuilder = base.enableProjectBuilder;
+  const enableLiveArtifactSync = base.enableLiveArtifactSync;
   const enableSearchGrounding =
-    (base.enableSearchGrounding || isBanglishWeb) &&
-    !base.enableJsonOutput &&
-    !base.enableDeepResearch;
+    base.enableSearchGrounding && !base.enableJsonOutput && !base.enableDeepResearch;
 
   let primaryGoal: IntentPrimaryGoal = 'chat';
   let autoOpenDockTab: AutoDockTab = 'none';
@@ -973,9 +864,6 @@ export async function orchestrateUserIntent(params: {
   } else if (enableProjectBuilder) {
     primaryGoal = 'build_app';
     autoOpenDockTab = 'preview';
-  } else if (isBanglishSchedule) {
-    primaryGoal = 'schedule_task';
-    autoOpenDockTab = 'schedule';
   } else if (enableSearchGrounding) {
     primaryGoal = 'live_web';
   } else if (base.enableLiveArtifactSync) {
@@ -983,44 +871,22 @@ export async function orchestrateUserIntent(params: {
     autoOpenDockTab = 'code';
   }
 
-  const heuristicClarification = !skipClarification
-    ? buildHeuristicClarification(
-        trimmed,
-        inferredLanguage,
-        Boolean(attachment),
-        recentMessages.length > 0
-      )
-    : null;
-
   let result: IntentOrchestrationResult = {
     ...base,
     enableProjectBuilder,
     enableLiveArtifactSync,
     enableSearchGrounding,
-    recommendedModelId:
-      enableProjectBuilder && base.recommendedModelId === 'supreme-spark'
-        ? 'supreme-deep'
-        : enableSearchGrounding && base.recommendedModelId === 'supreme-spark'
-          ? 'supremeai-web'
-          : base.recommendedModelId,
-    recommendedThinkingLevel:
-      enableProjectBuilder && base.recommendedThinkingLevel === 'LOW'
-        ? 'HIGH'
-        : base.recommendedThinkingLevel,
+    recommendedModelId: base.recommendedModelId,
+    recommendedThinkingLevel: base.recommendedThinkingLevel,
     primaryGoal,
     autoOpenDockTab,
     dashboardAction: 'none',
-    needsClarification: Boolean(heuristicClarification),
-    clarificationQuestion: heuristicClarification?.question,
-    clarificationOptions: heuristicClarification?.options,
+    needsClarification: false,
     planSummary: buildPlanSummary({
       primaryGoal,
       enableSearchGrounding,
       enableRag: base.enableRag,
-      thinkingLevel:
-        enableProjectBuilder && base.recommendedThinkingLevel === 'LOW'
-          ? 'HIGH'
-          : base.recommendedThinkingLevel,
+      thinkingLevel: base.recommendedThinkingLevel,
       autoOpenDockTab,
       lang: inferredLanguage,
     }),
@@ -1029,7 +895,7 @@ export async function orchestrateUserIntent(params: {
   };
 
   // 3. Fast server-side Semantic Intent Orchestrator call (2.2s timeout, never blocks chat)
-  if (typeof fetch !== 'undefined' && trimmed.length >= 6 && !heuristicClarification) {
+  if (typeof fetch !== 'undefined' && trimmed.length >= 6) {
     try {
       const memory = loadUserMemory();
       const controller = new AbortController();
