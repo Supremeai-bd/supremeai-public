@@ -18,6 +18,7 @@
  */
 
 import { extractNonGuestBearer } from '../../_lib/bearer';
+import { normalizeBrowserAutomationOrigin } from '../../../src/shared/browserAutomationOrigin';
 
 const TOKEN_TTL_DEFAULT = 300;
 const TOKEN_TTL_MIN = 60;
@@ -134,13 +135,13 @@ export async function onRequest(
     );
   }
 
-  const coreBase = (env.SUPREMEAI_CORE_URL || env.SUPREMEAI_BACKEND_URL || '')
-    .trim()
-    .replace(/\/+$/, '');
+  const coreBase = normalizeBrowserAutomationOrigin(
+    env.SUPREMEAI_CORE_URL || env.SUPREMEAI_BACKEND_URL || ''
+  );
   if (!coreBase) {
     return jsonResponse(
       {
-        error: 'SUPREMEAI_CORE_URL / SUPREMEAI_BACKEND_URL is not configured (fail-closed).',
+        error: 'SUPREMEAI_CORE_URL / SUPREMEAI_BACKEND_URL is not configured or is invalid (fail-closed).',
       },
       500,
       request,
@@ -151,14 +152,26 @@ export async function onRequest(
   // Ownership: the caller may only mint a token for a session the backend
   // already lists as THEIRS (bearer-scoped endpoint, JSON only — no video).
   let owned: unknown;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
   try {
     const upstream = await fetchImpl(`${coreBase}/api/browser/automation/sessions`, {
-      headers: { Authorization: `Bearer ${bearer}` },
+      headers: { Authorization: `Bearer ${bearer}`, Accept: 'application/json' },
+      redirect: 'error',
+      signal: controller.signal,
     });
     if (!upstream.ok) {
+      if (upstream.status === 401 || upstream.status === 403) {
+        return jsonResponse(
+          { error: 'Session authentication rejected by backend.' },
+          upstream.status,
+          request,
+          env
+        );
+      }
       return jsonResponse(
-        { error: 'Session authentication rejected by backend.' },
-        401,
+        { error: 'Backend session lookup failed (fail-closed).' },
+        502,
         request,
         env
       );
@@ -171,6 +184,8 @@ export async function onRequest(
       request,
       env
     );
+  } finally {
+    clearTimeout(timeout);
   }
   const sessions = (owned as { sessions?: Array<{ id?: string; session_id?: string }> })?.sessions;
   const isOwn = Array.isArray(sessions)
