@@ -197,4 +197,54 @@ describe('jarvisVoiceRouter analyzer-first routing', () => {
     expect(result.primaryGoal).toBe('build_app');
     expect(result.intent).toBeUndefined();
   });
+
+  // Latency decision (2026-12-26): instant local voice paths stay local.
+  // Unifying dashboard/speech-control/casual handling behind the analyzer
+  // would put a network round-trip in front of every spoken UI command,
+  // so these paths must never call fetch — pinned here as a regression
+  // guard against reordering the router classification chain.
+  it('keeps instant local paths network-free (latency guard)', async () => {
+    const fetchSpy = vi.fn(async () => {
+      throw new Error('network must not be called for instant voice paths');
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const dark = await classifySpokenJarvisCommand({ transcript: 'turn on dark mode' });
+    expect(dark.kind).toBe('dashboard_action');
+    expect(dark.dashboardMatch.action).toBe('toggle_dark_mode');
+
+    const spokenBn = await classifySpokenJarvisCommand({ transcript: 'ডার্ক মোড করেন' });
+    expect(spokenBn.kind).toBe('dashboard_action');
+    expect(spokenBn.dashboardMatch.action).toBe('toggle_dark_mode');
+
+    const slower = await classifySpokenJarvisCommand({ transcript: 'একটু আস্তে বলো' });
+    expect(slower.kind).toBe('live_chat');
+    expect(slower.spokenControl).toBe('slower');
+
+    const casual = await classifySpokenJarvisCommand({
+      transcript: 'How are you doing today?',
+    });
+    expect(casual.kind).toBe('live_chat');
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('still consults the analyzer for non-instant utterances (control)', async () => {
+    const fetchSpy = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            source: 'gemini',
+            intent: { primaryGoal: 'chat', dashboardAction: 'none', inferredLanguage: 'en' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+    const result = await classifySpokenJarvisCommand({
+      transcript: 'make the whole app feel darker please',
+    });
+    expect(fetchSpy).toHaveBeenCalled();
+    expect(result.intent?.source).toBe('gemini');
+  });
 });
