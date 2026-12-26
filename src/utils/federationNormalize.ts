@@ -169,12 +169,5 @@ export function formatDuration(ms: number | null | undefined): string {
   return `${(ms / 60_000).toFixed(1)} min`;
 }
 
-export function formatRelativeTime(timestamp: number | null | undefined, now = Date.now()): string {
-  if (!timestamp) return 'never';
-  const delta = Math.max(0, now - timestamp);
-  if (delta < 1500) return 'just now';
-  if (delta < 60_000) return `${Math.round(delta / 1000)}s ago`;
-  if (delta < 3_600_000) return `${Math.round(delta / 60_000)}m ago`;
-  if (delta < 86_400_000) return `${Math.round(delta / 3_600_000)}h ago`;
-  return `${Math.round(delta / 86_400_000)}d ago`;
-}
+// বাংলা মন্তব্য: canonical ঘর utils/relativeTime (#1281) — পুরনো surface অপরিবর্তিত।
+export { formatRelativeTime } from './relativeTime';
