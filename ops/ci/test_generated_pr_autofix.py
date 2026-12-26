@@ -42,8 +42,12 @@ class GeneratedAutofixTests(unittest.TestCase):
         text = (Path(__file__).resolve().parents[2] / ".github/workflows/pr-claim-gate.yml").read_text()
         upkeep = text.split("  generated-upkeep:\n", 1)[1].split("  sync-claim-labels:\n", 1)[0]
         self.assertIn("origin/main:ops/ci/generated_pr_autofix.py", upkeep)
-        self.assertIn("origin/main...HEAD", upkeep)
-        self.assertEqual(upkeep.count("/tmp/trusted-upkeep/generated_pr_autofix.py --all"), 2)
+        self.assertIn("origin/main:ops/ci/upkeep_publish.sh", upkeep)
+        self.assertIn("bash /tmp/trusted-upkeep/upkeep_publish.sh", upkeep)
+        publish = (Path(__file__).resolve().parent / "upkeep_publish.sh").read_text()
+        self.assertIn("origin/main...HEAD", publish)
+        self.assertEqual(upkeep.count("/tmp/trusted-upkeep/generated_pr_autofix.py --all"), 1)
+        self.assertEqual(publish.count("/tmp/trusted-upkeep/generated_pr_autofix.py --all"), 1)
 
     def test_generator_plan_is_trigger_scoped(self):
         self.assertEqual(generator_plan(["packages/contracts/studio-runtime-spec.json"]), ["contracts"])
