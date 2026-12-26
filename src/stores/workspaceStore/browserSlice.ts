@@ -14,6 +14,7 @@ import {
 } from '../../services/browserSessionJar';
 import { notifyGmailBrowserRefresh } from '../../services/gmailOAuthService';
 import { getWorkspaceAuthHeaders } from '../../utils/workspaceAuth';
+import { authService } from '../../services/authService';
 import {
   createEmptyBrowserTab,
   formatNativeBrowserRelayPayload,
@@ -34,6 +35,23 @@ type WorkspaceSet = (
   replace?: false
 ) => void;
 type WorkspaceGet = () => WorkspaceState;
+
+/**
+ * বাংলা মন্তব্য: browser-proxy 401 (session_unverified) সাধারণত deploy-এর পর
+ * সার্ভার signing secret বদলালে পুরনো tok_ টোকেনে আসে। apiClient-এর refresh-on-401-এর
+ * মতোই এখানে একবার cookie-refresh করে নতুন টোকেনে retry হয়; refresh ব্যর্থ হলে
+ * প্রথম 401 response-টাই ফিরে যায় (caller আগের মতো error দেখায়)।
+ */
+async function fetchBrowserProxyWithSessionRetry(
+  buildInit: () => RequestInit,
+  url: string
+): Promise<Response> {
+  const first = await fetch(url, buildInit());
+  if (first.status !== 401) return first;
+  const freshToken = await authService.refreshAccessToken().catch(() => null);
+  if (!freshToken) return first;
+  return fetch(url, buildInit());
+}
 
 async function resolveOutboundProxyCookies(
   formattedUrl: string,
@@ -376,11 +394,16 @@ export function createBrowserSlice(
         if (nativeOrHomeRes && nativeOrHomeRes.body) {
           data = formatNativeBrowserRelayPayload(nativeOrHomeRes, formattedUrl);
         } else {
-          const res = await fetch(
-            `/api/workspace/browser-proxy?url=${encodeURIComponent(formattedUrl)}`,
-            {
-              headers: Object.keys(proxyHeaders).length > 0 ? proxyHeaders : undefined,
-            }
+          const res = await fetchBrowserProxyWithSessionRetry(
+            () => {
+              const freshHeaders = getWorkspaceAuthHeaders(
+                mergedOutboundCookies ? { 'X-Vault-Cookie': mergedOutboundCookies } : undefined
+              );
+              return {
+                headers: Object.keys(freshHeaders).length > 0 ? freshHeaders : undefined,
+              };
+            },
+            `/api/workspace/browser-proxy?url=${encodeURIComponent(formattedUrl)}`
           );
           const rawResponseText = await res.text();
           try {
@@ -516,18 +539,21 @@ export function createBrowserSlice(
         if (nativeFormRes && nativeFormRes.body) {
           data = formatNativeBrowserRelayPayload(nativeFormRes, formattedUrl);
         } else {
-          const res = await fetch(resolveApiUrl('/api/workspace/browser-proxy'), {
-            method: 'POST',
-            headers: { ...formAuthHeaders, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              url: formattedUrl,
-              method: method || 'POST',
-              contentType,
-              body,
-              cookie: mergedOutboundCookies,
-              mode: 'navigate',
+          const res = await fetchBrowserProxyWithSessionRetry(
+            () => ({
+              method: 'POST',
+              headers: { ...getWorkspaceAuthHeaders(), 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                url: formattedUrl,
+                method: method || 'POST',
+                contentType,
+                body,
+                cookie: mergedOutboundCookies,
+                mode: 'navigate',
+              }),
             }),
-          });
+            resolveApiUrl('/api/workspace/browser-proxy')
+          );
           data = (await res.json()) as Record<string, unknown>;
           if (!res.ok) {
             throw new Error((typeof data.error === 'string' && data.error) || `HTTP ${res.status}`);
@@ -577,18 +603,21 @@ export function createBrowserSlice(
         get
       );
 
-      const res = await fetch(resolveApiUrl('/api/workspace/browser-proxy'), {
-        method: 'POST',
-        headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-          url: formattedUrl,
-          method: (method || 'GET').toUpperCase(),
-          headers: headers || {},
-          body,
-          cookie: mergedOutboundCookies,
-          mode: 'rpc',
+      const res = await fetchBrowserProxyWithSessionRetry(
+        () => ({
+          method: 'POST',
+          headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            url: formattedUrl,
+            method: (method || 'GET').toUpperCase(),
+            headers: headers || {},
+            body,
+            cookie: mergedOutboundCookies,
+            mode: 'rpc',
+          }),
         }),
-      });
+        resolveApiUrl('/api/workspace/browser-proxy')
+      );
 
       const data = (await res.json()) as {
         ok?: boolean;
@@ -637,18 +666,21 @@ export function createBrowserSlice(
 
       let res: Response;
       try {
-        res = await fetch(resolveApiUrl('/api/workspace/browser-proxy'), {
-          method: 'POST',
-          headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({
-            url: formattedUrl,
-            method: 'GET',
-            headers: headers || {},
-            cookie: mergedOutboundCookies,
-            mode: 'sse',
+        res = await fetchBrowserProxyWithSessionRetry(
+          () => ({
+            method: 'POST',
+            headers: getWorkspaceAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              url: formattedUrl,
+              method: 'GET',
+              headers: headers || {},
+              cookie: mergedOutboundCookies,
+              mode: 'sse',
+            }),
+            signal,
           }),
-          signal,
-        });
+          resolveApiUrl('/api/workspace/browser-proxy')
+        );
       } catch (err: unknown) {
         onError(err instanceof Error ? err.message : 'Proxy stream failed');
         return;
