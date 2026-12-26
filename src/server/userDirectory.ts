@@ -10,7 +10,7 @@ import {
   verifySessionToken,
 } from '../shared/serverSecurity';
 import type { PlanTier } from './platformState';
-import { PersistentSessionMap } from './redisStore';
+import { PersistentSessionMap, runRedisCommand } from './redisStore';
 
 /**
  * User & customer directory primitives for the Express bootstrap: admin identity
@@ -325,7 +325,38 @@ export interface ServerIdentityManagerOptions {
  */
 export function createServerIdentityManager(opts: ServerIdentityManagerOptions) {
   const { SEEDED_ADMIN_EMAILS, ADMIN_USER_IDS, ADMIN_RBAC_ROLES } = createAdminIdentityConfig();
-  const tokenSigningSecret = getSessionSigningSecret();
+  // বাংলা মন্তব্য: env secret না থাকলে boot-এ Redis থেকে shared signing secret
+  // load-or-create হয় (sessionsReady-তে await — server.ts listen-এর আগে শেষ করে)।
+  // নইলে ephemeral FS-এ প্রতি deploy-এ file secret বদলে সব tok_ session-এর
+  // signature verify ব্যর্থ হয়ে "Session could not be verified" দেখাত।
+  let tokenSigningSecret = getSessionSigningSecret();
+  const hasEnvSigningSecret = Boolean(
+    process.env.AUTH_TOKEN_SECRET?.trim() || process.env.SESSION_SECRET?.trim()
+  );
+  const resolveSharedSigningSecret = async (): Promise<void> => {
+    if (hasEnvSigningSecret || !process.env.REDIS_URL?.trim()) return;
+    const key = 'supremeai:session_signing_secret';
+    const readSecret = async (): Promise<string> => {
+      const res = await runRedisCommand(['GET', key]);
+      return res.ok && typeof res.value === 'string' ? res.value : '';
+    };
+    try {
+      const existing = await readSecret();
+      if (existing.length >= 32) {
+        tokenSigningSecret = existing;
+        return;
+      }
+      const generated = crypto.randomBytes(32).toString('hex');
+      await runRedisCommand(['SET', key, generated, 'NX']);
+      const canonical = await readSecret();
+      if (canonical.length >= 32) {
+        tokenSigningSecret = canonical;
+        console.info('[auth] Shared Redis session signing secret adopted.');
+      }
+    } catch {
+      // Redis অনুপলব্ধ হলে file/env secret-ই থাকুক (আগের আচরণ)।
+    }
+  };
 
   const activeAdminSessions = new PersistentSessionMap<number>(
     'supremeai:admin_sess:',
@@ -351,6 +382,7 @@ export function createServerIdentityManager(opts: ServerIdentityManagerOptions) 
   // await করতে পারে — আগে void fire-and-forget-এর কারণে বুটের পর মূহুর্তে বৈধ
   // Redis-backed session/token "invalid" হয়ে যেত যতক্ষণ hydrate শেষ না হতো।
   const sessionsReady: Promise<void> = Promise.all([
+    resolveSharedSigningSecret(),
     activeAdminSessions.hydrateFromRedis(),
     activeAuthSessions.hydrateFromRedis(),
     activeRefreshTokens.hydrateFromRedis(),

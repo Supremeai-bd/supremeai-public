@@ -709,12 +709,18 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
       return;
     }
 
-    if (!token.startsWith('tok_') && !token.startsWith('mock_tok_')) {
+    // বাংলা মন্তব্য: tok_ টোকেনও peer instance-এ forward হয় — rolling deploy-এ
+    // peer-এর পুরনো secret/session দিয়ে rescue। forwarded মার্কার loop আটকায়।
+    if (!token.startsWith('mock_tok_') && !req.headers['x-supremeai-auth-forwarded']) {
       const remoteGatewayUrl = resolveBackendOrigin();
       try {
         const upstreamRes = await fetch(`${remoteGatewayUrl}/api/v1/auth/me`, {
           method: 'GET',
-          headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/json',
+            'x-supremeai-auth-forwarded': '1',
+          },
           signal: AbortSignal.timeout(9000),
         });
         if (upstreamRes.ok) {
@@ -839,7 +845,8 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
     const presented = String(bodyRefreshToken || cookies.supremeai_refresh_token || '').trim();
     const entry = presented ? ctx.activeRefreshTokens.get(presented) : undefined;
 
-    if (!entry && presented && !presented.startsWith('rt_')) {
+    // বাংলা মন্তব্য: rt_ টোকেনও peer-এ rescue-forward হয় (/auth/me-এর মতোই)।
+    if (!entry && presented && !req.headers['x-supremeai-auth-forwarded']) {
       const remoteGatewayUrl = resolveBackendOrigin();
       if (remoteGatewayUrl) {
         try {
@@ -848,6 +855,7 @@ export function registerAuthRoutes(app: Express, ctx: AuthContext): void {
             headers: {
               'Content-Type': 'application/json',
               Accept: 'application/json',
+              'x-supremeai-auth-forwarded': '1',
               ...(req.headers.cookie ? { Cookie: String(req.headers.cookie) } : {}),
             },
             body: JSON.stringify({ refresh_token: presented }),
