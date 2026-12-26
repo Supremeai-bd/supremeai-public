@@ -9,6 +9,7 @@ import {
   isRunLastCodeCommand,
   orchestrateUserIntent,
 } from './intentOrchestrator';
+import { stubAnalyzerIntent as stubAnalyzer } from '../test/analyzerFetchStub';
 
 describe('intentOrchestrator smart commands & adaptive memory', () => {
   it('supports natural EN/BN/Banglish direct dashboard commands', () => {
@@ -285,18 +286,6 @@ describe('orchestrateUserIntent analyzer-first studio/image arbitration', () => 
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
-
-  const stubAnalyzer = (intent: Record<string, unknown>) =>
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ source: 'gemini', intent }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          })
-      )
-    );
 
   it('analyzer open_ai_lab wins and the detector supplies the payload', async () => {
     stubAnalyzer({
