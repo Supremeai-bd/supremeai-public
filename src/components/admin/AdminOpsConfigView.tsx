@@ -143,7 +143,7 @@ export const AdminOpsConfigView: React.FC = () => {
   const vaultPresent = vaultEntries.filter(([, v]) => v.status === 'present').length;
 
   return (
-    <div className="space-y-4" data-testid="admin-ops-config-view">
+    <div className="flex-1 overflow-y-auto w-full space-y-4" data-testid="admin-ops-config-view">
       <header className="flex items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">

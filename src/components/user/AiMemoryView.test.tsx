@@ -51,6 +51,15 @@ describe('AiMemoryView — every AI in one place', () => {
     expect(screen.getByTestId('memory-item-m2')).toBeTruthy();
   });
 
+  it('root is its own scroll container so long lists never clip below the fold', async () => {
+    vi.spyOn(userMemoryService, 'list').mockResolvedValue(MEMORIES);
+    render(<AiMemoryView />);
+    await screen.findByTestId('memory-item-m1');
+    const root = screen.getByTestId('ai-memory-view');
+    expect(root.className).toContain('overflow-y-auto');
+    expect(root.className).toContain('flex-1');
+  });
+
   it('search narrows the list', async () => {
     vi.spyOn(userMemoryService, 'list').mockResolvedValue(MEMORIES);
     render(<AiMemoryView />);

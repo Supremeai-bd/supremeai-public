@@ -364,7 +364,10 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
             </Suspense>
           )}
 
-          <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
+          {/* বাংলা মন্তব্য: সাব-ভিউ এরিয়া অবশ্যই scrollable — plain-flow root-এর view
+              (AI Memory ইত্যাদি) content viewport ছাড়ালে যেন কখনো clip না হয়।
+              নিজের overflow-y-auto থাকা view গুলো আগের মতোই নিজের ভেতরে scroll করবে। */}
+          <div className="flex-1 min-h-0 min-w-0 flex overflow-y-auto">
             <ErrorBoundary
               key={activeTab}
               fallbackTitle={`${SUBVIEW_TITLES[activeTab] || t.workspaceFallbackTitle} · ${t.viewErrorSuffix}`}

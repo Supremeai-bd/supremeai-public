@@ -479,7 +479,7 @@ export const AdminIntegrationsView: React.FC = () => {
   const storageReady = state?.storage === 'supabase-vault';
 
   return (
-    <div className="space-y-4" data-testid="admin-integrations-view">
+    <div className="flex-1 overflow-y-auto w-full space-y-4" data-testid="admin-integrations-view">
       <header className="flex items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
