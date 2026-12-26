@@ -85,7 +85,8 @@ Rules:
 2. needsClarification: set true ONLY when the user makes a very vague, underspecified build/planning request with zero concrete details (like "build an app", "ekta website banao", "make a dashboard", "ekta business plan dao") AND there is no recent context answering it AND hasAttachment is false. Keep clarificationQuestion to 1 short sentence and clarificationOptions to 3-4 crisp clickable options in the SAME language the user wrote in (Bangla/Banglish/English). For normal questions, specific requests, greetings, or dashboard actions, ALWAYS set needsClarification = false.
 3. autoOpenDockTab: "preview" for UI/app/website creation, "code" for code/script tasks, "browser" for browsing a URL, "schedule" for recurring reminders/schedules, otherwise "none".
 4. planSummary: short clean human phrase separated by " · " (e.g. "App Builder · Live Preview" or "Live Web Search · Fast Answer" or "Deep Reasoning · Analysis"). No emojis, no technical jargon.
-5. answerSources: which of the user's own in-app knowledge stores likely hold (part of) the answer — "memories" (facts/preferences saved or learned about the user), "profile" (learned language/response style/recent topics), "history" (previous conversations), "projects" (the user's saved projects), "web" (current or external information needed). Think about WHERE the answer lives BEFORE deciding: a question about the user themself -> memories/profile; about something discussed earlier -> history; about a named project -> projects; about today's weather/news/prices/scores -> web. Include EVERY store that plausibly holds part of the answer; use an empty array when the answer is general knowledge that needs no store.`;
+5. answerSources: which of the user's own in-app knowledge stores likely hold (part of) the answer — "memories" (facts/preferences saved or learned about the user), "profile" (learned language/response style/recent topics), "history" (previous conversations), "projects" (the user's saved projects), "web" (current or external information needed). Think about WHERE the answer lives BEFORE deciding: a question about the user themself -> memories/profile; about something discussed earlier -> history; about a named project -> projects; about today's weather/news/prices/scores -> web. Include EVERY store that plausibly holds part of the answer; use an empty array when the answer is general knowledge that needs no store.
+6. Semantic contract v2 (for the Tiny Brain): also return brainGoal (one short goal identifier in lowercase snake_case describing the user's goal, e.g. "generate_image", "ai_lab.animate_image", "create_video", "open_browser", "create_schedule", "dashboard_control", "theme_style", "general"; use dot notation for a feature inside a surface), confidence (0..1, your calibrated confidence in the whole decision — be honest; use a low value when unsure), abstain (true only when confidence is below 0.35 or no listed goal fits), semanticFeatures (identifiers of concrete in-app features the request needs, chosen from: generate_image, edit_image, animate_image, deep_research, smart_search, create_video, open_browser, create_schedule, dashboard_control, theme_style, run_last_code, citation_search; empty array when none clearly apply), and preferredCapabilities (capability/tool names the request likely needs, if you know them; empty array otherwise). These fields describe MEANING only — never invent URLs, cron expressions, counts, or file paths; structural details are extracted by validators downstream. When abstain is true, keep the other fields at their safest defaults and prefer needsClarification over guessing.`;
 
 const stringEnum = (values: string[]) => ({ type: 'STRING', enum: values });
 
@@ -149,6 +150,14 @@ const INTENT_RESPONSE_SCHEMA = {
       type: 'ARRAY',
       items: stringEnum(['memories', 'profile', 'history', 'projects', 'web']),
     },
+    // Semantic contract v2 (Tiny Brain): meaning-only fields. Optional in the
+    // schema on purpose — Gateway free-form JSON may omit them; the route
+    // normalizes whatever is present and never injects absent defaults.
+    brainGoal: { type: 'STRING' },
+    confidence: { type: 'NUMBER' },
+    abstain: { type: 'BOOLEAN' },
+    semanticFeatures: { type: 'ARRAY', items: { type: 'STRING' } },
+    preferredCapabilities: { type: 'ARRAY', items: { type: 'STRING' } },
   },
   required: [
     'primaryGoal',
@@ -182,6 +191,97 @@ export function parseIntentJson(raw: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Structural feature registry for semantic contract v2. These IDs are the
+ * dispatch surface a client may act on — they are NOT intent wordlists: the
+ * analyzer chooses among them by meaning, and unknown IDs are dropped here
+ * (and again client-side) so a hallucinated feature can never dispatch.
+ * Keep in sync with SEMANTIC_FEATURE_IDS in src/services/intentOrchestrator.ts.
+ */
+export const SEMANTIC_FEATURE_IDS = [
+  'generate_image',
+  'edit_image',
+  'animate_image',
+  'deep_research',
+  'smart_search',
+  'create_video',
+  'open_browser',
+  'create_schedule',
+  'dashboard_control',
+  'theme_style',
+  'run_last_code',
+  'citation_search',
+] as const;
+export type SemanticFeatureId = (typeof SEMANTIC_FEATURE_IDS)[number];
+
+const SEMANTIC_FEATURE_SET = new Set<string>(SEMANTIC_FEATURE_IDS);
+const BRAIN_GOAL_RE = /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}$/;
+const CAPABILITY_NAME_RE = /^[A-Za-z0-9_-]{1,96}$/;
+
+/**
+ * Validate/normalize ONLY the v2 fields that are present (absent stays absent,
+ * so legacy exact-shape responses are unchanged). Confidence is clamped,
+ * identifiers must match the bounded patterns, features must be in the
+ * structural registry, duplicates are removed. This is a safety/shape
+ * validator — it contains no intent vocabulary.
+ */
+export function normalizeSemanticIntentV2(
+  intent: Record<string, unknown>
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...intent };
+
+  if ('confidence' in out) {
+    const value = out.confidence;
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      out.confidence = Math.min(1, Math.max(0, value));
+    } else {
+      delete out.confidence;
+    }
+  }
+  if ('abstain' in out && typeof out.abstain !== 'boolean') {
+    delete out.abstain;
+  }
+  if ('brainGoal' in out) {
+    const value = out.brainGoal;
+    if (typeof value === 'string' && BRAIN_GOAL_RE.test(value.trim())) {
+      out.brainGoal = value.trim();
+    } else {
+      delete out.brainGoal;
+    }
+  }
+  if ('semanticFeatures' in out) {
+    const raw = Array.isArray(out.semanticFeatures) ? out.semanticFeatures : [];
+    const seen = new Set<string>();
+    const features: string[] = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      const clean = item.trim();
+      if (SEMANTIC_FEATURE_SET.has(clean) && !seen.has(clean)) {
+        seen.add(clean);
+        features.push(clean);
+        if (features.length >= 8) break;
+      }
+    }
+    out.semanticFeatures = features;
+  }
+  if ('preferredCapabilities' in out) {
+    const raw = Array.isArray(out.preferredCapabilities) ? out.preferredCapabilities : [];
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      const clean = item.trim();
+      if (CAPABILITY_NAME_RE.test(clean) && !seen.has(clean)) {
+        seen.add(clean);
+        names.push(clean);
+        if (names.length >= 12) break;
+      }
+    }
+    out.preferredCapabilities = names;
+  }
+  return out;
 }
 
 type Env = Record<string, string | undefined>;
@@ -750,7 +850,13 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     for (const attempt of attempts) {
       try {
         const intent = await attempt();
-        if (intent) return c.json({ source: 'gemini', intent }, 200, NO_STORE);
+        if (intent) {
+          return c.json(
+            { source: 'gemini', intent: normalizeSemanticIntentV2(intent) },
+            200,
+            NO_STORE
+          );
+        }
       } catch {
         // বাংলা মন্তব্য: পরের tier-এ যাও; শেষে ক্লায়েন্টের নিজস্ব heuristic
       }
