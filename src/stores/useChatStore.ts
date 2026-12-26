@@ -6,6 +6,7 @@ import {
   persistSessionsSafely,
   loadSavedRunSettings,
 } from './chatStore/persistence';
+import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { create } from 'zustand';
 import {
   AgentExecutionStep,
@@ -1329,13 +1330,13 @@ export const useChatStore = create<ChatState>((set, get) => {
             ? collectedInfo
                 .map((c) => `${answerSourceLabel(c.source, planLang)}: ${c.items.length}`)
                 .join(' · ')
-            : planLang === 'bn'
+            : isBanglaAppLanguage(planLang)
               ? 'local data-তে প্রাসঙ্গিক কিছু পাওয়া যায়নি'
               : 'nothing relevant in local data';
         pushAgentStep({
           id: `step_info_sources_${Date.now()}`,
           label:
-            planLang === 'bn'
+            isBanglaAppLanguage(planLang)
               ? `তথ্যের উৎস খোঁজা হচ্ছে: ${plannedLabels}${routingRecipe ? ' (শেখা recipe)' : ''}`
               : `Looking for the answer in: ${plannedLabels}${routingRecipe ? ' (learned recipe)' : ''}`,
           tool: 'info_collection',
