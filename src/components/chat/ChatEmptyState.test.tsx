@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModelDetail, RolePersona } from '../../types';
 import { useThemeStore } from '../../stores/useThemeStore';
@@ -114,7 +114,7 @@ describe('ChatEmptyState localized greeting', () => {
   });
 });
 
-describe('ChatEmptyState quick-prompt suggestions', () => {
+describe('ChatEmptyState clean hero', () => {
   afterEach(() => {
     cleanup();
   });
@@ -127,39 +127,22 @@ describe('ChatEmptyState quick-prompt suggestions', () => {
       'Explain the architectural capabilities of SupremeAI Core vs SupremeAI Reason.',
       'Draft a lightweight state store for React 19 without external dependencies.',
       'Write a clean fetch wrapper with retry logic and abort signal.',
-      'Fifth prompt must be sliced away',
     ],
   } as RolePersona;
 
-  it('renders the role tagline and up to four quick-prompt cards', () => {
+  it('renders the tagline without suggestion cards or buttons', () => {
     render(<ChatEmptyState activeRole={roleWithPrompts} activeModel={model} />);
-    const suggestions = screen.getByTestId('chat-empty-suggestions');
-    expect(suggestions).toHaveTextContent('Versatile AI engineering partner for all core tasks');
-    const cards = within(suggestions).getAllByRole('button');
-    expect(cards).toHaveLength(4);
-    expect(cards[0]).toHaveTextContent('How should I structure the frontend for supremeai-studio?');
-    expect(cards[3]).toHaveTextContent(
-      'Write a clean fetch wrapper with retry logic and abort signal.'
-    );
-    expect(screen.queryByText('Fifth prompt must be sliced away')).toBeNull();
-  });
-
-  it('fills the composer through supremeai-insert-chat-prompt on card click', () => {
-    const listener = vi.fn();
-    window.addEventListener('supremeai-insert-chat-prompt', listener);
-    render(<ChatEmptyState activeRole={roleWithPrompts} activeModel={model} />);
-    fireEvent.click(screen.getByRole('button', { name: /Draft a lightweight state store/ }));
-    expect(listener).toHaveBeenCalledTimes(1);
-    const event = listener.mock.calls[0][0] as CustomEvent<{ text?: string; focus?: boolean }>;
-    expect(event.detail).toEqual({
-      text: 'Draft a lightweight state store for React 19 without external dependencies.',
-      focus: true,
-    });
-    window.removeEventListener('supremeai-insert-chat-prompt', listener);
-  });
-
-  it('renders no suggestion block when the role lacks tagline and quick prompts', () => {
-    render(<ChatEmptyState activeRole={role} activeModel={model} />);
+    expect(screen.getByText('Versatile AI engineering partner for all core tasks')).toBeTruthy();
     expect(screen.queryByTestId('chat-empty-suggestions')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(
+      screen.queryByText('How should I structure the frontend for supremeai-studio?')
+    ).toBeNull();
+    expect(screen.queryByText(/Draft a lightweight state store/)).toBeNull();
+  });
+
+  it('renders no tagline block when the role lacks one', () => {
+    render(<ChatEmptyState activeRole={role} activeModel={model} />);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

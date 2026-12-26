@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Code2, Lightbulb, Search, Wand2 } from 'lucide-react';
 import { RolePersona, ModelDetail } from '../../types';
 import { useThemeStore, selectThemeMotionEnabled } from '../../stores/useThemeStore';
 import { useCustomerStore } from '../../stores/useCustomerStore';
@@ -32,12 +31,10 @@ export const ChatEmptyState: React.FC<ChatEmptyStateProps> = ({
   const sanitizedName = userName.split(' ')[0].replace(/[^a-zA-Z0-9\u0980-\u09FF_-]/g, '');
   const isGuestName = !sanitizedName || sanitizedName.toLowerCase() === 'guest';
 
-  // বাংলা মন্তব্য (role quick-prompt cards): contract-এর quickPrompts থেকে সরাসরি —
-  // কোনো নতুন i18n key নেই (role name-এর মতোই canonical data)। ক্লিক করলে composer-এ বসে
-  // focus যায় — একই `supremeai-insert-chat-prompt` event যেটা GuestOnboarding ব্যবহার করে।
-  const quickPrompts = (activeRole.quickPrompts ?? []).slice(0, 4);
-  const hasSuggestions = quickPrompts.length > 0 || Boolean(activeRole.tagline);
-  const suggestionIcons = [Wand2, Search, Lightbulb, Code2];
+  // Clean hero: greeting + tagline only. The role quick-prompt cards
+  // were removed (2026-12-26) in favour of the rotating feature tip
+  // bar under the composer — calmer empty state, same discovery.
+  const showTagline = Boolean(activeRole.tagline);
 
   // React subtly when user types on keyboard
   useEffect(() => {
@@ -135,8 +132,8 @@ export const ChatEmptyState: React.FC<ChatEmptyStateProps> = ({
         <span className="theme-accent-text font-medium">SupremeAI Studio</span>
       </motion.div>
 
-      {/* Role tagline + quick-prompt suggestion cards (screenshot-style options) */}
-      {hasSuggestions && (
+      {/* Role tagline (clean typographic hero — suggestion cards removed) */}
+      {showTagline && (
         <motion.div
           initial={motionEnabled ? { opacity: 0, y: 8 } : false}
           animate={{ opacity: 1, y: 0 }}
@@ -145,41 +142,11 @@ export const ChatEmptyState: React.FC<ChatEmptyStateProps> = ({
             duration: motionEnabled ? 0.4 : 0,
             ease: 'easeOut',
           }}
-          data-testid="chat-empty-suggestions"
-          className="w-full max-w-xl mx-auto mt-3 @[520px]/chat:mt-4 flex flex-col items-center gap-3"
+          className="w-full max-w-xl mx-auto mt-3 @[520px]/chat:mt-4"
         >
-          {activeRole.tagline && (
-            <p className="text-xs @[520px]/chat:text-sm leading-relaxed chat-theme-text-muted text-balance">
-              {activeRole.tagline}
-            </p>
-          )}
-          {quickPrompts.length > 0 && (
-            <div className="grid grid-cols-1 @[460px]/chat:grid-cols-2 gap-2 w-full">
-              {quickPrompts.map((prompt, index) => {
-                const Icon = suggestionIcons[index] ?? Wand2;
-                return (
-                  <button
-                    key={prompt}
-                    type="button"
-                    onClick={() =>
-                      window.dispatchEvent(
-                        new CustomEvent('supremeai-insert-chat-prompt', {
-                          detail: { text: prompt, focus: true },
-                        })
-                      )
-                    }
-                    className="chat-starter-action border rounded-xl px-3.5 py-3 min-h-11 text-left text-sm leading-snug chat-theme-text transition-[filter,transform] hover:brightness-105 active:scale-[0.99] cursor-pointer flex items-start gap-2.5"
-                  >
-                    <Icon
-                      className="w-4 h-4 mt-0.5 shrink-0 theme-accent-text"
-                      aria-hidden="true"
-                    />
-                    <span className="min-w-0">{prompt}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <p className="text-xs @[520px]/chat:text-sm leading-relaxed chat-theme-text-muted text-balance">
+            {activeRole.tagline}
+          </p>
         </motion.div>
       )}
     </div>

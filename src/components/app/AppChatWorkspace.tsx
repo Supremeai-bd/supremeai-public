@@ -11,8 +11,6 @@ import {
   Search,
   Share2,
   Trash2,
-  Wand2,
-  Lightbulb,
 } from 'lucide-react';
 import { ChatThread } from '../ChatThread';
 import { ChatContextChip } from '../chat/ChatContextChip';
@@ -21,12 +19,14 @@ import { ChatInput } from '../ChatInput';
 import { GuestOnboardingCard } from '../chat/GuestOnboardingCard';
 import { IntentClarificationCard } from '../chat/IntentClarificationCard';
 import { SessionTaskApproval } from '../chat/SessionTaskApproval';
+import { WorkspaceTipBar, type WorkspaceTipItem } from '../chat/WorkspaceTipsAndSurvey';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { shareService } from '../../services/shareService';
 import type { PendingClarification } from '../../services/intentOrchestrator';
 import { toast } from '../../stores/useToastStore';
 import type { useChatStore } from '../../stores/useChatStore';
 import { useI18n } from '../../utils/i18n';
+import { safeStorage } from '../../utils/safeStorage';
 import type { useLiveVoiceSession } from '../../hooks/useLiveVoiceSession';
 import type { ChatAttachment, ChatSession, UserProject } from '../../types';
 
@@ -143,7 +143,64 @@ export const AppChatWorkspace: React.FC<AppChatWorkspaceProps> = ({
   onToggleJarvis,
   liveVoice,
 }) => {
-  const { t } = useI18n();
+  const { t, lang: appLang } = useI18n();
+
+  // Feature tip bar (replaces the quick-start cards under the composer):
+  // rotating feature-discovery tips with Skip / Learn more. Mute is
+  // persisted so the bar stays gone once dismissed for good.
+  const [tipsMuted, setTipsMuted] = useState(
+    () => safeStorage.getItem('supremeai_feature_tips_muted_v1') === '1'
+  );
+  const handleMuteTips = () => {
+    setTipsMuted(true);
+    try {
+      safeStorage.setItem('supremeai_feature_tips_muted_v1', '1');
+    } catch {
+      // Storage unavailable — the session-only mute above still applies.
+    }
+  };
+  const insertTipPrompt = (text: string) => {
+    window.dispatchEvent(
+      new CustomEvent('supremeai-insert-chat-prompt', { detail: { text, focus: true } })
+    );
+  };
+  const dispatchTipDashboardAction = (action: string) => {
+    const lang = appLang.startsWith('bn') ? 'bn' : appLang === 'banglish' ? 'banglish' : 'en';
+    window.dispatchEvent(
+      new CustomEvent('supremeai-dashboard-action', { detail: { action, language: lang } })
+    );
+  };
+  const handleTipAction = (actionType: WorkspaceTipItem['actionType'], prompt?: string) => {
+    switch (actionType) {
+      case 'try-voice':
+        onToggleJarvis();
+        break;
+      case 'open-recipes':
+        onOpenPromptLibrary();
+        break;
+      case 'open-settings':
+        dispatchTipDashboardAction('open_settings');
+        break;
+      case 'open-knowledge':
+        dispatchTipDashboardAction('open_knowledge');
+        break;
+      case 'open-video-studio':
+        dispatchTipDashboardAction('open_video_studio');
+        break;
+      case 'open-ai-lab':
+        dispatchTipDashboardAction('open_ai_lab');
+        break;
+      case 'open-schedule':
+        window.dispatchEvent(new CustomEvent('supremeai-open-schedule-tab'));
+        break;
+      case 'prefill-research':
+        insertTipPrompt(t.starterResearchPrompt);
+        break;
+      case 'insert-prompt':
+        if (prompt) insertTipPrompt(prompt);
+        break;
+    }
+  };
   const [showChatMenu, setShowChatMenu] = useState(false);
   const [showExportSubmenu, setShowExportSubmenu] = useState(false);
   const [isChatSearchOpen, setIsChatSearchOpen] = useState(false);
@@ -511,46 +568,11 @@ export const AppChatWorkspace: React.FC<AppChatWorkspaceProps> = ({
                 </div>
                 <div data-testid="chat-empty-composer" className="workspace-input-container mt-2">
                   <ChatInput {...sharedChatInputProps} />
-                  <div className="chat-quick-starts" aria-label={t.quickStartersHeader}>
-                    {[
-                      {
-                        title: t.starterBuildAppTitle,
-                        prompt: t.starterBuildAppPrompt,
-                        Icon: Wand2,
-                      },
-                      {
-                        title: t.starterResearchTitle,
-                        prompt: t.starterResearchPrompt,
-                        Icon: Search,
-                      },
-                      {
-                        title: t.starterAnalyzeTitle,
-                        prompt: t.starterAnalyzePrompt,
-                        Icon: Lightbulb,
-                      },
-                    ].map(({ title, prompt, Icon }) => (
-                      <button
-                        key={title}
-                        type="button"
-                        className="chat-quick-start"
-                        onClick={() =>
-                          window.dispatchEvent(
-                            new CustomEvent('supremeai-insert-chat-prompt', {
-                              detail: { text: prompt, focus: true },
-                            })
-                          )
-                        }
-                      >
-                        <Icon size={16} aria-hidden="true" />
-                        <span>{title}</span>
-                        <ChevronRight
-                          size={14}
-                          className="chat-quick-start-arrow"
-                          aria-hidden="true"
-                        />
-                      </button>
-                    ))}
-                  </div>
+                  <WorkspaceTipBar
+                    visible={!tipsMuted}
+                    onAction={handleTipAction}
+                    onMuteTips={handleMuteTips}
+                  />
                 </div>
               </div>
             </div>
