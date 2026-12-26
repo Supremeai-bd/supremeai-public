@@ -90,6 +90,10 @@ export interface IntentOrchestrationResult extends SmartIntentResult {
   abstain?: boolean;
   semanticFeatures?: SemanticFeatureId[];
   preferredCapabilities?: string[];
+  /** Analyzer-decided answer-length preference (meaning, any language).
+   *  Present only when the semantic analyzer supplied it; the memory
+   *  regex signals remain fallback-only when it is absent. */
+  preferredResponseStyle?: 'concise' | 'detailed';
 }
 
 /**
@@ -117,6 +121,10 @@ export type SemanticFeatureId = (typeof SEMANTIC_FEATURE_IDS)[number];
 const SEMANTIC_FEATURE_SET = new Set<string>(SEMANTIC_FEATURE_IDS);
 const BRAIN_GOAL_RE = /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}$/;
 const CAPABILITY_NAME_RE = /^[A-Za-z0-9_-]{1,96}$/;
+
+export function sanitizePreferredResponseStyle(value: unknown): 'concise' | 'detailed' | undefined {
+  return value === 'concise' || value === 'detailed' ? value : undefined;
+}
 
 export function sanitizeBrainGoal(value: unknown): string | undefined {
   return typeof value === 'string' && BRAIN_GOAL_RE.test(value.trim()) ? value.trim() : undefined;
@@ -284,6 +292,7 @@ export function recordUserMemory(update: {
   topic?: string;
   promptText?: string;
   preferredThemeId?: string;
+  preferredResponseStyle?: 'concise' | 'detailed';
 }): UserMemoryProfile {
   const current = loadUserMemory();
   const nextTopics = [...current.recentTopics];
@@ -306,11 +315,12 @@ export function recordUserMemory(update: {
     interactionCount: current.interactionCount + 1,
     developerAffinityScore: current.developerAffinityScore,
     preferredThemeId: update.preferredThemeId || current.preferredThemeId,
-    preferredResponseStyle: conciseSignal
-      ? 'concise'
-      : detailedSignal
-        ? 'detailed'
-        : current.preferredResponseStyle,
+    // Analyzer-decided style wins; prompt-text regexes are fallback-only
+    // so paraphrases in any language ("in a nutshell", "সংক্ষেপে বলো")
+    // are learned from the analyzer instead of a word list.
+    preferredResponseStyle:
+      update.preferredResponseStyle ??
+      (conciseSignal ? 'concise' : detailedSignal ? 'detailed' : current.preferredResponseStyle),
     updatedAt: Date.now(),
   };
 
@@ -1083,6 +1093,7 @@ export async function orchestrateUserIntent(params: {
             abstain?: unknown;
             semanticFeatures?: unknown;
             preferredCapabilities?: unknown;
+            preferredResponseStyle?: unknown;
           }>;
         };
 
@@ -1142,6 +1153,7 @@ export async function orchestrateUserIntent(params: {
                 : undefined,
             semanticFeatures: sanitizeSemanticFeatures(ai.semanticFeatures),
             preferredCapabilities: sanitizePreferredCapabilities(ai.preferredCapabilities),
+            preferredResponseStyle: sanitizePreferredResponseStyle(ai.preferredResponseStyle),
           };
 
           // Studio arbitration: analyzer routing wins; the detector
@@ -1171,6 +1183,7 @@ export async function orchestrateUserIntent(params: {
     language: result.inferredLanguage,
     topic: result.inferredTopic,
     promptText: trimmed,
+    preferredResponseStyle: result.preferredResponseStyle,
   });
 
   return result;
