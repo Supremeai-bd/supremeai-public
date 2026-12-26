@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { chatService } from './chatService';
+import { chatService, VisionRequestError } from './chatService';
 import { resolveApiUrl } from '../config/env';
 import type { ChatMessage } from '../types';
 
@@ -603,5 +603,68 @@ describe('chatService', () => {
     });
     expect(bodies[0]?.semantic_intent).toBeUndefined();
     expect(bodies[0]?.brain_planner_mode).toBeUndefined();
+  });
+
+  // বাংলা (#1129 B): ছবিহীন turn-এ legacy "Vision model unavailable" quota ফ্রেম
+  // এলেও vision লেবেল বসে না — text classifier-এর সৎ quota summary যায়।
+  it('labels a text-turn quota stream error as quota, never vision (#1129 B)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(
+        createSseStream([
+          'data: {"error":{"message":"Vision model unavailable: Gemini API quota exhausted or rate-limited","status":429}}\n\n',
+          'data: [DONE]\n\n',
+        ]),
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+      )
+    );
+    let captured: unknown = null;
+    await chatService.streamChat({
+      model: 'supreme-spark',
+      messages: [{ id: 'mt1', role: 'user', content: 'hello', timestamp: 5000 }],
+      onChunk: () => {},
+      onDone: () => {},
+      onError: (err) => {
+        captured = err;
+      },
+    });
+    expect(captured).toBeInstanceOf(VisionRequestError);
+    const meta = (captured as VisionRequestError).meta;
+    expect(meta.category).toBe('quota_rate_limit');
+    expect(meta.ocrSuggested).toBe(false);
+    expect((captured as Error).message).not.toContain('Vision');
+  });
+
+  it('keeps the vision quota label when the turn actually sent an image (#1129 B control)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(
+        createSseStream([
+          'data: {"error":{"message":"Vision model unavailable: Gemini API quota exhausted or rate-limited","status":429}}\n\n',
+          'data: [DONE]\n\n',
+        ]),
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+      )
+    );
+    let captured: unknown = null;
+    await chatService.streamChat({
+      model: 'supreme-spark',
+      messages: [
+        {
+          id: 'mt2',
+          role: 'user',
+          content: 'look',
+          timestamp: 6000,
+          attachment: { name: 'a.png', mimeType: 'image/png', data: 'data:image/png;base64,AAA=' },
+        },
+      ],
+      onChunk: () => {},
+      onDone: () => {},
+      onError: (err) => {
+        captured = err;
+      },
+    });
+    expect(captured).toBeInstanceOf(VisionRequestError);
+    const meta = (captured as VisionRequestError).meta;
+    expect(meta.category).toBe('quota_rate_limit');
+    expect((captured as Error).message).toContain('Vision model unavailable');
   });
 });
