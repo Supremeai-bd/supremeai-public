@@ -266,6 +266,8 @@ function snippetAround(text: string, terms: string[], maxChars: number): string 
 
 export interface AnswerSourceContext {
   question: string;
+  /** শেখা routing recipe থেকে আসা extra search terms (teacher-এর keyword/synonym) */
+  extraTerms?: string[];
   memories: SavedMemory[];
   profile: UserMemoryProfile | null;
   sessions: Array<{
@@ -408,7 +410,14 @@ export function executeAnswerSourcePlan(
   ctx: AnswerSourceContext
 ): CollectedSourceInfo[] {
   const signals = detectQuestionSignals(ctx.question);
-  const terms = questionTerms(ctx.question);
+  const terms = [
+    ...new Set([
+      ...questionTerms(ctx.question),
+      ...(ctx.extraTerms ?? [])
+        .map((term) => term.toLowerCase())
+        .filter((term) => term.length >= 2),
+    ]),
+  ].slice(0, 16);
   const collected: CollectedSourceInfo[] = [];
 
   for (const source of plan ?? []) {

@@ -154,6 +154,14 @@ describe('executeAnswerSourcePlan', () => {
     expect(collected[0]?.items.join('\n')).not.toContain('Bakery Site');
   });
 
+  it('recipe extraTerms let collectors match synonyms the question never used', () => {
+    const collected = executeAnswerSourcePlan(
+      ['memories'],
+      CTX({ question: 'where do I live?', extraTerms: ['comilla'] })
+    );
+    expect(collected[0]?.items.join('\n')).toContain('Lives in Comilla');
+  });
+
   it('web is planned but never collected client-side', () => {
     expect(executeAnswerSourcePlan(['web'], CTX())).toEqual([]);
   });

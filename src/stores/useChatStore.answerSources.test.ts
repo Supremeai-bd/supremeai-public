@@ -8,6 +8,11 @@ import {
   type SavedMemory,
 } from '../services/userMemoryService';
 import { apiClient } from '../services/apiClient';
+import {
+  clearRoutingMemory,
+  loadRoutingMemory,
+  recordRoutingRecipe,
+} from '../services/routingMemory';
 import type { ChatMessage } from '../types';
 
 /**
@@ -49,8 +54,12 @@ describe('useChatStore answer-source routing', () => {
     vi.spyOn(conversationService, 'syncMessage').mockResolvedValue(undefined as never);
     // আসল list() চলবে (cache seed হয় ওটার ভেতরে) — শুধু transport mock
     vi.spyOn(apiClient, 'get').mockResolvedValue({ memories: MEMORIES } as never);
+    clearRoutingMemory();
     useChatStore.getState().createNewSession();
+    // আগের test-এর seed করা sessions যেন leak না করে — শুধু নতুন session রাখো
+    const freshId = useChatStore.getState().activeSessionId;
     useChatStore.setState({
+      sessions: useChatStore.getState().sessions.filter((s) => s.id === freshId),
       isStreaming: false,
       streamingContent: '',
       streamingAgentSteps: [],
@@ -132,8 +141,10 @@ describe('useChatStore answer-source routing', () => {
     expect(activeSessionId).toBeTruthy();
 
     let seenGrounding = '';
+    let seenInstruction = '';
     vi.spyOn(chatService, 'streamChat').mockImplementation(async (options) => {
       seenGrounding = options.groundingContext ?? '';
+      seenInstruction = options.systemInstruction ?? '';
       options.onChunk?.('It supports 40kg cartons.');
       options.onDone?.('It supports 40kg cartons.');
     });
@@ -142,6 +153,71 @@ describe('useChatStore answer-source routing', () => {
 
     expect(seenGrounding).toContain('ZXQWIDGET');
     expect(seenGrounding).toContain('Export planning');
+    // local collection সফল — teacher recipe চাওয়ার দরকার নেই
+    expect(seenInstruction).not.toContain('TEACH THE LOCAL ROUTER');
+  });
+
+  it('learns a recipe from the teacher AI when local brain does not know', async () => {
+    await userMemoryService.list();
+    let seenInstruction = '';
+    const teacherAnswer = [
+      'The ZXQWIDGET supports 40kg cartons.',
+      '',
+      '```supreme-source-recipe',
+      JSON.stringify({
+        sources: ['history'],
+        strategy: 'Past conversations recorded the ZXQWIDGET carton tests.',
+        terms: ['ZXQWIDGET', 'cartons'],
+        confidence: 0.9,
+      }),
+      '```',
+    ].join('\n');
+    vi.spyOn(chatService, 'streamChat').mockImplementation(async (options) => {
+      seenInstruction = options.systemInstruction ?? '';
+      options.onChunk?.(teacherAnswer);
+      options.onDone?.(teacherAnswer);
+    });
+
+    await useChatStore.getState().sendMessage('what did we discuss about ZXQWIDGET?');
+
+    expect(seenInstruction).toContain('TEACH THE LOCAL ROUTER');
+    const assistant = activeMessages().filter((m) => m.role === 'assistant');
+    expect(assistant[0]?.content).toBe('The ZXQWIDGET supports 40kg cartons.');
+    // recipe জমেছে unverified হিসেবে
+    const memory = loadRoutingMemory();
+    expect(memory).toHaveLength(1);
+    expect(memory[0].status).toBe('unverified');
+    expect(memory[0].sources).toEqual(['history']);
+    expect(memory[0].strategy).toContain('ZXQWIDGET');
+  });
+
+  it('applies a learned recipe on a similar question and verifies it after reuse', async () => {
+    await userMemoryService.list();
+    const learned = recordRoutingRecipe({
+      question: 'do you remember where I live?',
+      sources: ['memories'],
+      strategy: 'Home city is a saved memory; search with the city term.',
+      terms: ['comilla'],
+      confidence: 0.8,
+    });
+    vi.spyOn(chatService, 'streamChat').mockImplementation(async (options) => {
+      options.onError?.(new Error('The AI service hit a temporary error (HTTP 500).'));
+    });
+
+    await useChatStore.getState().sendMessage('where do I live?');
+
+    // gateway down, তবু learned recipe + local memory থেকে উত্তর
+    const assistant = activeMessages().filter((m) => m.role === 'assistant');
+    expect(assistant.at(-1)?.content).toContain('Lives in Comilla');
+    expect(useChatStore.getState().inferenceError).toBeNull();
+    let entry = loadRoutingMemory().find((e) => e.id === learned.id);
+    expect(entry?.successes).toBe(1);
+    expect(entry?.status).toBe('unverified');
+
+    await useChatStore.getState().sendMessage('where do I live?');
+    entry = loadRoutingMemory().find((e) => e.id === learned.id);
+    expect(entry?.successes).toBe(2);
+    expect(entry?.status).toBe('verified');
   });
 
   it('still surfaces the error banner when nothing was collected (ordinary question)', async () => {
