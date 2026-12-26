@@ -83,13 +83,20 @@ function commitLoadedBrowserPage(
     logAction,
     logTarget,
   } = opts;
-  const resolvedUrl = typeof data.url === 'string' && data.url.trim() ? data.url : formattedUrl;
   const resolvedStatusCode =
     typeof data.statusCode === 'number'
       ? data.statusCode
       : typeof data.status === 'number'
         ? data.status
         : 200;
+  const rawResolvedUrl = typeof data.url === 'string' && data.url.trim() ? data.url.trim() : '';
+  const isBotChallengeRedirect =
+    resolvedStatusCode === 403 ||
+    resolvedStatusCode === 429 ||
+    /\/sorry\/index\b|\/cdn-cgi\/challenge-platform\b/i.test(rawResolvedUrl);
+  // বাংলা মন্তব্য: Reader (Cloudflare HTTP proxy) 403/429 বা /sorry/index বট-ব্লকে রিডাইরেক্ট হলে
+  // মূল অনুরোধ করা URL ধরে রাখি, যাতে Live Browser মোডে গেলে আসল সাইটটিই খোলে।
+  const resolvedUrl = rawResolvedUrl && !isBotChallengeRedirect ? rawResolvedUrl : formattedUrl;
   const resolvedLatencyMs =
     typeof data.latencyMs === 'number' ? data.latencyMs : Date.now() - startedAt;
   const resolvedLinks = Array.isArray(data.extractedLinks)
