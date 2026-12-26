@@ -158,9 +158,18 @@ export async function onRequest(
   try {
     const upstream = await fetchImpl(`${coreBase}/api/browser/automation/sessions`, {
       headers: { Authorization: `Bearer ${bearer}`, Accept: 'application/json' },
-      redirect: 'error',
+      // Cloudflare Workers fetch() does not support redirect:'error'; reject 3xx explicitly below.
+      redirect: 'manual',
       signal: controller.signal,
     });
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return jsonResponse(
+        { error: 'Backend session lookup returned an unexpected redirect (fail-closed).' },
+        502,
+        request,
+        env
+      );
+    }
     if (!upstream.ok) {
       if (upstream.status === 401 || upstream.status === 403) {
         return jsonResponse(
