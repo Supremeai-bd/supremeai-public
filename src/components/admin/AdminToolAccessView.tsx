@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../utils/i18n';
 import { adminWriteErrorMessage } from '../../utils/adminWriteError';
+import { guardAdminAction } from '../../utils/adminGuard';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import {
   adminToolAccessService,
@@ -149,21 +150,23 @@ export const AdminToolAccessView: React.FC = () => {
   }, [scopeType, scopeValue, toolName, effect, priority, load]);
 
   const removePolicy = useCallback(
-    async (id: string) => {
-      if (
-        !window.confirm(
-          'এই policy মুছবেন? এরপর অন্য matching rule অথবা default-deny কার্যকর হতে পারে।'
-        )
-      )
-        return;
-      setPolicyMsg(null);
-      try {
-        await adminToolAccessService.deletePolicy(id);
-        await load();
-        setPolicyMsg('Policy rule deleted.');
-      } catch (err) {
-        setPolicyMsg(adminWriteErrorMessage(err, 'Failed to delete policy'));
-      }
+    (id: string) => {
+      guardAdminAction({
+        title: 'Tool-access policy মুছে ফেলুন',
+        description: 'এই policy মুছলে এরপর অন্য matching rule অথবা default-deny কার্যকর হতে পারে।',
+        impactSummary: `policy=${id}`,
+        riskLevel: 'high',
+        run: async () => {
+          setPolicyMsg(null);
+          try {
+            await adminToolAccessService.deletePolicy(id);
+            await load();
+            setPolicyMsg('Policy rule deleted.');
+          } catch (err) {
+            setPolicyMsg(adminWriteErrorMessage(err, 'Failed to delete policy'));
+          }
+        },
+      });
     },
     [load]
   );
@@ -209,16 +212,23 @@ export const AdminToolAccessView: React.FC = () => {
   ]);
 
   const removeCapability = useCallback(
-    async (id: string) => {
-      if (!window.confirm('এই capability মুছবেন? Tower-এর fallback metadata কার্যকর হবে।')) return;
-      setCapMsg(null);
-      try {
-        await adminToolAccessService.deleteCapability(id);
-        await load();
-        setCapMsg('Capability row cleared.');
-      } catch (err) {
-        setCapMsg(adminWriteErrorMessage(err, 'Failed to clear capability'));
-      }
+    (id: string) => {
+      guardAdminAction({
+        title: 'Tool capability মুছে ফেলুন',
+        description: 'এই capability মুছলে Tower-এর fallback metadata কার্যকর হবে।',
+        impactSummary: `capability=${id}`,
+        riskLevel: 'high',
+        run: async () => {
+          setCapMsg(null);
+          try {
+            await adminToolAccessService.deleteCapability(id);
+            await load();
+            setCapMsg('Capability row cleared.');
+          } catch (err) {
+            setCapMsg(adminWriteErrorMessage(err, 'Failed to clear capability'));
+          }
+        },
+      });
     },
     [load]
   );

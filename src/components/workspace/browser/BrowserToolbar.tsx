@@ -14,7 +14,6 @@ import {
   Monitor,
   Smartphone,
 } from 'lucide-react';
-import { isDesktopTauri } from '../../../bridge/desktopBridge';
 import { removeBrowserBookmark } from '../tabKit/browserBookmarks';
 import type { useBrowserTabController } from '../tabKit/useBrowserTabController';
 type BrowserCtl = ReturnType<typeof useBrowserTabController>;
@@ -26,7 +25,6 @@ export function BrowserToolbar({ ctl }: { ctl: BrowserCtl }) {
     browserStatus,
     browserLatencyMs,
     browserViewportDevice,
-    useHomeTunnel,
     navigateBrowser,
     browserBack,
     browserForward,
@@ -51,10 +49,6 @@ export function BrowserToolbar({ ctl }: { ctl: BrowserCtl }) {
     vaultEntries,
     vaultBusy,
     savingBrowserMemory,
-    homeTunnelActive,
-    homeTunnelReauthRequired,
-    homeTunnelSupported,
-    handleToggleHomeTunnel,
     handleSavePageToMemory,
     handleSubmit,
     canGoBack,
@@ -158,44 +152,6 @@ export function BrowserToolbar({ ctl }: { ctl: BrowserCtl }) {
               </button>
             </div>
           </form>
-
-          {/* Home-IP System Tray Tunnel Toggle (Desktop EXE & Remote Web Studio) */}
-          {homeTunnelSupported && (
-            <button
-              type="button"
-              data-testid="browser-home-tunnel-btn"
-              onClick={() => void handleToggleHomeTunnel()}
-              title={
-                isDesktopTauri()
-                  ? homeTunnelReauthRequired
-                    ? t.signInSignUp
-                    : 'Toggle Windows System Tray Home-IP Tunnel'
-                  : 'Route Virtual Browser via your Home PC System Tray EXE'
-              }
-              className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                (
-                  isDesktopTauri()
-                    ? homeTunnelActive && !homeTunnelReauthRequired
-                    : useHomeTunnel && homeTunnelActive
-                )
-                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
-                  : 'bg-slate-100 dark:bg-slate-800/80 border-slate-300/70 dark:border-slate-700/80 text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              <Home className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline">
-                {isDesktopTauri()
-                  ? homeTunnelReauthRequired
-                    ? t.signInSignUp
-                    : homeTunnelActive
-                      ? 'Tray Tunnel'
-                      : 'Tunnel Off'
-                  : useHomeTunnel
-                    ? 'Home IP'
-                    : 'Edge IP'}
-              </span>
-            </button>
-          )}
 
           {/* 1-Click Save Research Note to AI Memory */}
           {browserUrl && browserStatus === 'loaded' && (

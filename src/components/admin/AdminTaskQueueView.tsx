@@ -15,6 +15,7 @@ import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { guardAdminAction } from '../../utils/adminGuard';
 import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
+import { CronScheduleTable } from './CronScheduleTable';
 import {
   ADMIN_AXIS_TICK,
   ADMIN_AXIS_TICK_SM,
@@ -31,14 +32,7 @@ interface AdminTaskQueueViewProps {
 }
 
 export type TaskStatusFilter =
-  | 'all'
-  | 'pending'
-  | 'active'
-  | 'waiting'
-  | 'completed'
-  | 'failed_all'
-  | 'failed'
-  | 'dlq';
+  'all' | 'pending' | 'active' | 'waiting' | 'completed' | 'failed_all' | 'failed' | 'dlq';
 
 export type TaskTimeRange = '24h' | '7d' | '30d' | 'all';
 
@@ -64,7 +58,10 @@ function parseJobTimestampMs(createdAt: string | undefined, fallbackNowMs: numbe
   if (!createdAt) return null;
   const parsed = Date.parse(createdAt);
   if (Number.isFinite(parsed)) return parsed;
-  const rel = createdAt.trim().toLowerCase().match(/^(\d+)\s*(s|m|h|d|w)\s*ago$/);
+  const rel = createdAt
+    .trim()
+    .toLowerCase()
+    .match(/^(\d+)\s*(s|m|h|d|w)\s*ago$/);
   if (!rel) return null;
   const amount = Number(rel[1]);
   const unit = rel[2];
@@ -401,23 +398,18 @@ export const AdminTaskQueueView: React.FC<AdminTaskQueueViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 items-center">
           {/* Recharts Status Distribution BarChart (Current vs Previous Period) */}
           <div className="lg:col-span-3 h-48 w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 480, height: 192 }}>
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              initialDimension={{ width: 480, height: 192 }}
+            >
               <BarChart
                 data={statusChartData}
                 margin={{ top: 8, right: 16, left: -12, bottom: 4 }}
                 barCategoryGap="24%"
               >
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke={ADMIN_GRID_STROKE}
-                />
-                <XAxis
-                  dataKey="label"
-                  tick={ADMIN_AXIS_TICK}
-                  axisLine={false}
-                  tickLine={false}
-                />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={ADMIN_GRID_STROKE} />
+                <XAxis dataKey="label" tick={ADMIN_AXIS_TICK} axisLine={false} tickLine={false} />
                 <YAxis
                   allowDecimals={false}
                   tick={ADMIN_AXIS_TICK_SM}
@@ -432,7 +424,10 @@ export const AdminTaskQueueView: React.FC<AdminTaskQueueViewProps> = ({
                         const desc = items[0]?.payload?.description;
                         return typeof desc === 'string' ? desc : null;
                       }}
-                      valueFormatter={(val, name) => [`${Number(val ?? 0).toLocaleString()} jobs`, name || 'Jobs']}
+                      valueFormatter={(val, name) => [
+                        `${Number(val ?? 0).toLocaleString()} jobs`,
+                        name || 'Jobs',
+                      ]}
                       footerHint="Click bar to filter queue"
                     />
                   }
@@ -554,7 +549,11 @@ export const AdminTaskQueueView: React.FC<AdminTaskQueueViewProps> = ({
               </span>
             </div>
             <div className="h-28 w-full min-w-0">
-              <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 112 }}>
+              <ResponsiveContainer
+                width="100%"
+                height="100%"
+                initialDimension={{ width: 640, height: 112 }}
+              >
                 <BarChart data={trendBuckets} margin={{ top: 4, right: 12, left: -20, bottom: 0 }}>
                   <CartesianGrid
                     strokeDasharray="3 3"
@@ -577,7 +576,10 @@ export const AdminTaskQueueView: React.FC<AdminTaskQueueViewProps> = ({
                     cursor={ADMIN_TOOLTIP_CURSOR}
                     content={
                       <AdminChartTooltip
-                        valueFormatter={(val, name) => [`${Number(val ?? 0).toLocaleString()} tasks`, name || 'Count']}
+                        valueFormatter={(val, name) => [
+                          `${Number(val ?? 0).toLocaleString()} tasks`,
+                          name || 'Count',
+                        ]}
                       />
                     }
                   />
@@ -791,6 +793,8 @@ export const AdminTaskQueueView: React.FC<AdminTaskQueueViewProps> = ({
           </table>
         </div>
       </div>
+
+      <CronScheduleTable />
 
       {/* --- INSPECT JOB DRAWER / MODAL --- */}
       {inspectJob && (

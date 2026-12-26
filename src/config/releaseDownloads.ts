@@ -32,6 +32,8 @@ export interface ReleaseAssetEntry {
 
 export interface ReleaseManifest {
   version: string;
+  /** Web বিল্ডের নিজস্ব ভার্সন (যখন manifest-এ দেওয়া থাকে) — desktop রিলিজ ভার্সনের সাথে গুলিয়ে ফেলা এড়াতে। */
+  webVersion?: string;
   tag: string;
   repo: string;
   publishedAt: string;
@@ -177,6 +179,7 @@ export function normalizeRemoteReleaseManifest(
     vscodeVsixUrl?: string;
     releasePageUrl?: string;
     webUrl?: string;
+    webVersion?: string;
     checksums?: Record<string, string | undefined>;
     signatures?: Record<string, string | undefined>;
   };
@@ -276,8 +279,17 @@ export function normalizeRemoteReleaseManifest(
         : undefined),
   };
 
+  const webVersionRaw = String(
+    (typeof mf.webVersion === 'string' && mf.webVersion) ||
+      (typeof downloads.webVersion === 'string' && downloads.webVersion) ||
+      ''
+  )
+    .replace(/^v/i, '')
+    .trim();
+
   return {
     version,
+    ...(webVersionRaw ? { webVersion: webVersionRaw } : {}),
     tag,
     repo: resolvedRepo,
     publishedAt: String(mf.pub_date || ''),

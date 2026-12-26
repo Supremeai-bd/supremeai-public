@@ -19,15 +19,7 @@ import {
   Copy,
   Layers,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  Cell,
-} from 'recharts';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell } from 'recharts';
 import {
   GITHUB_MONOREPO_SLUG,
   GITHUB_PUBLIC_REPO_SLUG,
@@ -37,12 +29,9 @@ import { adminService } from '../../services/adminService';
 import { useI18n } from '../../utils/i18n';
 import { useDataSource } from '../../hooks/useDataSource';
 import { toast } from '../../stores/useToastStore';
+import { guardAdminAction } from '../../utils/adminGuard';
 import { GitHubPipelineStatusIndicator } from './GitHubPipelineStatusIndicator';
-import {
-  ADMIN_AXIS_TICK_SM,
-  ADMIN_TOOLTIP_CURSOR,
-  AdminChartTooltip,
-} from './AdminChartTooltip';
+import { ADMIN_AXIS_TICK_SM, ADMIN_TOOLTIP_CURSOR, AdminChartTooltip } from './AdminChartTooltip';
 import {
   buildGitHubCommitUrl,
   classifyRunOutcome,
@@ -65,10 +54,8 @@ const DURATION_THRESHOLD_STORAGE_KEY = 'supremeai_gh_duration_threshold_ms';
 
 function loadStoredDurationThreshold(): number {
   try {
-    
-      const raw = Number(safeStorage.getItem(DURATION_THRESHOLD_STORAGE_KEY));
-      if (Number.isFinite(raw) && raw > 0) return raw;
-    
+    const raw = Number(safeStorage.getItem(DURATION_THRESHOLD_STORAGE_KEY));
+    if (Number.isFinite(raw) && raw > 0) return raw;
   } catch {
     // Ignore storage access errors in privacy/sandboxed browsers
   }
@@ -142,10 +129,7 @@ export const AdminGitHubPipelineView: React.FC = () => {
             ]);
             const runs: Run[] = (Array.isArray(runsRes?.runs) ? runsRes.runs : []).map((r) => ({
               ...r,
-              repo: normalizeRepoSlug(
-                r.repo || extractRepoFromGitHubUrl(r.html_url),
-                managed.slug
-              ),
+              repo: normalizeRepoSlug(r.repo || extractRepoFromGitHubUrl(r.html_url), managed.slug),
             }));
             const pulls: Pull[] = (Array.isArray(pullsRes?.pulls) ? pullsRes.pulls : []).map(
               (p) => ({
@@ -239,9 +223,7 @@ export const AdminGitHubPipelineView: React.FC = () => {
       }
     }
 
-    mergedRuns.sort(
-      (a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0)
-    );
+    mergedRuns.sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
     mergedPulls.sort(
       (a, b) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0)
     );
@@ -340,9 +322,7 @@ export const AdminGitHubPipelineView: React.FC = () => {
     setAlertAcknowledged(false);
     lastAlertedKeyRef.current = null;
     try {
-      
-        safeStorage.setItem(DURATION_THRESHOLD_STORAGE_KEY, String(nextMs));
-      
+      safeStorage.setItem(DURATION_THRESHOLD_STORAGE_KEY, String(nextMs));
     } catch {
       // Ignore storage persistence errors
     }
@@ -392,42 +372,50 @@ export const AdminGitHubPipelineView: React.FC = () => {
     error: warning,
   });
 
-  const handleRunAction = async (
-    targetRepo: string,
-    id: number | string,
-    action: 'rerun' | 'cancel'
-  ) => {
-    setActionMsg(`Executing ${action} on ${targetRepo} run #${id}...`);
-    try {
-      await adminService.triggerGitHubRunAction(targetRepo, id, action);
-      setActionMsg(`Action "${action}" dispatched for ${targetRepo} run #${id}.`);
-    } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : `Failed to ${action} run #${id}.`);
-    }
-    setTimeout(() => setActionMsg(null), 4000);
-    void load();
+  const handleRunAction = (targetRepo: string, id: number | string, action: 'rerun' | 'cancel') => {
+    guardAdminAction({
+      title: action === 'rerun' ? 'ওয়ার্কফ্লো রান আবার চালান' : 'ওয়ার্কফ্লো রান বাতিল করুন',
+      description: `${targetRepo} run #${id} — "${action}" অ্যাকশন GitHub-এ পাঠানো হবে।`,
+      impactSummary: `repo=${targetRepo} run=${id} action=${action}`,
+      riskLevel: 'high',
+      run: async () => {
+        setActionMsg(`Executing ${action} on ${targetRepo} run #${id}...`);
+        try {
+          await adminService.triggerGitHubRunAction(targetRepo, id, action);
+          setActionMsg(`Action "${action}" dispatched for ${targetRepo} run #${id}.`);
+        } catch (err) {
+          setActionMsg(err instanceof Error ? err.message : `Failed to ${action} run #${id}.`);
+        }
+        setTimeout(() => setActionMsg(null), 4000);
+        void load();
+      },
+    });
   };
 
-  const handlePullAction = async (
-    targetRepo: string,
-    number: number,
-    action: 'approve' | 'merge'
-  ) => {
-    setActionMsg(`Executing ${action} on ${targetRepo} PR #${number}...`);
-    try {
-      await adminService.triggerGitHubPullAction(targetRepo, number, action);
-      setActionMsg(`${targetRepo} PR #${number} ${action} completed.`);
-      toast.success(
-        `${targetRepo} PR #${number}`,
-        action === 'approve' ? 'Approved on GitHub.' : 'Merged on GitHub.'
-      );
-    } catch (err) {
-      const message = err instanceof Error ? err.message : `Failed to ${action} PR #${number}.`;
-      setActionMsg(message);
-      toast.error(`PR #${number} ${action} failed`, message, 12000);
-    }
-    setTimeout(() => setActionMsg(null), 4000);
-    void load();
+  const handlePullAction = (targetRepo: string, number: number, action: 'approve' | 'merge') => {
+    guardAdminAction({
+      title: action === 'approve' ? 'পুল রিকোয়েস্ট অনুমোদন করুন' : 'পুল রিকোয়েস্ট মার্জ করুন',
+      description: `${targetRepo} PR #${number} — "${action}" GitHub-এ কার্যকর হবে।`,
+      impactSummary: `repo=${targetRepo} pr=${number} action=${action}`,
+      riskLevel: action === 'merge' ? 'critical' : 'high',
+      run: async () => {
+        setActionMsg(`Executing ${action} on ${targetRepo} PR #${number}...`);
+        try {
+          await adminService.triggerGitHubPullAction(targetRepo, number, action);
+          setActionMsg(`${targetRepo} PR #${number} ${action} completed.`);
+          toast.success(
+            `${targetRepo} PR #${number}`,
+            action === 'approve' ? 'Approved on GitHub.' : 'Merged on GitHub.'
+          );
+        } catch (err) {
+          const message = err instanceof Error ? err.message : `Failed to ${action} PR #${number}.`;
+          setActionMsg(message);
+          toast.error(`PR #${number} ${action} failed`, message, 12000);
+        }
+        setTimeout(() => setActionMsg(null), 4000);
+        void load();
+      },
+    });
   };
 
   const getPullAuthor = (user: Pull['user']): string => {
@@ -509,7 +497,9 @@ export const AdminGitHubPipelineView: React.FC = () => {
         rank: rankAction === 'set_rank' ? Math.max(1, Number(targetRank) || 1) : undefined,
         reason: rankReason.trim() || 'Admin dashboard rank update',
       });
-      toast.success(`PR #${prNum} rank updated (${res.previousRank ?? '?'} → ${res.newRank ?? '?'})`);
+      toast.success(
+        `PR #${prNum} rank updated (${res.previousRank ?? '?'} → ${res.newRank ?? '?'})`
+      );
       setRankPr('');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to update PR rank');
@@ -686,10 +676,7 @@ export const AdminGitHubPipelineView: React.FC = () => {
       </div>
 
       {/* Dual-Repository Overview Strip (always displays both Supremeai-bd/supremeai and Supremeai-bd/supremeai-public) */}
-      <div
-        data-testid="managed-repos-overview"
-        className="grid grid-cols-1 md:grid-cols-2 gap-3"
-      >
+      <div data-testid="managed-repos-overview" className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {MANAGED_GITHUB_REPOS.map((managed) => {
           const snap = snapshots[managed.slug];
           const repoRuns = (snap?.runs ?? []).filter(
@@ -756,7 +743,9 @@ export const AdminGitHubPipelineView: React.FC = () => {
                   <span>·</span>
                   <span
                     className={
-                      repoPulls.length > 0 ? 'text-purple-600 dark:text-purple-400 font-semibold' : ''
+                      repoPulls.length > 0
+                        ? 'text-purple-600 dark:text-purple-400 font-semibold'
+                        : ''
                     }
                   >
                     {repoPulls.length} open {repoPulls.length === 1 ? 'PR' : 'PRs'}
@@ -854,7 +843,11 @@ export const AdminGitHubPipelineView: React.FC = () => {
           </div>
 
           <div className="h-44 w-full">
-            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 176 }}>
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              initialDimension={{ width: 640, height: 176 }}
+            >
               <BarChart data={runChartData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
                 <XAxis
                   dataKey="label"
@@ -862,12 +855,7 @@ export const AdminGitHubPipelineView: React.FC = () => {
                   axisLine={false}
                   tickLine={false}
                 />
-                <YAxis
-                  tick={ADMIN_AXIS_TICK_SM}
-                  axisLine={false}
-                  tickLine={false}
-                  unit="s"
-                />
+                <YAxis tick={ADMIN_AXIS_TICK_SM} axisLine={false} tickLine={false} unit="s" />
                 <Tooltip
                   cursor={ADMIN_TOOLTIP_CURSOR}
                   content={
@@ -894,7 +882,9 @@ export const AdminGitHubPipelineView: React.FC = () => {
                   cursor="pointer"
                   onClick={(barData) => {
                     const bucket = (
-                      barData as unknown as { payload?: { bucket?: Exclude<RunOutcomeFilter, 'all'> } }
+                      barData as unknown as {
+                        payload?: { bucket?: Exclude<RunOutcomeFilter, 'all'> };
+                      }
                     )?.payload?.bucket;
                     if (bucket) {
                       setOutcomeFilter((curr) => (curr === bucket ? 'all' : bucket));
@@ -933,8 +923,7 @@ export const AdminGitHubPipelineView: React.FC = () => {
         <div className="grid gap-3">
           {filteredRuns.map((run) => {
             const runRepo = run.repo || GITHUB_MONOREPO_SLUG;
-            const isPublicRepo =
-              runRepo.toLowerCase() === GITHUB_PUBLIC_REPO_SLUG.toLowerCase();
+            const isPublicRepo = runRepo.toLowerCase() === GITHUB_PUBLIC_REPO_SLUG.toLowerCase();
             const isSuccess = run.conclusion === 'success';
             const isFailed = classifyRunOutcome(run) === 'failure';
             const active = isRunActive(run);
@@ -1260,8 +1249,7 @@ export const AdminGitHubPipelineView: React.FC = () => {
         <div className="grid gap-3">
           {pulls.map((pr) => {
             const prRepo = pr.repo || GITHUB_MONOREPO_SLUG;
-            const isPublicRepo =
-              prRepo.toLowerCase() === GITHUB_PUBLIC_REPO_SLUG.toLowerCase();
+            const isPublicRepo = prRepo.toLowerCase() === GITHUB_PUBLIC_REPO_SLUG.toLowerCase();
             return (
               <div
                 key={`${prRepo}#${pr.number}`}

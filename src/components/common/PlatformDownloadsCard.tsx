@@ -1,5 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Code2, Download, ExternalLink, Globe, Monitor, RefreshCw, Smartphone } from 'lucide-react';
+import {
+  ChevronDown,
+  Code2,
+  Download,
+  ExternalLink,
+  Globe,
+  Monitor,
+  RefreshCw,
+  Smartphone,
+} from 'lucide-react';
 import { detectRuntimeTarget, type RuntimeTarget } from '../../bridge/platform';
 import {
   ALTERNATE_MONOREPO_RELEASES_URL,
@@ -55,6 +64,7 @@ export const PlatformDownloadsCard: React.FC<PlatformDownloadsCardProps> = ({
     sharedManifestCache || DEFAULT_RELEASE_MANIFEST
   );
   const [runtimeTarget] = useState<RuntimeTarget>(() => detectRuntimeTarget());
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
   const updateState = useAutoUpdater({ autoStart: false });
 
   useEffect(() => {
@@ -104,41 +114,52 @@ export const PlatformDownloadsCard: React.FC<PlatformDownloadsCardProps> = ({
       <div
         className={`rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/60 p-2 space-y-1.5 ${className}`}
       >
-        <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5">
-          <span>
-            {runtimeTarget === 'web'
-              ? 'Get Apps & IDE'
-              : runtimeTarget === 'android'
-                ? 'Web, Desktop & IDE'
-                : 'Web, Mobile & IDE'}
+        {/* বাংলা মন্তব্য: APK/EXE/VSIX/ভার্সন — চার লিংকের বদলে একটাই Downloads এন্ট্রি, খুললেই সব */}
+        <button
+          type="button"
+          onClick={() => setDownloadsOpen((v) => !v)}
+          aria-expanded={downloadsOpen}
+          data-testid="compact-downloads-toggle"
+          className="w-full flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-0.5 cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-1">
+            <Download className="w-3 h-3 shrink-0" />
+            Downloads · v{manifest.version}
           </span>
-          <a
-            href={manifest.releasePageUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-mono text-[10px] text-cyan-600 dark:text-cyan-400 hover:underline inline-flex items-center gap-0.5"
-            title="View GitHub Release Assets"
-          >
-            v{manifest.version}
-            <ExternalLink className="w-2.5 h-2.5" />
-          </a>
-        </div>
-        <div className="grid grid-cols-3 gap-1">
-          {shortcuts.map((item) => (
+          <ChevronDown
+            className={`w-3 h-3 shrink-0 transition-transform ${downloadsOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+        {downloadsOpen && (
+          <>
+            <div className="grid grid-cols-3 gap-1">
+              {shortcuts.map((item) => (
+                <a
+                  key={item.id}
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  download={item.isDirectDownload ? true : undefined}
+                  className="flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-[var(--theme-accent)] text-[10px] font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                  title={`${item.label} (${item.description})`}
+                >
+                  {iconForTarget(item.targetPlatform)}
+                  <span className="truncate">{compactLabelFor(item.id)}</span>
+                </a>
+              ))}
+            </div>
             <a
-              key={item.id}
-              href={item.url}
+              href={manifest.releasePageUrl}
               target="_blank"
               rel="noopener noreferrer"
-              download={item.isDirectDownload ? true : undefined}
-              className="flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-[var(--theme-accent)] text-[10px] font-medium text-slate-700 dark:text-slate-200 transition-colors"
-              title={`${item.label} (${item.description})`}
+              className="flex items-center justify-center gap-1 font-mono text-[10px] text-cyan-600 dark:text-cyan-400 hover:underline px-0.5"
+              title="View GitHub Release Assets"
             >
-              {iconForTarget(item.targetPlatform)}
-              <span className="truncate">{compactLabelFor(item.id)}</span>
+              All release assets · v{manifest.version}
+              <ExternalLink className="w-2.5 h-2.5" />
             </a>
-          ))}
-        </div>
+          </>
+        )}
         {updateState.status === 'ready' && updateState.latestVersion && (
           <button
             type="button"

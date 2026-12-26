@@ -128,8 +128,6 @@ export const ChatEmptyState: React.FC<ChatEmptyStateProps> = ({
         <span>{autoModelRouting ? t.autoModelTitle : activeModel.name}</span>
         <span aria-hidden="true">·</span>
         <span>{activeRole.name}</span>
-        <span aria-hidden="true">·</span>
-        <span className="theme-accent-text font-medium">SupremeAI Studio</span>
       </motion.div>
 
       {/* Role tagline (clean typographic hero — suggestion cards removed) */}

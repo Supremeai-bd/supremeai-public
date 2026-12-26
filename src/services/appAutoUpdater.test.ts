@@ -331,6 +331,7 @@ describe('appAutoUpdater & useAutoUpdater hook', () => {
         new Response(
           JSON.stringify({
             version: '2.6.0',
+            webVersion: '2.6.0',
             tag: 'v2.6.0',
             repo: 'Supremeai-bd/supremeai-public',
             publishedAt: '2026-11-20T00:00:00Z',
@@ -358,6 +359,7 @@ describe('appAutoUpdater & useAutoUpdater hook', () => {
     expect(result.current.status).toBe('ready');
     expect(result.current.versionMismatch).toBe(true);
     expect(result.current.pendingOnNextStartup).toBe(true);
+    expect(result.current.silentSupported).toBe(false);
     expect(result.current.latestVersion).toBe('2.6.0');
     expect(window.localStorage.getItem('supremeai_pending_web_update_v1')).toContain('"2.6.0"');
 

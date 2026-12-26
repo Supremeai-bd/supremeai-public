@@ -487,10 +487,10 @@ export const WorkspaceTerminalTab: React.FC = () => {
             handleClear();
           }}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-slate-400 hover:text-rose-400 hover:bg-slate-800/70 transition-colors cursor-pointer"
-          title={t.clear}
+          title={t.wsClearTerminal}
         >
           <Trash2 className="w-3 h-3" />
-          <span>{t.clear}</span>
+          <span>{t.wsClearTerminal}</span>
         </button>
       </div>
 

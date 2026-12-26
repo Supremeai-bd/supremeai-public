@@ -14,6 +14,7 @@ import { LlmGatewayRoute, GatewayProviderLatency, ModelDetail } from '../../type
 import { apiKeyService } from '../../services/apiKeyService';
 import { useI18n } from '../../utils/i18n';
 import { DataSourceBadge } from '../common/DataSourceBadge';
+import { guardAdminAction } from '../../utils/adminGuard';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
 import { ModelMatrix } from '../ModelMatrix';
 import { ModelRouterOverrideCard } from './ModelRouterOverrideCard';
@@ -82,8 +83,14 @@ export const AdminLlmGatewayView: React.FC<AdminLlmGatewayViewProps> = ({
       setEditingPriceId(null);
       return;
     }
-    onUpdatePrice(routeId, parsed);
     setEditingPriceId(null);
+    guardAdminAction({
+      title: 'রাউটের দাম পরিবর্তন করুন',
+      description: `Route ${routeId}-এর দাম $${parsed}/1M করা হবে — সব কাস্টমার বিলিংয়ে প্রভাব পড়বে।`,
+      impactSummary: `route=${routeId} price=${parsed}`,
+      riskLevel: 'high',
+      run: () => onUpdatePrice(routeId, parsed),
+    });
   };
 
   // বাংলা মন্তব্য: গেটওয়ে রাউট লাইভ সার্ভার থেকে এসেছে কি না — ব্যাজ সত্য বলে।
@@ -565,7 +572,17 @@ export const AdminLlmGatewayView: React.FC<AdminLlmGatewayViewProps> = ({
                           </span>
                           <button
                             type="button"
-                            onClick={() => onToggleFailover(route.id)}
+                            onClick={() =>
+                              guardAdminAction({
+                                title: route.autoFailoverActive
+                                  ? 'Auto-failover বন্ধ করুন'
+                                  : 'Auto-failover চালু করুন',
+                                description: `Route ${route.id}-এর failover ${route.autoFailoverActive ? 'বন্ধ' : 'চালু'} হবে।`,
+                                impactSummary: `route=${route.id} failover=${!route.autoFailoverActive}`,
+                                riskLevel: 'high',
+                                run: () => onToggleFailover(route.id),
+                              })
+                            }
                             className="cursor-pointer text-slate-400 hover:text-blue-600 transition-colors"
                           >
                             {route.autoFailoverActive ? (

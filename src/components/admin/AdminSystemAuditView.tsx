@@ -1,18 +1,5 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import {
-  FileCheck2,
-  GitBranch,
-  GitCommit,
-  ExternalLink,
-  Search,
-  Download,
-  ShieldAlert,
-  FileText,
-  CheckCircle2,
-  Filter,
-  ChevronDown,
-  ChevronRight,
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { FileCheck2, GitBranch, GitCommit, ExternalLink, Search, Download } from 'lucide-react';
 import { SystemAuditRecord } from '../../types';
 import { buildAuditCsvContent, buildAuditCsvFilename } from '../../utils/auditCsv';
 import { toast } from '../../stores/useToastStore';
@@ -21,32 +8,30 @@ import { useControlCenterStore } from '../../stores/useControlCenterStore';
 import { adminService } from '../../services/adminService';
 import { resolveApiUrl } from '../../config/env';
 import { EXTERNAL_URLS } from '../../config/externalUrls';
-import { federationFindings, buildMarkdownAuditReport, surfaces } from '../../data/mcpAuditData';
+
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useAdminCollectionSource } from '../../hooks/useAdminCollectionSource';
-import { AdminTowerAuditPanel } from './AdminTowerAuditPanel';
 import { ADMIN_SUBVIEW_EVENT, consumeAdminSubView } from '../../config/adminSections';
 import { logger } from '../../utils/logger';
-import { safeStorage } from '../../utils/safeStorage';
 
 interface AdminSystemAuditViewProps {
   auditRecords: SystemAuditRecord[];
 }
 
-type AuditSubTab = 'trail' | 'federation' | 'tower-audit';
+// বাংলা মন্তব্য: Federation ও Tower Audit সাব-ট্যাব স্ট্যাটিক ডেমো ছিল — সরানো হয়েছে; এখানে শুধু live audit trail।
+type AuditSubTab = 'trail';
 
 function isAuditSubTab(value: string | null): value is AuditSubTab {
-  return value === 'trail' || value === 'federation' || value === 'tower-audit';
+  return value === 'trail';
 }
 
 export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ auditRecords }) => {
   const { t } = useI18n();
 
   // বাংলা মন্তব্য: অডিট ট্রেল লাইভ সার্ভার থেকে এসেছে কি না — ব্যাজ সত্য বলে।
-  // Federation সাব-ট্যাব স্ট্যাটিক (src/data/mcpAuditData) — রিজনে সেটাও উল্লেখ থাকে।
   const dataSource = useAdminCollectionSource(
     'audit',
-    'অডিট রেকর্ড এখনো লাইভ সিঙ্ক হয়নি — localStorage ক্যাশ দেখানো হচ্ছে; Federation সাব-ট্যাব স্ট্যাটিক ডেমো (src/data/mcpAuditData)।'
+    'অডিট রেকর্ড এখনো লাইভ সিঙ্ক হয়নি — localStorage ক্যাশ দেখানো হচ্ছে।'
   );
   const [activeTab, setActiveTab] = useState<AuditSubTab>(() => {
     const requested = consumeAdminSubView('system-audit');
@@ -72,19 +57,6 @@ export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ audi
   const [healthStatus, setHealthStatus] = useState<{ ok: boolean; label: string }>({
     ok: true,
     label: 'Probing /api/health...',
-  });
-
-  // Federation Audit states
-  const [findingPriority, setFindingPriority] = useState<string>('All');
-  const [findingSurface, setFindingSurface] = useState<string>('All');
-  const [findingSearch, setFindingSearch] = useState<string>('');
-  const [expandedFindingId, setExpandedFindingId] = useState<string | null>('MCP-01');
-  const [reviewedFindings, setReviewedFindings] = useState<string[]>(() => {
-    try {
-      return JSON.parse(safeStorage.getItem('supremeai-audit-reviewed-v1') || '[]');
-    } catch {
-      return [];
-    }
   });
 
   useEffect(() => {
@@ -162,36 +134,6 @@ export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ audi
     );
   });
 
-  const toggleReviewed = (id: string) => {
-    setReviewedFindings((prev) => {
-      const updated = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
-      try {
-        safeStorage.setItem('supremeai-audit-reviewed-v1', JSON.stringify(updated));
-      } catch {
-        // Ignore localStorage quota errors
-      }
-      return updated;
-    });
-  };
-
-  const filteredFindings = useMemo(() => {
-    return federationFindings.filter((f) => {
-      const matchPriority = findingPriority === 'All' || f.priority === findingPriority;
-      const matchSurface = findingSurface === 'All' || f.surface === findingSurface;
-      const q = findingSearch.trim().toLowerCase();
-      const matchSearch =
-        !q ||
-        f.id.toLowerCase().includes(q) ||
-        f.title.toLowerCase().includes(q) ||
-        f.summary.toLowerCase().includes(q) ||
-        f.recommendation.toLowerCase().includes(q);
-      return matchPriority && matchSurface && matchSearch;
-    });
-  }, [findingPriority, findingSurface, findingSearch]);
-
-  const highFindingsCount = federationFindings.filter((f) => f.priority === 'High').length;
-  const mediumFindingsCount = federationFindings.filter((f) => f.priority === 'Medium').length;
-
   const handleExportCsv = () => {
     if (filteredRecords.length === 0) return;
     const csvContent = buildAuditCsvContent(filteredRecords);
@@ -210,26 +152,6 @@ export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ audi
     toast.success(
       t.auditExportedTitle,
       `${filteredRecords.length} record${filteredRecords.length === 1 ? '' : 's'} saved to ${filename}`
-    );
-  };
-
-  const handleExportMarkdown = () => {
-    const mdContent = buildMarkdownAuditReport(reviewedFindings);
-    const blob = new Blob([mdContent], { type: 'text/markdown;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const filename = `SupremeAI-Federation-Audit-Report-${new Date().toISOString().slice(0, 10)}.md`;
-
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    toast.success(
-      'Audit Report Exported',
-      `Full Markdown security report downloaded as ${filename}`
     );
   };
 
@@ -252,22 +174,11 @@ export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ audi
             />
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Track administrative actions, verify GitHub release parity, and monitor MCP Federation &amp;
-            Security audit findings.
+            Track administrative actions and verify GitHub release parity.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            type="button"
-            onClick={handleExportMarkdown}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-900/80 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors shadow-xs cursor-pointer"
-            title="Download full Markdown report of MCP & Federation Audit"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Export MD Report</span>
-          </button>
-
           <a
             href={EXTERNAL_URLS.githubOrgBase}
             target="_blank"
@@ -369,58 +280,7 @@ export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ audi
         </div>
       </div>
 
-      {/* Main Tab Switcher */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('trail')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-            activeTab === 'trail'
-              ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <FileCheck2 className="w-4 h-4" />
-          <span>Action Audit Trail ({auditRecords.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('federation')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-            activeTab === 'federation'
-              ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <ShieldAlert className="w-4 h-4 text-amber-500" />
-          <span>MCP Federation & Security Audit</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300">
-            {federationFindings.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('tower-audit')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-            activeTab === 'tower-audit'
-              ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-        >
-          <ShieldAlert className="w-4 h-4 text-cyan-500" />
-          <span>Tower Audit v1.0</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-cyan-100 dark:bg-cyan-950/80 text-cyan-700 dark:text-cyan-300">
-            17
-          </span>
-        </button>
-      </div>
-
-      {/* TAB 3: Tower Audit v1.0 (25 Nov 2026) */}
-      {activeTab === 'tower-audit' && <AdminTowerAuditPanel />}
-
-      {/* TAB 1: Admin Audit Trail */}
+      {/* Admin Audit Trail (live) */}
       {activeTab === 'trail' && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
@@ -513,253 +373,6 @@ export const AdminSystemAuditView: React.FC<AdminSystemAuditViewProps> = ({ audi
                 </tbody>
               </table>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: Federation & Security Audit */}
-      {activeTab === 'federation' && (
-        <div className="space-y-6">
-          {/* Summary KPI Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 shadow-xs">
-              <span className="text-[11px] font-medium text-slate-400">Total Findings</span>
-              <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white mt-1">
-                {federationFindings.length}
-              </div>
-              <span className="text-[10px] text-slate-500">6 Architectural Surfaces</span>
-            </div>
-
-            <div className="p-4 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20 shadow-xs">
-              <span className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                High Priority
-              </span>
-              <div className="text-2xl font-bold font-mono text-rose-600 dark:text-rose-400 mt-1">
-                {highFindingsCount}
-              </div>
-              <span className="text-[10px] text-rose-500/80">Immediate attention recommended</span>
-            </div>
-
-            <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 shadow-xs">
-              <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                Medium Priority
-              </span>
-              <div className="text-2xl font-bold font-mono text-amber-600 dark:text-amber-400 mt-1">
-                {mediumFindingsCount}
-              </div>
-              <span className="text-[10px] text-amber-500/80">System & config alignment</span>
-            </div>
-
-            <div className="p-4 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/20 shadow-xs">
-              <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400">
-                Reviewed Status
-              </span>
-              <div className="text-2xl font-bold font-mono text-blue-600 dark:text-blue-400 mt-1">
-                {reviewedFindings.length} / {federationFindings.length}
-              </div>
-              <span className="text-[10px] text-blue-500/80">Locally marked reviewed</span>
-            </div>
-          </div>
-
-          {/* Filters Bar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 rounded-xl bg-slate-100/70 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800">
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mr-1">
-                <Filter className="w-3.5 h-3.5" />
-                <span>Filters:</span>
-              </div>
-
-              {/* Priority Filter */}
-              <div className="flex items-center gap-1 bg-white dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
-                {['All', 'High', 'Medium', 'Low'].map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setFindingPriority(p)}
-                    className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
-                      findingPriority === p
-                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
-
-              {/* Surface Filter */}
-              <select
-                value={findingSurface}
-                onChange={(e) => setFindingSurface(e.target.value)}
-                aria-label="Filter by Surface"
-                className="text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded-lg px-2.5 py-1 focus:outline-hidden"
-              >
-                <option value="All">All Surfaces</option>
-                {surfaces.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Search Box */}
-            <div className="relative flex-1 sm:max-w-xs">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-2 text-slate-400" />
-              <input
-                type="text"
-                value={findingSearch}
-                onChange={(e) => setFindingSearch(e.target.value)}
-                placeholder="Search findings or recommendations..."
-                className="w-full pl-8 pr-3 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-hidden"
-              />
-            </div>
-          </div>
-
-          {/* Findings List */}
-          <div className="space-y-3">
-            {filteredFindings.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
-                No findings match the selected filters.
-              </div>
-            ) : (
-              filteredFindings.map((finding) => {
-                const isExpanded = expandedFindingId === finding.id;
-                const isReviewed = reviewedFindings.includes(finding.id);
-
-                return (
-                  <div
-                    key={finding.id}
-                    className={`rounded-2xl border transition-all ${
-                      isReviewed
-                        ? 'border-slate-200/60 dark:border-slate-800/60 bg-white/40 dark:bg-slate-900/30 opacity-75'
-                        : finding.priority === 'High'
-                          ? 'border-rose-200/90 dark:border-rose-900/60 bg-white dark:bg-slate-900/80 shadow-xs'
-                          : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/60 shadow-xs'
-                    }`}
-                  >
-                    {/* Header bar of finding */}
-                    <div
-                      className="p-4 flex items-center justify-between gap-3 cursor-pointer select-none"
-                      onClick={() => setExpandedFindingId(isExpanded ? null : finding.id)}
-                    >
-                      <div className="flex items-center gap-2.5 flex-wrap flex-1">
-                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
-                          {finding.id}
-                        </span>
-
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            finding.priority === 'High'
-                              ? 'bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800'
-                              : finding.priority === 'Medium'
-                                ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
-                                : 'bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-800'
-                          }`}
-                        >
-                          {finding.priority}
-                        </span>
-
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                          {finding.surface}
-                        </span>
-
-                        <h3 className="text-xs font-bold text-slate-900 dark:text-white">
-                          {finding.title}
-                        </h3>
-
-                        {isReviewed && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                            <CheckCircle2 className="w-3 h-3" />
-                            Reviewed
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleReviewed(finding.id);
-                          }}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
-                            isReviewed
-                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400'
-                              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          {isReviewed ? 'Reviewed ✓' : 'Mark Reviewed'}
-                        </button>
-
-                        <div className="p-1 rounded-md text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
-                          {isExpanded ? (
-                            <ChevronDown className="w-4 h-4" />
-                          ) : (
-                            <ChevronRight className="w-4 h-4" />
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Expandable Body */}
-                    {isExpanded && (
-                      <div className="px-4 pb-4 pt-1 border-t border-slate-100 dark:border-slate-800/80 space-y-3.5 text-xs">
-                        <div>
-                          <span className="font-semibold text-slate-500 dark:text-slate-400 text-[11px]">
-                            Observation Summary:
-                          </span>
-                          <p className="mt-0.5 text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {finding.summary}
-                          </p>
-                        </div>
-
-                        <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/60">
-                          <span className="font-bold text-blue-900 dark:text-blue-300 text-[11px] block">
-                            Recommended Remediation:
-                          </span>
-                          <p className="mt-0.5 text-blue-800 dark:text-blue-200 leading-relaxed text-[11px]">
-                            {finding.recommendation}
-                          </p>
-                        </div>
-
-                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800">
-                          <span className="font-bold text-slate-700 dark:text-slate-300 text-[11px] block">
-                            Validation Method:
-                          </span>
-                          <p className="mt-0.5 text-slate-600 dark:text-slate-400 text-[11px] font-mono leading-relaxed">
-                            {finding.validation}
-                          </p>
-                        </div>
-
-                        <div>
-                          <span className="font-semibold text-slate-500 dark:text-slate-400 text-[11px] block mb-1">
-                            Primary Sources & Evidence:
-                          </span>
-                          <div className="flex flex-wrap gap-2">
-                            {finding.sources.map((src) => (
-                              <a
-                                key={`${src.href}-${src.label}`}
-                                href={src.href}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-blue-600 dark:text-blue-400 hover:underline text-[11px]"
-                              >
-                                <span>{src.label}</span>
-                                {src.detail && (
-                                  <span className="text-slate-400">({src.detail})</span>
-                                )}
-                                <ExternalLink className="w-3 h-3 text-slate-400" />
-                              </a>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
           </div>
         </div>
       )}

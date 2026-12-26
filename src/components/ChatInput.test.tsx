@@ -32,6 +32,6 @@ describe('ChatInput progressive disclosure', () => {
     expect(advanced).toHaveAttribute('open');
     expect(screen.getByTestId('toggle-deep-research')).toBeVisible();
     fireEvent.click(screen.getByTestId('toggle-deep-research'));
-    expect(screen.getByText('Deep Research On')).toBeVisible();
+    expect(screen.getByText('Deep research on')).toBeVisible();
   });
 });

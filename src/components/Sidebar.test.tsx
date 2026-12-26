@@ -50,13 +50,12 @@ describe('Sidebar chat search (replaces the All Conversations tab)', () => {
     localStorage.clear();
   });
 
-  it('keeps projects, boost limit, video studio, and games directly visible in the sidebar', () => {
+  it('keeps projects and games directly visible in the sidebar; boost lives on the quota bar', () => {
     const props = renderSidebar([]);
     fireEvent.click(screen.getByText('My Projects'));
     expect(props.onSelectTab).toHaveBeenCalledWith('user-projects');
     expect(screen.queryByRole('button', { name: 'Workspace' })).toBeNull();
-    fireEvent.click(screen.getByTestId('sidebar-boost-limit'));
-    expect(props.onSelectTab).toHaveBeenCalledWith('boost-limit');
+    expect(screen.queryByTestId('sidebar-boost-limit')).toBeNull();
     fireEvent.click(screen.getByTestId('sidebar-games'));
     expect(props.onSelectTab).toHaveBeenCalledWith('games');
   });

@@ -19,7 +19,6 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { McpModelRegistryPanel } from './McpModelRegistryPanel';
-import { McpRoleToolAccessPanel } from './McpRoleToolAccessPanel';
 import { McpTenantsQuotasPanel } from './governance/McpTenantsQuotasPanel';
 import { McpTowerService } from '../../types';
 import { useControlCenterStore } from '../../stores/useControlCenterStore';
@@ -452,7 +451,8 @@ export const AdminMcpTowerView: React.FC<AdminMcpTowerViewProps> = ({
             provenance={mcpToolsProvenance}
             subtitle={`${mcpTools.length} live MCP tools discovered via JSON-RPC tools/list`}
           />
-          <McpRoleToolAccessPanel tools={mcpTools} />
+          {/* বাংলা মন্তব্য: Role Tool Access প্যানেল এখান থেকে সরানো — একই tool_access_policy
+              সম্পাদনার একমাত্র UI এখন AdminToolAccessView (SSOT)। */}
 
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">

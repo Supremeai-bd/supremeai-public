@@ -27,12 +27,9 @@ import {
 } from '../../stores/useAdminInspectorStore';
 import { DataSourceBadge, type DataSourceKind } from '../common/DataSourceBadge';
 import { AdminChartTooltip } from './AdminChartTooltip';
+import { guardAdminAction } from '../../utils/adminGuard';
 import { serviceResourceMetrics } from './adminServiceMetrics';
 import { StackedProportionBar } from './AdminDataVizPrimitives';
-import {
-  GroupRadialConstellationMap,
-  type GroupRadialSubNode,
-} from './graph/GroupRadialConstellationMap';
 import type { AdminAreaStatus } from '../../utils/adminHealthSummary';
 
 /**
@@ -715,18 +712,6 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({ groupId, o
     };
   };
 
-  // বাংলা মন্তব্য: রাউন্ড-অর্ব কনস্টেলেশন ম্যাপের জন্য প্রতিটি সাব-ট্যাবের লাইভ ডেটা তৈরি করা হচ্ছে।
-  const radialSubNodes: GroupRadialSubNode[] = group.childTabs.map((child) => {
-    const live = getLiveTileSummary(child.tabId, child.sectionId);
-    return {
-      tabId: child.tabId,
-      label: child.label,
-      value: live.value,
-      caption: live.caption || child.subtitle,
-      status: live.status,
-    };
-  });
-
   return (
     <div
       data-testid={`admin-group-hub-${group.id}`}
@@ -796,7 +781,15 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({ groupId, o
                 </button>
                 <button
                   type="button"
-                  onClick={() => retryAllDlq()}
+                  onClick={() =>
+                    guardAdminAction({
+                      title: 'সব DLQ জব আবার চালান',
+                      description: 'dead-letter কিউর সব জব আবার active কিউতে যাবে।',
+                      impactSummary: 'scope=all DLQ jobs (Group Hub shortcut)',
+                      riskLevel: 'high',
+                      run: () => retryAllDlq(),
+                    })
+                  }
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border theme-admin-subtle hover:border-[var(--theme-accent)] text-xs font-medium whitespace-nowrap cursor-pointer"
                 >
                   <span>Retry DLQ Jobs</span>
@@ -969,17 +962,6 @@ export const AdminGroupHubView: React.FC<AdminGroupHubViewProps> = ({ groupId, o
             </section>
           ))}
         </section>
-
-        {/* Round-Orb Radial Constellation & Obsidian/Cyan Interactive Minimap */}
-        <GroupRadialConstellationMap
-          groupId={group.id}
-          groupLabel={group.label}
-          groupSummary={group.summary}
-          subNodes={radialSubNodes}
-          entities={quickEntities}
-          onOpenSubTab={(tabId) => handleOpenSubView(tabId)}
-          onInspectEntity={openInspector}
-        />
 
         {/* Upper Section: Group Recharts Visualization + Live Quick-Inspect List */}
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] gap-4">

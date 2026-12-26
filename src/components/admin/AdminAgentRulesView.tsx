@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../utils/i18n';
 import { adminWriteErrorMessage } from '../../utils/adminWriteError';
+import { guardAdminAction } from '../../utils/adminGuard';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import {
   adminAgentRulesService,
@@ -144,17 +145,8 @@ export const AdminAgentRulesView: React.FC = () => {
   }, [ruleKey, title, ruleText, load]);
 
   const flipStatus = useCallback(
-    async (proposal: RuleProposal, next: 'applied' | 'rejected') => {
+    (proposal: RuleProposal, next: 'applied' | 'rejected') => {
       setListMsg(null);
-      if (
-        !window.confirm(
-          next === 'applied'
-            ? 'এই proposal applied চিহ্নিত করবেন? প্রযোজ্য হলে auto-PR নম্বর দিন।'
-            : 'এই proposal rejected করবেন? rules.yml-এ কিছু যাবে না।'
-        )
-      ) {
-        return;
-      }
       let appliedPr: number | undefined;
       if (next === 'applied') {
         const raw = window.prompt('Auto-PR number (ঐচ্ছিক — blank রাখুন):', '');
@@ -169,16 +161,27 @@ export const AdminAgentRulesView: React.FC = () => {
           appliedPr = pr;
         }
       }
-      try {
-        await adminAgentRulesService.setProposalStatus(proposal.proposal_id, {
-          status: next,
-          applied_pr: appliedPr,
-        });
-        await load();
-        setListMsg(`${proposal.title} → ${next}`);
-      } catch (err) {
-        setListMsg(adminWriteErrorMessage(err, 'Failed to update proposal status'));
-      }
+      guardAdminAction({
+        title: next === 'applied' ? 'Proposal applied করুন' : 'Proposal rejected করুন',
+        description:
+          next === 'applied'
+            ? `"${proposal.title}" applied হিসেবে চিহ্নিত হবে।`
+            : `"${proposal.title}" rejected হবে — rules.yml-এ কিছু যাবে না।`,
+        impactSummary: `proposal=${proposal.proposal_id} status=${next}`,
+        riskLevel: 'high',
+        run: async () => {
+          try {
+            await adminAgentRulesService.setProposalStatus(proposal.proposal_id, {
+              status: next,
+              applied_pr: appliedPr,
+            });
+            await load();
+            setListMsg(`${proposal.title} → ${next}`);
+          } catch (err) {
+            setListMsg(adminWriteErrorMessage(err, 'Failed to update proposal status'));
+          }
+        },
+      });
     },
     [load]
   );

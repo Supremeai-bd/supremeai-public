@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AdminAgentRulesView } from './AdminAgentRulesView';
 import { adminAgentRulesService } from '../../services/adminAgentRulesService';
+import { useControlCenterStore } from '../../stores/useControlCenterStore';
 
 vi.mock('../../utils/adminWriteError', () => ({
   adminWriteErrorMessage: (_error: unknown, message: string) => message,
@@ -53,6 +54,7 @@ describe('AdminAgentRulesView (OA-002)', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    useControlCenterStore.setState({ pendingGate: null, isExecutingGate: false });
   });
 
   it('renders the SSOT summary and the proposal queue', async () => {
@@ -107,11 +109,13 @@ describe('AdminAgentRulesView (OA-002)', () => {
   });
 
   it('flips a proposed row to applied with the prompted auto-PR number', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.spyOn(window, 'prompt').mockReturnValue('42');
     await mount();
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply Raise retention' }));
+    expect(useControlCenterStore.getState().pendingGate?.riskLevel).toBe('high');
+    expect(adminAgentRulesService.setProposalStatus).not.toHaveBeenCalled();
+    await useControlCenterStore.getState().executeGuardedAction({ dryRun: false });
     await waitFor(() =>
       expect(adminAgentRulesService.setProposalStatus).toHaveBeenCalledWith('p-1', {
         status: 'applied',
@@ -120,11 +124,12 @@ describe('AdminAgentRulesView (OA-002)', () => {
     );
   });
 
-  it('rejects a proposal when the admin confirms', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('rejects a proposal when the admin confirms at the gate', async () => {
     await mount();
 
     fireEvent.click(screen.getByRole('button', { name: 'Reject Raise retention' }));
+    expect(useControlCenterStore.getState().pendingGate?.riskLevel).toBe('high');
+    await useControlCenterStore.getState().executeGuardedAction({ dryRun: false });
     await waitFor(() =>
       expect(adminAgentRulesService.setProposalStatus).toHaveBeenCalledWith('p-1', {
         status: 'rejected',
@@ -133,11 +138,11 @@ describe('AdminAgentRulesView (OA-002)', () => {
     );
   });
 
-  it('does nothing when the admin cancels the confirmation', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
+  it('does nothing on the dry-run preview (admin does not confirm)', async () => {
     await mount();
 
     fireEvent.click(screen.getByRole('button', { name: 'Reject Raise retention' }));
+    await useControlCenterStore.getState().executeGuardedAction({ dryRun: true });
     expect(adminAgentRulesService.setProposalStatus).not.toHaveBeenCalled();
   });
 });

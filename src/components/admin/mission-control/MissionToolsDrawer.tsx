@@ -1,29 +1,14 @@
 import React from 'react';
-import {
-  Download,
-  ExternalLink,
-  LayoutGrid,
-  Orbit,
-  Pause,
-  Play,
-  RefreshCw,
-  Route,
-  Wrench,
-  X,
-} from 'lucide-react';
-import { ADMIN_PRIMARY_GROUPS } from '../../../config/adminSections';
+import { Download, Orbit, Pause, Play, RefreshCw, Route, Wrench, X } from 'lucide-react';
 import type { GraphNodeItem } from '../graph/adminGraphTypes';
-import { TAB_TO_GRAPH_PATH, type MissionKpiMetrics } from './missionControlHelpers';
+import type { MissionKpiMetrics } from './missionControlHelpers';
 
-// বাংলা মন্তব্য: Mission Control-এর ইউনিফাইড ট্যাবড টুলস ড্রয়ার (All Modules, Path Trace, Ops & Telemetry)।
+// বাংলা মন্তব্য: Mission Control-এর ট্যাবড টুলস ড্রয়ার (Path Trace, Ops & Telemetry)। All Modules তালিকা সরানো হয়েছে — নেভিগেশনের SSOT এখন সাইডবার।
 
 export interface MissionToolsDrawerProps {
-  toolsTab: 'modules' | 'path' | 'ops';
-  onChangeToolsTab: (tab: 'modules' | 'path' | 'ops') => void;
+  toolsTab: 'path' | 'ops';
+  onChangeToolsTab: (tab: 'path' | 'ops') => void;
   onClose: () => void;
-  totalModuleCount: number;
-  moduleSearch: string;
-  onChangeModuleSearch: (value: string) => void;
   onSelectGraphPath: (path: string[]) => void;
   onNavigateTab: (tab: string) => void;
   nodes: GraphNodeItem[];
@@ -47,9 +32,6 @@ export const MissionToolsDrawer: React.FC<MissionToolsDrawerProps> = ({
   toolsTab,
   onChangeToolsTab,
   onClose,
-  totalModuleCount,
-  moduleSearch,
-  onChangeModuleSearch,
   onSelectGraphPath,
   onNavigateTab,
   nodes,
@@ -75,21 +57,6 @@ export const MissionToolsDrawer: React.FC<MissionToolsDrawerProps> = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div role="tablist" aria-label="Graph tools" className="flex items-center gap-1">
-          <button
-            type="button"
-            role="tab"
-            data-testid="tools-tab-modules"
-            aria-selected={toolsTab === 'modules'}
-            onClick={() => onChangeToolsTab('modules')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              toolsTab === 'modules'
-                ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/40'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
-            }`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span>All Modules ({totalModuleCount})</span>
-          </button>
           <button
             type="button"
             role="tab"
@@ -131,88 +98,6 @@ export const MissionToolsDrawer: React.FC<MissionToolsDrawerProps> = ({
           <X className="w-4 h-4" />
         </button>
       </div>
-
-      {toolsTab === 'modules' && (
-        <div
-          data-testid="all-modules-panel"
-          className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#080f1e] space-y-2.5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Click any module to focus it in the topology graph, or click the external icon for its full editor view.
-            </span>
-            <input
-              type="search"
-              value={moduleSearch}
-              onChange={(e) => onChangeModuleSearch(e.target.value)}
-              placeholder="Filter modules…"
-              className="w-44 px-2.5 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5 max-h-[300px] overflow-y-auto pr-1">
-            {ADMIN_PRIMARY_GROUPS.map((group) => {
-              const q = moduleSearch.trim().toLowerCase();
-              const tabs = group.childTabs.filter(
-                (t) => !q || `${t.label} ${t.subtitle} ${t.tabId}`.toLowerCase().includes(q)
-              );
-              if (tabs.length === 0) return null;
-              return (
-                <div
-                  key={group.id}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1629] p-2.5 space-y-1.5"
-                >
-                  <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-                    {group.shortLabel}
-                  </div>
-                  <div className="space-y-0.5">
-                    {tabs.map((tab) => {
-                      const targetPath = TAB_TO_GRAPH_PATH[tab.tabId];
-                      return (
-                        <div
-                          key={tab.tabId}
-                          className="flex items-center justify-between gap-1.5 py-1 px-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800/70"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (targetPath) {
-                                onSelectGraphPath(targetPath);
-                              } else {
-                                onNavigateTab(tab.tabId);
-                              }
-                              onClose();
-                            }}
-                            className="min-w-0 flex-1 text-left cursor-pointer"
-                          >
-                            <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
-                              {tab.label}
-                            </div>
-                            <div className="text-[10px] text-slate-500 truncate">
-                              {tab.subtitle}
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            title={`Open full ${tab.label} view`}
-                            onClick={() => {
-                              onNavigateTab(tab.tabId);
-                              onClose();
-                            }}
-                            className="p-1 rounded text-slate-400 hover:text-sky-500 hover:bg-sky-500/10 shrink-0 cursor-pointer"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       {toolsTab === 'path' && (
         <div

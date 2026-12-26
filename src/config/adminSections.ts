@@ -92,12 +92,6 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
     sectionIds: ['users'],
     childTabs: [
       {
-        tabId: 'business-overview',
-        label: 'Business Overview',
-        subtitle: 'Customer totals, plan mix & recorded MRR',
-        sectionId: 'users',
-      },
-      {
         tabId: 'customers',
         label: 'Customers & MRR',
         subtitle: 'Accounts, plans, quotas & impersonation',
@@ -148,12 +142,6 @@ export const ADMIN_PRIMARY_GROUPS: readonly AdminPrimaryGroup[] = [
         tabId: 'usage-limits',
         label: 'Usage Limits & Cost Guard',
         subtitle: 'Token quotas, RPM caps & FinOps runway',
-        sectionId: 'ai',
-      },
-      {
-        tabId: 'finops-omnichannel',
-        label: 'FinOps & Channels',
-        subtitle: 'Cost operations, channels & scheduling',
         sectionId: 'ai',
       },
       {
@@ -304,14 +292,13 @@ export const ADMIN_USE_CASE_GROUPS: Record<AdminPrimaryGroupId, readonly AdminUs
     { id: 'logs', label: 'Logs', tabIds: ['admin-logs'] },
   ],
   users: [
-    { id: 'overview', label: 'Business overview', tabIds: ['business-overview'] },
     { id: 'accounts', label: 'Customer accounts', tabIds: ['customers'] },
     { id: 'plans', label: 'Plans & packages', tabIds: ['packages'] },
     { id: 'access', label: 'Team access & sessions', tabIds: ['team-access', 'sessions'] },
   ],
   ai: [
     { id: 'providers', label: 'Providers & routing', tabIds: ['provider-keys', 'llm-gateway'] },
-    { id: 'usage', label: 'Usage & cost', tabIds: ['usage-limits', 'finops-omnichannel'] },
+    { id: 'usage', label: 'Usage & cost', tabIds: ['usage-limits'] },
     {
       id: 'workers',
       label: 'Agents & tasks',
@@ -441,11 +428,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     description: 'Customers, team roles, sign-in sessions, plans and account actions.',
     tabs: [
       {
-        id: 'business-overview',
-        label: 'Business Overview',
-        dataListLabel: 'Customer totals, package catalog and recorded MRR overview',
-      },
-      {
         id: 'customers',
         label: 'Customers',
         dataListLabel: 'Customer accounts, tiers & MRR ledger',
@@ -495,11 +477,6 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
         id: 'usage-limits',
         label: 'Usage Limits',
         dataListLabel: 'Token quotas, RPM guard & top consumers',
-      },
-      {
-        id: 'finops-omnichannel',
-        label: 'FinOps & Channels',
-        dataListLabel: 'Cost operations, channels & scheduling',
       },
     ],
   },

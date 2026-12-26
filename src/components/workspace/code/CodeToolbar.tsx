@@ -1,13 +1,9 @@
 import {
   Code2,
   Eye,
-  Copy,
-  Check,
   RotateCcw,
-  FilePlus2,
   Trash2,
   Download,
-  GitBranch,
   GitCompare,
   PanelLeft,
   BookmarkPlus,
@@ -29,10 +25,8 @@ export function CodeToolbar({ ctl }: { ctl: CodeCtl }) {
     setShowExplorer,
     setPromptMode,
     setFileNameInput,
-    copied,
     viewMode,
     setViewMode,
-    setIsGitModalOpen,
     activeVprojFile,
     activeLocalFile,
     hasDiffBaseline,
@@ -43,7 +37,6 @@ export function CodeToolbar({ ctl }: { ctl: CodeCtl }) {
     handleDownloadFile,
     handleApplyAndPreview,
     handleRevert,
-    handleCopy,
     lineCount,
     isDirty,
     canPreviewLang,
@@ -142,20 +135,6 @@ export function CodeToolbar({ ctl }: { ctl: CodeCtl }) {
             ))}
           </select>
 
-          {/* New Virtual File */}
-          <button
-            type="button"
-            onClick={() => {
-              setFileNameInput('');
-              setPromptMode((m) => (m === 'create' ? 'none' : 'create'));
-            }}
-            title={t.wsNewFile}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-800 hover:border-cyan-500/40 text-[11px] text-slate-300 hover:text-cyan-300 transition-colors cursor-pointer"
-          >
-            <FilePlus2 className="w-3 h-3 text-cyan-400" />
-            <span className="hidden sm:inline">{t.wsNewFile}</span>
-          </button>
-
           {/* Save Current Code as Local Scratchpad */}
           <button
             type="button"
@@ -202,26 +181,8 @@ export function CodeToolbar({ ctl }: { ctl: CodeCtl }) {
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={handleCopy}
-            title={t.copyBtn}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-800 hover:border-slate-700 text-[11px] text-slate-300 hover:text-white transition-colors cursor-pointer"
-          >
-            {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsGitModalOpen(true)}
-            disabled={!draft.trim() && projectFiles.length === 0}
-            title={t.wsExportGit}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-800 hover:border-cyan-500/40 text-[11px] text-slate-300 hover:text-cyan-300 disabled:opacity-40 transition-colors cursor-pointer"
-          >
-            <GitBranch className="w-3 h-3 text-cyan-400" />
-            <span className="hidden lg:inline">{t.wsExportGit}</span>
-          </button>
-
+          {/* বাংলা মন্তব্য: Copy/Export Git/New File এখান থেকে সরানো — Copy ও Git Preview-র More মেনুতে,
+              New File ফাইল-ট্যাব স্ট্রিপের + ও এক্সপ্লোরারে (এক কাজ, এক জায়গা)। */}
           <button
             type="button"
             onClick={handleDownloadFile}

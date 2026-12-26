@@ -178,18 +178,6 @@ export function PreviewToolbar({ ctl }: { ctl: PreviewCtl }) {
             </button>
           )}
 
-          {hasProject && (
-            <button
-              type="button"
-              onClick={() => downloadProjectZip(projectTitle || 'supremeai-project', projectFiles)}
-              title={t.wsDownloadProjectZip}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-300/70 dark:border-slate-700 hover:border-cyan-500/50 text-slate-600 dark:text-slate-200 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5 text-cyan-500" />
-              <span className="hidden md:inline">.zip</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={reloadPreview}
@@ -305,6 +293,19 @@ export function PreviewToolbar({ ctl }: { ctl: PreviewCtl }) {
 
                 <button
                   type="button"
+                  disabled={!hasProject}
+                  onClick={() => {
+                    downloadProjectZip(projectTitle || 'supremeai-project', projectFiles);
+                    setIsMoreOpen(false);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t.wsDownloadProjectZip}</span>
+                </button>
+
+                <button
+                  type="button"
                   disabled={!hasContent}
                   onClick={() => {
                     setIsGitModalOpen(true);
@@ -328,7 +329,7 @@ export function PreviewToolbar({ ctl }: { ctl: PreviewCtl }) {
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-rose-500 hover:bg-rose-500/10 disabled:opacity-40 transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t.clear}</span>
+                  <span>{t.wsClearPreview}</span>
                 </button>
               </div>
             )}

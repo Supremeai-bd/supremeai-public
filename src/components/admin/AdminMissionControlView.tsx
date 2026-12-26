@@ -1,7 +1,6 @@
 // বাংলা মন্তব্য: ১-ট্যাব ৪-লেভেল হায়ারার্কিকাল সুইমলেন ও রেডিয়াল অ্যাডমিন ককপিট অর্কেস্ট্রেটর।
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ADMIN_PRIMARY_GROUPS } from '../../config/adminSections';
 import { useAdminVisualMap } from '../../hooks/useAdminVisualMap';
 import { useAdminStore } from '../../stores/useAdminStore';
 import { useAdminHealthStore } from '../../stores/useAdminHealthStore';
@@ -96,13 +95,12 @@ export const AdminMissionControlView: React.FC<AdminMissionControlViewProps> = (
   } | null>(null);
 
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [toolsTab, setToolsTab] = useState<'modules' | 'path' | 'ops'>('modules');
+  const [toolsTab, setToolsTab] = useState<'path' | 'ops'>('path');
   const [alertSeverityFilter, setAlertSeverityFilter] = useState<'all' | 'critical' | 'warning'>(
     'all'
   );
   const [alertsCollapsed, setAlertsCollapsed] = useState(false);
   const [showAllAlerts, setShowAllAlerts] = useState(false);
-  const [moduleSearch, setModuleSearch] = useState('');
   const [pathStartId, setPathStartId] = useState('');
   const [pathEndId, setPathEndId] = useState('');
   const [blastOriginNodeId, setBlastOriginNodeId] = useState<string | null>(null);
@@ -587,11 +585,6 @@ export const AdminMissionControlView: React.FC<AdminMissionControlViewProps> = (
     [levelAlerts]
   );
 
-  const totalModuleCount = useMemo(
-    () => ADMIN_PRIMARY_GROUPS.reduce((sum, g) => sum + g.childTabs.length, 0),
-    []
-  );
-
   const handleStatusFilterChange = useCallback((next: GraphStatusFilter) => {
     setStatusFilter(next);
     if (next !== 'all') setIssuesOnly(false);
@@ -683,9 +676,6 @@ export const AdminMissionControlView: React.FC<AdminMissionControlViewProps> = (
           onRefreshAll={() => void handleRefreshAll()}
           toolsTab={toolsTab}
           onChangeToolsTab={setToolsTab}
-          totalModuleCount={totalModuleCount}
-          moduleSearch={moduleSearch}
-          onChangeModuleSearch={setModuleSearch}
           onNavigateTab={onNavigateTab}
           pathStartId={pathStartId}
           pathEndId={pathEndId}
