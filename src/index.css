@@ -1591,54 +1591,32 @@ mark.search-highlight {
 }
 
 /* Chat home: discoverable starting points that remain legible across theme presets. */
-.chat-quick-starts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.5rem;
-  padding: 0.25rem 1rem 0;
-}
-
-.chat-quick-start {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-height: 3rem;
-  padding: 0.7rem 0.8rem;
-  border: 1px solid var(--theme-surface-border);
-  border-radius: 0.875rem;
-  background: var(--theme-surface-glass);
-  color: var(--theme-ui-text);
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    border-color 160ms ease,
-    transform 160ms ease,
-    background-color 160ms ease;
-}
-
-.chat-quick-start > svg:first-child {
-  color: var(--theme-accent);
-  flex: none;
-}
-
-.chat-quick-start-arrow {
-  margin-left: auto;
-  flex: none;
-  opacity: 0.55;
-}
-
-.chat-quick-start:hover {
-  border-color: var(--theme-accent);
-  background: var(--theme-surface-strong);
-  transform: translateY(-2px);
-}
-
-.chat-quick-start:focus-visible,
 .sidebar-new-chat:focus-visible {
   outline: 2px solid var(--theme-accent);
   outline-offset: 3px;
+}
+
+/* Feature tip bar re-entry (WorkspaceTipBar auto-rotate). Motion-off is
+   handled in-component via useThemeStore; this covers OS preference. */
+@keyframes tip-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tip-enter {
+  animation: tip-enter 0.45s ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tip-enter {
+    animation: none;
+  }
 }
 
 .sidebar-new-chat {

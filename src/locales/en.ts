@@ -208,6 +208,29 @@ export const EN_DICT = {
   tipActionCustomize: 'Customize',
   tipNext: 'Next',
   tipMute: 'Mute',
+  tipSkip: 'Skip',
+  tipLearnMore: 'Learn more',
+  tipTryVoice: 'Try Voice',
+  tipVideoTitle: 'Video Studio in Chat',
+  tipVideoDesc:
+    'Do you know? You can create a video right from chat — just describe the scene you imagine.',
+  tipImageTitle: 'Images From a Sentence',
+  tipImageDesc:
+    'Do you know? Ask SupremeAI to draw anything and the image is generated right here in chat.',
+  tipVoiceTitle: 'Talk to JARVIS',
+  tipVoiceDesc:
+    'Do you know? Tap the JARVIS button and speak — SupremeAI understands Bangla, Banglish and English.',
+  tipScheduleTitle: 'Smart Schedules',
+  tipScheduleDesc:
+    'Do you know? Say "every morning at 8, send me the weather" and SupremeAI runs it on its own.',
+  tipInboxTitle: 'Universal Inbox Memory',
+  tipInboxDesc:
+    'Do you know? Drop any text into the Universal Inbox and the important facts are remembered automatically.',
+  tipInboxPrompt: 'Remember this for me: I prefer morning meetings.',
+  tipMemoryTitle: 'Answers From Your World',
+  tipMemoryDesc:
+    'Do you know? Ask about yourself — SupremeAI answers from your saved memories, profile and past chats.',
+  tipMemoryPrompt: 'What do you remember about my preferences?',
   surveyTitle: 'Quick Product Pulse',
   surveySubtitle: 'How has your SupremeAI experience been?',
   surveyThanks: 'Thanks! Your suggestion has been saved.',
