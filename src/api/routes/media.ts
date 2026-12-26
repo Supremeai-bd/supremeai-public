@@ -85,7 +85,9 @@ Rules:
 2. needsClarification: set true ONLY when the user makes a very vague, underspecified build/planning request with zero concrete details (like "build an app", "ekta website banao", "make a dashboard", "ekta business plan dao") AND there is no recent context answering it AND hasAttachment is false. Keep clarificationQuestion to 1 short sentence and clarificationOptions to 3-4 crisp clickable options in the SAME language the user wrote in (Bangla/Banglish/English). For normal questions, specific requests, greetings, or dashboard actions, ALWAYS set needsClarification = false.
 3. autoOpenDockTab: "preview" for UI/app/website creation, "code" for code/script tasks, "browser" for browsing a URL, "schedule" for recurring reminders/schedules, otherwise "none".
 4. planSummary: short clean human phrase separated by " · " (e.g. "App Builder · Live Preview" or "Live Web Search · Fast Answer" or "Deep Reasoning · Analysis"). No emojis, no technical jargon.
-5. answerSources: which of the user's own in-app knowledge stores likely hold (part of) the answer — "memories" (facts/preferences saved or learned about the user), "profile" (learned language/response style/recent topics), "history" (previous conversations), "projects" (the user's saved projects), "web" (current or external information needed). Think about WHERE the answer lives BEFORE deciding: a question about the user themself -> memories/profile; about something discussed earlier -> history; about a named project -> projects; about today's weather/news/prices/scores -> web. Include EVERY store that plausibly holds part of the answer; use an empty array when the answer is general knowledge that needs no store.`;
+5. answerSources: which of the user's own in-app knowledge stores likely hold (part of) the answer — "memories" (facts/preferences saved or learned about the user), "profile" (learned language/response style/recent topics), "history" (previous conversations), "projects" (the user's saved projects), "web" (current or external information needed). Think about WHERE the answer lives BEFORE deciding: a question about the user themself -> memories/profile; about something discussed earlier -> history; about a named project -> projects; about today's weather/news/prices/scores -> web. Include EVERY store that plausibly holds part of the answer; use an empty array when the answer is general knowledge that needs no store.
+6. generate_image: set primaryGoal to "generate_image" ONLY when the user explicitly asks to CREATE a brand-new image/picture/photo/illustration/artwork (e.g. "create a image of flower", "draw a sunset", "একটা ফুলের ছবি বানাও"). NOT when editing or animating an attached image (use open_ai_lab), NOT for questions ABOUT images, NOT for video (use open_video_studio). When primaryGoal is generate_image, ALSO set actionPayload to a JSON string like {"prompt":"<clean visual prompt without create-verbs>","aspectRatio":"16:9"} — include aspectRatio only when the user hints landscape/youtube (16:9), portrait/reels/story (9:16), or square (1:1); omit it otherwise.
+7. actionPayload: a JSON string the app uses to CONTINUE the action. For open_ai_lab: {"section":"deep-research|smart-search|animate-image|web-search|code-to-image","seed":"<the user's topic or request>"}. For open_video_studio: {"idea":"<the user's video idea>"} plus "aspectRatio":"16:9" or "9:16" only when hinted. For set_live_theme: just the theme id. For every other goal/action, leave actionPayload empty.`;
 
 const stringEnum = (values: string[]) => ({ type: 'STRING', enum: values });
 
@@ -100,6 +102,7 @@ const INTENT_RESPONSE_SCHEMA = {
       'file_analysis',
       'schedule_task',
       'dashboard_action',
+      'generate_image',
     ]),
     recommendedModelId: stringEnum([
       'supreme-spark',
@@ -145,6 +148,7 @@ const INTENT_RESPONSE_SCHEMA = {
     planSummary: { type: 'STRING' },
     inferredLanguage: stringEnum(['en', 'bn', 'banglish']),
     inferredTopic: { type: 'STRING' },
+    actionPayload: { type: 'STRING' },
     answerSources: {
       type: 'ARRAY',
       items: stringEnum(['memories', 'profile', 'history', 'projects', 'web']),

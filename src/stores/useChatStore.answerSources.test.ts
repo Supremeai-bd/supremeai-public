@@ -14,6 +14,7 @@ import {
   recordRoutingRecipe,
 } from '../services/routingMemory';
 import type { ChatMessage } from '../types';
+import type { IntentOrchestrationResult } from '../services/intentOrchestrator';
 
 /**
  * বাংলা মন্তব্য: answer-source routing — যেকোনো প্রশ্নে system ঠিক করে উত্তর
@@ -230,5 +231,66 @@ describe('useChatStore answer-source routing', () => {
 
     expect(useChatStore.getState().inferenceError).toContain('HTTP 500');
     expect(activeMessages().filter((m) => m.role === 'assistant')).toHaveLength(0);
+  });
+  const geminiIntent = (overrides: Record<string, unknown>): IntentOrchestrationResult =>
+    ({
+      source: 'gemini',
+      dashboardAction: 'none',
+      autoOpenDockTab: 'none',
+      answerSources: [],
+      enableProjectBuilder: false,
+      enableDeepResearch: false,
+      enableSearchGrounding: false,
+      enableJsonOutput: false,
+      enableRag: false,
+      matchedDocs: [],
+      ragReason: 'none',
+      enableLiveArtifactSync: false,
+      recommendedModelId: 'supreme-spark',
+      recommendedThinkingLevel: 'LOW',
+      needsClarification: false,
+      planSummary: 'Smart Assistant',
+      inferredLanguage: 'en',
+      ...overrides,
+    }) as IntentOrchestrationResult;
+
+  it('analyzer schedule goal injects scheduling guidance without schedule keywords', async () => {
+    let seenInstruction = '';
+    vi.spyOn(chatService, 'streamChat').mockImplementation(async (options) => {
+      seenInstruction = options.systemInstruction ?? '';
+      options.onChunk?.('done');
+      options.onDone?.('done');
+    });
+    await useChatStore
+      .getState()
+      .sendMessage(
+        'ping me about the report every now and then',
+        undefined,
+        undefined,
+        false,
+        undefined,
+        geminiIntent({ primaryGoal: 'schedule_task', autoOpenDockTab: 'schedule' })
+      );
+    expect(seenInstruction).toContain('[SCHEDULING CAPABILITY]');
+  });
+
+  it('analyzer chat goal suppresses keyword schedule injection', async () => {
+    let seenInstruction = '';
+    vi.spyOn(chatService, 'streamChat').mockImplementation(async (options) => {
+      seenInstruction = options.systemInstruction ?? '';
+      options.onChunk?.('done');
+      options.onDone?.('done');
+    });
+    await useChatStore
+      .getState()
+      .sendMessage(
+        'schedule a daily check every morning',
+        undefined,
+        undefined,
+        false,
+        undefined,
+        geminiIntent({ primaryGoal: 'chat' })
+      );
+    expect(seenInstruction).not.toContain('[SCHEDULING CAPABILITY]');
   });
 });
