@@ -119,9 +119,7 @@ const BRAIN_GOAL_RE = /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}$/;
 const CAPABILITY_NAME_RE = /^[A-Za-z0-9_-]{1,96}$/;
 
 export function sanitizeBrainGoal(value: unknown): string | undefined {
-  return typeof value === 'string' && BRAIN_GOAL_RE.test(value.trim())
-    ? value.trim()
-    : undefined;
+  return typeof value === 'string' && BRAIN_GOAL_RE.test(value.trim()) ? value.trim() : undefined;
 }
 
 export function sanitizeConfidence(value: unknown): number | undefined {
@@ -189,24 +187,27 @@ export function toBrainSemanticIntentHint(
   const goal = sanitizeBrainGoal(result.brainGoal) ?? result.primaryGoal;
   const confidence = sanitizeConfidence(result.confidence);
   const semanticFeatures = sanitizeSemanticFeatures(result.semanticFeatures) ?? [];
-  const preferredCapabilities =
-    sanitizePreferredCapabilities(result.preferredCapabilities) ?? [];
-  if (!result.brainGoal && confidence === undefined && semanticFeatures.length === 0 && preferredCapabilities.length === 0) {
+  const preferredCapabilities = sanitizePreferredCapabilities(result.preferredCapabilities) ?? [];
+  if (
+    !result.brainGoal &&
+    confidence === undefined &&
+    semanticFeatures.length === 0 &&
+    preferredCapabilities.length === 0
+  ) {
     return null;
   }
   const thinking = result.recommendedThinkingLevel;
-  const complexity =
-    thinking === 'LOW' ? 'simple' : thinking === 'MEDIUM' ? 'medium' : 'complex';
+  const complexity = thinking === 'LOW' ? 'simple' : thinking === 'MEDIUM' ? 'medium' : 'complex';
   return {
     goal,
     ...(confidence !== undefined ? { confidence } : {}),
-    abstain: result.abstain === true || (confidence !== undefined && confidence < SEMANTIC_ABSTAIN_CONFIDENCE),
+    abstain:
+      result.abstain === true ||
+      (confidence !== undefined && confidence < SEMANTIC_ABSTAIN_CONFIDENCE),
     needs_web: Boolean(result.enableSearchGrounding),
     complexity,
     requires_confirmation: Boolean(result.needsClarification),
-    preferred_capabilities: preferredCapabilities.length
-      ? preferredCapabilities
-      : semanticFeatures,
+    preferred_capabilities: preferredCapabilities.length ? preferredCapabilities : semanticFeatures,
   };
 }
 
