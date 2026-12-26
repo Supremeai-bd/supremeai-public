@@ -1,0 +1,27 @@
+{
+  "agent_name": "arena-tower-agent",
+  "domain": "edge-gateway",
+  "topic": "Vision-gated quota errors end to end: adapter message branch, SSE allowlist, failover preservation, frontend banner gating",
+  "insight": "A quota failure must be labeled by what the REQUEST actually was, at every layer. (1) Gateway adapter: branch the exhausted-cascade message on the real has_image_input flag of the payload — text requests get 'Gemini quota exhausted or rate-limited', only image requests get the Vision wording; never hardcode 'Vision model unavailable' for a provider cascade. (2) SSE egress: only static, secret-free messages may pass the allowlist (CWE-209) — exact anchored patterns per known message. (3) Failover composition: keep the FIRST specific quota error across candidates instead of letting the last generic failure overwrite it; append a tried-provider suffix built only from charset-sanitized internal squad ids, and anchor the composite allowlist pattern to the known static bases (a loose prefix pattern would smuggle arbitrary upstream text). (4) Adapter cooldown: zero the slot remaining_free on ANY 429 in the cascade (stream and non-stream parity) so demotion survives a later 503 from another model. (5) Frontend: classify stream errors by request shape, never by message text — a /vision/i substring heuristic mislabels text turns when upstream wording changes; vision classification requires an actual image attachment, text quota goes through the text classifier, and banner titles are gated on the failed turn actually containing images (generic quota title otherwise, en+bn).",
+  "pitfalls": [
+    "Message-text heuristics (/vision/i) reintroduce the mislabel the moment upstream wording changes — gate on attachment presence, not on words in the error string",
+    "Throwing the vision-typed error for ALL text errors disables the soft-stream /api/chat fallback (gated on not-vision-error) — attach classified meta only for the quota category, keep other text errors as plain errors",
+    "Naive composite allowlist regex with a free-form prefix lets unsanitized upstream text through — restrict the base alternation to the known static messages and sanitize provider ids to [A-Za-z0-9_-] before composing",
+    "Last-error-wins failover composition loses the quota reason when a later candidate fails generically — preserve the first specific (quota/rate-limited) safe error separately from the last-error log string",
+    "Non-stream cascade that ends on 503 after an earlier 429 silently skips quota demotion if remaining_free is only zeroed by the caller on final status 429"
+  ],
+  "reusable_pattern": "Branch the message on a request property at the source adapter; pass only exact static strings through an anchored allowlist; preserve the first specific failure across failover and append a sanitized tried-list; demote on any 429 inside the cascade; on the client, classify by request shape (has attachment) and gate banner wording on the same fact — never by substring matching on upstream prose.",
+  "touched_files": [
+    "src/services/chatService.ts",
+    "src/services/chatService.test.ts",
+    "src/components/ChatThread.tsx",
+    "src/locales/en.ts",
+    "src/locales/bn.ts"
+  ],
+  "source": "Implemented and tested Dec 2026 for #1129 slice B: public PR #1299 (frontend banner + classification, chatService suite 17/17) and private gateway PR #2830 (adapter/allowlist/failover composition, docker gateway suite 78/78, cascade suite 13/13); backend stream path had landed earlier under #2580 B and was verified by reading, then completed here",
+  "confidence": 0.85,
+  "provenance": {
+    "created_at": "2026-12-26",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
+}
