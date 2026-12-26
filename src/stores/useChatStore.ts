@@ -62,6 +62,7 @@ import {
   type ChatImageIntentMatch,
   loadUserMemory,
   type IntentOrchestrationResult,
+  toBrainSemanticIntentHint,
 } from '../services/intentOrchestrator';
 import { generateChatImage } from '../services/chatImageService';
 import { generateLocalPromptSvg } from '../utils/codeToImageRenderer';
@@ -915,6 +916,14 @@ export const useChatStore = create<ChatState>((set, get) => {
           knowledgeDocs: candidateKnowledgeDocs,
           enableKnowledgeGroundingPref: true,
         });
+
+      // Tiny Brain semantic contract v2: when the semantic analyzer supplied
+      // v2 meaning, forward its hint to the Gateway so the brain can plan in
+      // shadow mode (legacy plan stays authoritative; the Gateway/Brain still
+      // validate everything). No analyzer v2 meaning → no hint, legacy path.
+      const brainSemanticHint = precomputedIntent
+        ? toBrainSemanticIntentHint(precomputedIntent)
+        : null;
 
       // বাংলা মন্তব্য: Developer Mode নেই — সাধারণ ইউজারের জন্য thinking/search/JSON সব সিস্টেম
       // নিজেই ঠিক করে। শুধু অ্যাডমিন টেস্টিংয়ের জন্য সেভ করা ম্যানুয়াল রান-সেটিং ব্যবহার করতে পারেন।
@@ -1889,6 +1898,8 @@ When the user asks to create, build, design, or fix a project, app, website, das
         maxTokens: customerSettings.maxTokens,
         thinkingBudget: customerSettings.thinkingBudget,
         runConfig: effectiveRunSettings,
+        semanticIntent: brainSemanticHint,
+        brainPlannerMode: brainSemanticHint ? 'shadow' : undefined,
         userContext: {
           email: authState.authUser?.email || customerSettings.email,
           role: authState.currentRole,
