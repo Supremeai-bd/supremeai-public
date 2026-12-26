@@ -222,28 +222,32 @@ export const ThemeAppearanceControls: React.FC<{ variant?: 'full' | 'compact' }>
         testId="theme-select"
       />
 
-      <div className="space-y-1">
-        <OptionSelect
-          label={t.themeAutoRotateLabel}
-          value={autoRotate}
-          options={AUTO_ROTATE_CHOICES.map((c) => ({
-            value: c.value,
-            label: t[c.labelKey],
-            description: c.descKey ? t[c.descKey] : undefined,
-          }))}
-          onChange={setAutoRotate}
-          menuPlacement={placement}
-          testId="theme-auto-rotate"
-        />
-        {autoRotate !== 'off' && (
-          <p
-            data-testid="theme-auto-rotate-hint"
-            className="text-[11px] text-slate-500 dark:text-slate-400"
-          >
-            {t.themeAutoRotateHint}
-          </p>
-        )}
-      </div>
+      {/* বাংলা মন্তব্য: অটো-রোটেট, থিম-ইফেক্ট ও লাইভ অ্যানিমেশন শুধু full Settings-এ —
+          quick popover-এ শুধু থিম বেছে নেওয়া (বাকি সব Appearance Settings-এ)। */}
+      {!compact && (
+        <div className="space-y-1">
+          <OptionSelect
+            label={t.themeAutoRotateLabel}
+            value={autoRotate}
+            options={AUTO_ROTATE_CHOICES.map((c) => ({
+              value: c.value,
+              label: t[c.labelKey],
+              description: c.descKey ? t[c.descKey] : undefined,
+            }))}
+            onChange={setAutoRotate}
+            menuPlacement={placement}
+            testId="theme-auto-rotate"
+          />
+          {autoRotate !== 'off' && (
+            <p
+              data-testid="theme-auto-rotate-hint"
+              className="text-[11px] text-slate-500 dark:text-slate-400"
+            >
+              {t.themeAutoRotateHint}
+            </p>
+          )}
+        </div>
+      )}
 
       <div
         data-testid="theme-smart-auto"
@@ -263,43 +267,46 @@ export const ThemeAppearanceControls: React.FC<{ variant?: 'full' | 'compact' }>
         </span>
       </div>
 
-      {themeOptionGroupsFor(activeTheme.id).map((group) =>
-        group.kind === 'choice' ? (
-          <OptionSelect
-            key={group.key}
-            label={t[group.labelKey]}
-            value={readChoice(themeOptions, group)}
-            options={group.choices.map((c) => ({ value: c.value, label: t[c.labelKey] }))}
-            onChange={(value) =>
-              updateThemeOptions({ [group.key]: value } as Partial<ThemeSpecificOptions>)
-            }
-            menuPlacement={placement}
-            testId={`theme-effect-${group.key}`}
-          />
-        ) : (
-          <SettingSwitch
-            key={group.key}
-            label={t[group.labelKey]}
-            checked={readToggle(themeOptions, group)}
-            onChange={(checked) =>
-              updateThemeOptions({ [group.key]: checked } as Partial<ThemeSpecificOptions>)
-            }
-            testId={`theme-effect-${group.key}`}
-          />
-        )
-      )}
+      {!compact &&
+        themeOptionGroupsFor(activeTheme.id).map((group) =>
+          group.kind === 'choice' ? (
+            <OptionSelect
+              key={group.key}
+              label={t[group.labelKey]}
+              value={readChoice(themeOptions, group)}
+              options={group.choices.map((c) => ({ value: c.value, label: t[c.labelKey] }))}
+              onChange={(value) =>
+                updateThemeOptions({ [group.key]: value } as Partial<ThemeSpecificOptions>)
+              }
+              menuPlacement={placement}
+              testId={`theme-effect-${group.key}`}
+            />
+          ) : (
+            <SettingSwitch
+              key={group.key}
+              label={t[group.labelKey]}
+              checked={readToggle(themeOptions, group)}
+              onChange={(checked) =>
+                updateThemeOptions({ [group.key]: checked } as Partial<ThemeSpecificOptions>)
+              }
+              testId={`theme-effect-${group.key}`}
+            />
+          )
+        )}
 
-      <SettingSwitch
-        label={t.liveAnimationLabel}
-        description={
-          prefersReducedMotion && !overrideReducedMotion
-            ? t.liveAnimationReducedHint
-            : t.liveAnimationDesc
-        }
-        checked={isAnimating}
-        onChange={handleAnimation}
-        testId="theme-live-animation"
-      />
+      {!compact && (
+        <SettingSwitch
+          label={t.liveAnimationLabel}
+          description={
+            prefersReducedMotion && !overrideReducedMotion
+              ? t.liveAnimationReducedHint
+              : t.liveAnimationDesc
+          }
+          checked={isAnimating}
+          onChange={handleAnimation}
+          testId="theme-live-animation"
+        />
+      )}
 
       <div className="border-t border-slate-200/70 dark:border-slate-800 pt-3">
         <button

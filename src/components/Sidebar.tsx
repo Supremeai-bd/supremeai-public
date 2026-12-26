@@ -6,7 +6,6 @@ import {
   Trash2,
   Edit2,
   Check,
-  Zap,
   LogOut,
   PanelLeft,
   Pin,
@@ -571,31 +570,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <FolderGit2 className="w-3.5 h-3.5 text-slate-500" />
               <span>{t.myProjects}</span>
             </div>
-            <span className="text-[10px] font-mono tabular-nums text-slate-400">
-              {projectsCount}
-            </span>
+            {isGuest ? (
+              <Lock className="w-3 h-3 text-slate-400" />
+            ) : (
+              <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                {projectsCount}
+              </span>
+            )}
           </button>
 
-          {/* বাংলা মন্তব্য: Workspace ড্রপডাউন বাদ দিয়ে Boost Limit, Video Studio, Games ও AI Memory সরাসরি সাইডবারে */}
-          {/* বাংলা মন্তব্য: Plan & Usage ও Team & Members সাইডবার থেকে সরানো হয়েছে —
-              পেজ দুটো কোটা-বার, Boost limit ও Ctrl+K থেকে খোলা যায়। */}
-          {/* বাংলা মন্তব্য: নিজের Gmail দিয়ে বানানো ফ্রি AI কী যোগ করে দৈনিক লিমিট বাড়ানোর ট্যাব (#65-এর ফিচার, নতুন ডিজাইনে ফেরত) */}
-          <button
-            type="button"
-            onClick={() => onSelectTab('boost-limit')}
-            data-testid="sidebar-boost-limit"
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors cursor-pointer ${
-              activeTab === 'boost-limit' || activeTab === 'user-api-keys'
-                ? 'bg-slate-200/60 dark:bg-slate-800 text-slate-900 dark:text-white font-medium'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Zap className="w-4 h-4 text-amber-500" />
-              <span>{t.boostLimit}</span>
-            </div>
-            {isGuest && <Lock className="w-3 h-3 text-slate-400" />}
-          </button>
+          {/* বাংলা মন্তব্য: Workspace ড্রপডাউন বাদ দিয়ে Video Studio, Games ও AI Memory সরাসরি সাইডবারে।
+              Boost Limit মূল nav-এ নয় — নিচের Monthly Credits কোটা-বার ও Ctrl+K থেকে খোলা যায় (#65-এর ফিচার)। */}
 
           {/* বাংলা মন্তব্য: Video Studio ও AI Lab আলাদা tab নয় — chat-এ "ভিডিও বানাও…" /
               Lab feature-এর নাম বললেই system নিজে খুলে কাজ শুরু করে (chat-first)। */}
@@ -612,11 +597,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <Gamepad2 className="w-4 h-4 text-cyan-500" />
             <span>{t.subviewGames}</span>
+            {isGuest && <Lock className="w-3 h-3 text-slate-400 ml-auto" />}
           </button>
 
           <AiMemoryPanel
             onOpen={() => onSelectTab('ai-memory')}
             active={activeTab === 'ai-memory'}
+            isGuest={isGuest}
           />
         </div>
 

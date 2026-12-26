@@ -17,6 +17,7 @@ import { timeAgo } from './AdminSessionsView';
 import { useAdminInspectorStore } from '../../stores/useAdminInspectorStore';
 import { DataSourceBadge } from '../common/DataSourceBadge';
 import { useLastLoadDataSource } from '../../hooks/useDataSource';
+import { TelegramOpsConsole } from './TelegramOpsConsole';
 
 /**
  * বাংলা মন্তব্য: Admin → System → Alerts।
@@ -461,6 +462,8 @@ export const AdminAlertsView: React.FC = () => {
           </section>
         </>
       ) : null}
+
+      <TelegramOpsConsole />
     </div>
   );
 };

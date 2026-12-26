@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AdminGitHubPipelineView } from './AdminGitHubPipelineView';
 import { adminService } from '../../services/adminService';
+import { useControlCenterStore } from '../../stores/useControlCenterStore';
 
 vi.mock('../../services/adminService', () => ({
   adminService: {
@@ -17,6 +18,7 @@ vi.mock('../../services/adminService', () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  useControlCenterStore.setState({ pendingGate: null, isExecutingGate: false });
 });
 
 describe('AdminGitHubPipelineView', () => {
@@ -309,8 +311,11 @@ describe('AdminGitHubPipelineView', () => {
     expect(screen.getByTestId('workflow-run-row-9202')).toBeInTheDocument();
     expect(screen.queryByTestId('workflow-run-row-9101')).not.toBeInTheDocument();
 
-    // Approve PR #203 routes to Supremeai-bd/supremeai-public
+    // Approve PR #203 routes to Supremeai-bd/supremeai-public after SafetyGate execute
     fireEvent.click(screen.getByRole('button', { name: /Approve PR/i }));
+    expect(adminService.triggerGitHubPullAction).not.toHaveBeenCalled();
+    expect(useControlCenterStore.getState().pendingGate?.riskLevel).toBe('high');
+    await useControlCenterStore.getState().executeGuardedAction({ dryRun: false });
     await waitFor(() => {
       expect(adminService.triggerGitHubPullAction).toHaveBeenCalledWith(
         'Supremeai-bd/supremeai-public',

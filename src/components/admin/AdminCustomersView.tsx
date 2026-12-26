@@ -317,10 +317,7 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
       </div>
 
       {/* Interactive Recharts Breakdown: Plan Tier & Account Status (Click bar to filter) */}
-      <div
-        data-testid="customers-visual-charts"
-        className="grid grid-cols-1 lg:grid-cols-2 gap-4"
-      >
+      <div data-testid="customers-visual-charts" className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="p-4 rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -346,15 +343,14 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
           </div>
 
           <div className="h-36 w-full">
-            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 144 }}>
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              initialDimension={{ width: 420, height: 144 }}
+            >
               <BarChart data={tierChartData} margin={{ top: 6, right: 10, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  tick={ADMIN_AXIS_TICK}
-                  axisLine={false}
-                  tickLine={false}
-                />
+                <XAxis dataKey="label" tick={ADMIN_AXIS_TICK} axisLine={false} tickLine={false} />
                 <YAxis
                   allowDecimals={false}
                   tick={ADMIN_AXIS_TICK_SM}
@@ -369,7 +365,10 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
                         const mrr = Number(items[0]?.payload?.mrr ?? 0);
                         return `MRR: $${mrr.toLocaleString()}/mo`;
                       }}
-                      valueFormatter={(val) => [`${Number(val ?? 0).toLocaleString()} accounts`, 'Customers']}
+                      valueFormatter={(val) => [
+                        `${Number(val ?? 0).toLocaleString()} accounts`,
+                        'Customers',
+                      ]}
                       footerHint="Click bar to filter tier"
                     />
                   }
@@ -381,8 +380,9 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
                   isAnimationActive={false}
                   cursor="pointer"
                   onClick={(entry) => {
-                    const tier = (entry?.payload as { tier?: 'Free' | 'Pro' | 'Enterprise' } | undefined)
-                      ?.tier;
+                    const tier = (
+                      entry?.payload as { tier?: 'Free' | 'Pro' | 'Enterprise' } | undefined
+                    )?.tier;
                     if (tier) toggleTierChartFilter(tier);
                   }}
                 >
@@ -449,15 +449,14 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
           </div>
 
           <div className="h-36 w-full">
-            <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 144 }}>
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              initialDimension={{ width: 420, height: 144 }}
+            >
               <BarChart data={statusChartData} margin={{ top: 6, right: 10, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={ADMIN_GRID_STROKE} vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  tick={ADMIN_AXIS_TICK}
-                  axisLine={false}
-                  tickLine={false}
-                />
+                <XAxis dataKey="label" tick={ADMIN_AXIS_TICK} axisLine={false} tickLine={false} />
                 <YAxis
                   allowDecimals={false}
                   tick={ADMIN_AXIS_TICK_SM}
@@ -468,7 +467,10 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
                   cursor={ADMIN_TOOLTIP_CURSOR}
                   content={
                     <AdminChartTooltip
-                      valueFormatter={(val) => [`${Number(val ?? 0).toLocaleString()} accounts`, 'Status count']}
+                      valueFormatter={(val) => [
+                        `${Number(val ?? 0).toLocaleString()} accounts`,
+                        'Status count',
+                      ]}
                       footerHint="Click bar to filter status"
                     />
                   }
@@ -671,7 +673,9 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
                       <td className="p-3.5">
                         <div className="flex items-center gap-2.5">
                           <div className="w-7 h-7 rounded-full bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 flex items-center justify-center font-bold text-xs shrink-0">
-                            {String(cust.name || 'U').charAt(0).toUpperCase()}
+                            {String(cust.name || 'U')
+                              .charAt(0)
+                              .toUpperCase()}
                           </div>
                           <div className="min-w-0">
                             <div className="font-semibold text-slate-900 dark:text-white truncate">
@@ -1021,8 +1025,28 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
                   onClick={() => {
                     const next = !selectedCustomer.isAdminEligible;
                     const rbacRole = next ? 'admin' : 'user';
-                    onUpdateCustomer(selectedCustomer.id, { isAdminEligible: next, rbacRole });
-                    setSelectedCustomer({ ...selectedCustomer, isAdminEligible: next, rbacRole });
+                    const applyRbac = () => {
+                      onUpdateCustomer(selectedCustomer.id, {
+                        isAdminEligible: next,
+                        rbacRole,
+                      });
+                      setSelectedCustomer({
+                        ...selectedCustomer,
+                        isAdminEligible: next,
+                        rbacRole,
+                      });
+                    };
+                    if (next) {
+                      guardAdminAction({
+                        title: 'অ্যাডমিন অ্যাক্সেস দিন',
+                        description: `"${selectedCustomer.name}"-কে Admin Dashboard switch access দেওয়া হবে।`,
+                        impactSummary: `customer=${selectedCustomer.id} role=admin`,
+                        riskLevel: 'critical',
+                        run: applyRbac,
+                      });
+                    } else {
+                      applyRbac();
+                    }
                   }}
                   className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors shrink-0 whitespace-nowrap ${
                     selectedCustomer.isAdminEligible
@@ -1043,10 +1067,18 @@ export const AdminCustomersView: React.FC<AdminCustomersViewProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    onUpdateCustomer(selectedCustomer.id, { tokensUsed: 0 });
-                    setSelectedCustomer({ ...selectedCustomer, tokensUsed: 0 });
-                  }}
+                  onClick={() =>
+                    guardAdminAction({
+                      title: 'টোকেন কোটা রিসেট করুন',
+                      description: `"${selectedCustomer.name}"-এর ব্যবহৃত টোকেন 0-তে ফিরে যাবে।`,
+                      impactSummary: `customer=${selectedCustomer.id} tokensUsed=0`,
+                      riskLevel: 'high',
+                      run: () => {
+                        onUpdateCustomer(selectedCustomer.id, { tokensUsed: 0 });
+                        setSelectedCustomer({ ...selectedCustomer, tokensUsed: 0 });
+                      },
+                    })
+                  }
                   className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium cursor-pointer"
                 >
                   Reset Quota

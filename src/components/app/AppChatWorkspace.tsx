@@ -211,6 +211,18 @@ export const AppChatWorkspace: React.FC<AppChatWorkspaceProps> = ({
     setShowExportSubmenu(false);
   }, [activeSessionId]);
 
+  // বাংলা মন্তব্য: Chat options menu খোলা থাকলে Escape দিয়ে বন্ধ (backdrop-click-এর বিকল্প)।
+  useEffect(() => {
+    if (!showChatMenu) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setShowChatMenu(false);
+      setShowExportSubmenu(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showChatMenu]);
+
   const hasMessages = (currentSession?.messages?.length || 0) > 0;
 
   const sharedChatInputProps: React.ComponentProps<typeof ChatInput> = {

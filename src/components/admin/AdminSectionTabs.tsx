@@ -1,22 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
+import { ArrowLeft, ChevronRight, LayoutGrid, PanelLeft, RefreshCw, Search, X } from 'lucide-react';
 import {
-  ArrowLeft,
-  ChevronRight,
-  Layers,
-  LayoutGrid,
-  PanelLeft,
-  RefreshCw,
-  Search,
-  X,
-} from 'lucide-react';
-import {
-  ADMIN_PRIMARY_GROUPS,
-  ADMIN_SECTIONS,
   findAdminPrimaryGroup,
   findAdminSection,
   isAdminGroupHubTab,
   requestAdminSubView,
-  type AdminPrimaryGroupId,
 } from '../../config/adminSections';
 import { useAdminAutoRefresh } from '../../hooks/useAdminHealthSummary';
 import { useAdminVisualMap } from '../../hooks/useAdminVisualMap';
@@ -24,14 +12,13 @@ import { useAdminHealthStore } from '../../stores/useAdminHealthStore';
 import { useAdminStore } from '../../stores/useAdminStore';
 import { useAdminInspectorStore, type AdminTimeRange } from '../../stores/useAdminInspectorStore';
 import { OPEN_COMMAND_PALETTE_EVENT } from '../../utils/commandPalette';
-import { TONE_TEXT } from './AdminDataVizPrimitives';
-import { sumIssuesForSections, type AdminAreaStatus } from '../../utils/adminHealthSummary';
+import type { AdminAreaStatus } from '../../utils/adminHealthSummary';
 
 /**
  * বাংলা মন্তব্য: একক ৫২px অ্যাডমিন কমান্ড হেডার (ডবল টপ-বার সংঘর্ষ নির্মূল)।
  * বামে Chat/Home ব্যাক + ক্লিকেবল ব্রেডক্রাম্ব (Overview / Group / Sub-Group),
  * মাঝে বিদ্যমান গ্লোবাল Ctrl+K কমান্ড প্যালেট সার্চ ট্রিগার, এবং ডানে
- * ৫-গ্রুপ কুইক সুইচার, টাইম-রেঞ্জ (24h/7d/30d), All Tabs ম্যাপ, Refresh ও Close।
+ * ৫-গ্রুপ কুইক সুইচার, টাইম-রেঞ্জ (24h/7d/30d), Refresh ও Close।
  */
 
 interface AdminSectionTabsProps {
@@ -61,13 +48,12 @@ export const AdminSectionTabs: React.FC<AdminSectionTabsProps> = ({
   useAdminAutoRefresh();
   const section = findAdminSection(activeTab);
   const primaryGroup = findAdminPrimaryGroup(activeTab);
-  const { summary, visualMap } = useAdminVisualMap();
+  const { visualMap } = useAdminVisualMap();
   const isRefreshing = useAdminHealthStore((s) => s.isRefreshing);
   const refreshAll = useAdminHealthStore((s) => s.refreshAll);
   const fetchGroupCollections = useAdminStore((s) => s.fetchGroupCollections);
   const timeRange = useAdminInspectorStore((s) => s.timeRange);
   const setTimeRange = useAdminInspectorStore((s) => s.setTimeRange);
-  const [mapOpen, setMapOpen] = useState(false);
 
   // বাংলা মন্তব্য: লেভেল ১/২ গ্রুপ বা সাব-ট্যাবে ঢুকলে কেবল ওই গ্রুপের কালেকশন অন-ডিমান্ড রিফ্রেশ হয়।
   useEffect(() => {
@@ -76,34 +62,17 @@ export const AdminSectionTabs: React.FC<AdminSectionTabsProps> = ({
     }
   }, [activeTab, primaryGroup, fetchGroupCollections]);
 
-  useEffect(() => {
-    if (!mapOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMapOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mapOpen]);
-
   if (!section) return null;
 
-  const { issuesBySection } = summary;
   const isOverview = activeTab === 'admin-overview';
   const isGroupHub = isAdminGroupHubTab(activeTab);
   const activeChildMeta = primaryGroup?.childTabs.find((c) => c.tabId === activeTab) ?? null;
-
-  const getGroupIssueCounts = (groupId: AdminPrimaryGroupId) => {
-    const grp = ADMIN_PRIMARY_GROUPS.find((g) => g.id === groupId);
-    if (!grp) return { critical: 0, warning: 0 };
-    return sumIssuesForSections(issuesBySection, grp.sectionIds);
-  };
 
   const handleJump = (tabId: string, subViewId?: string) => {
     if (subViewId) {
       requestAdminSubView(tabId, subViewId);
     }
     onSelectTab(tabId);
-    setMapOpen(false);
   };
 
   const handleOpenGlobalSearch = () => {
@@ -217,7 +186,7 @@ export const AdminSectionTabs: React.FC<AdminSectionTabsProps> = ({
             </button>
           </div>
 
-          {/* Right: Time Range + All Tabs Map + Refresh + Close */}
+          {/* Right: Time Range + Refresh + Close */}
           <div className="flex items-center gap-1.5 shrink-0">
             <div
               role="group"
@@ -241,21 +210,6 @@ export const AdminSectionTabs: React.FC<AdminSectionTabsProps> = ({
                 </button>
               ))}
             </div>
-
-            <button
-              type="button"
-              data-testid="admin-all-tabs-map-btn"
-              aria-expanded={mapOpen}
-              onClick={() => setMapOpen((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                mapOpen
-                  ? 'border-[var(--theme-accent)] theme-btn-primary'
-                  : 'theme-admin-subtle hover:border-[var(--theme-accent)]'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">All Tabs</span>
-            </button>
 
             <button
               type="button"
@@ -323,128 +277,6 @@ export const AdminSectionTabs: React.FC<AdminSectionTabsProps> = ({
                 </button>
               );
             })}
-          </div>
-        )}
-
-        {/* 1-Click 4-Group All Tabs Popover Map (Group Hub → Sub-Group → Sub-View Slices) */}
-        {mapOpen && (
-          <div
-            data-testid="admin-all-tabs-map"
-            className="mb-3 p-4 rounded-xl border theme-admin-card space-y-3 shadow-lg"
-          >
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--theme-admin-border)]">
-              <div>
-                <h2 className="text-xs font-semibold text-slate-900 dark:text-white">
-                  All Admin Groups & Sub-Views
-                </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  5 Primary Group Hubs · Direct Level-2 Routes · Sub-View Slices
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMapOpen(false)}
-                aria-label="Close all tabs map"
-                className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
-              {ADMIN_PRIMARY_GROUPS.map((grp) => {
-                const counts = getGroupIssueCounts(grp.id);
-                return (
-                  <div key={grp.id} className="rounded-lg border theme-admin-subtle p-3 space-y-2">
-                    <button
-                      type="button"
-                      data-testid={`map-group-${grp.id}`}
-                      onClick={() => handleJump(grp.tabId)}
-                      className="w-full text-left pb-1.5 border-b border-[var(--theme-admin-border)] cursor-pointer group"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-900 dark:text-white group-hover:text-[var(--theme-accent)]">
-                          {grp.label}
-                        </span>
-                        {counts.critical > 0 ? (
-                          <span className="text-[10px] font-mono tabular-nums font-bold text-red-600 dark:text-red-400">
-                            {counts.critical} crit
-                          </span>
-                        ) : counts.warning > 0 ? (
-                          <span className="text-[10px] font-mono tabular-nums font-bold text-amber-600 dark:text-amber-400">
-                            {counts.warning} warn
-                          </span>
-                        ) : null}
-                      </div>
-                      <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
-                        {grp.kicker}
-                      </p>
-                    </button>
-
-                    <div className="space-y-1">
-                      {grp.childTabs.map((child) => {
-                        const secVis = visualMap[child.sectionId];
-                        const subVis = secVis?.subTabs.find((st) => st.tabId === child.tabId);
-                        const secDef = ADMIN_SECTIONS.find((s) => s.id === child.sectionId);
-                        const tabDef = secDef?.tabs.find((t) => t.id === child.tabId);
-                        const isCurrent = child.tabId === activeTab;
-                        return (
-                          <div key={child.tabId} className="space-y-1">
-                            <button
-                              type="button"
-                              data-testid={`map-jump-${child.tabId}`}
-                              onClick={() => handleJump(child.tabId)}
-                              className={`w-full flex items-center justify-between gap-2 px-1.5 py-1 rounded text-[11px] text-left cursor-pointer transition-colors ${
-                                isCurrent
-                                  ? 'bg-[var(--theme-accent-soft)] theme-accent-text font-semibold'
-                                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900/60'
-                              }`}
-                            >
-                              <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${STATUS_DOT[subVis?.status ?? 'unknown']}`}
-                                  aria-hidden="true"
-                                />
-                                <span className="truncate">{child.label}</span>
-                              </span>
-                              {subVis?.primaryValue ? (
-                                <span
-                                  className={`text-[10px] font-mono tabular-nums shrink-0 ${
-                                    secVis ? TONE_TEXT[secVis.primaryMetric.tone] : 'text-slate-400'
-                                  }`}
-                                >
-                                  {subVis.primaryValue}
-                                </span>
-                              ) : child.badgeNote ? (
-                                <span className="text-[9.5px] font-mono text-slate-400 shrink-0">
-                                  {child.badgeNote}
-                                </span>
-                              ) : null}
-                            </button>
-
-                            {tabDef?.subViews && tabDef.subViews.length > 0 && (
-                              <div className="flex flex-wrap gap-1 pl-4">
-                                {tabDef.subViews.map((sv) => (
-                                  <button
-                                    key={sv.id}
-                                    type="button"
-                                    data-testid={`map-subview-${child.tabId}-${sv.id}`}
-                                    onClick={() => handleJump(child.tabId, sv.id)}
-                                    className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-[var(--theme-accent)] cursor-pointer whitespace-nowrap"
-                                  >
-                                    ↳ {sv.label}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
           </div>
         )}
       </div>

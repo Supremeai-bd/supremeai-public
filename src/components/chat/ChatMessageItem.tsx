@@ -14,8 +14,6 @@ import {
   Code2,
   Bot,
   AlertCircle,
-  ChevronDown,
-  ChevronRight,
   FileText,
   Database,
   Brain,
@@ -27,6 +25,7 @@ import {
   Pencil,
   X,
   Send,
+  MoreHorizontal,
 } from 'lucide-react';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
@@ -193,6 +192,76 @@ function getOrCreateMarkdownProcessor(labels: {
   }
   MARKDOWN_PROCESSOR_CACHE.set(cacheKey, processor);
   return processor;
+}
+
+// বাংলা মন্তব্য: Branch ও Execution Trace প্রতি message-এর সারিতে না রেখে overflow মেনুতে —
+// সারিতে শুধু ঘন ঘন ব্যবহৃত Copy/Regenerate/Read aloud (এক কাজের এক প্রধান জায়গা)।
+function MessageOverflowMenu({
+  onBranch,
+  onToggleTrace,
+  align = 'left',
+}: {
+  onBranch?: () => void;
+  onToggleTrace?: () => void;
+  align?: 'left' | 'right';
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  if (!onBranch && !onToggleTrace) return null;
+  const itemClass =
+    'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer';
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        data-testid="message-overflow-btn"
+        onClick={() => setOpen((v) => !v)}
+        aria-label={t.messageMoreActions}
+        aria-expanded={open}
+        title={t.messageMoreActions}
+        className="chat-action-btn p-1.5 rounded-lg cursor-pointer inline-flex items-center justify-center opacity-85 hover:opacity-100 transition-all"
+      >
+        <MoreHorizontal className="w-4 h-4" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div
+            className={`absolute bottom-full ${align === 'right' ? 'right-0' : 'left-0'} mb-1 z-40 w-56 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl p-1 text-xs`}
+          >
+            {onBranch && (
+              <button
+                type="button"
+                data-testid="branch-message-btn"
+                onClick={() => {
+                  onBranch();
+                  setOpen(false);
+                }}
+                className={itemClass}
+              >
+                <GitBranch className="w-3.5 h-3.5 shrink-0" />
+                <span>Branch conversation from here</span>
+              </button>
+            )}
+            {onToggleTrace && (
+              <button
+                type="button"
+                data-testid="trace-message-btn"
+                onClick={() => {
+                  onToggleTrace();
+                  setOpen(false);
+                }}
+                className={itemClass}
+              >
+                <Bot className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.wbAgentStepsHeader}</span>
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
@@ -368,18 +437,10 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
               )}
-              {onBranchFromMessage && (
-                <button
-                  type="button"
-                  data-testid="branch-message-btn"
-                  onClick={() => onBranchFromMessage(message.id)}
-                  className="chat-action-btn p-1.5 rounded-lg cursor-pointer inline-flex items-center justify-center opacity-85 hover:opacity-100 transition-all"
-                  title="Branch conversation from here"
-                  aria-label="Branch conversation from here"
-                >
-                  <GitBranch className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <MessageOverflowMenu
+                align="right"
+                onBranch={onBranchFromMessage ? () => onBranchFromMessage(message.id) : undefined}
+              />
               <button
                 type="button"
                 onClick={handleCopyMessage}
@@ -825,24 +886,23 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
               </div>
             )}
 
-            {/* Agent Execution Trace (collapsible, unboxed rows) */}
-            {message.agentSteps && message.agentSteps.length > 0 && (
+            {/* Agent Execution Trace — overflow মেনু থেকে খোলে, প্রতি message-এ আলাদা বাটন নয় */}
+            {message.agentSteps && message.agentSteps.length > 0 && showAgentSteps && (
               <div className="mt-2.5 border-t border-slate-200/70 dark:border-slate-800/80 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAgentSteps((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-500 dark:text-slate-400 hover:text-cyan-600 dark:hover:text-cyan-400 cursor-pointer"
-                >
+                <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-500 dark:text-slate-400">
                   <Bot className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                   <span>
                     {t.wbAgentStepsHeader} ({message.agentSteps.length})
                   </span>
-                  {showAgentSteps ? (
-                    <ChevronDown className="w-3 h-3" />
-                  ) : (
-                    <ChevronRight className="w-3 h-3" />
-                  )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAgentSteps(false)}
+                    aria-label="Close"
+                    className="ml-1 inline-flex items-center justify-center rounded p-0.5 hover:text-cyan-600 dark:hover:text-cyan-400 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
                 {showAgentSteps && (
                   <div className="mt-1.5 space-y-1 pl-1">
                     {message.agentSteps.map((step) => (
@@ -970,18 +1030,14 @@ const ChatMessageItemInner: React.FC<ChatMessageItemProps> = ({
                   <RotateCcw className="w-4 h-4" />
                 </button>
               )}
-              {onBranchFromMessage && (
-                <button
-                  type="button"
-                  data-testid="branch-message-btn"
-                  onClick={() => onBranchFromMessage(message.id)}
-                  className="chat-action-btn p-1.5 rounded-lg cursor-pointer inline-flex items-center justify-center opacity-90 hover:opacity-100 transition-all"
-                  title="Branch conversation from here"
-                  aria-label="Branch conversation from here"
-                >
-                  <GitBranch className="w-4 h-4" />
-                </button>
-              )}
+              <MessageOverflowMenu
+                onBranch={onBranchFromMessage ? () => onBranchFromMessage(message.id) : undefined}
+                onToggleTrace={
+                  message.agentSteps && message.agentSteps.length > 0
+                    ? () => setShowAgentSteps((v) => !v)
+                    : undefined
+                }
+              />
               <button
                 type="button"
                 onClick={handleCopyMessage}

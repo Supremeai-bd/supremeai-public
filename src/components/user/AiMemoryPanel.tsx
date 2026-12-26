@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Brain, ChevronRight } from 'lucide-react';
+import { Brain, ChevronRight, Lock } from 'lucide-react';
 import { useI18n } from '../../utils/i18n';
 import { loadUserMemory, USER_MEMORY_UPDATED_EVENT } from '../../services/intentOrchestrator';
 import {
@@ -14,11 +14,16 @@ import {
 interface AiMemoryPanelProps {
   onOpen?: () => void;
   active?: boolean;
+  isGuest?: boolean;
 }
 
 const countAll = () => loadUserMemory().recentTopics.length + getCachedSavedMemories().length;
 
-export const AiMemoryPanel: React.FC<AiMemoryPanelProps> = ({ onOpen, active = false }) => {
+export const AiMemoryPanel: React.FC<AiMemoryPanelProps> = ({
+  onOpen,
+  active = false,
+  isGuest = false,
+}) => {
   const { t } = useI18n();
   const [count, setCount] = useState(countAll);
 
@@ -46,11 +51,16 @@ export const AiMemoryPanel: React.FC<AiMemoryPanelProps> = ({ onOpen, active = f
       >
         <span className="inline-flex items-center gap-2">
           <Brain className="w-3.5 h-3.5 text-cyan-500" />
-          <span>
-            {t.memTitle} ({count})
-          </span>
+          <span>{isGuest ? t.memTitle : `${t.memTitle} (${count})`}</span>
         </span>
-        <ChevronRight className="w-3 h-3" />
+        {isGuest ? (
+          <span className="inline-flex items-center gap-1">
+            <Lock className="w-3 h-3 text-slate-400" />
+            <ChevronRight className="w-3 h-3" />
+          </span>
+        ) : (
+          <ChevronRight className="w-3 h-3" />
+        )}
       </button>
     </div>
   );

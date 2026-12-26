@@ -17,6 +17,7 @@ import { controlCenterService } from '../../services/controlCenterService';
 import { toast } from '../../stores/useToastStore';
 import { ControlCenterSafetyBar } from './ControlCenterSafetyGateModal';
 import { DataSourceBadge } from '../common/DataSourceBadge';
+import { guardAdminAction } from '../../utils/adminGuard';
 import { useControlCenterDomainSource } from '../../hooks/useControlCenterDomainSource';
 import { RuntimeGuardrailsPanel } from './governance/RuntimeGuardrailsPanel';
 
@@ -457,7 +458,19 @@ export const ControlCenterHitlPoliciesView: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => toggleTakeover(sess.id, authUser?.email)}
+                onClick={() => {
+                  if (sess.status === 'human-takeover') {
+                    void toggleTakeover(sess.id, authUser?.email);
+                    return;
+                  }
+                  guardAdminAction({
+                    title: 'সেশন নিয়ন্ত্রণ নিজের হাতে নিন',
+                    description: `"${sess.topic}" সেশনের নিয়ন্ত্রণ autonomous agent থেকে আপনার হাতে যাবে।`,
+                    impactSummary: `session=${sess.id} actor=${authUser?.email ?? 'admin'}`,
+                    riskLevel: 'critical',
+                    run: () => toggleTakeover(sess.id, authUser?.email),
+                  });
+                }}
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   sess.status === 'human-takeover'
                     ? 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'

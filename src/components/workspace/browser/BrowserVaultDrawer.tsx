@@ -1,4 +1,5 @@
-import { Plus, X, ShieldCheck, KeyRound, Download, Upload, Cookie } from 'lucide-react';
+import { Plus, X, ShieldCheck, KeyRound, Download, Upload, Cookie, Home } from 'lucide-react';
+import { isDesktopTauri } from '../../../bridge/desktopBridge';
 import { BrowserVaultEntryRow } from './BrowserVaultEntryRow';
 import { extractVaultDomain } from '../../../services/browserVaultService';
 import type { useBrowserTabController } from '../tabKit/useBrowserTabController';
@@ -31,6 +32,11 @@ export function BrowserVaultDrawer({ ctl }: { ctl: BrowserCtl }) {
     handleImportVaultBackup,
     handleToggleSessionBinding,
     handleDeleteVaultEntry,
+    useHomeTunnel,
+    homeTunnelActive,
+    homeTunnelReauthRequired,
+    homeTunnelSupported,
+    handleToggleHomeTunnel,
   } = ctl;
   return (
     <>
@@ -90,6 +96,63 @@ export function BrowserVaultDrawer({ ctl }: { ctl: BrowserCtl }) {
               </button>
             </div>
           </div>
+
+          {/* Home-IP System Tray Tunnel (এখানে সরানো হয়েছে — toolbar থেকে) */}
+          {homeTunnelSupported && (
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2 min-w-0">
+                <Home className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
+                <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                  {isDesktopTauri() ? 'Home-IP Tray Tunnel' : 'Home IP Routing'}
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                  {isDesktopTauri()
+                    ? homeTunnelReauthRequired
+                      ? t.signInSignUp
+                      : homeTunnelActive
+                        ? 'Tray Tunnel on'
+                        : 'Tunnel Off'
+                    : useHomeTunnel
+                      ? 'Home IP'
+                      : 'Edge IP'}
+                </span>
+              </div>
+              <button
+                type="button"
+                data-testid="browser-home-tunnel-btn"
+                onClick={() => void handleToggleHomeTunnel()}
+                title={
+                  isDesktopTauri()
+                    ? homeTunnelReauthRequired
+                      ? t.signInSignUp
+                      : 'Toggle Windows System Tray Home-IP Tunnel'
+                    : 'Route Virtual Browser via your Home PC System Tray EXE'
+                }
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  (
+                    isDesktopTauri()
+                      ? homeTunnelActive && !homeTunnelReauthRequired
+                      : useHomeTunnel && homeTunnelActive
+                  )
+                    ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Home className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isDesktopTauri()
+                    ? homeTunnelReauthRequired
+                      ? t.signInSignUp
+                      : homeTunnelActive
+                        ? 'Tray Tunnel'
+                        : 'Tunnel Off'
+                    : useHomeTunnel
+                      ? 'Home IP'
+                      : 'Edge IP'}
+                </span>
+              </button>
+            </div>
+          )}
 
           {/* 2-Tab Segmented Switch: Credentials | Saved Cookies */}
           <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-fit max-w-full">

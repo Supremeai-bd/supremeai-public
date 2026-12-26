@@ -239,11 +239,10 @@ describe('AdminMissionControlView (Single-Tab 4-Level Hierarchical Swimlane Grap
     fireEvent.click(screen.getByTestId('status-filter-all'));
     expect(screen.getByTestId('graph-node-grp-clients')).toBeTruthy();
 
-    // 4. Verify Unified Tools Drawer organizes Modules, Path Trace, and Ops/KPIs cleanly out of the top bar
+    // 4. Verify Tools Drawer organizes Path Trace and Ops/KPIs cleanly out of the top bar
     expect(screen.queryByTestId('graph-tools-drawer')).toBeNull();
     fireEvent.click(screen.getByTestId('open-tools-menu-btn'));
     expect(screen.getByTestId('graph-tools-drawer')).toBeTruthy();
-    expect(screen.getByTestId('all-modules-panel')).toBeTruthy();
 
     // Switch to Path Trace tab and verify shortest-path computation
     fireEvent.click(screen.getByTestId('tools-tab-path'));

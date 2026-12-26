@@ -454,13 +454,13 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           className="hidden"
         />
 
-        {/* Active Frontier Mode Pills (Deep Research / MoA Critic Verify) */}
+        {/* Active Frontier Mode Pills (Deep research / Dual-model verification) */}
         {(deepResearchMode || isMoaActive) && (
           <div className="flex flex-wrap items-center gap-1.5 px-1">
             {deepResearchMode && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-[11px] font-medium text-amber-700 dark:text-amber-300">
                 <Globe className="w-3 h-3" />
-                <span>{isBn ? 'ডিপ রিসার্চ চালু' : 'Deep Research On'}</span>
+                <span>{isBn ? 'ডিপ রিসার্চ চালু' : 'Deep research on'}</span>
                 <button
                   type="button"
                   onClick={() => setDeepResearchMode(false)}
@@ -474,7 +474,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             {isMoaActive && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                 <ShieldCheck className="w-3 h-3" />
-                <span>{isBn ? 'MoA ডুয়াল-মডেল যাচাই চালু' : 'MoA Critic Verify On'}</span>
+                <span>{isBn ? 'ডুয়াল-মডেল যাচাই চালু' : 'Dual-model verification on'}</span>
                 <button
                   type="button"
                   onClick={() => updateRunSettings({ moaVerify: false })}
@@ -700,7 +700,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                       >
                         <span className="flex items-center gap-2">
                           <Globe className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                          <span>{isBn ? 'মাল্টি-হপ ডিপ রিসার্চ' : 'Multi-Hop Deep Research'}</span>
+                          <span>{isBn ? 'ডিপ রিসার্চ' : 'Deep research'}</span>
                         </span>
                         <span className="text-[10px] font-mono uppercase">
                           {deepResearchMode ? 'ON' : 'OFF'}
@@ -721,7 +721,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                       >
                         <span className="flex items-center gap-2">
                           <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                          <span>{isBn ? 'MoA ডুয়াল-মডেল যাচাই' : 'MoA Critic Verify'}</span>
+                          <span>{isBn ? 'ডুয়াল-মডেল যাচাই' : 'Dual-model verification'}</span>
                         </span>
                         <span className="text-[10px] font-mono uppercase">
                           {isMoaActive ? 'ON' : 'OFF'}

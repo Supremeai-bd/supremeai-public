@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import { useI18n } from '../../utils/i18n';
 import { adminWriteErrorMessage } from '../../utils/adminWriteError';
+import { FinOpsMeshTable } from './FinOpsMeshTable';
 import { toast } from '../../stores/useToastStore';
 import { SettingSwitch } from '../ui/SettingSwitch';
 import {
@@ -350,6 +351,8 @@ export const AdminFinOpsView: React.FC = () => {
           </section>
         </>
       ) : null}
+
+      <FinOpsMeshTable />
     </div>
   );
 };

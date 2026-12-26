@@ -74,11 +74,6 @@ const AdminGitHubPipelineView = React.lazy(() =>
 const AdminCustomersView = React.lazy(() =>
   import('../admin/AdminCustomersView').then((m) => ({ default: m.AdminCustomersView }))
 );
-const AdminBusinessOverviewView = React.lazy(() =>
-  import('../admin/AdminBusinessOverviewView').then((m) => ({
-    default: m.AdminBusinessOverviewView,
-  }))
-);
 const AdminTeamAccessView = React.lazy(() =>
   import('../admin/AdminTeamAccessView').then((m) => ({ default: m.AdminTeamAccessView }))
 );
@@ -159,11 +154,6 @@ const ControlCenterMemoryGraphView = React.lazy(() =>
 const ControlCenterComputeFleetView = React.lazy(() =>
   import('../admin/ControlCenterComputeFleetView').then((m) => ({
     default: m.ControlCenterComputeFleetView,
-  }))
-);
-const ControlCenterFinOpsOmnichannelView = React.lazy(() =>
-  import('../admin/ControlCenterFinOpsOmnichannelView').then((m) => ({
-    default: m.ControlCenterFinOpsOmnichannelView,
   }))
 );
 const ControlCenterHealthMonitorView = React.lazy(() =>
@@ -496,7 +486,6 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
                     {activeTab === 'external-agents' && <ControlCenterAgentBridgeView />}
                     {activeTab === 'memory-graph' && <ControlCenterMemoryGraphView />}
                     {activeTab === 'compute-fleet' && <ControlCenterComputeFleetView />}
-                    {activeTab === 'finops-omnichannel' && <ControlCenterFinOpsOmnichannelView />}
                     {activeTab === 'agent-swarm' && (
                       <AdminAgentSwarmView
                         workers={swarmWorkers}
@@ -539,9 +528,6 @@ export const AppSubviewRouter: React.FC<AppSubviewRouterProps> = ({
                     )}
                     {activeTab === 'system-audit' && (
                       <AdminSystemAuditView auditRecords={auditRecords} />
-                    )}
-                    {activeTab === 'business-overview' && (
-                      <AdminBusinessOverviewView customers={customers} onNavigate={onSelectTab} />
                     )}
                     {activeTab === 'customers' && (
                       <AdminCustomersView

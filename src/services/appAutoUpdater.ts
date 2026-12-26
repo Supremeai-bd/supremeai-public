@@ -354,9 +354,18 @@ export async function checkAndStageBackgroundUpdate(force = false): Promise<Auto
 
     try {
       const manifest = await fetchRemoteReleaseManifest();
+      // বাংলা মন্তব্য: Web বিল্ড desktop রিলিজ ভার্সনের সাথে তুলনা করলে স্থায়ী ভুয়া
+      // "staged update" দেখায় — web তুলনা হয় নিজের webVersion-এর সাথে (না থাকলে up-to-date)।
+      const compareManifest =
+        runtimeTarget === 'web'
+          ? {
+              version: manifest.webVersion || currentVersion,
+              tag: manifest.webVersion ? `v${manifest.webVersion}` : currentTag,
+            }
+          : manifest;
       const { mismatch, resolvedVersion, resolvedTag } = resolveReleaseVersionMismatch(
         currentVersion,
-        manifest
+        compareManifest
       );
 
       if (!mismatch) {
@@ -383,13 +392,19 @@ export async function checkAndStageBackgroundUpdate(force = false): Promise<Auto
         const expectedSha256 = manifest.checksums?.windowsExeSha256?.trim() || '';
         const expectedSignature = manifest.signatures?.windowsExeSignature?.trim() || '';
         if (!isAllowedReleaseAssetUrl(manifest.windowsExeUrl)) {
-          throw new Error('Blocked update: Windows installer URL is outside official GitHub Release assets.');
+          throw new Error(
+            'Blocked update: Windows installer URL is outside official GitHub Release assets.'
+          );
         }
         if (!isValidSha256Hex(expectedSha256)) {
-          throw new Error('Blocked update: missing or invalid SHA-256 checksum for Windows installer.');
+          throw new Error(
+            'Blocked update: missing or invalid SHA-256 checksum for Windows installer.'
+          );
         }
         if (!expectedSignature) {
-          throw new Error('Blocked update: missing Ed25519 cryptographic signature for Windows installer.');
+          throw new Error(
+            'Blocked update: missing Ed25519 cryptographic signature for Windows installer.'
+          );
         }
 
         setState({
@@ -436,13 +451,17 @@ export async function checkAndStageBackgroundUpdate(force = false): Promise<Auto
           const expectedSha256 = manifest.checksums?.androidApkSha256?.trim() || '';
           const expectedSignature = manifest.signatures?.androidApkSignature?.trim() || '';
           if (!isAllowedReleaseAssetUrl(apkUrl)) {
-            throw new Error('Blocked update: Android APK URL is outside official GitHub Release assets.');
+            throw new Error(
+              'Blocked update: Android APK URL is outside official GitHub Release assets.'
+            );
           }
           if (!isValidSha256Hex(expectedSha256)) {
             throw new Error('Blocked update: missing or invalid SHA-256 checksum for Android APK.');
           }
           if (!expectedSignature) {
-            throw new Error('Blocked update: missing Ed25519 cryptographic signature for Android APK.');
+            throw new Error(
+              'Blocked update: missing Ed25519 cryptographic signature for Android APK.'
+            );
           }
 
           setState({
@@ -524,7 +543,7 @@ export async function checkAndStageBackgroundUpdate(force = false): Promise<Auto
         versionMismatch: true,
         pendingOnNextStartup: true,
         downloadUrl: manifest.webUrl || DEFAULT_WEB_STUDIO_URL,
-        silentSupported: true,
+        silentSupported: false,
         lastCheckedAt: Date.now(),
         message: `v${resolvedVersion} ready · automatically active on next startup or refresh`,
       });

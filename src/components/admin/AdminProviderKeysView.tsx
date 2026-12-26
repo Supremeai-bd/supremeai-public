@@ -40,6 +40,7 @@ import {
   YAxis,
 } from 'recharts';
 import { DataSourceBadge } from '../common/DataSourceBadge';
+import { guardAdminAction } from '../../utils/adminGuard';
 import { useDataSource } from '../../hooks/useDataSource';
 import { mergeProbeRows } from '../../utils/mergeProbeRows';
 import { ADMIN_SUBVIEW_EVENT, consumeAdminSubView } from '../../config/adminSections';
@@ -124,7 +125,6 @@ export const AdminProviderKeysView: React.FC = () => {
   const [isSyncingVault, setIsSyncingVault] = useState(false);
   const [isProbingAll, setIsProbingAll] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // ── Key Tester sub-tab: সার্ভার-side key দিয়ে সত্যিকার chat message যাচাই ──
   const [testerProviderId, setTesterProviderId] = useState('');
@@ -340,7 +340,6 @@ export const AdminProviderKeysView: React.FC = () => {
     try {
       const res = await adminService.deleteProviderKey(id);
       if (res.providers) setProviders(res.providers);
-      setConfirmDeleteId(null);
       await loadAllData();
       showBanner(true, 'Provider key removed from failover chain and Infisical Vault.');
       void fetchAuditRecords();
@@ -412,6 +411,20 @@ export const AdminProviderKeysView: React.FC = () => {
       return;
     }
 
+    if (editingProvider && formState.rawKey.trim()) {
+      guardAdminAction({
+        title: 'API সিক্রেট রোটেট করুন',
+        description: `"${editingProvider.displayName}"-এর সিক্রেট নতুন কী দিয়ে বদলানো হবে; পুরোনো কী সঙ্গে সঙ্গে অবৈধ হয়ে যাবে।`,
+        impactSummary: `provider=${editingProvider.provider} key=${editingProvider.id}`,
+        riskLevel: 'critical',
+        run: () => submitProviderAfterGuard(),
+      });
+      return;
+    }
+    await submitProviderAfterGuard();
+  };
+
+  const submitProviderAfterGuard = async () => {
     setIsSubmittingModal(true);
     try {
       if (editingProvider) {
@@ -1057,34 +1070,23 @@ export const AdminProviderKeysView: React.FC = () => {
                             <span>{t.commonEdit}</span>
                           </button>
 
-                          {confirmDeleteId === p.id ? (
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteProvider(p.id)}
-                                className="px-2 py-1 rounded-md bg-rose-600 text-white text-[11px] font-medium hover:bg-rose-500 cursor-pointer"
-                              >
-                                {t.commonConfirm}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="px-1.5 py-1 rounded-md text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 text-[11px] cursor-pointer"
-                              >
-                                {t.commonCancel}
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(p.id)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-[11px] font-medium cursor-pointer"
-                              title={t.apkRemoveKeyTitle}
-                            >
-                              <Trash2 className="w-3 h-3" />
-                              <span>{t.commonRemove}</span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              guardAdminAction({
+                                title: 'প্রোভাইডার API কী মুছে ফেলুন',
+                                description: `"${p.displayName}" কী failover chain ও Infisical Vault থেকে সরানো হবে।`,
+                                impactSummary: `provider=${p.provider} key=${p.id}`,
+                                riskLevel: 'critical',
+                                run: () => handleDeleteProvider(p.id),
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-[11px] font-medium cursor-pointer"
+                            title={t.apkRemoveKeyTitle}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>{t.commonRemove}</span>
+                          </button>
                         </div>
                       </td>
                     </tr>
