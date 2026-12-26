@@ -292,13 +292,14 @@ export interface CollectedSourceInfo {
 
 const MEMORIES_SCORED_MAX = 8;
 const MEMORIES_WHOLESALE_MAX = 40;
+import { isBanglaAppLanguage } from '../utils/appLanguage';
 const HISTORY_MAX = 6;
 const PROJECTS_MAX = 3;
 
 function profileFacts(profile: UserMemoryProfile | null): string[] {
   if (!profile) return [];
   const facts: string[] = [];
-  if (profile.preferredLanguage === 'bn') facts.push('পছন্দের ভাষা: বাংলা');
+  if (isBanglaAppLanguage(profile.preferredLanguage)) facts.push('পছন্দের ভাষা: বাংলা');
   else if (profile.preferredLanguage === 'banglish')
     facts.push('Preferred language: Banglish (Bengali + English)');
   if (profile.preferredResponseStyle) {
@@ -459,7 +460,7 @@ export function presentCollectedLocally(
   collected: CollectedSourceInfo[],
   lang: 'en' | 'bn'
 ): string {
-  const bn = lang === 'bn';
+  const bn = isBanglaAppLanguage(lang);
   const lines: string[] = [
     bn
       ? 'তোমার প্রশ্নের উত্তর হিসেবে আমি তোমার নিজের ডাটা থেকে যা পেয়েছি:'
