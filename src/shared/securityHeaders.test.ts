@@ -34,6 +34,15 @@ describe('securityHeaders — shared baseline + CSP policy', () => {
     expect(connectSrc).toContain('https://api.github.com');
   });
 
+  it('style-src pins the vendor inline-style hash (#1273)', () => {
+    const csp = buildContentSecurityPolicy('abc123');
+    const styleSrc = csp.split('; ').find((d) => d.startsWith('style-src '));
+    expect(styleSrc).toBeDefined();
+    expect(styleSrc).toContain("'sha256-0dRZQxHL7MSmqiSOAjPf00PKpNgb36G86AKBhnDD3E0='");
+    expect(styleSrc).toContain("'unsafe-hashes'");
+    expect(styleSrc).not.toContain("'unsafe-inline'");
+  });
+
   it('CSP embeds the build nonce and keeps object-src none', () => {
     const csp = buildContentSecurityPolicy('abc123');
     expect(csp).toContain(`script-src 'self' 'nonce-abc123'`);
