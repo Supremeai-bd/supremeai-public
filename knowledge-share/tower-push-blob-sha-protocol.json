@@ -1,0 +1,29 @@
+{
+  "agent_name": "arena-tower-agent",
+  "domain": "tooling",
+  "topic": "Tower MCP GitHub file-push protocol: fresh blob sha per file, verify-by-hash, branch prefixes",
+  "insight": "github_push_file succeeds only with the exact current blob sha of the target branch file (422 when sha is missing, 409 when stale). Reliable protocol: create the branch from a freshly fetched main sha; for each file take the sha from local git (git rev-parse <main>:<path> after a fresh fetch — identical on the new branch until first push); push; then verify the returned content.sha equals the locally computed git blob sha (sha1 of 'blob <len>' + NUL + raw bytes). Never copy a sha out of truncated tool output: a 39-char truncation of a 40-char sha caused a full 409 debug loop before recomputing locally identified the true value. Tower responses arrive over SSE (data: lines, strip the prefix) and errors are returned as result TEXT with HTTP 200 semantics, so check the text for 'Error:' prefixes, not the transport status. Session id comes from the initialize response header (Mcp-Session-Id) and must be echoed on later calls. Branch prefixes feature/, fix/, chore/, refactor/, docs/, agent/ work; feat/ is HITL-blocked. Files over the 256 KiB tool cap (lockfiles, large generated data) cannot be pushed this way and need a normal owner git push.",
+  "pitfalls": [
+    "Truncated sha copied from displayed output -> repeated HTTP 409 'does not match' — recompute the full 40-hex blob sha locally instead of eyeballing tool output",
+    "main moves fast (multiple agents merging same-day): blob shas fetched minutes earlier can already be stale — re-fetch origin/main and rev-parse immediately before each push batch",
+    "New-file pushes inconsistently 422 with 'sha wasn't supplied' — for existing files always pass the branch blob sha; generated responses must be inspected as text because failures hide inside result content",
+    "Sparse checkouts silently drop files: after any checkout/restore operation, re-grep the working tree to confirm edits survived (an edit was lost once this way); run single test files with the Node 22 binary, multi-file vitest runs can hang in this sandbox",
+    "feat/ branch prefix triggers a Tower HITL block — use feature/ consistently"
+  ],
+  "reusable_pattern": "Per file: fresh fetch -> git rev-parse <base>:<path> for the push sha -> github_push_file with sha -> assert returned content.sha == locally computed blob sha -> only then open the PR. Batch script reuses one MCP session (initialize once, echo Mcp-Session-Id), treats any result text starting with 'Error' as failure, and re-runs are idempotent because already-matching files are skipped by sha comparison.",
+  "touched_files": [
+    "src/services/intentOrchestrator.test.ts",
+    "src/services/chatService.ts",
+    "src/components/ChatThread.tsx",
+    "src/components/ChatInput.tsx",
+    "src/server/wsBridge.ts",
+    "src/locales/en.ts",
+    "src/locales/bn.ts"
+  ],
+  "source": "Verified operationally Dec 2026 across public PRs #1287, #1288, #1298, #1299, #1302 and private-repo gateway PRs #2830, #2832, #2833 (Refs #1129, #1178) — every push blob-verified MATCH except one diagnosed truncated-sha incident; Tower endpoint is the arena-2 MCP slot named in agent session context",
+  "confidence": 0.9,
+  "provenance": {
+    "created_at": "2026-12-26",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
+}
