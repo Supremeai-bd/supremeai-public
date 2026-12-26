@@ -296,3 +296,13 @@ export class VisionCooldownRegistry extends TimedCooldownRegistry<VisionErrorCat
     return this.remainingSeconds(candidateId, nowMs);
   }
 }
+
+/**
+ * বাংলা: quota/429 banner-এর শিরোনাম। শুধু image সহ request-এই "Vision" লেবেল;
+ * text request-এর gemini কোটা সৎভাবে সাধারণ AI-provider লেবেল পায় (#2580 B)।
+ */
+export function quotaErrorTitleKey(
+  hasImages: boolean
+): 'visionErrQuotaTitle' | 'textErrQuotaTitle' {
+  return hasImages ? 'visionErrQuotaTitle' : 'textErrQuotaTitle';
+}
