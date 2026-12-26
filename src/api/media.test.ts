@@ -203,6 +203,8 @@ describe('POST /api/intent/analyze (unified)', () => {
     expect(schemaProps.confidence).toBeDefined();
     expect(schemaProps.semanticFeatures).toBeDefined();
     expect(schemaProps.preferredCapabilities).toBeDefined();
+    expect(schemaProps.preferredResponseStyle.enum).toEqual(['concise', 'detailed']);
+    expect(sentBody).toContain('preferredResponseStyle');
   });
 
   it('analyzer schema carries the generate_image goal and actionPayload pass-through', async () => {

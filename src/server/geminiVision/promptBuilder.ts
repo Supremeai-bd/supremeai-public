@@ -132,6 +132,17 @@ export function resolveReasoningEffort(
   return undefined;
 }
 
+// Build-frame patterns — named once, reused by resolveServerAutoModel
+// (previously inlined verbatim at each use). Wide vs core verb sets
+// intentionally differ: move/load/port/convert/extract belong to
+// migration-flavoured builds and must not imply a brand-new build.
+const BUILD_PROJECT_NOUN_RE =
+  /\b(project|app|application|website|webapp|web\s*app|site|dashboard|portal|saas|crm|erp|cms|blog|store|shop|inventory|portfolio|laravel|django|flask|express|next\.?js|nuxt|remix|node|python|php|api|service|microservice|backend|frontend|schema|database|migrations?|airflow|dag|pipeline|etl|warehouse|snowflake|parquet|kafka|spark|dbt|stream|queue|worker|cron|monorepo|package|module|storefront|checkout|cart)\b|(প্রজেক্ট|অ্যাপ|ড্যাশবোর্ড|ওয়েবসাইট|পোর্টফোলিও|দোকান|ইনভেন্টরি|পোর্টাল|মার্কেটপ্লেস|সিস্টেম)/i;
+const BUILD_VERB_WIDE_RE =
+  /\b(build|create|scaffold|generate|make|set\s*up|setup|develop|implement|bootstrap|materiali[sz]e|spin\s*up|extract|stand\s*up|wire\s*up|rewrite|migrate|migration|move|load|ingest|sync|port|convert\s+\w+\s+to|write\s+(?:a|an|the)\s+\w+\s+(?:service|api|app|server|worker|client|library|package|module|backend))\b|(বানাও|বানিয়ে|তৈরি\s*করো|সেট\s*আপ|বানাবো|বানাতে\s*চাই|বানাচ্ছি|তৈরি\s*করতে\s*চাই|দরকার)/i;
+const BUILD_VERB_CORE_RE =
+  /\b(build|create|scaffold|generate|make|set\s*up|setup|develop|implement|bootstrap|spin\s*up|stand\s*up|wire\s*up|rewrite|migrate|migration)\b|(বানাও|বানিয়ে|তৈরি\s*করো|সেট\s*আপ|বানাবো|বানাতে\s*চাই|তৈরি\s*করতে\s*চাই|দরকার)/i;
+
 export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[]): string {
   const clean = String(reqModel || '').trim();
   if (clean && clean !== 'auto' && clean !== 'default') {
@@ -157,6 +168,13 @@ export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[
   // আগের সংস্করণে spark ছিল default sink — অর্থাৎ যেকোনো নতুন technical phrasing
   // চুপচাপ সবচেয়ে সস্তা tier-এ যেত। এখন tier গুলো এক্সপ্লিসিট, ar default নয়।
   // ────────────────────────────────────────────────────────────────────────────
+  // Tier-2 note: the frame wordlists remain the semantic signal, but
+  // structural floors (length, error shape, multi-part shape, vision/
+  // attachments) guarantee substance never silently sinks to spark.
+  // Analyzer intent is not forwarded to this server router yet — the
+  // client analyzer runs on a different request path; threading its
+  // complexity/goal here (chatService body -> chatNodeBackend ctx ->
+  // optional hint parameter) is a tracked follow-up.
   const formalOrCorrectness =
     /\b(architect(?:ure)?|security|vulnerabilit(?:y|ies)|threat|attack\s*surface|exploit|proof(?!read)|prov(?:e|es|en|ing|ed)(?!nance)|audit(?!\s+(?:log|logs|trail|table|records?|history))|theorem|lemma|invariants?|idempoten(?:t|ce)|race\s*conditions?|deadlocks?|root\s*cause|formal(?:ly)?|optimal(?:ity)?|correctness|consisten(?:cy|t)|isolation|linearizab(?:le|ility)|distributed|consensus|fault[-\s]?toleran(?:t|ce)|mission[-\s]?critical|disagree(?:ment)?|mid-?commit|durabilit(?:y|ies)|weaken|strengthen|data\s*loss|ledger)\b|(আর্কিটেকচার|অডিট|নিরাপত্তা|ঝুঁকি|রুট\s*কজ|ডিস্ট্রিবিউটেড|থ্রেট\s*মডেল|কনসিস্টেন্সি|ইনভ্যারিয়েন্ট|লস|হারাবে|কোনটা\s*থাকবে|কারণসহ|কারণ\s*বলো|একই\s*রেকর্ড)/i.test(
       lastText
@@ -211,20 +229,11 @@ export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[
   // deep: build/agentic intent. আগে খালি build noun (dashboard/website/app) যথেষ্ট ছিল,
   // তাই "our dashboard shows a spike" ও deep হতো। এখন verb+build *object* লাগে, আর
   // বড় migration/rewrite ছাড়া generic 'build' শব্দ (docker build) deep নয়।
-  const buildNoun =
-    /\b(project|app|application|website|webapp|web\s*app|site|dashboard|portal|saas|crm|erp|cms|blog|store|shop|inventory|portfolio|laravel|django|flask|express|next\.?js|nuxt|remix|node|python|php|api|service|microservice|backend|frontend|schema|database|migrations?|airflow|dag|pipeline|etl|warehouse|snowflake|parquet|kafka|spark|dbt|stream|queue|worker|cron|monorepo|package|module|storefront|checkout|cart)\b|(প্রজেক্ট|অ্যাপ|ড্যাশবোর্ড|ওয়েবসাইট|পোর্টফোলিও|দোকান|ইনভেন্টরি|পোর্টাল|মার্কেটপ্লেস|সিস্টেম)/i.test(
-      lastText
-    );
-  const buildVerb =
-    /\b(build|create|scaffold|generate|make|set\s*up|setup|develop|implement|bootstrap|materiali[sz]e|spin\s*up|extract|stand\s*up|wire\s*up|rewrite|migrate|migration|move|load|ingest|sync|port|convert\s+\w+\s+to|write\s+(?:a|an|the)\s+\w+\s+(?:service|api|app|server|worker|client|library|package|module|backend))\b|(বানাও|বানিয়ে|তৈরি\s*করো|সেট\s*আপ|বানাবো|বানাতে\s*চাই|বানাচ্ছি|তৈরি\s*করতে\s*চাই|দরকার)/i.test(
-      lastText
-    );
+  const buildNoun = BUILD_PROJECT_NOUN_RE.test(lastText);
+  const buildVerb = BUILD_VERB_WIDE_RE.test(lastText);
   // build verb যেগুলো স্পষ্টভাবে *নতুন কিছু বানানো* বোঝায় (move/load/port বাদ — ওগুলো
   // migration কাজেও আসে, তাই সেগুলো আলাদা শর্তে থাকে)।
-  const fullBuildVerb =
-    /\b(build|create|scaffold|generate|make|set\s*up|setup|develop|implement|bootstrap|spin\s*up|stand\s*up|wire\s*up|rewrite|migrate|migration)\b|(বানাও|বানিয়ে|তৈরি\s*করো|সেট\s*আপ|বানাবো|বানাতে\s*চাই|তৈরি\s*করতে\s*চাই|দরকার)/i.test(
-      lastText
-    );
+  const fullBuildVerb = BUILD_VERB_CORE_RE.test(lastText);
   const needBuildNoun =
     /\b(?:need|want|require)\b\s+(?:a|an|the)\s+\w+/i.test(lastText) && buildNoun;
   const largeScope =
@@ -326,8 +335,21 @@ export function resolveServerAutoModel(reqModel: string, messages: MaybeMessage[
     return 'supreme-spark';
   }
 
+  // Structural substance floor: a multi-sentence request carrying a
+  // question or enumerated sub-requests is real work even when every
+  // frame wordlist missed the phrasing. Raises spark->core only.
+  const sentenceEnds = (lastText.match(/[.!?।…]+/g) || []).length;
+  const listMarkers = (lastText.match(/^\s*(?:[-*•]|\d+[.)])\s+/gm) || []).length;
+  const multiPartRequest =
+    lastText.length > 60 &&
+    sentenceEnds >= 2 &&
+    ((lastText.match(/\?/g) || []).length >= 1 || listMarkers >= 2);
   const unit =
-    hasVision || lastText.length > 160 || errorShape || (coreWorkIntent && lastText.length > 12);
+    hasVision ||
+    lastText.length > 160 ||
+    errorShape ||
+    multiPartRequest ||
+    (coreWorkIntent && lastText.length > 12);
   if (unit) {
     return 'supreme-core';
   }

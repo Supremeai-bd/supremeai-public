@@ -7,11 +7,15 @@ import {
   detectPromptLanguage,
   detectVideoStudioIntent,
   isRunLastCodeCommand,
+  loadUserMemory,
   orchestrateUserIntent,
   sanitizeSemanticFeatures,
   toBrainSemanticIntentHint,
 } from './intentOrchestrator';
-import { stubAnalyzerIntent as stubAnalyzer } from '../test/analyzerFetchStub';
+import {
+  stubAnalyzerIntent as stubAnalyzer,
+  stubAnalyzerUnavailable,
+} from '../test/analyzerFetchStub';
 
 describe('intentOrchestrator smart commands & adaptive memory', () => {
   it('supports natural EN/BN/Banglish direct dashboard commands', () => {
@@ -33,6 +37,20 @@ describe('intentOrchestrator smart commands & adaptive memory', () => {
     const theme = detectDirectDashboardActionWithPayload('set cyberpunk theme', false);
     expect(theme.action).toBe('set_live_theme');
     expect(theme.payload).toBe('cyberpunk');
+  });
+
+  it('direct matcher gains spoken suffix forms from the shared patterns', () => {
+    // Suffix-tolerant voice forms now single-sourced in voiceIntent and
+    // OR-ed into the typed direct matcher (previously typed-only misses).
+    expect(detectDirectDashboardActionWithPayload('বাংলা বলেন', false).action).toBe(
+      'switch_lang_bn'
+    );
+    expect(detectDirectDashboardActionWithPayload('কালো থিম করেন', false).action).toBe(
+      'toggle_dark_mode'
+    );
+    expect(detectDirectDashboardActionWithPayload('ইংরেজিতে কন', false).action).toBe(
+      'switch_lang_en'
+    );
   });
 
   it('embeds learned brevity and language preferences cleanly into memory prompt', () => {
@@ -463,5 +481,36 @@ describe('orchestrateUserIntent analyzer-first studio/image arbitration', () => 
     expect(detectPromptLanguage('dhonnobad bondhu, ami bhalo achi')).toBe('banglish');
     expect(detectPromptLanguage('hello there friend')).toBe('en');
     expect(detectPromptLanguage('আমি ভালো আছি')).toBe('bn');
+  });
+});
+
+describe('preferredResponseStyle: analyzer-first, regex fallback', () => {
+  const clearMemory = () => window.localStorage.removeItem('supremeai_user_memory_v1');
+
+  it('learns concise from an analyzer paraphrase with no keyword signal', async () => {
+    clearMemory();
+    stubAnalyzer({ primaryGoal: 'chat', preferredResponseStyle: 'concise' });
+    const result = await orchestrateUserIntent({
+      promptText: 'in a nutshell please, what is photosynthesis?',
+    });
+    expect(result.preferredResponseStyle).toBe('concise');
+    expect(loadUserMemory().preferredResponseStyle).toBe('concise');
+  });
+
+  it('lets analyzer detailed override a regex concise signal', async () => {
+    clearMemory();
+    stubAnalyzer({ primaryGoal: 'chat', preferredResponseStyle: 'detailed' });
+    const result = await orchestrateUserIntent({
+      promptText: 'give me a brief step by step guide to brewing tea',
+    });
+    expect(result.preferredResponseStyle).toBe('detailed');
+    expect(loadUserMemory().preferredResponseStyle).toBe('detailed');
+  });
+
+  it('falls back to the prompt regex when the analyzer is unavailable', async () => {
+    clearMemory();
+    stubAnalyzerUnavailable();
+    await orchestrateUserIntent({ promptText: 'give me a brief answer about gravity' });
+    expect(loadUserMemory().preferredResponseStyle).toBe('concise');
   });
 });

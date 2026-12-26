@@ -4,6 +4,10 @@ import {
   analyzeVoiceCommand,
   cleanVoiceTranscript,
   resolveSttLanguageHint,
+  SPOKEN_DARK_MODE_RE,
+  SPOKEN_LANG_BN_RE,
+  SPOKEN_LANG_EN_RE,
+  SPOKEN_LIGHT_MODE_RE,
 } from '../shared/voiceIntent';
 import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { detectBengaliOrBanglish } from '../shared/speechText';
@@ -90,6 +94,10 @@ export interface IntentOrchestrationResult extends SmartIntentResult {
   abstain?: boolean;
   semanticFeatures?: SemanticFeatureId[];
   preferredCapabilities?: string[];
+  /** Analyzer-decided answer-length preference (meaning, any language).
+   *  Present only when the semantic analyzer supplied it; the memory
+   *  regex signals remain fallback-only when it is absent. */
+  preferredResponseStyle?: 'concise' | 'detailed';
 }
 
 /**
@@ -117,6 +125,10 @@ export type SemanticFeatureId = (typeof SEMANTIC_FEATURE_IDS)[number];
 const SEMANTIC_FEATURE_SET = new Set<string>(SEMANTIC_FEATURE_IDS);
 const BRAIN_GOAL_RE = /^[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}$/;
 const CAPABILITY_NAME_RE = /^[A-Za-z0-9_-]{1,96}$/;
+
+export function sanitizePreferredResponseStyle(value: unknown): 'concise' | 'detailed' | undefined {
+  return value === 'concise' || value === 'detailed' ? value : undefined;
+}
 
 export function sanitizeBrainGoal(value: unknown): string | undefined {
   return typeof value === 'string' && BRAIN_GOAL_RE.test(value.trim()) ? value.trim() : undefined;
@@ -284,6 +296,7 @@ export function recordUserMemory(update: {
   topic?: string;
   promptText?: string;
   preferredThemeId?: string;
+  preferredResponseStyle?: 'concise' | 'detailed';
 }): UserMemoryProfile {
   const current = loadUserMemory();
   const nextTopics = [...current.recentTopics];
@@ -306,11 +319,12 @@ export function recordUserMemory(update: {
     interactionCount: current.interactionCount + 1,
     developerAffinityScore: current.developerAffinityScore,
     preferredThemeId: update.preferredThemeId || current.preferredThemeId,
-    preferredResponseStyle: conciseSignal
-      ? 'concise'
-      : detailedSignal
-        ? 'detailed'
-        : current.preferredResponseStyle,
+    // Analyzer-decided style wins; prompt-text regexes are fallback-only
+    // so paraphrases in any language ("in a nutshell", "সংক্ষেপে বলো")
+    // are learned from the analyzer instead of a word list.
+    preferredResponseStyle:
+      update.preferredResponseStyle ??
+      (conciseSignal ? 'concise' : detailedSignal ? 'detailed' : current.preferredResponseStyle),
     updatedAt: Date.now(),
   };
 
@@ -635,13 +649,15 @@ export function detectDirectDashboardActionWithPayload(
     /\b(speak|reply|talk|switch|change|use)\s+(to\s+|in\s+)?(bangla|bengali)\b/i.test(t) ||
     /(বাংলায়\s*(কথা\s*বলো|বলো|চালু|দাও|করো)|বাংলা\s*(মোড|ভাষা|করো|দাও)|bangla\s*(koro|bolo|te\s*kotha))/i.test(
       promptText
-    )
+    ) ||
+    SPOKEN_LANG_BN_RE.test(promptText)
   ) {
     return { action: 'switch_lang_bn' };
   }
   if (
     /\b(speak|reply|talk|switch|change|use)\s+(to\s+|in\s+)?english\b/i.test(t) ||
-    /(ইংরেজিতে\s*(বলো|কথা\s*বলো|দাও)|ইংরেজি\s*(করো|চালু)|english\s*(koro|bolo))/i.test(promptText)
+    /(ইংরেজিতে\s*(বলো|কথা\s*বলো|দাও)|ইংরেজি\s*(করো|চালু)|english\s*(koro|bolo))/i.test(promptText) ||
+    SPOKEN_LANG_EN_RE.test(promptText)
   ) {
     return { action: 'switch_lang_en' };
   }
@@ -649,7 +665,8 @@ export function detectDirectDashboardActionWithPayload(
   // Theme switches (Dark / Light + Live Screen backdrops + Motion)
   if (
     /\b(dark\s*mode|dark\s*theme)\b/i.test(t) ||
-    /(ডার্ক\s*(মোড|থিম)|dark\s*(koro|kor|on|enable))/i.test(promptText)
+    /(ডার্ক\s*(মোড|থিম)|dark\s*(koro|kor|on|enable))/i.test(promptText) ||
+    SPOKEN_DARK_MODE_RE.test(promptText)
   ) {
     if (!/\b(build|create|code|css|tailwind|component|app)\b/i.test(t)) {
       return { action: 'toggle_dark_mode' };
@@ -657,7 +674,8 @@ export function detectDirectDashboardActionWithPayload(
   }
   if (
     /\b(light\s*mode|light\s*theme)\b/i.test(t) ||
-    /(লাইট\s*(মোড|থিম)|light\s*(koro|kor|on|enable))/i.test(promptText)
+    /(লাইট\s*(মোড|থিম)|light\s*(koro|kor|on|enable))/i.test(promptText) ||
+    SPOKEN_LIGHT_MODE_RE.test(promptText)
   ) {
     if (!/\b(build|create|code|css|tailwind|component|app)\b/i.test(t)) {
       return { action: 'toggle_light_mode' };
@@ -1083,6 +1101,7 @@ export async function orchestrateUserIntent(params: {
             abstain?: unknown;
             semanticFeatures?: unknown;
             preferredCapabilities?: unknown;
+            preferredResponseStyle?: unknown;
           }>;
         };
 
@@ -1142,6 +1161,7 @@ export async function orchestrateUserIntent(params: {
                 : undefined,
             semanticFeatures: sanitizeSemanticFeatures(ai.semanticFeatures),
             preferredCapabilities: sanitizePreferredCapabilities(ai.preferredCapabilities),
+            preferredResponseStyle: sanitizePreferredResponseStyle(ai.preferredResponseStyle),
           };
 
           // Studio arbitration: analyzer routing wins; the detector
@@ -1171,6 +1191,7 @@ export async function orchestrateUserIntent(params: {
     language: result.inferredLanguage,
     topic: result.inferredTopic,
     promptText: trimmed,
+    preferredResponseStyle: result.preferredResponseStyle,
   });
 
   return result;
