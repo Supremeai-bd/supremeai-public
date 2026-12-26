@@ -13,12 +13,7 @@ import { detectPlatform } from './bridge/platform';
 import { toast } from './stores/useToastStore';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { startUnifiedPlatformSync } from './sync/unifiedSyncCoordinator';
-import {
-  orchestrateUserIntent,
-  type DashboardActionType,
-  type IntentOrchestrationResult,
-  type PendingClarification,
-} from './services/intentOrchestrator';
+import { orchestrateUserIntent, type DashboardActionType, type IntentOrchestrationResult, type PendingClarification } from './services/intentOrchestrator';
 import { classifySpokenJarvisCommand, computeJarvisToggleState } from './utils/jarvisVoiceRouter';
 import { useAuthStore } from './stores/useAuthStore';
 import { useAppPreferencesStore } from './stores/useAppPreferencesStore';
@@ -31,12 +26,7 @@ import { usePlatformStore } from './stores/usePlatformStore';
 import { useTabRouter } from './hooks/useTabRouter';
 import { useMcpTelemetry } from './hooks/useMcpTelemetry';
 import { useAutoUpdater } from './hooks/useAutoUpdater';
-import {
-  dialectVoiceInstructionFor,
-  toChatLanguage,
-  htmlLangFor,
-  textDirectionFor,
-} from './utils/appLanguage';
+import { dialectVoiceInstructionFor, toChatLanguage, htmlLangFor, textDirectionFor } from './utils/appLanguage';
 import { useOsThemeSync } from './hooks/useOsThemeSync';
 import { useThemeAutoRotate } from './hooks/useThemeAutoRotate';
 import { LiveScreenBackdrop } from './components/theme/LiveScreenBackdrop';
@@ -45,10 +35,7 @@ import { useI18n } from './utils/i18n';
 import { executeScheduledTaskOnce, loadScheduledTasks } from './services/browserVaultService';
 import { getCronMinuteKey, matchesCronAtDate } from './shared/cronMatcher';
 import { executeAppDashboardAction } from './components/app/executeAppDashboardAction';
-import {
-  buildDashboardActionConfirmation,
-  planLiveVoiceTurn,
-} from './components/app/liveVoiceTurnPlan';
+import { buildDashboardActionConfirmation, planLiveVoiceTurn } from './components/app/liveVoiceTurnPlan';
 import { AppMaintenanceOverlay, AppSystemBanners } from './components/app/AppSystemBannersAndLock';
 import { AppChatWorkspace } from './components/app/AppChatWorkspace';
 import { AppSubviewRouter } from './components/app/AppSubviewRouter';
