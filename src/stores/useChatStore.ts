@@ -6,7 +6,6 @@ import {
   persistSessionsSafely,
   loadSavedRunSettings,
 } from './chatStore/persistence';
-import { isBanglaAppLanguage } from '../utils/appLanguage';
 import { create } from 'zustand';
 import {
   AgentExecutionStep,
