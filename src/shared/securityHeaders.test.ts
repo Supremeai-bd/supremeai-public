@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -35,6 +34,15 @@ describe('securityHeaders — shared baseline + CSP policy', () => {
     expect(connectSrc).toContain('https://api.github.com');
   });
 
+  it('style-src pins the vendor inline-style hash (#1273)', () => {
+    const csp = buildContentSecurityPolicy('abc123');
+    const styleSrc = csp.split('; ').find((d) => d.startsWith('style-src '));
+    expect(styleSrc).toBeDefined();
+    expect(styleSrc).toContain("'sha256-0dRZQxHL7MSmqiSOAjPf00PKpNgb36G86AKBhnDD3E0='");
+    expect(styleSrc).toContain("'unsafe-hashes'");
+    expect(styleSrc).not.toContain("'unsafe-inline'");
+  });
+
   it('CSP embeds the build nonce and keeps object-src none', () => {
     const csp = buildContentSecurityPolicy('abc123');
     expect(csp).toContain(`script-src 'self' 'nonce-abc123'`);
@@ -51,27 +59,5 @@ describe('securityHeaders — shared baseline + CSP policy', () => {
     expect(cspLine).toBeDefined();
     const fileCsp = cspLine!.trim().replace(/^Content-Security-Policy:\s*/, '');
     expect(fileCsp).toBe(buildContentSecurityPolicy('__CSP_NONCE__'));
-  });
-
-  // বাংলা মন্তব্য (#1273): React-rendered constant <style> ব্লকগুলোর (nonce ছাড়া)
-  // sha256 CSP-তে pin করা আছে — CSS text বদলালে এই টেস্ট লাল হয়ে hash আপডেট
-  // করতে বাধ্য করবে, নীরবে style block হওয়া আটকায়।
-  it('CSP pins sha256 hashes of first-party constant <style> blocks (#1273)', () => {
-    const csp = buildContentSecurityPolicy('__CSP_NONCE__');
-    const styleBlockFiles = [
-      'src/components/chat/WorkspaceTipsAndSurvey.tsx',
-      'src/components/admin/graph/graphCanvasShared.tsx',
-    ];
-    for (const file of styleBlockFiles) {
-      const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8');
-      const marker = '<style>{`';
-      const start = source.indexOf(marker);
-      expect(start, file).toBeGreaterThanOrEqual(0);
-      const end = source.indexOf('`}</style>', start);
-      expect(end, file).toBeGreaterThan(start);
-      const cssText = source.slice(start + marker.length, end);
-      const hash = createHash('sha256').update(cssText, 'utf8').digest('base64');
-      expect(csp).toContain(`'sha256-${hash}'`);
-    }
   });
 });

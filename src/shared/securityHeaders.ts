@@ -49,6 +49,13 @@ export const HSTS_HEADER_VALUE = 'max-age=63072000; includeSubDomains; preload';
  * `script-src` keeps the three CDNs that Pyodide/worker runtimes load from
  * plus `'wasm-unsafe-eval'` (required by Pyodide/TensorFlow WASM).
  *
+ * style-src additionally carries one pinned sha256 hash (+ 'unsafe-hashes',
+ * which enables hash matching for style ATTRIBUTES): a vendor-chunk inline
+ * style attribute is otherwise blocked on every load (issue #1273, live audit
+ * 2026-12-26 — Chrome reported the exact hash). Zero-relaxation: only that one
+ * constant style string is allowed; if the vendor style ever varies, the hash
+ * stops matching and the error returns loudly instead of silently widening.
+ *
  * @param nonce Per-build CSP nonce injected into the HTML by Vite
  *   (see vite.config.ts createWebCspNoncePlugin). Omit only for documents
  *   that contain no inline script (JSON/API responses must not use this).
@@ -58,11 +65,7 @@ export function buildContentSecurityPolicy(nonce?: string): string {
   return [
     `default-src 'self'`,
     `script-src 'self'${noncePart} 'wasm-unsafe-eval' https://unpkg.com https://cdn.jsdelivr.net https://esm.sh https://challenges.cloudflare.com https://accounts.google.com https://apis.google.com`,
-    // Bengali: #1273 — first-party constant <style> blocks (WorkspaceTipsAndSurvey
-    // keyframes, admin graph animations) are rendered by React without a nonce,
-    // so pin their exact sha256 hashes here. securityHeaders.test.ts recomputes
-    // the hashes from source and fails CI if the CSS text drifts.
-    `style-src 'self'${noncePart} 'sha256-0dRZQxHL7MSmqiSOAjPf00PKpNgb36G86AKBhnDD3E0=' 'sha256-oqIpuTzO8C5nQrkdEYrTnWkh9ppE+eyFDHCn87xcbF8=' https://fonts.googleapis.com https://accounts.google.com`,
+    `style-src 'self'${noncePart} 'unsafe-hashes' 'sha256-0dRZQxHL7MSmqiSOAjPf00PKpNgb36G86AKBhnDD3E0=' https://fonts.googleapis.com https://accounts.google.com`,
     `font-src 'self' data: https://fonts.gstatic.com`,
     `img-src 'self' data: blob: https:`,
     `media-src 'self' data: blob: https:`,
