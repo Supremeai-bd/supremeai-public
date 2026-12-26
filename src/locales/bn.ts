@@ -988,6 +988,7 @@ export const BN_DICT: Record<TranslationKeys, string> = {
   stepLowLatency: 'লো-লেটেন্সি · দ্রুত উত্তর',
   // Vision Diagnostics & Browser OCR Fallback
   visionErrQuotaTitle: 'ফ্রি ভিশন কোটা / রেট লিমিট (429)',
+  errQuotaTitle: 'ফ্রি কোটা / রেট লিমিট (429)',
   visionErrAuthTitle: 'ভিশন API কী / অনুমতি ত্রুটি (401/403)',
   visionErrModelTitle: 'ভিশন মডেল পাওয়া যায়নি (404)',
   visionErrBadRequestTitle: 'ছবির অনুরোধ গ্রহণযোগ্য নয় (400)',
