@@ -16,6 +16,93 @@ const DECISION_KEYWORDS_RE =
 const PREFERENCE_KEYWORDS_RE =
   /\b(i\s+prefer|we\s+prefer|always\s+use|please\s+always|never\s+send|best\s+way\s+to\s+reach)\b|(?:পছন্দ\s+করি|সবসময়|সবসময়|মনে\s+রেখো|মনে\s+রাখবে)/iu;
 
+const INBOX_MEMORY_KINDS: ReadonlySet<string> = new Set([
+  'fact',
+  'task',
+  'decision',
+  'preference',
+  'contact',
+]);
+
+function appendCandidate(
+  results: ExtractedMemoryCandidate[],
+  seen: Set<string>,
+  existingKeys: Set<string>,
+  sourceRef: string,
+  content: string,
+  kind: MemoryKind
+): boolean {
+  const trimmed = content.replace(/\s+/g, ' ').trim().slice(0, 420);
+  if (trimmed.length < 10) return false;
+  const key = normalizeKey(trimmed);
+  if (!key || existingKeys.has(key) || seen.has(key)) return false;
+  seen.add(key);
+  results.push({ content: trimmed, kind, sourceRef });
+  return true;
+}
+
+function cleanInboxMessageFields(params: { channel: string; sender: string; subject?: string }): {
+  channelLabel: string;
+  cleanSender: string;
+  cleanSubject: string;
+} {
+  return {
+    channelLabel: String(params.channel || 'inbox').trim(),
+    cleanSender: String(params.sender || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120),
+    cleanSubject: String(params.subject || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 140),
+  };
+}
+
+function buildCandidateAccumulator(params: InboxMessageParams): {
+  results: ExtractedMemoryCandidate[];
+  seen: Set<string>;
+  existingKeys: Set<string>;
+} {
+  return {
+    results: [],
+    seen: new Set<string>(),
+    existingKeys: new Set((params.existingMemories || []).map((m) => normalizeKey(m.content))),
+  };
+}
+
+function inboxSourceRef(params: { channel: string; sender: string; messageId?: string }): string {
+  const { channelLabel, cleanSender } = cleanInboxMessageFields(params);
+  return params.messageId
+    ? `${channelLabel}:${params.messageId}`
+    : `${channelLabel}:${cleanSender || 'message'}`;
+}
+
+function parseLlmInboxCandidates(raw: string): Array<{ content: string; kind: MemoryKind }> {
+  const text = String(raw || '');
+  const start = text.indexOf('[');
+  const end = text.lastIndexOf(']');
+  if (start < 0 || end <= start) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: Array<{ content: string; kind: MemoryKind }> = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as { content?: unknown; kind?: unknown };
+    if (typeof record.content !== 'string') continue;
+    const kind = typeof record.kind === 'string' ? record.kind.toLowerCase() : '';
+    if (!INBOX_MEMORY_KINDS.has(kind)) continue;
+    out.push({ content: record.content, kind: kind as MemoryKind });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
 function normalizeKey(text: string): string {
   return text
     .toLowerCase()
@@ -37,41 +124,25 @@ function splitCandidateSentences(raw: string): string[] {
  * বাংলা মন্তব্য: Universal Inbox (Gmail, Telegram, WhatsApp, Messenger, Instagram) বার্তা থেকে
  * গুরুত্বপূর্ণ ফ্যাক্ট, টাস্ক, সিদ্ধান্ত, কন্টাক্ট ও প্রেফারেন্স বের করে AI Memory ক্যান্ডিডেট তৈরি করে।
  */
-export function extractMemoriesFromInboxMessage(params: {
+export interface InboxMessageParams {
   channel: string;
   sender: string;
   subject?: string;
   body: string;
   messageId?: string;
   existingMemories?: SavedMemory[];
-}): ExtractedMemoryCandidate[] {
-  const channelLabel = String(params.channel || 'inbox').trim();
-  const cleanSender = String(params.sender || '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 120);
-  const cleanSubject = String(params.subject || '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 140);
-  const sourceRef = params.messageId
-    ? `${channelLabel}:${params.messageId}`
-    : `${channelLabel}:${cleanSender || 'message'}`;
+}
 
-  const existingKeys = new Set(
-    (params.existingMemories || []).map((m) => normalizeKey(m.content))
-  );
-  const seen = new Set<string>();
-  const results: ExtractedMemoryCandidate[] = [];
+export function extractMemoriesFromInboxMessage(
+  params: InboxMessageParams
+): ExtractedMemoryCandidate[] {
+  const { channelLabel, cleanSender, cleanSubject } = cleanInboxMessageFields(params);
+  const sourceRef = inboxSourceRef(params);
 
-  const pushCandidate = (content: string, kind: MemoryKind) => {
-    const trimmed = content.replace(/\s+/g, ' ').trim().slice(0, 420);
-    if (trimmed.length < 10) return;
-    const key = normalizeKey(trimmed);
-    if (!key || existingKeys.has(key) || seen.has(key)) return;
-    seen.add(key);
-    results.push({ content: trimmed, kind, sourceRef });
-  };
+  const { results, seen, existingKeys } = buildCandidateAccumulator(params);
+
+  const pushCandidate = (content: string, kind: MemoryKind) =>
+    appendCandidate(results, seen, existingKeys, sourceRef, content, kind);
 
   if (cleanSender && !/^unknown\b|^no-?reply\b|^noreply@/i.test(cleanSender)) {
     const contactLine = cleanSubject
@@ -107,6 +178,73 @@ export function extractMemoriesFromInboxMessage(params: {
  * বাংলা মন্তব্য: Virtual Browser / Home-IP Relay পেজের শিরোনাম ও টেক্সট প্রিভিউ থেকে
  * রিসার্চ নোট (`doc_chunk`) তৈরি করে যাতে পরবর্তীতে চ্যাটে তাৎক্ষণিক রেফারেন্স পাওয়া যায়।
  */
+export interface InboxAiClassifierInput {
+  system: string;
+  user: string;
+}
+
+/**
+ * বাংলা মন্তব্য: LLM-first inbox extraction — sync keyword path-এর উপরে
+ * semantic classification। Classifier transport injection-এ panel নিজের
+ * gateway fetch দেয়; classifier অনুপস্থিত/ব্যর্থ/empty হলে sync keyword
+ * extraction-ই ফিরে আসে (আগের আচরণ হুবহু)। Deterministic contact line
+ * LLM result-এর আগেই থাকে, বাকি dedupe/cap sync path-এর নিয়মেই।
+ */
+export async function extractMemoriesFromInboxMessageSmart(
+  params: InboxMessageParams,
+  classifyWithAi?: (input: InboxAiClassifierInput) => Promise<string>
+): Promise<ExtractedMemoryCandidate[]> {
+  const fallback = extractMemoriesFromInboxMessage(params);
+  if (!classifyWithAi) return fallback;
+
+  const { channelLabel, cleanSender, cleanSubject } = cleanInboxMessageFields(params);
+  const system =
+    'You extract durable memories from one inbox message for an AI assistant. ' +
+    'Reply with ONLY a JSON array, no prose, no code fences. Each item: ' +
+    '{"content": string, "kind": "fact|task|decision|preference|contact"}. ' +
+    'Rules: content is a short self-contained statement in the message language, ' +
+    'naming who it is about when relevant; include commitments/tasks (even without ' +
+    'the word deadline), decisions already made, stated preferences, and durable ' +
+    'facts about the sender or user. Skip greetings, small talk, questions, and ' +
+    'one-off chatter. At most 4 items. If nothing is worth remembering, reply [].';
+  const user = `Channel: ${channelLabel}\nFrom: ${cleanSender || 'unknown'}\nSubject: ${
+    cleanSubject || '(none)'
+  }\nMessage:\n${String(params.body || '').slice(0, 3500)}`;
+
+  let raw: string;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    raw = await Promise.race([
+      classifyWithAi({ system, user }),
+      new Promise<string>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('inbox classifier timeout')), 10000);
+      }),
+    ]);
+  } catch {
+    return fallback;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+
+  const llmItems = parseLlmInboxCandidates(raw);
+  if (llmItems.length === 0) return fallback;
+
+  const sourceRef = inboxSourceRef(params);
+  const { results, seen, existingKeys } = buildCandidateAccumulator(params);
+  const contact = fallback.find((c) => c.kind === 'contact');
+  if (contact) {
+    appendCandidate(results, seen, existingKeys, sourceRef, contact.content, 'contact');
+  }
+  let accepted = 0;
+  for (const item of llmItems) {
+    if (results.length >= 5) break;
+    if (appendCandidate(results, seen, existingKeys, sourceRef, item.content, item.kind)) {
+      accepted += 1;
+    }
+  }
+  return accepted > 0 ? results.slice(0, 5) : fallback;
+}
+
 export function extractMemoriesFromBrowserPage(params: {
   url: string;
   title?: string;
@@ -127,9 +265,7 @@ export function extractMemoriesFromBrowserPage(params: {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 140);
-  const existingKeys = new Set(
-    (params.existingMemories || []).map((m) => normalizeKey(m.content))
-  );
+  const existingKeys = new Set((params.existingMemories || []).map((m) => normalizeKey(m.content)));
   const seen = new Set<string>();
   const out: ExtractedMemoryCandidate[] = [];
 
@@ -221,7 +357,10 @@ export function buildMemoryItemsFromSharedText(params: {
   if (parsedLines.length > 0) {
     return parsedLines.slice(0, 12);
   }
-  const clean = String(params.text || '').replace(/\s+/g, ' ').trim().slice(0, 450);
+  const clean = String(params.text || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 450);
   if (!clean) return [];
   return [params.title ? `${params.title.trim()}: ${clean}` : clean];
 }
