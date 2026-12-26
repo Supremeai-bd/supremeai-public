@@ -29,18 +29,17 @@ const downloadUrlFor = (assetName) =>
   `https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${encodeURIComponent(assetName)}`;
 
 const desktopDir = 'release-artifacts/release-desktop-windows';
-const desktopFiles = existsSync(desktopDir)
-  ? readdirSync(desktopDir, { recursive: true }).map(String)
-  : [];
+const desktopBuilt = existsSync(desktopDir);
+const desktopFiles = desktopBuilt ? readdirSync(desktopDir, { recursive: true }).map(String) : [];
 
 const installers = desktopFiles.filter((file) => file.endsWith(`_${version}_x64-setup.exe`));
-if (installers.length !== 1) {
+if (desktopBuilt && installers.length !== 1) {
   throw new Error(
     `Expected exactly one NSIS x64 installer for ${version}; found ${installers.length}.`
   );
 }
-const exeMeta = normalizeAndRename(desktopDir, installers[0]);
-const windowsExeUrl = downloadUrlFor(exeMeta.cleanName);
+const exeMeta = installers.length === 1 ? normalizeAndRename(desktopDir, installers[0]) : null;
+const windowsExeUrl = exeMeta ? downloadUrlFor(exeMeta.cleanName) : undefined;
 
 const msiFiles = desktopFiles.filter((file) => file.endsWith('.msi'));
 const msiMeta = msiFiles.length > 0 ? normalizeAndRename(desktopDir, msiFiles[0]) : null;
@@ -79,8 +78,8 @@ const releasePageUrl =
     : `https://github.com/${GITHUB_REPOSITORY}/releases/tag/${encodeURIComponent(RELEASE_TAG)}`;
 
 const checksums = {
-  windowsExeSha256: exeMeta.sha256,
-  ...(exeMeta.signature ? { windowsExeSignature: exeMeta.signature } : {}),
+  ...(exeMeta ? { windowsExeSha256: exeMeta.sha256 } : {}),
+  ...(exeMeta?.signature ? { windowsExeSignature: exeMeta.signature } : {}),
   ...(msiMeta ? { windowsMsiSha256: msiMeta.sha256 } : {}),
   ...(msiMeta?.signature ? { windowsMsiSignature: msiMeta.signature } : {}),
   ...(arm64Meta ? { androidApkSha256: arm64Meta.sha256 } : {}),
@@ -89,11 +88,15 @@ const checksums = {
 };
 
 const platforms = {
-  'windows-x86_64': {
-    url: windowsExeUrl,
-    sha256: exeMeta.sha256,
-    ...(exeMeta.signature ? { signature: exeMeta.signature } : {}),
-  },
+  ...(windowsExeUrl && exeMeta
+    ? {
+        'windows-x86_64': {
+          url: windowsExeUrl,
+          sha256: exeMeta.sha256,
+          ...(exeMeta.signature ? { signature: exeMeta.signature } : {}),
+        },
+      }
+    : {}),
   ...(windowsMsiUrl && msiMeta
     ? {
         'windows-msi': {
@@ -126,7 +129,7 @@ const manifest = {
   downloads: {
     webUrl,
     releasePageUrl,
-    windowsExeUrl,
+    ...(windowsExeUrl ? { windowsExeUrl } : {}),
     ...(windowsMsiUrl ? { windowsMsiUrl } : {}),
     ...(androidApkUrl ? { androidApkUrl } : {}),
     ...(androidArmv7ApkUrl ? { androidArmv7ApkUrl } : {}),
