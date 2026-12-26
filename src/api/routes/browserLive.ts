@@ -204,7 +204,11 @@ export function createBrowserLiveRoutes(deps: BrowserLiveDeps = {}): Hono<ApiEnv
         redirect: 'manual',
       });
       if (response.status >= 300 && response.status < 400) {
-        return c.json({ error: 'The browser backend returned an unexpected redirect.' }, 502, NO_STORE);
+        return c.json(
+          { error: 'The browser backend returned an unexpected redirect.' },
+          502,
+          NO_STORE
+        );
       }
       const payload = await response.json().catch(() => null);
       return { response, payload };
