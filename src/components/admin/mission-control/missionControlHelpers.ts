@@ -10,17 +10,12 @@ import type {
 } from '../../../types';
 import type { AdminIncident } from '../../../types/incidents';
 import type { GraphEdgeItem, GraphLevelView, GraphNodeItem } from '../graph/adminGraphTypes';
+import { formatRelativeTime as formatRelativeTimeCanonical } from '../../../utils/relativeTime';
 
+// বাংলা মন্তব্য: canonical ঘর utils/relativeTime (#1281) — mission-control-এর
+// floor + 15s just-now আচরণ options দিয়ে হুবহু সংরক্ষিত।
 export function formatRelativeTime(ts: number | null, now = Date.now()): string {
-  if (!ts) return 'never';
-  const diffSec = Math.max(0, Math.floor((now - ts) / 1000));
-  if (diffSec < 15) return 'just now';
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
+  return formatRelativeTimeCanonical(ts, now, { justNowMs: 15_000, rounding: 'floor' });
 }
 
 export const OVERALL_LABEL: Record<AdminAreaStatus, string> = {
