@@ -607,7 +607,9 @@ describe('chatService', () => {
 
   // বাংলা (#1129 B): ছবিহীন turn-এ legacy "Vision model unavailable" quota ফ্রেম
   // এলেও vision লেবেল বসে না — text classifier-এর সৎ quota summary যায়।
-  it('labels a text-turn quota stream error as quota, never vision (#1129 B)', async () => {
+  async function runVisionQuotaSseTurn(
+    messages: Parameters<typeof chatService.streamChat>[0]['messages']
+  ): Promise<unknown> {
     vi.spyOn(globalThis, 'fetch').mockImplementation(
       async () =>
         new Response(
@@ -621,13 +623,20 @@ describe('chatService', () => {
     let captured: unknown = null;
     await chatService.streamChat({
       model: 'supreme-spark',
-      messages: [{ id: 'mt1', role: 'user', content: 'hello', timestamp: 5000 }],
+      messages,
       onChunk: () => {},
       onDone: () => {},
       onError: (err) => {
         captured = err;
       },
     });
+    return captured;
+  }
+
+  it('labels a text-turn quota stream error as quota, never vision (#1129 B)', async () => {
+    const captured = await runVisionQuotaSseTurn([
+      { id: 'mt1', role: 'user', content: 'hello', timestamp: 5000 },
+    ]);
     expect(captured).toBeInstanceOf(VisionRequestError);
     const meta = (captured as VisionRequestError).meta;
     expect(meta.category).toBe('quota_rate_limit');
@@ -636,34 +645,15 @@ describe('chatService', () => {
   });
 
   it('keeps the vision quota label when the turn actually sent an image (#1129 B control)', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(
-      async () =>
-        new Response(
-          createSseStream([
-            'data: {"error":{"message":"Vision model unavailable: Gemini API quota exhausted or rate-limited","status":429}}\n\n',
-            'data: [DONE]\n\n',
-          ]),
-          { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
-        )
-    );
-    let captured: unknown = null;
-    await chatService.streamChat({
-      model: 'supreme-spark',
-      messages: [
-        {
-          id: 'mt2',
-          role: 'user',
-          content: 'look',
-          timestamp: 6000,
-          attachment: { name: 'a.png', mimeType: 'image/png', data: 'data:image/png;base64,AAA=' },
-        },
-      ],
-      onChunk: () => {},
-      onDone: () => {},
-      onError: (err) => {
-        captured = err;
+    const captured = await runVisionQuotaSseTurn([
+      {
+        id: 'mt2',
+        role: 'user',
+        content: 'look',
+        timestamp: 6000,
+        attachment: { name: 'a.png', mimeType: 'image/png', data: 'data:image/png;base64,AAA=' },
       },
-    });
+    ]);
     expect(captured).toBeInstanceOf(VisionRequestError);
     const meta = (captured as VisionRequestError).meta;
     expect(meta.category).toBe('quota_rate_limit');
