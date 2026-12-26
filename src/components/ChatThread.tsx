@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { ChatMessage, RolePersona, ModelDetail, VisionErrorCategory } from '../types';
+import { quotaErrorTitleKey } from '../shared/visionRouting';
 import { ChatSearchBar } from './chat/ChatSearchBar';
 import { ChatEmptyState } from './chat/ChatEmptyState';
 import { ChatMessageItem } from './chat/ChatMessageItem';
@@ -288,7 +289,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
     if (!cat || cat === 'unknown') return t.modelNoticeTitle;
     switch (cat) {
       case 'quota_rate_limit':
-        return t.visionErrQuotaTitle;
+        return t[quotaErrorTitleKey(lastUserImages.length > 0)];
       case 'auth_forbidden':
         return t.visionErrAuthTitle;
       case 'model_not_found':
@@ -302,7 +303,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
       default:
         return t.modelNoticeTitle;
     }
-  }, [inferenceErrorMeta?.category, t]);
+  }, [inferenceErrorMeta?.category, lastUserImages.length, t]);
 
   useEffect(() => {
     if (!error) {
