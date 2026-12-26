@@ -1,4 +1,4 @@
-export type GameId = 'ludo' | 'carrom' | 'chess';
+export type GameId = 'ludo' | 'carrom' | 'chess' | 'teen-patti' | 'poker';
 
 export type PlayMode = 'solo' | 'local' | 'team' | 'universal';
 
@@ -135,6 +135,34 @@ export const GAME_META: Record<GameId, GameMeta> = {
         'Esc — Clear selection',
       ],
       touch: ['Tap piece then destination', 'Or drag & drop pieces directly'],
+    },
+  },
+  'teen-patti': {
+    id: 'teen-patti',
+    title: 'Teen Patti',
+    subtitle: 'Classic 3-card desi poker — blind chaal, seen raises, pack or show your trio.',
+    playersLabel: 'You + 3 Bots',
+    modesLabel: 'Solo vs AI',
+    accent: '#a855f7',
+    gradient: 'from-purple-500 via-fuchsia-500 to-rose-500',
+    badgeText: 'Cards · Desi Classic',
+    controlsHint: {
+      keyboard: ['Tab through buttons — Chaal / Pack / Show'],
+      touch: ['Tap Blind, Chaal, Pack or Show to play your turn'],
+    },
+  },
+  poker: {
+    id: 'poker',
+    title: 'Texas Poker',
+    subtitle: 'Hold’em streets from flop to river — call, raise, fold, and read the board.',
+    playersLabel: 'You + 3 Bots',
+    modesLabel: 'Solo vs AI',
+    accent: '#10b981',
+    gradient: 'from-emerald-500 via-teal-500 to-cyan-600',
+    badgeText: 'Cards · Hold’em',
+    controlsHint: {
+      keyboard: ['Tab through buttons — Fold / Call / Raise'],
+      touch: ['Tap Fold, Call or Raise to play your turn'],
     },
   },
 };

@@ -48,7 +48,7 @@ describe('GamesHubView', () => {
     expect(screen.getByText('Ludo Classic')).toBeInTheDocument();
     expect(screen.getByText('Carrom Striker')).toBeInTheDocument();
     expect(screen.getByText('Chess Arena')).toBeInTheDocument();
-    expect(screen.getByText('Solo vs AI')).toBeInTheDocument();
+    expect(screen.getAllByText('Solo vs AI').length).toBeGreaterThan(0);
     expect(screen.getByText('Team Room')).toBeInTheDocument();
     expect(screen.getByText('Universal Match')).toBeInTheDocument();
   });
@@ -98,5 +98,18 @@ describe('GamesHubView', () => {
       fillSpy.mockRestore();
       vi.useRealTimers();
     }
+  });
+
+  it('launches Teen Patti and Poker card games from the lobby', () => {
+    render(<GamesHubView />);
+    expect(screen.getByText('Teen Patti')).toBeInTheDocument();
+    expect(screen.getByText('Texas Poker')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('games-play-teen-patti'));
+    expect(screen.getByTestId('teen-patti-board')).toBeInTheDocument();
+    expect(screen.getByTestId('tp-blind-btn')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Poker' }));
+    expect(screen.getByTestId('poker-board')).toBeInTheDocument();
   });
 });
