@@ -18,6 +18,8 @@ import {
   MicOff,
   ShieldCheck,
   Globe,
+  Clapperboard,
+  ImagePlus,
 } from 'lucide-react';
 import { ModelDetail, ChatAttachment } from '../types';
 import { usePlatformStore } from '../stores/usePlatformStore';
@@ -293,6 +295,31 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     window.addEventListener('supremeai-insert-chat-prompt', handleInjectPrompt);
     return () => window.removeEventListener('supremeai-insert-chat-prompt', handleInjectPrompt);
   }, []);
+  // বাংলা মন্তব্য (#1129 slice D): "+" মেনু থেকে creation entry — image prompt
+  // composer-এ prefill করে (send করলে analyzer generate_image রুট করে),
+  // video বর্তমান draft-কে idea হিসেবে Video Studio-তে পাঠায় (existing seed channel)।
+  const prefillImageCreationPrompt = () => {
+    const prompt = isBn
+      ? 'একটি সুন্দর সূর্যাস্তের ছবি তৈরি করো'
+      : 'Create an image of a beautiful sunset';
+    window.dispatchEvent(
+      new CustomEvent('supremeai-insert-chat-prompt', { detail: { text: prompt, focus: true } })
+    );
+    setShowAttachMenu(false);
+  };
+  const openVideoStudioFromMenu = () => {
+    const langCode = lang.startsWith('bn') ? 'bn' : lang === 'banglish' ? 'banglish' : 'en';
+    window.dispatchEvent(
+      new CustomEvent('supremeai-dashboard-action', {
+        detail: {
+          action: 'open_video_studio',
+          language: langCode,
+          payload: JSON.stringify({ idea: inputText.trim() }),
+        },
+      })
+    );
+    setShowAttachMenu(false);
+  };
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -680,6 +707,24 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                     >
                       <ImageIcon className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
                       <span>{t.uploadFileOption}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="create-image-option"
+                      onClick={prefillImageCreationPrompt}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer font-medium"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <span>{isBn ? 'ছবি তৈরি করুন' : 'Create image'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="create-video-option"
+                      onClick={openVideoStudioFromMenu}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer font-medium"
+                    >
+                      <Clapperboard className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                      <span>{isBn ? 'ভিডিও তৈরি করুন' : 'Create video'}</span>
                     </button>
                     <details className="border-t border-slate-100 dark:border-slate-700/60 pt-1">
                       <summary className="px-2.5 py-2 rounded-lg cursor-pointer font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-500">
