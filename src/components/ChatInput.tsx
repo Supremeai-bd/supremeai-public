@@ -18,6 +18,8 @@ import {
   MicOff,
   ShieldCheck,
   Globe,
+  ImagePlus,
+  Clapperboard,
 } from 'lucide-react';
 import { ModelDetail, ChatAttachment } from '../types';
 import { usePlatformStore } from '../stores/usePlatformStore';
@@ -75,6 +77,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 }) => {
   const [inputText, setInputText] = useState('');
   const [showAttachMenu, setShowAttachMenu] = useState(false);
+  // বাংলা (#1129 D): "+" মেনু থেকে সরাসরি ছবি/ভিডিও তৈরির mini-prompt mode।
+  const [mediaPromptMode, setMediaPromptMode] = useState<'image' | 'video' | null>(null);
+  const [mediaPromptText, setMediaPromptText] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isProcessingAttachment, setIsProcessingAttachment] = useState(false);
@@ -87,6 +92,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const [voiceInterimText, setVoiceInterimText] = useState('');
   const { t, lang } = useI18n();
   const isBn = isBanglaAppLanguage(lang);
+
+  // বাংলা (#1129 D): + মেনু বন্ধ হলে media mini-prompt পরিষ্কার থাকে না।
+  useEffect(() => {
+    if (!showAttachMenu) {
+      setMediaPromptMode(null);
+      setMediaPromptText('');
+    }
+  }, [showAttachMenu]);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -423,6 +436,31 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     void ingestFiles(dropped);
   };
 
+  // বাংলা (#1129 D): "+" মেনুর ছবি/ভিডিও mini-prompt জমা —
+  // ছবি: chat image intent-এর বিদ্যমান generate+deliver flow চালু হয় (attachment
+  // assistant bubble-এ যায়); ভিডিও: Video Studio-তে seed prefill deep-link
+  // (dashboard-action event → executeAppDashboardAction → studio tab)।
+  const submitMediaPrompt = () => {
+    const prompt = mediaPromptText.trim();
+    if (!prompt || !mediaPromptMode) return;
+    if (mediaPromptMode === 'image') {
+      onSendMessage(isBn ? `একটা ছবি বানাও: ${prompt}` : `Create an image of ${prompt}`);
+    } else {
+      window.dispatchEvent(
+        new CustomEvent('supremeai-dashboard-action', {
+          detail: {
+            action: 'open_video_studio',
+            language: isBn ? 'bn' : 'en',
+            payload: JSON.stringify({ idea: prompt }),
+          },
+        })
+      );
+    }
+    setMediaPromptMode(null);
+    setMediaPromptText('');
+    setShowAttachMenu(false);
+  };
+
   const insertStarter = (snippet: string) => {
     setInputText((prev) => (prev ? `${prev}\n${snippet}` : snippet));
     setShowAttachMenu(false);
@@ -681,6 +719,57 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                       <ImageIcon className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
                       <span>{t.uploadFileOption}</span>
                     </button>
+                    <button
+                      type="button"
+                      data-testid="menu-create-image"
+                      onClick={() =>
+                        setMediaPromptMode(mediaPromptMode === 'image' ? null : 'image')
+                      }
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer font-medium ${mediaPromptMode === 'image' ? 'bg-cyan-50 dark:bg-cyan-500/10' : ''}`}
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 text-pink-500 shrink-0" />
+                      <span>{t.createImageOption}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="menu-create-video"
+                      onClick={() =>
+                        setMediaPromptMode(mediaPromptMode === 'video' ? null : 'video')
+                      }
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer font-medium ${mediaPromptMode === 'video' ? 'bg-cyan-50 dark:bg-cyan-500/10' : ''}`}
+                    >
+                      <Clapperboard className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+                      <span>{t.createVideoOption}</span>
+                    </button>
+                    {mediaPromptMode && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          submitMediaPrompt();
+                        }}
+                        className="flex items-center gap-1.5 px-1 pt-1"
+                      >
+                        <input
+                          autoFocus
+                          type="text"
+                          value={mediaPromptText}
+                          onChange={(e) => setMediaPromptText(e.target.value)}
+                          placeholder={
+                            mediaPromptMode === 'image'
+                              ? t.createImagePromptPlaceholder
+                              : t.createVideoPromptPlaceholder
+                          }
+                          className="flex-1 min-w-0 rounded-md border border-slate-200 dark:border-slate-700 bg-transparent px-2 py-1.5 text-slate-700 dark:text-slate-200 outline-none focus-visible:outline-2 focus-visible:outline-cyan-500"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!mediaPromptText.trim()}
+                          className="rounded-md bg-cyan-600 px-2.5 py-1.5 font-medium text-white hover:bg-cyan-500 disabled:opacity-40 cursor-pointer shrink-0"
+                        >
+                          {t.createMediaSubmit}
+                        </button>
+                      </form>
+                    )}
                     <details className="border-t border-slate-100 dark:border-slate-700/60 pt-1">
                       <summary className="px-2.5 py-2 rounded-lg cursor-pointer font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-500">
                         {t.wsMoreOptions}
