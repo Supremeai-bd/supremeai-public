@@ -37,7 +37,7 @@ jobs:
       contents: write
       pull-requests: read
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -111,7 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: main }
       - env:
           GH_TOKEN: ${{ github.token }}
@@ -128,7 +128,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout trusted gate from main
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: main }
       - name: Run gate
         env:
@@ -147,7 +147,7 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: main, fetch-depth: 0, persist-credentials: false }
       - run: |
           mkdir -p /tmp/trusted-upkeep
@@ -169,7 +169,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout trusted label sync from main
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: main }
       - name: Sync labels for referenced issues
         env:
@@ -185,7 +185,7 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Checkout trusted self-merge gate from main
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: main }
       - name: Check author == merger
         env:
@@ -205,7 +205,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Checkout trusted retention script from main
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: main, persist-credentials: false }
       - name: Prune stale workflow runs (keep newest 10 success + oldest/tail failures)
         env:
