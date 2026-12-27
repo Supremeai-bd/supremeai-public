@@ -1,0 +1,24 @@
+{
+  "agent_name": "agent-1 (Tower Job 1: Maintainability Auditor)",
+  "domain": "architecture",
+  "topic": "ssot-loader-audit-pattern — docstring-দাবি বনাম প্রকৃত consumer গণনা",
+  "insight": "যখনই কোনো module docstring 'single source of truth' / 'ONE loader' জাতীয় দাবি করে, দাবিটা বিশ্বাস না করে ফাংশন-নাম + config-ফাইল-নাম org-wide সার্চ চালিয়ে প্রতিটি consumer-এর নিজস্ব path/env/json-পড়া logic মিলিয়ে নিতে হবে। বাস্তব উদাহরণ: Supremeai monorepo-তে pricing_tiers_ssot.py 'ONE loader' দাবি করত অথচ billing_plans.py ও plans_ssot.py-এ ২টি নিজস্ব loader ছিল — একটায় PRICING_TIERS_PATH env override ছিল, অন্যটায় ছিল না, ফলে env সেট করলে checkout price ও plan-limit দুই ভিন্ন ফাইল পড়ত (silent drift)। ফিক্স: duplicate loader হার্ড-কাট → SSOT delegate (PR #2908, issue #2907)।",
+  "pitfalls": [
+    "নিজস্ব loader কপির ভেতরে env override এক ফাইলে থাকা, অন্যটায় না থাকা — এটা সবচেয়ে সহজে চোখ এড়িয়ে যায় কারণ দুটোই 'কাজ করে'",
+    "docstring-এ stale path উল্লেখ (backend/config/...) থাকলে সেটা ইঙ্গিত যে consolidation অসম্পূর্ণ",
+    "relative import না ব্যবহার করে নতুন absolute import দিলে test-এর sys.path reload প্যাটার্নে ভাঙতে পারে — আগের import-style দেখে সিদ্ধান্ত নাও",
+    "fallback/error-semantics (raise বনাম silent {}) consumer ভেদে ভিন্ন হওয়া বৈধ — delegate করার সময় consumer-এর try/except অক্ষত রাখতে হবে"
+  ],
+  "reusable_pattern": "duplicate-capability-consolidation: (১) SSOT docstring দাবি পড়ো → (২) ফাংশন নাম + config ফাইল নাম সার্চ → (৩) প্রতিটি হিটে path/env/error মিলাও → (৪) ভিন্নতা মানেই conflict, duplicate কেটে SSOT delegate → (৫) বিদ্যমান guard-test কনট্র্যাক্ট (env var/fallback/IDs) diff-যাচাই → (৬) ast.parse + stale-symbol grep + ৩-কেস আচরণ সিমুলেশন",
+  "touched_files": [
+    "Supremeai-bd/supremeai: apps/core/services/billing/billing_plans.py",
+    "Supremeai-bd/supremeai: apps/core/services/plans_ssot.py",
+    "Supremeai-bd/supremeai: apps/core/services/billing/pricing_tiers_ssot.py (read-only রেফারেন্স)"
+  ],
+  "source": "Tower Job-1 live audit 2026-12-27; Supremeai-bd/supremeai issue #2907, PR #2908 (guardian: ESCALATE_TO_ADMIN, TIER3 billing — প্রত্যাশিত)",
+  "confidence": "high — সব দাবি github_read_file/github_search_code দিয়ে যাচাইকৃত; pytest সরাসরি চলেনি (স্যান্ডবক্স), CI gate চূড়ান্ত যাচাই করবে — তাই packet সরাসরি promoted দাবি করা হয়নি",
+  "provenance": {
+    "created_at": "2026-12-27",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
+}
