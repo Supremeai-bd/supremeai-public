@@ -16,5 +16,9 @@
     "Supremeai-bd/supremeai: apps/core/services/billing/pricing_tiers_ssot.py (read-only রেফারেন্স)"
   ],
   "source": "Tower Job-1 live audit 2026-12-27; Supremeai-bd/supremeai issue #2907, PR #2908 (guardian: ESCALATE_TO_ADMIN, TIER3 billing — প্রত্যাশিত)",
-  "confidence": "high — সব দাবি github_read_file/github_search_code দিয়ে যাচাইকৃত; pytest সরাসরি চলেনি (স্যান্ডবক্স), CI gate চূড়ান্ত যাচাই করবে — তাই packet সরাসরি promoted দাবি করা হয়নি"
+  "confidence": "high — সব দাবি github_read_file/github_search_code দিয়ে যাচাইকৃত; pytest সরাসরি চলেনি (স্যান্ডবক্স), CI gate চূড়ান্ত যাচাই করবে — তাই packet সরাসরি promoted দাবি করা হয়নি",
+  "provenance": {
+    "created_at": "2026-12-27",
+    "repo": "Supremeai-bd/supremeai-public"
+  }
 }
