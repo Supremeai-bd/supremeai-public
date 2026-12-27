@@ -1,16 +1,14 @@
 import { expect, test } from './fixtures';
 
 // বাংলা মন্তব্য (audit §9, 2026-12-27): মোবাইল-নির্দিষ্ট smoke —
-// শুধু mobile-chromium (Pixel 7) প্রজেক্টে চলে; desktop-এ skip।
+// শুধু mobile-chromium (Pixel 7) প্রজেক্টে চলে (desktop-chromium প্রজেক্টে testIgnore দিয়ে বাদ)।
 // যাচাই: ছোট viewport, touch দিয়ে composer ফোকাস, Banglish টাইপ, পাঠানো ও উত্তর দেখা।
 
 const composer = (page: import('@playwright/test').Page) =>
   page.getByRole('textbox', { name: /ask supremeai/i });
 
 test.describe('mobile viewport', () => {
-  test('composer works with touch + Banglish typing on a phone viewport', async ({ page, api }, testInfo) => {
-    test.skip(testInfo.project.name !== 'mobile-chromium', 'mobile-chromium প্রজেক্টের জন্য');
-
+  test('composer works with touch + Banglish typing on a phone viewport', async ({ page, api }) => {
     const viewport = page.viewportSize();
     expect(viewport).not.toBeNull();
     expect(viewport!.width).toBeLessThanOrEqual(430);
