@@ -635,5 +635,9 @@ describe('intent dock paraphrase regression (#1294)', () => {
     expect(isContentCreationPrompt('make a website')).toBe(false);
     expect(isContentCreationPrompt('write a story about an app')).toBe(false);
     expect(isContentCreationPrompt('what is the weather today')).toBe(false);
+    expect(isContentCreationPrompt('ekta blog likho')).toBe(true);
+    expect(isContentCreationPrompt('photo er jonno caption dao')).toBe(true);
+    expect(isContentCreationPrompt('একটা ব্লগ লিখো')).toBe(true);
+    expect(isContentCreationPrompt('blog website baniye dao')).toBe(false);
   });
 });

@@ -882,7 +882,7 @@ function sanitizeActionPayload(raw: unknown): string | undefined {
 // noun ছাড়া এলে dock খোলা যাবে না — analyzer create-verb দেখে build_app বললেও
 // orchestrator-এর শেষ deterministic guard এটা chat-এ নামিয়ে আনে।
 const CONTENT_CREATION_NOUN =
-  /\b(golpo|story|stories|kahini|poem|poems|poetry|kobita|essay|novel|uponyas|article|letter|chithi)\b|গল্প|কাহিনি|কাহিনী|কবিতা|উপন্যাস|প্রবন্ধ|চিঠি/i;
+  /\b(blog|blogs|caption|captions|golpo|story|stories|kahini|poem|poems|poetry|kobita|essay|novel|uponyas|article|letter|chithi)\b|গল্প|কাহিনি|কাহিনী|কবিতা|উপন্যাস|প্রবন্ধ|চিঠি|ব্লগ|ক্যাপশন/i;
 const CODE_ARTIFACT_NOUN =
   /\b(app|apps|website|webpage|web\s*page|page|script|code|coding|component|project|bot|game|dashboard|landing\s*page|portfolio|calculator|library|plugin|extension)\b|অ্যাপ|ওয়েবসাইট|ওয়েবপেজ|পেজ|স্ক্রিপ্ট|কোড|কম্পোনেন্ট|প্রজেক্ট|গেম|ড্যাশবোর্ড/i;
 
