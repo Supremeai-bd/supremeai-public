@@ -1,0 +1,142 @@
+name: 'PR Autofix Commitback (format + generated)'
+
+# বাংলা মন্তব্য: সাধারণ same-repo PR-এ changed file গুলোতে Prettier format +
+# generated drift থাকলে trusted-main script (generated_pr_autofix.py) দিয়ে
+# ঠিক করে একবার commit-back করে — claim-gate-এর generated-autofix job
+# (auto-sync label + sync/mirror/autofix branch) থেকে আলাদা lane; ওই branch
+# গুলো এখানে বাদ। নিরাপত্তা: script সবসময় origin/main থেকে, unsafe_hook
+# (package.json/tsconfig/tooling/lock) কখনো selected নয়, loop-breaker =
+# tip commit subject 'chore(autofix)' দিয়ে শুরু হলে skip। advisory: autofix
+# step fail হলেও PR block হয় না (continue-on-error) — format hygiene, gate নয়।
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: pr-autofix-commitback-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  format-commitback:
+    name: 'Format + generated commitback (advisory)'
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      !startsWith(github.event.pull_request.head.ref, 'sync/') &&
+      !startsWith(github.event.pull_request.head.ref, 'mirror/') &&
+      !startsWith(github.event.pull_request.head.ref, 'autofix/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      has_work: ${{ steps.plan.outputs.has_work }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan (loop-breaker + trusted script + changed files)
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          last=$(git log -1 --format=%s "$HEAD_SHA")
+          case "$last" in
+            chore\(autofix\)*)
+              echo "loop-breaker: tip-e autofix commit ache — skip"
+              echo "has_work=false" >> "$GITHUB_OUTPUT"
+              exit 0 ;;
+          esac
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          mkdir -p /tmp/trusted-autofix
+          git show origin/main:ops/ci/generated_pr_autofix.py > /tmp/trusted-autofix/generated_pr_autofix.py
+          git diff --name-only "$BASE_SHA...$HEAD_SHA" > /tmp/changed-files
+          python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, "/tmp/trusted-autofix")
+          from generated_pr_autofix import formattable, generator_plan, unsafe_hook
+          files = [l.strip() for l in open("/tmp/changed-files", encoding="utf-8") if l.strip()]
+          safe = [f for f in files if not unsafe_hook(f)]
+          open("/tmp/autofix-files", "w", encoding="utf-8").write("\n".join(safe) + ("\n" if safe else ""))
+          work = [f for f in safe if formattable(f)] + generator_plan(safe)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"has_work={'true' if work else 'false'}\n")
+          print("autofix plan:", work)
+          PY
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: steps.plan.outputs.has_work == 'true'
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install unchanged lockfile without lifecycle scripts
+        if: steps.plan.outputs.has_work == 'true'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Run trusted format + generated autofix (advisory)
+        if: steps.plan.outputs.has_work == 'true'
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          mapfile -t files < /tmp/autofix-files
+          PYTHONPATH=/tmp/trusted-autofix python3 /tmp/trusted-autofix/generated_pr_autofix.py --allow-dirty --files "${files[@]}"
+
+      - name: Commit and push if drift remains (loop-breaker marker)
+        if: steps.plan.outputs.has_work == 'true'
+        env:
+          # PAT push workflow re-trigger করে (GITHUB_TOKEN করে না) — loop-breaker tip-marker দিয়ে বন্ধ।
+          GH_TOKEN: ${{ secrets.SELF_HEAL_PAT || secrets.SYNC_PAT || github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [ -z "$(git status --porcelain)" ] && { echo "no drift — nothing to commit"; exit 0; }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'chore(autofix): format + generated sync'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq '.state + " " + .head.sha')" = "OPEN $EXPECTED_HEAD"
+          python3 - <<'PY'
+          import base64, os, subprocess
+          token = os.environ['GH_TOKEN']
+          auth = base64.b64encode(f'x-access-token:{token}'.encode()).decode()
+          env = {**os.environ, 'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'http.https://github.com/.extraheader',
+                 'GIT_CONFIG_VALUE_0': f'AUTHORIZATION: basic {auth}'}
+          subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/' + os.environ['BRANCH']], check=True, env=env)
+          PY
+
+  warning-summary:
+    name: "Summarize Workflow Warnings"
+    if: always()
+    continue-on-error: true
+    needs: [format-commitback]
+    # hierarchy-exception: read-only API reporting uses an isolated hosted runner without production credentials.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Summarize source run annotations and log indicators
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_HEAD_SHA: ${{ github.sha }}
+        run: python3 ops/ci/workflow_annotation_summary.py
