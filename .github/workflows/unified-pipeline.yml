@@ -103,6 +103,54 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || true
 
+  deploy-window:
+    name: 'Main deploy window (coalesce pending merges)'
+    # বাংলা মন্তব্য: পরপর merge এলে প্রতিটি main run-এর full build বন্ধ — নতুন main run
+    # এলে supersede (সেই run-ই build/deploy করবে), PR lane busy থাকলে bounded wait
+    # (সর্বোচ্চ ১২ মিনিট, তারপর এমনিতেই এগিয়ে যায় — build/deploy কখনো হারায় না)।
+    # শুধু push-to-main-এ চলে; PR/schedule/dispatch-এ skipped → outputs খালি → downstream
+    # condition (!= 'false') সত্যি থাকে, স্বাভাবিক পথ অপরিবর্তিত। core deploy-window-এর mirror।
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      should_build: ${{ steps.window.outputs.should_build }}
+    steps:
+      - name: Wait for PR lane drain (bounded) or supersede
+        id: window
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          OWN_CREATED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.created_at' 2>/dev/null || echo "")
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if [[ -n "$OWN_CREATED" ]]; then
+              NEWER=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/unified-pipeline.yml/runs?event=push&branch=main&per_page=20" --jq "[.workflow_runs[] | select(.created_at > \"$OWN_CREATED\" and .head_sha != \"${{ github.sha }}\" )] | length" 2>/dev/null || echo "0")
+              if [[ "$NEWER" =~ ^[0-9]+$ ]] && [[ "$NEWER" -gt 0 ]]; then
+                echo "Newer main run exists — this run is superseded; the newer run will build/deploy."
+                echo "should_build=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            ACTIVE=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/unified-pipeline.yml/runs?status=in_progress&per_page=100" --jq '[.workflow_runs[] | select(.event == "pull_request")] | length' 2>/dev/null || echo "0")
+            ACTIVE_Q=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/unified-pipeline.yml/runs?status=queued&per_page=100" --jq '[.workflow_runs[] | select(.event == "pull_request")] | length' 2>/dev/null || echo "0")
+            if ! [[ "$ACTIVE" =~ ^[0-9]+$ ]]; then ACTIVE=0; fi
+            if ! [[ "$ACTIVE_Q" =~ ^[0-9]+$ ]]; then ACTIVE_Q=0; fi
+            TOTAL=$((ACTIVE + ACTIVE_Q))
+            if [[ "$TOTAL" -eq 0 ]]; then
+              echo "No active PR runs — building now."
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Attempt $attempt: $TOTAL active PR run(s) — waiting 60s for lane drain..."
+            sleep 60
+          done
+          echo "Deploy window timed out (12 min) — building anyway; a build/deploy is never lost."
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+
   auto-update-open-prs:
     name: 'Auto-Update Rank-1 PR on Main Push'
     # বাংলা মন্তব্য: শুধু ranked head PR; সব branch ছুঁয়ে CI cascade নয় (Issue #499)।
@@ -136,7 +184,7 @@ jobs:
     continue-on-error: true
     needs: [fail-fast-cancel, auto-update-open-prs, smart-pr-guard, ci-twin-parity, code-quality,
             codeql, codeql-rust, rust-dependency-audit, build-web, e2e-playwright, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix,
-            publish-unified-release, release-preflight, deploy-admin-redirect, ai-pr-review, pr-landing-decision, sync-cross-repo-patches]
+            publish-unified-release, release-preflight, deploy-admin-redirect, ai-pr-review, pr-landing-decision, sync-cross-repo-patches, deploy-window]
     # hierarchy-exception: read-only API reporting uses an isolated hosted runner without production credentials.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -169,7 +217,8 @@ jobs:
   smart-pr-guard:
     name: '0/4 Smart Intelligent PR Guard (<15s)'
     # Weekly schedule skips PR preflight; JavaScript/Rust CodeQL and RustSec audit still run.
-    if: github.event_name != 'schedule'
+    needs: [deploy-window]
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.deploy-window.outputs.should_build != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -500,11 +549,11 @@ jobs:
     name: '1/4 Build & Deploy Web Studio'
     # বাংলা মন্তব্য: শুধুমাত্র PR-এ নতুন কমিট এলে পুরোনো বিল্ড ক্যান্সেল হয়; main/tag-এ ক্রমানুসারে সম্পন্ন হয় (Issue #294)।
     # Smart Matrix: শুধু docs/VSIX/Android-only ফাইল বদলালে অপ্রয়োজনে Web রি-বিল্ড স্কিপ হয়।
-    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (needs.ci-twin-parity.result == 'success' || needs.ci-twin-parity.result == 'skipped') && needs.smart-pr-guard.outputs.build_web == 'true')) }}
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (needs.ci-twin-parity.result == 'success' || needs.ci-twin-parity.result == 'skipped') && needs.smart-pr-guard.outputs.build_web == 'true'))  && needs.deploy-window.outputs.should_build != 'false' }}
     concurrency:
       group: supremeai-build-web-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    needs: [smart-pr-guard, ci-twin-parity, release-preflight]
+    needs: [smart-pr-guard, ci-twin-parity, release-preflight, deploy-window]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -655,8 +704,8 @@ jobs:
     concurrency:
       group: supremeai-build-desktop-windows-${{ github.ref }}
       cancel-in-progress: false
-    needs: [smart-pr-guard, release-preflight]
-    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native) || needs.smart-pr-guard.outputs.build_desktop == 'true'))) }}
+    needs: [smart-pr-guard, release-preflight, deploy-window]
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native) || needs.smart-pr-guard.outputs.build_desktop == 'true')))  && needs.deploy-window.outputs.should_build != 'false' }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -729,8 +778,8 @@ jobs:
     concurrency:
       group: supremeai-build-android-tauri-apk-${{ github.ref }}
       cancel-in-progress: false
-    needs: [smart-pr-guard, release-preflight]
-    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native) || needs.smart-pr-guard.outputs.build_android == 'true'))) }}
+    needs: [smart-pr-guard, release-preflight, deploy-window]
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native) || needs.smart-pr-guard.outputs.build_android == 'true')))  && needs.deploy-window.outputs.should_build != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -952,11 +1001,11 @@ jobs:
   build-vscode-vsix:
     name: '4/4 Auto-Build VS Code Extension (.vsix)'
     # বাংলা মন্তব্য: শুধু VSIX / shared contracts / manifest বদলালে বা tag/schedule/dispatch-এ চলে।
-    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.build_vsix == 'true')) }}
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name == 'schedule' || (needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.build_vsix == 'true'))  && needs.deploy-window.outputs.should_build != 'false' }}
     concurrency:
       group: supremeai-build-vscode-vsix-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    needs: [smart-pr-guard, release-preflight]
+    needs: [smart-pr-guard, release-preflight, deploy-window]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -993,11 +1042,11 @@ jobs:
     concurrency:
       group: supremeai-release-${{ github.ref }}
       cancel-in-progress: false
-    needs: [release-preflight, build-web, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix]
+    needs: [release-preflight, build-web, build-desktop-windows, build-android-tauri-apk, build-vscode-vsix, deploy-window]
     # বাংলা মন্তব্য (owner-approved 2026-12-25): main পুশেও স্বয়ংক্রিয়ভাবে নতুন patch (+1)
     # ট্যাগ কেটে GitHub Release প্রকাশ হবে (verification_only=true বা কোনো বিল্ড ফেইল ছাড়া);
     # !cancelled() থাকায় কোনো একটি প্ল্যাটফর্ম বিল্ড স্কিপ হলেও রিলিজ পাবলিশিং আটকাবে না।
-    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && needs.build-web.result != 'failure' && needs.build-desktop-windows.result != 'failure' && needs.build-android-tauri-apk.result != 'failure' && needs.build-vscode-vsix.result != 'failure' && inputs.verification_only != true && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native && inputs.publish_release)) }}
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && needs.build-web.result != 'failure' && needs.build-desktop-windows.result != 'failure' && needs.build-android-tauri-apk.result != 'failure' && needs.build-vscode-vsix.result != 'failure' && inputs.verification_only != true && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_native && inputs.publish_release))  && needs.deploy-window.outputs.should_build != 'false' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1102,8 +1151,8 @@ jobs:
     concurrency:
       group: supremeai-deploy-admin-redirect-${{ github.ref }}
       cancel-in-progress: false
-    needs: [smart-pr-guard]
-    if: ${{ !cancelled() && !inputs.verification_only && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event_name != 'schedule' && needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.deploy_admin_redirect == 'true' }}
+    needs: [smart-pr-guard, deploy-window]
+    if: ${{ !cancelled() && !inputs.verification_only && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event_name != 'schedule' && needs.smart-pr-guard.result == 'success' && needs.smart-pr-guard.outputs.deploy_admin_redirect == 'true'  && needs.deploy-window.outputs.should_build != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
