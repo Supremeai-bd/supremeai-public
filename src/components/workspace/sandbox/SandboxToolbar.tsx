@@ -68,6 +68,7 @@ export function SandboxToolbar({ ctl }: { ctl: SandboxCtl }) {
               type="button"
               onClick={() => setViewMode('console')}
               title="Console Only"
+              aria-label="Console Only"
               className={`p-1 rounded text-[11px] cursor-pointer ${
                 viewMode === 'console'
                   ? 'bg-slate-800 text-cyan-400'
@@ -80,6 +81,7 @@ export function SandboxToolbar({ ctl }: { ctl: SandboxCtl }) {
               type="button"
               onClick={() => setViewMode('split')}
               title="Split Console + DOM"
+              aria-label="Split Console + DOM"
               className={`p-1 rounded text-[11px] cursor-pointer ${
                 viewMode === 'split'
                   ? 'bg-slate-800 text-cyan-400'
@@ -92,6 +94,7 @@ export function SandboxToolbar({ ctl }: { ctl: SandboxCtl }) {
               type="button"
               onClick={() => setViewMode('dom')}
               title="Rendered DOM Output"
+              aria-label="Rendered DOM Output"
               className={`p-1 rounded text-[11px] cursor-pointer ${
                 viewMode === 'dom'
                   ? 'bg-slate-800 text-cyan-400'
@@ -106,6 +109,7 @@ export function SandboxToolbar({ ctl }: { ctl: SandboxCtl }) {
             type="button"
             onClick={handleNewClear}
             title={t.wsNewClear}
+            aria-label={t.wsNewClear}
             className="p-1.5 rounded-lg border border-slate-800 hover:border-cyan-500/40 text-slate-400 hover:text-cyan-300 cursor-pointer"
           >
             <FilePlus2 className="w-3.5 h-3.5" />
@@ -118,6 +122,7 @@ export function SandboxToolbar({ ctl }: { ctl: SandboxCtl }) {
               setIsSavingSnippet((prev) => !prev);
             }}
             title={t.wsSaveSnippet}
+            aria-label={t.wsSaveSnippet}
             disabled={!codeDraft.trim()}
             className="p-1.5 rounded-lg border border-slate-800 hover:border-cyan-500/40 text-slate-400 hover:text-cyan-300 disabled:opacity-40 cursor-pointer"
           >
@@ -128,6 +133,7 @@ export function SandboxToolbar({ ctl }: { ctl: SandboxCtl }) {
             type="button"
             onClick={handleCopy}
             title="Copy Sandbox Code"
+            aria-label="Copy Sandbox Code"
             className="p-1.5 rounded-lg border border-slate-800 hover:border-slate-700 text-slate-400 hover:text-white cursor-pointer"
           >
             {copied ? (
@@ -141,6 +147,7 @@ export function SandboxToolbar({ ctl }: { ctl: SandboxCtl }) {
             type="button"
             onClick={handleResetVm}
             title="Destroy & Reset Ephemeral VM"
+            aria-label="Destroy & Reset Ephemeral VM"
             className="p-1.5 rounded-lg border border-slate-800 hover:border-amber-500/40 text-slate-400 hover:text-amber-400 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />

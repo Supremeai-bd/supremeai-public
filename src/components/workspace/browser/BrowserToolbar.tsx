@@ -77,6 +77,7 @@ export function BrowserToolbar({ ctl }: { ctl: BrowserCtl }) {
               onClick={browserBack}
               disabled={!canGoBack}
               title="Back"
+              aria-label="Back"
               className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-500 disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
@@ -86,6 +87,7 @@ export function BrowserToolbar({ ctl }: { ctl: BrowserCtl }) {
               onClick={browserForward}
               disabled={!canGoForward}
               title="Forward"
+              aria-label="Forward"
               className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-500 disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <ArrowRight className="w-3.5 h-3.5" />
@@ -95,6 +97,7 @@ export function BrowserToolbar({ ctl }: { ctl: BrowserCtl }) {
               onClick={refreshBrowser}
               disabled={!browserUrl}
               title="Reload"
+              aria-label="Reload"
               className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-500 disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <RotateCw
@@ -107,6 +110,7 @@ export function BrowserToolbar({ ctl }: { ctl: BrowserCtl }) {
               type="button"
               onClick={resetBrowserHome}
               title={t.wsBrowserHome}
+              aria-label={t.wsBrowserHome}
               className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <Home className="w-3.5 h-3.5" />

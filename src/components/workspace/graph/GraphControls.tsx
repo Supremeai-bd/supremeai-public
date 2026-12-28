@@ -143,6 +143,7 @@ export function GraphControls({ ctl }: { ctl: GraphCtl }) {
                   type="button"
                   onClick={handleClearCustomGraph}
                   title={t.wsGraphClear}
+                  aria-label={t.wsGraphClear}
                   className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -170,6 +171,7 @@ export function GraphControls({ ctl }: { ctl: GraphCtl }) {
             type="button"
             onClick={() => setZoomLevel((z) => Math.min(2.4, Number((z + 0.15).toFixed(2))))}
             title={t.wsGraphZoomIn}
+            aria-label={t.wsGraphZoomIn}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
           >
             <ZoomIn className="w-3.5 h-3.5" />
@@ -178,6 +180,7 @@ export function GraphControls({ ctl }: { ctl: GraphCtl }) {
             type="button"
             onClick={() => setZoomLevel((z) => Math.max(0.45, Number((z - 0.15).toFixed(2))))}
             title={t.wsGraphZoomOut}
+            aria-label={t.wsGraphZoomOut}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
           >
             <ZoomOut className="w-3.5 h-3.5" />
@@ -186,6 +189,7 @@ export function GraphControls({ ctl }: { ctl: GraphCtl }) {
             type="button"
             onClick={handleResetView}
             title={t.wsGraphResetView}
+            aria-label={t.wsGraphResetView}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -195,6 +199,7 @@ export function GraphControls({ ctl }: { ctl: GraphCtl }) {
               type="button"
               onClick={fetchTopologyGraph}
               title={t.wsGraphRefresh}
+              aria-label={t.wsGraphRefresh}
               className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
             >
               <RotateCw
