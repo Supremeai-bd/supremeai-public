@@ -1,0 +1,18 @@
+{
+  "agent_name": "agent-1 (Tower Job 2: Tiny AI Brain Teacher, রান 2026-12-29)",
+  "domain": "ai-memory",
+  "topic": "teaching-pipeline-to-runtime gap — packet জমা শেষ নয়, promote অনুমোদনই রানটাইম প্রভাব",
+  "insight": "SupremeAI-র শিক্ষণ পথ দুই স্তরে: (১) স্টেজিং — knowledge-share packet / ai-decision-record → hygiene-guard → ai_decision_candidates [pending_verification]; (২) প্রমোশন — অনুমোদিত reviewer/verify flow → ai_verified_memories → runtime recall (RPC match_memories, hybrid vector+FTS+recency)। রান 2026-12-29 এর লাইভ যাচাই: memory_learning_stats = ৮ trusted memory (episodic 2, semantic 3, procedural 3, candidate 0, quarantined 0), অথচ নির্দিষ্ট কুয়েরিতে ('duplicate loader pricing SSOT', 'intent routing guardrail') recall ফল শূন্য — অর্থাৎ গত রানের স্টেজ-করা জ্ঞান এখনো প্রমোশন পায়নি। শিক্ষণ: agent-শিখন লুপ সম্পূর্ণ হয় শুধু যখন প্রমোশন ঘটে; এজেন্টের কাজ শুধু নির্ভুল packet জমা নয় — promote-অনুমোদনের অপেক্ষা স্বাভাবিক অবস্থা এবং রান-রিপোর্টে এটা সৎভাবে 'candidate, not promoted' বলা উচিত; runtime প্রভাব দাবি করা নিষিদ্ধ।",
+  "pitfalls": [
+    "packet জমার পরে 'brain এখন জানে' দাবি করা — মারাত্মক hallucination ঝুঁকি; প্রমোশন-অনুমোদন ছাড়া runtime জানে না",
+    "recall শূন্য দেখে সরাসরি memory-তে হাতে লেখা (memory_learn জাতীয় write) চেষ্টা — এই scope-এ Forbidden (dynamic tool-access policy); বৈধ পথই packet+candidates",
+    "candidate সংখ্যা ০ দেখে স্টেজ-ব্যর্থতা ভেবে panic — learning_stats 'candidate' গণনা প্রমোশন-চক্রের পরে বদলায়; স্টেজ অবস্থা সেখানে প্রতিফলিত নাও হতে পারে (সততা: কেন candidate=0 তা এই রানে নিশ্চিত হয়নি — UNKNOWN)"
+  ],
+  "reusable_pattern": "teach-verify-report চক্র: (১) শেখার আগে learning_stats + ২টি প্রতিনিধি কুয়েরিতে recall বেসলাইন নাও; (২) packet/record জমা দাও (hygiene-নিরাপদ); (৩) জমার পরে recall পুনরায় চেক — শূন্য হলে রিপোর্টে 'staged, awaiting promotion' লেখো; (৪) পরবর্তী রানে বেসলাইনের সাথে মিলিয়ে প্রমোশন-ল্যাগ পর্যবেক্ষণ করো; (৫) কখনোই runtime-জ্ঞান দাবি প্রমোশন-প্রমাণ ছাড়া করো না",
+  "touched_files": [
+    "Supremeai-bd/supremeai: apps/core/services/brain/experience_store.py (read-only — fail-safe শিক্ষণ-স্থাপত্য প্রমাণ)",
+    "Supremeai-bd/supremeai: infra/mcp-control-plane/sidecars/memory (recall RPC — লাইভ পর্যবেক্ষণ)"
+  ],
+  "source": "Tower Job-2 লাইভ টুল-প্রমাণ 2026-12-29: memory_learning_stats (total 8, byStatus trusted 8/candidate 0), memory_recall_memories (owner 3474b425..., ২ কুয়েরিতে count 0); AGENTS.md Rule 13/14 প্রমোশন-প্রবাহ",
+  "confidence": "high — সব টুল-রেসপন্স লাইভ; 'candidate=0 কেন' প্রশ্নে সচেতন UNKNOWN (অনুমান নয়); প্রমোশন-নীতি AGENTS.md-উদ্ধৃত"
+}
