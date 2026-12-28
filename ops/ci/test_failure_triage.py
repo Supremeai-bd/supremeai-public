@@ -103,5 +103,44 @@ class FailureTriageTest(unittest.TestCase):
             self.assertEqual(payload["files"], ["tests/ci/test_a.py"])
 
 
+    def test_gate_pass_for_script_fixable(self):
+        r = classify(["PR Checks"], ["ops/ops/_INDEX.md"])
+        self.assertEqual(r["gate"]["outcome"], "pass")
+        self.assertTrue(all(r["gate"]["questions"].values()))
+
+    def test_gate_kill_for_infra_and_empty(self):
+        r = classify(["PR Tests"], ["apps/core/tests/test_x.py"], "connection timed out")
+        self.assertEqual(r["gate"]["outcome"], "kill")
+        self.assertFalse(r["gate"]["questions"]["Q2_in_scope"])
+        e = classify([], [])
+        self.assertEqual(e["gate"]["outcome"], "kill")
+        self.assertFalse(e["gate"]["questions"]["Q1_evidence_present"])
+
+    def test_gate_chain_for_security_and_stale_test(self):
+        r = classify(["PR CodeQL (python)"], ["apps/core/tests/test_x.py"])
+        self.assertEqual(r["gate"]["outcome"], "chain")
+        self.assertFalse(r["gate"]["questions"]["Q7_policy_allows_automation"])
+        r2 = classify(["PR Checks"], ["tests/ci/test_a.py"])
+        self.assertEqual(r2["gate"]["outcome"], "chain")
+
+    def test_gate_downgrade_for_unmapped(self):
+        r = classify(["Some Job"], [])
+        self.assertEqual(r["gate"]["outcome"], "downgrade")
+        self.assertFalse(r["gate"]["questions"]["Q3_confident_route"])
+
+    def test_main_json_flag_alias(self):
+        with tempfile.TemporaryDirectory() as td:
+            jobs_file = Path(td) / "jobs.json"
+            jobs_file.write_text(
+                json.dumps({"jobs": ["PR Checks"], "files": ["ops/ops/_INDEX.md"]}),
+                encoding="utf-8",
+            )
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = triage_main(["--jobs-file", str(jobs_file), "--json"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(buf.getvalue())["gate"]["outcome"], "pass")
+
+
 if __name__ == "__main__":
     unittest.main()

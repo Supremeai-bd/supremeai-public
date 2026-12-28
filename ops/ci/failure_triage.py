@@ -11,6 +11,12 @@
 
 Input: Priority Retry Lite-এর jobs-file ({"jobs": [...], "files": [...]}) অথবা
 --failed-jobs/--failed-files CLI। Output: JSON (default) বা --format md (step summary-এর জন্য)।
+Gate (7-Question, BugHunter triage-validation pattern): প্রতিটি সিদ্ধান্তের
+সঙ্গে gate {pass|kill|chain|downgrade} + ৭টি প্রশ্নের উত্তর — প্রমাণ ছাড়া pass
+নয়। script-fixable-এ সব শর্ত পূরণ হলে pass; security/process/stale-test/
+llm-fixable-এ আরেকটি signal (human/LLM/test-owner) দরকার বলে chain; infra
+signature-এ code-fix-এর বাইরে বলে kill; অজানা (unmapped) হলে downgrade।
+
 Exit code সবসময় 0 (advisory) — invalid args ছাড়া।
 """
 
@@ -82,6 +88,46 @@ def classify(
     files = [f for f in files if isinstance(f, str) and f.strip()]
     low_jobs = [j.lower() for j in jobs]
     base = {"jobs": [_safe(j) for j in jobs], "files": [_safe(f) for f in files]}
+    sec_hit = any(any(h in lj for h in SECURITY_JOB_HINTS) for lj in low_jobs)
+    proc_hit = any(any(h in lj for h in PROCESS_JOB_HINTS) for lj in low_jobs)
+    infra_hit = bool(error_text and INFRA_RE.search(error_text[:_INFRA_TEXT_CAP]))
+    tests_ci_hit = any(f.startswith("tests/ci/") for f in files)
+
+    def _gate(label: str) -> dict[str, Any]:
+        """7-Question Gate — pass তখনই যখন প্রমাণ+scope+repro+lane+policy সব ঠিক।"""
+        q1 = bool(jobs or files)
+        q2 = label != "infra"
+        q3 = label != "human" or sec_hit or proc_hit
+        q4 = label == "script-fixable" or (label == "llm-fixable" and bool(files))
+        q5 = label != "infra"
+        q6 = label in ("script-fixable", "llm-fixable")
+        q7 = not sec_hit and not tests_ci_hit
+        questions = {
+            "Q1_evidence_present": q1,
+            "Q2_in_scope": q2,
+            "Q3_confident_route": q3,
+            "Q4_reproducible": q4,
+            "Q5_not_known_flake": q5,
+            "Q6_fix_lane_available": q6,
+            "Q7_policy_allows_automation": q7,
+        }
+        if not q1:
+            outcome, summary = "kill", "no failure evidence — do not act or file"
+        elif label == "infra":
+            outcome, summary = (
+                "kill",
+                "infra signature — out of scope for a code fix (rerun/monitor lane)",
+            )
+        elif label == "script-fixable" and q3 and q4 and q6 and q7:
+            outcome, summary = "pass", "evidence + in-scope + reproducible + lane available — proceed"
+        elif label in ("llm-fixable", "stale-test") or (label == "human" and q3):
+            outcome, summary = (
+                "chain",
+                "needs another signal (human / LLM suggestion / test-owner) before acting",
+            )
+        else:
+            outcome, summary = "downgrade", "weak or unmapped evidence — advisory only, do not escalate"
+        return {"outcome": outcome, "questions": questions, "summary": summary}
 
     def verdict(label: str, action: str, reason: str) -> dict[str, Any]:
         return {
@@ -90,21 +136,22 @@ def classify(
             "auto_fix_allowed": label == "script-fixable",
             "action": action,
             "reason": reason,
+            "gate": _gate(label),
         }
 
-    if any(any(h in lj for h in SECURITY_JOB_HINTS) for lj in low_jobs):
+    if sec_hit:
         return verdict(
             "human",
             "security triage by human",
             "security scanner failure — findings are never auto-fixed (#1809)",
         )
-    if any(any(h in lj for h in PROCESS_JOB_HINTS) for lj in low_jobs):
+    if proc_hit:
         return verdict(
             "human",
             "process lane (update-branch / collision resolution), not a code fix",
             "freshness/claim lane failure — main moved or PR collision, no code change fixes it",
         )
-    if error_text and INFRA_RE.search(error_text[:_INFRA_TEXT_CAP]):
+    if infra_hit:
         return verdict(
             "infra",
             "rerun failed jobs (native) / investigate infra",
@@ -116,7 +163,7 @@ def classify(
             "deterministic regen lane (ci_basic_autofix / generated autofix)",
             "all failed files are generated/derived outputs with an allowlisted generator",
         )
-    if any(f.startswith("tests/ci/") for f in files):
+    if tests_ci_hit:
         return verdict(
             "stale-test",
             "human updates the contract/assert — tests are never auto-edited",
@@ -177,6 +224,12 @@ def render_markdown(result: dict[str, Any]) -> str:
         f"- **Action:** {result['action']}",
         f"- **Reason:** {result['reason']}",
     ]
+    gate = result.get("gate") or {}
+    if gate:
+        lines.append(f"- **Gate:** `{gate['outcome']}` — {gate['summary']}")
+        open_qs = [k for k, ok in gate["questions"].items() if not ok]
+        if open_qs:
+            lines.append("- **Gate open:** " + ", ".join(open_qs))
     if result["jobs"]:
         lines.append("- **Failed jobs:** " + ", ".join(f"`{j}`" for j in result["jobs"][:6]))
     if result["files"]:
@@ -196,6 +249,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--failed-files", default="", help="comma-separated failed file paths")
     parser.add_argument("--error-text-file", default="", help="optional file with error/log text")
     parser.add_argument("--format", choices=["json", "md"], default="json")
+    parser.add_argument("--json", action="store_true", help="JSON output (alias of --format json; agent contract)")
     args = parser.parse_args(argv)
 
     jobs, files = load_priority_file(args.jobs_file)
@@ -209,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:  # noqa: BLE001 — advisory
             error_text = ""
     result = classify(jobs, files, error_text)
-    if args.format == "md":
+    if args.format == "md" and not args.json:
         print(render_markdown(result))
     else:
         print(json.dumps(result, ensure_ascii=False, indent=2))
