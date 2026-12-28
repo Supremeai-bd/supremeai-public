@@ -64,6 +64,7 @@ function allowed(
       needs: {
         'smart-pr-guard': { result: 'success', outputs: smartGuardOutputs },
         'ci-twin-parity': { result: 'success', outputs: {} },
+        'deploy-window': { result: 'success', outputs: { should_build: 'true' } },
         'release-preflight': { result: releasePreflightResult, outputs: {} },
         'build-web': { result: 'success', outputs: {} },
         'build-desktop-windows': { result: 'success', outputs: {} },
