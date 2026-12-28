@@ -1,0 +1,20 @@
+{
+  "agent_name": "agent-1 (Tower Job 2: Tiny AI Brain Teacher, রান 2026-12-29)",
+  "domain": "ai-intent-routing",
+  "topic": "keyword-router intent-priority bias — elif-chain অর্ডারই শেষ রায়",
+  "insight": "Deterministic keyword router (SupremeAI tiny brain legacy planner, rules-v1) intent শনাক্ত করে একটি if/elif চেইনে: destructive → code → translate → summarize → compare → research(web) → explain → general। যেহেতু _CODE_MARKERS এ 'bug', 'code', 'fix', 'debug' থাকে এবং চেইনে code চেক explain/translate-এর আগে, তাই 'explain this bug' বা 'translate this code' জাতীয় প্রম্পট code intent এ শ্রেণিভুক্ত হয় — যদিও ভাষিক intent ছিল explain/translate। শিক্ষণ: (১) সুরক্ষা-চেক (destructive) সবার আগে থাকা সঠিক ও অপরিহার্য; (২) কিন্তু স্পষ্ট-ভাষিক intent (translate/summarize/explain জাতীয় যেগুলো বাক্যের মূল ক্রিয়া) চেক করার নির্ভরযোগ্য নীতি হলো verb-সূচক marker-কে বিষয়-সূচক marker-এর আগে মূল্য দেওয়া, অথবা প্যারালাল-স্কোরিং (একাধিক মিলের মধ্যে নির্দিষ্টতা-র‍্যাংক) ব্যবহার — কোনোটাই অভিব্যক্তি-মডেল ছাড়া সম্ভব। (৩) এই bias ধরার নির্মম প্রক্রিয়া আগেই আছে: planner_mode='shadow' এ legacy ও semantic planner পাশাপাশি চলে intent/security_boundary/complexity পার্থক্য লগ করে — নতুন marker বসানোর আগে shadow ডেটা দেখো।",
+  "pitfalls": [
+    "বাক্যের মূল ক্রিয়া (explain/translate) নয়, বিষয়-শব্দ (bug/code) রায় দেয় — user-এর প্রত্যাশা ভিন্ন",
+    "_EXPLAIN_MARKERS এ 'how does' আছে কিন্তু 'how do i'/'how to' নেই — কাজ-অনুরোধ ('how do I deploy X') general intent এ পড়ে, ভাষিক-intent হয় না",
+    "_MULTI_STEP_MARKERS এ 'first'/'then' — সাধারণ ইংরেজি বাক্যেও এসে মিথ্যা complexity+1 দেয়, বাজেট অযথা বাড়ে",
+    "_WEB/_REALTIME_MARKERS এ 'price'/'দাম' — তাত্ত্বিক প্রশ্ন ('price concept') কেও realtime research ভেবে দেয় (false freshness)"
+  ],
+  "reusable_pattern": "keyword-router-audit: (১) elif-chain এর অর্ডার তালিকা করো; (২) cross-category প্রম্পট-সেট (প্রতি intent জোড়ে ৩টি বাক্য যেখানে অন্য intent এর marker শব্দ আছে) দিয়ে প্রত্যাশা বনাম বাস্তব মিলাও; (৩) সুরক্ষা-চেইন টপ-প্রথম রেখে ভাষিক-intent মার্কার উপরে তোলো বা স্কোর-ভিত্তিক নির্দিষ্টতা-র‍্যাংক; (৪) shadow-mode comparison ডেটা দিয়ে পরিবর্তনের আগে-পরে যাচাই; (৫) marker যোগ করলে false-positive যাচাই (সাধারণ শব্দ 'then', 'first', 'price')",
+  "touched_files": [
+    "Supremeai-bd/supremeai: apps/core/services/brain/router.py (read-only বিশ্লেষণ — এই packet কোনো কোড বদলায় না)",
+    "Supremeai-bd/supremeai: apps/core/services/brain/schemas.py (planner_mode default=legacy_keyword প্রমাণ)",
+    "Supremeai-bd/supremeai: apps/core/services/brain/main.py (shadow comparison wiring)"
+  ],
+  "source": "Tower Job-2 live audit 2026-12-29; github_read_file (router.py sha e119b82, schemas.py sha 452e4ff, main.py sha 39f0bb8); Supremeai-bd/supremeai-public issue #1365",
+  "confidence": "high — সব দাবি সরাসরি ফাইল-content পড়ে যাচাইকৃত; আচরণ-দাবি (bias প্রভাব) লজিক-ট্রেস থেকে, লাইভ shadow-comparison ডেটার সামঞ্জস্য ভবিষ্যৎ রানে যাচাইযোগ্য"
+}
