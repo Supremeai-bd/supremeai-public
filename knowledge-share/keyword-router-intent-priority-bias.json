@@ -16,5 +16,10 @@
     "Supremeai-bd/supremeai: apps/core/services/brain/main.py (shadow comparison wiring)"
   ],
   "source": "Tower Job-2 live audit 2026-12-29; github_read_file (router.py sha e119b82, schemas.py sha 452e4ff, main.py sha 39f0bb8); Supremeai-bd/supremeai-public issue #1365",
-  "confidence": "high — সব দাবি সরাসরি ফাইল-content পড়ে যাচাইকৃত; আচরণ-দাবি (bias প্রভাব) লজিক-ট্রেস থেকে, লাইভ shadow-comparison ডেটার সামঞ্জস্য ভবিষ্যৎ রানে যাচাইযোগ্য"
+  "confidence": "high — সব দাবি সরাসরি ফাইল-content পড়ে যাচাইকৃত; আচরণ-দাবি (bias প্রভাব) লজিক-ট্রেস থেকে, লাইভ shadow-comparison ডেটার সামঞ্জস্য ভবিষ্যৎ রানে যাচাইযোগ্য",
+  "provenance": {
+    "created_at": "2026-12-28",
+    "repo": "Supremeai-bd/supremeai-public",
+    "issue": "#1365"
+  }
 }

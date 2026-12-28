@@ -14,5 +14,10 @@
     "Supremeai-bd/supremeai: infra/mcp-control-plane/sidecars/memory (recall RPC — লাইভ পর্যবেক্ষণ)"
   ],
   "source": "Tower Job-2 লাইভ টুল-প্রমাণ 2026-12-29: memory_learning_stats (total 8, byStatus trusted 8/candidate 0), memory_recall_memories (owner 3474b425..., ২ কুয়েরিতে count 0); AGENTS.md Rule 13/14 প্রমোশন-প্রবাহ",
-  "confidence": "high — সব টুল-রেসপন্স লাইভ; 'candidate=0 কেন' প্রশ্নে সচেতন UNKNOWN (অনুমান নয়); প্রমোশন-নীতি AGENTS.md-উদ্ধৃত"
+  "confidence": "high — সব টুল-রেসপন্স লাইভ; 'candidate=0 কেন' প্রশ্নে সচেতন UNKNOWN (অনুমান নয়); প্রমোশন-নীতি AGENTS.md-উদ্ধৃত",
+  "provenance": {
+    "created_at": "2026-12-28",
+    "repo": "Supremeai-bd/supremeai-public",
+    "issue": "#1365"
+  }
 }
