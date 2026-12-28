@@ -1248,7 +1248,7 @@ jobs:
           set -euo pipefail
           # বাংলা মন্তব্য: সমান্তরাল `Claim · Scope · Collision Gate` যেন পাস করে থাকে তা মার্জের ঠিক আগে যাচাই।
           for attempt in 1 2 3 4 5 6; do
-            PR_STATE=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json mergeStateStatus,statusCheckRollup)
+            PR_STATE=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json mergeStateStatus,statusCheckRollup,baseRefOid,headRefOid)
             MERGE_STATUS=$(echo "$PR_STATE" | jq -r '.mergeStateStatus')
             FAILED_EXTERNAL=$(echo "$PR_STATE" | jq '[.statusCheckRollup[]? | select((.name // "") != "PR Landing Decision (Auto-Merge vs HITL)" and (.name // "") != "Auto-merge on Owner Approval + CI Pass" and (.name // "") != "Summarize Workflow Warnings" and .conclusion != null and .conclusion != "SUCCESS" and .conclusion != "SKIPPED" and .conclusion != "NEUTRAL")] | length')
             if [[ "$FAILED_EXTERNAL" -gt 0 ]]; then
@@ -1264,7 +1264,46 @@ jobs:
           done
 
           if [[ "${MERGE_STATUS:-}" == "BEHIND" ]]; then
-            echo "🔄 PR #$PR_NUMBER is BEHIND main; requesting branch update so fresh CI run will auto-merge..."
+            # বাংলা (Option B disjoint fast-path, owner decision 2026-12-27):
+            # main-এর নতুন delta-এর ফাইল আর এই PR-এর ফাইল সম্পূর্ণ disjoint হলে
+            # conflict অসম্ভব — update-branch করে সাথে সাথে merge, full CI rerun
+            # নয়। Overlap / API truncation / যেকোনো সন্দেহে আগের নিরাপদ পথ (rerun)।
+            BASE_SHA=$(echo "$PR_STATE" | jq -r '.baseRefOid // empty')
+            MAIN_FILES=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...main" --jq '.files[]?.filename' 2>/dev/null | sort -u || true)
+            PR_FILES=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename' 2>/dev/null | sort -u || true)
+            MAIN_COUNT=$(printf '%s' "$MAIN_FILES" | grep -c . || true)
+            MAIN_COUNT=${MAIN_COUNT:-999}
+            OVERLAP=$(comm -12 <(printf '%s\n' "$MAIN_FILES") <(printf '%s\n' "$PR_FILES") || true)
+            if [[ -n "$BASE_SHA" && -n "$MAIN_FILES" && -n "$PR_FILES" && "$MAIN_COUNT" -lt 300 && -z "$OVERLAP" ]]; then
+              echo "🔄 PR #$PR_NUMBER BEHIND main, but the main-side delta ($MAIN_COUNT files) is disjoint from PR files — fast-path: update branch + merge without full rerun."
+              gh pr update-branch "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" || true
+              NEW_HEAD=""
+              for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+                sleep 5
+                FRESH_JSON=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json mergeStateStatus,headRefOid 2>/dev/null || true)
+                FRESH_STATE=$(echo "$FRESH_JSON" | jq -r '.mergeStateStatus // empty')
+                case "$FRESH_STATE" in
+                  CLEAN|BLOCKED|UNSTABLE|HAS_HOOKS)
+                    NEW_HEAD=$(echo "$FRESH_JSON" | jq -r '.headRefOid // empty')
+                    if [[ -n "$NEW_HEAD" ]]; then break; fi
+                    ;;
+                  DIRTY)
+                    echo "::warning::Branch update resulted in conflicts (DIRTY); fast-path aborted."
+                    break
+                    ;;
+                esac
+              done
+              if [[ -n "$NEW_HEAD" ]]; then
+                gh pr review "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --approve -b "✅ Autonomous PR Guard verified: Risk Tier ${RISK:-UNKNOWN}, all required CI & security gates PASSED. Main-delta disjoint fast-path (owner decision 2026-12-27)." 2>/dev/null || true
+                if ! gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$NEW_HEAD" --admin; then
+                  gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$NEW_HEAD" || true
+                fi
+                exit 0
+              fi
+              echo "⚠️ Fast-path did not settle within ~60s; the fresh CI run will land this PR."
+              exit 0
+            fi
+            echo "🔄 PR #$PR_NUMBER is BEHIND main (overlap/unverifiable delta, main-side files=${MAIN_COUNT:-unknown}); updating branch so CI re-runs and auto-merges..."
             gh pr update-branch "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" || true
             exit 0
           fi
