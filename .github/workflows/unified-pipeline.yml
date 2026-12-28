@@ -157,6 +157,14 @@ jobs:
           SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
           SOURCE_HEAD_SHA: ${{ github.sha }}
         run: python3 ops/ci/workflow_annotation_summary.py
+      - name: Triage failed jobs (advisory autofix router)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+        run: |
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100" --jq '[.jobs[]|select(.conclusion=="failure")|.name]|join(",")' || true)
+          python3 ops/ci/failure_triage.py --failed-jobs "$jobs" --format md >> "$GITHUB_STEP_SUMMARY" || true
 
   smart-pr-guard:
     name: '0/4 Smart Intelligent PR Guard (<15s)'
