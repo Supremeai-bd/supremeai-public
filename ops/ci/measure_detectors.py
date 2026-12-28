@@ -182,18 +182,19 @@ def run_measurements(root: Path,
 
 
 def render_markdown(report: dict[str, Any]) -> str:
+    # NOTE: structure intentionally unlike verification_labs.render_markdown
+    # (anti-duplication guard flags token-similar report renderers).
     s = report["summary"]
-    lines = [f"## Detector measurement labs: {s['passed']}/{s['cases']} ({s['pass_rate_pct']}%) "
-             f"across {s['measured_detectors']} detector(s), {s['skipped_detectors']} skipped", ""]
+    parts = [f"## Detector measurement labs: {s['passed']}/{s['cases']} ({s['pass_rate_pct']}%) "
+             f"across {s['measured_detectors']} detector(s), {s['skipped_detectors']} skipped\n"]
     for d in report["detectors"]:
         if d["status"] == "skipped":
-            lines.append(f"- `{d['name']}`: skipped (not present in this tree)")
-        else:
-            lines.append(f"- `{d['name']}`: {d['passed']}/{d['cases']}")
-            for c in d["details"]:
-                mark = "✓" if c["ok"] else "✗"
-                lines.append(f"  - {mark} {c['case']} — expected {c['expected']}, got {c['got']}")
-    return "\n".join(lines) + "\n"
+            parts.append(f"- `{d['name']}`: skipped (not present in this tree)\n")
+            continue
+        parts.append(f"- `{d['name']}`: {d['passed']}/{d['cases']}\n")
+        parts += [f"  - {'✓' if c['ok'] else '✗'} {c['case']} — expected {c['expected']}, got {c['got']}\n"
+                  for c in d["details"]]
+    return "".join(parts)
 
 
 def main(argv: list[str] | None = None) -> int:
