@@ -87,6 +87,7 @@ jobs:
             BASE_SHA=$(echo "$PR_JSON" | jq -r '.baseRefOid // empty')
             MAIN_FILES=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...main" --jq '.files[]?.filename' 2>/dev/null | sort -u || true)
             PR_FILES=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename' 2>/dev/null | sort -u || true)
+            # compare API ফাইল-তালিকা সর্বোচ্চ 300 — cap-এ পৌঁছালে disjointness প্রমাণ অসম্ভব, তাই rerun পথে fallback।
             MAIN_COUNT=$(printf '%s' "$MAIN_FILES" | grep -c . || true)
             MAIN_COUNT=${MAIN_COUNT:-999}
             OVERLAP=$(comm -12 <(printf '%s\n' "$MAIN_FILES") <(printf '%s\n' "$PR_FILES") || true)
