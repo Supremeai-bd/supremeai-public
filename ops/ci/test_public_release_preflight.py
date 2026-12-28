@@ -49,10 +49,10 @@ class ReleasePreflightTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         unified = (root / ".github/workflows/unified-pipeline.yml").read_text()
         self.assertIn("release-preflight:", unified)
-        self.assertEqual(unified.count("needs: [smart-pr-guard, release-preflight]"), 3)
+        self.assertEqual(unified.count("needs: [smart-pr-guard, release-preflight, deploy-window]"), 3)
         self.assertIn("needs: [release-preflight, build-web", unified)
         self.assertIn("needs: [release-preflight, smart-pr-guard", unified)
-        self.assertIn("needs: [smart-pr-guard, ci-twin-parity, release-preflight]", unified)
+        self.assertIn("needs: [smart-pr-guard, ci-twin-parity, release-preflight, deploy-window]", unified)
         self.assertIn("uses: ./.github/workflows/post-merge-watch.yml", unified)
         self.assertIn("with: { gate_only: true }", unified)
         # Caller ceiling must cover reusable post-merge-watch jobs: watch needs
