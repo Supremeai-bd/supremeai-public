@@ -27,6 +27,7 @@ jobs:
   sync-web-only:
     name: 1-Way Sync (web-only) → paykaribazaronline/supremeAI-trail
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout supremeai-public
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
