@@ -216,6 +216,7 @@ export async function fetchRemoteReleaseManifest(): Promise<ReleaseManifest> {
       : [
           '/api/releases/latest',
           `https://github.com/${repoSlug}/releases/download/latest/latest-release.json`,
+          `https://api.github.com/repos/${repoSlug}/releases/latest`,
         ];
 
   for (const url of endpoints) {
@@ -235,6 +236,20 @@ export async function fetchRemoteReleaseManifest(): Promise<ReleaseManifest> {
       }
       const normalized = normalizeRemoteReleaseManifest(json, repoSlug);
       if (normalized) return normalized;
+      // বাংলা মন্তব্য: GitHub Releases API (CORS-friendly) থেকে সরাসরি সর্বশেষ tag_name (যেমন v2.5.117) নেওয়া।
+      if (json && typeof json.tag_name === 'string' && json.tag_name.trim()) {
+        const tag = json.tag_name.trim();
+        const ver = tag.replace(/^v/i, '');
+        return {
+          ...DEFAULT_RELEASE_MANIFEST,
+          version: ver,
+          tag,
+          releasePageUrl:
+            typeof json.html_url === 'string' && json.html_url
+              ? json.html_url
+              : DEFAULT_RELEASE_MANIFEST.releasePageUrl,
+        };
+      }
     } catch {
       // Try next endpoint quietly
     }
