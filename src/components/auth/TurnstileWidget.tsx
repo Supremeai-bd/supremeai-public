@@ -27,11 +27,14 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({ siteKey, onTok
         widgetId = api.render(containerRef.current, {
           sitekey: siteKey,
           theme: 'auto',
-          appearance: 'interaction-only',
-          size: 'flexible',
+          appearance: 'always',
+          size: 'normal',
           callback: (token) => onTokenRef.current(token),
           'expired-callback': () => onTokenRef.current(null),
-          'error-callback': () => onTokenRef.current(null),
+          'error-callback': (code) => {
+            console.warn('[Turnstile] verification error:', code ?? 'unknown');
+            onTokenRef.current(null);
+          },
         });
       })
       .catch(() => onTokenRef.current(null));
@@ -48,5 +51,11 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({ siteKey, onTok
     };
   }, [siteKey]);
 
-  return <div ref={containerRef} data-testid="turnstile-widget" className="flex justify-center" />;
+  return (
+    <div
+      ref={containerRef}
+      data-testid="turnstile-widget"
+      className="w-full flex justify-center min-h-[65px]"
+    />
+  );
 };
