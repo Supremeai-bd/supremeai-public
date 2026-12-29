@@ -44,6 +44,10 @@ LABS: list[tuple[str, str, str, list[str]]] = [
     ("license_ssot_guard", "ops/ci/license_ssot_guard.py", "scan", []),
     ("deploy_preflight_guard", "ops/ci/deploy_preflight_guard.py", "scan", []),
     ("pr_ci_runs", "ops/ci/pr_ci_runs.py", "scan", []),
+    ("check_database_schema", "ops/ci/check_database_schema.py", "run", ["--json", "--self-test"]),
+    ("coverage_quality_gate", "ops/ci/coverage_quality_gate.py", "scan", []),
+    ("connections_check", "ops/ci/connections_check.py", "run", ["--json"]),
+    ("measure_autofix_acceptance", "ops/ci/measure_autofix_acceptance.py", "run", ["--json"]),
 ]
 
 
