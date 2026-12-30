@@ -319,13 +319,92 @@ jobs:
             --sha "${{ needs.dispatch-guard.outputs.sha }}" \
             --target-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
+  edge-gateway:
+    name: "PR Edge-Gateway TS Gate (public runner)"
+    needs: [dispatch-guard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout core PR SHA (runtime only, never committed)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Install, typecheck & test infra/edge-gateway
+        working-directory: infra/edge-gateway
+        run: |
+          npm ci --no-audit --no-fund
+          npx tsc --noEmit
+          npm test
+
+  trivy:
+    name: "Trivy (deps + Dockerfile + secrets, public runner)"
+    needs: [dispatch-guard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout core PR SHA (runtime only, never committed)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Run Trivy vulnerability & secret scan
+        uses: aquasecurity/trivy-action@b6643a29fcbd7f34b6997bc6f211d04176944977 # 0.33.1
+        with:
+          scan-type: fs
+          scan-ref: "."
+          scanners: vuln,misconfig,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+          format: table
+
+  osv-pr:
+    name: "OSV-Scanner (deps, public runner)"
+    needs: [dispatch-guard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout core PR SHA (runtime only, never committed)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Run OSV-Scanner (advisory, no cross-repo SARIF upload)
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" ghcr.io/google/osv-scanner:v2.0.1 \
+            scan source --recursive /src || true
+
   warning-summary:
     name: Warning summary
     if: ${{ always() && !cancelled() }}
-    needs: [dispatch-guard, tier1-guards, tier2-battery, battery-coverage, codeql, ai-review]
+    needs: [dispatch-guard, tier1-guards, tier2-battery, battery-coverage, codeql, ai-review, edge-gateway, trivy, osv-pr]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
       - name: Summarize warnings
         run: |
-          echo "core-ci-runner: tier1=${{ needs.tier1-guards.result }} tier2=${{ needs.tier2-battery.result }} coverage=${{ needs.battery-coverage.result }} codeql=${{ needs.codeql.result }} ai-review=${{ needs.ai-review.result }} (advisory)" >> "$GITHUB_STEP_SUMMARY"
+          echo "core-ci-runner: tier1=${{ needs.tier1-guards.result }} tier2=${{ needs.tier2-battery.result }} coverage=${{ needs.battery-coverage.result }} codeql=${{ needs.codeql.result }} edge=${{ needs.edge-gateway.result }} trivy=${{ needs.trivy.result }} osv=${{ needs.osv-pr.result }} ai-review=${{ needs.ai-review.result }}" >> "$GITHUB_STEP_SUMMARY"
