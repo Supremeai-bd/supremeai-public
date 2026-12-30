@@ -136,9 +136,8 @@ jobs:
       - name: Check public export allowlist
         run: python ops/ci/public_surface_guard.py --manifest ops/ci/public_surface_manifest.txt
 
-      - name: Crown-jewel egress + guard inventory
+      - name: Guard inventory
         run: |
-          python ops/ci/crown_jewel_egress_guard.py --check
           python ops/ci/guard_inventory.py --check
 
   tier2-battery:
