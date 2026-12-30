@@ -1,0 +1,173 @@
+name: "Nightly Offload (public free minutes)"
+
+# বাংলা মন্তব্য: Private-Core / Free-Compute প্ল্যান Phase 3 — core-এর nightly
+# arm গুলোর read-only অংশ public repo-র free minutes-এ চালানো হয়। এই
+# workflow core কোড git-এ রাখে না: runtime-এ core checkout
+# (CORE_READ_PAT, persist-credentials: false) করে guard script গুলো চালায়,
+# ফল artifact + job summary-তে রেখে যায়। secrets-bound arm (DB backup/
+# restore, DB security, governance, auto-PR registries, deploy) core
+# ops-maintenance.yml-তেই থাকে — সেগুলো Phase 4-এর পরেও core-এ থাকবে।
+#
+# Coverage: secret-hygiene guards, mirror drift, production release gate,
+# tracker freshness, guard inventory, docs garbage sweep, verification labs
+# measurement। শুধু advisory — core ops-maintenance nightly arm গুলো Phase 1-3
+# জুড়ে অপরিবর্তিত (parallel verify); Phase 4 flip-এর পর core-এর এই arm গুলো
+# সরানো হবে।
+
+on:
+  schedule:
+    - cron: "30 21 * * *" # UTC 21:30 = BDT 03:30, core nightly-ops (21:00 UTC)-এর পর
+  workflow_dispatch:
+    inputs:
+      run_all:
+        description: "Run every offload arm group"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-offload
+  cancel-in-progress: false
+
+jobs:
+  secret-hygiene:
+    name: "Secret hygiene guards (read-only)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout core main (runtime only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: main
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          path: core-tree
+      - name: Run secret-hygiene guards
+        working-directory: core-tree
+        run: |
+          set -uo pipefail
+          rc=0
+          python ops/ci/workflow_job_name_guard.py --check --json > /tmp/out1.json 2>&1 || rc=1
+          python ops/ci/mirror_drift_guard.py --json > /tmp/out2.json 2>&1 || rc=1
+          python ops/ci/secret_hygiene_guard.py --check --json > /tmp/out3.json 2>&1 || rc=1
+          python ops/ci/secret_naming_guard.py --check --json > /tmp/out4.json 2>&1 || rc=1
+          python ops/ci/secret_graph_regen.py --check --json > /tmp/out5.json 2>&1 || rc=1
+          {
+            echo "### secret-hygiene (public offload)"
+            for f in /tmp/out1.json /tmp/out2.json /tmp/out3.json /tmp/out4.json /tmp/out5.json; do
+              echo "--- $f"; cat "$f"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: Upload report (artifact only; never committed)
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nightly-offload-secret-hygiene-${{ github.run_id }}
+          path: |
+            /tmp/out1.json
+            /tmp/out2.json
+            /tmp/out3.json
+            /tmp/out4.txt
+            /tmp/out5.json
+          retention-days: 14
+          if-no-files-found: warn
+
+  release-gate:
+    name: "Production release gate (read-only)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout core main (runtime only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: main
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          path: core-tree
+      - name: Run production release gate self-test + check
+        working-directory: core-tree
+        run: |
+          set -uo pipefail
+          python -m pip install -q 'PyYAML==6.0.3'
+          python ops/ci/production_release_gate.py --self-test || exit 1
+          python ops/ci/production_release_gate.py --check --json | tee /tmp/release-gate.json
+          test "${PIPESTATUS[0]}" -eq 0
+
+  registries-readonly:
+    name: "Registries read-only (--check/--report only)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout core main (runtime only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: main
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          path: core-tree
+      - name: Registry checks (report-only; writes stay in core)
+        working-directory: core-tree
+        run: |
+          set -uo pipefail
+          {
+            echo "### registries (public offload, read-only)"
+            echo "## tracker freshness"; python ops/ci/tracker_freshness.py --json || true
+            echo "## guard inventory"; python ops/ci/guard_inventory.py --check --json || true
+            echo "## surface manifest"; python3 ops/ci/repo_surface_manifest.py --check --format md || true
+          } >> "$GITHUB_STEP_SUMMARY" 2>&1
+          python ops/ci/guard_inventory.py --check --json > /tmp/guard-inventory.json || exit 1
+
+  labs-hygiene:
+    name: "Labs measurement + docs garbage sweep"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout core main (runtime only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: main
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          path: core-tree
+      - name: Labs + detectors + garbage sweep (advisory measurement)
+        working-directory: core-tree
+        run: |
+          set -uo pipefail
+          python -m pip install -q 'PyYAML==6.0.3' 'loguru'
+          {
+            echo "### labs + detectors (public offload)"
+            python3 ops/ci/verification_labs.py --format md || true
+            echo "## detectors"; python3 ops/ci/measure_detectors.py --format md || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          python3 ops/ci/verification_labs.py --json > /tmp/labs.json || true
+          python3 ops/ci/measure_detectors.py --json > /tmp/detectors.json || true
+          echo "labs + detectors measurement captured (advisory; see artifacts)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload measurement (artifact only; never committed)
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nightly-offload-labs-${{ github.run_id }}
+          path: |
+            /tmp/labs.json
+            /tmp/detectors.json
+          retention-days: 14
+          if-no-files-found: warn
+
+  warning-summary:
+    name: Warning summary
+    if: ${{ always() && !cancelled() }}
+    needs: [secret-hygiene, release-gate, registries-readonly, labs-hygiene]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Summarize warnings
+        run: |
+          echo "nightly-offload: secret-hygiene=${{ needs.secret-hygiene.result }} release-gate=${{ needs.release-gate.result }} registries=${{ needs.registries-readonly.result }} labs=${{ needs.labs-hygiene.result }}" >> "$GITHUB_STEP_SUMMARY"

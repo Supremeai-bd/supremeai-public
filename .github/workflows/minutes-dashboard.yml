@@ -1,0 +1,86 @@
+name: "Minutes Dashboard (Public Monitoring)"
+
+# বাংলা মন্তব্য: Private-Core / Free-Compute প্ল্যান Phase 0 — core repo-কে
+# private করার আগে core Actions billable minutes পরিমাপ। এই workflow PUBLIC
+# repo-তে থাকে, কোনো core কোড checkout করে না, কোথাও commit করে না — শুধু
+# গণনা করে job summary-তে রিপোর্ট করে (evidence-only)। core-এর usage API-তে
+# read access দরকার: Settings token CORE_READ_PAT (contents read + commit-status write)
+# public repo-তে রাখতে হবে। PAT না থাকলে stepটি honest-skip সারাংশ দেয়।
+# ২১ দিনের schedule-এ ৭ দিনের window: billing API usage attribution retention-এর
+# সাথে মিলিয়ে (বেশি হলে API ৪২২ ফেরত দেবে — stepটি তা ধরে জানাবে)।
+
+on:
+  schedule:
+    - cron: "15 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Lookback window in days (1-90, billing API limit)"
+        required: false
+        type: number
+        default: 7
+
+permissions:
+  contents: read
+
+concurrency:
+  group: minutes-dashboard
+  cancel-in-progress: false
+
+jobs:
+  usage-report:
+    name: Core repo minutes usage (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Fetch org billing usage (core repo)
+        env:
+          # Runtime-only token: core checkout/token কখনো git-এ commit হয় না;
+          # এই job core কোড checkout-ই করে না।
+          GH_TOKEN: ${{ secrets.CORE_READ_PAT || github.token }}
+          DAYS_INPUT: ${{ inputs.days }}
+        run: |
+          set -uo pipefail
+          DAYS="${DAYS_INPUT:-7}"
+          if ! echo "$DAYS" | grep -Eq '^[0-9]+$'; then DAYS=7; fi
+          if [ "$DAYS" -lt 1 ] || [ "$DAYS" -gt 90 ]; then DAYS=7; fi
+          START=$(date -u -d "$DAYS days ago" +%Y-%m-%d)
+          END=$(date -u +%Y-%m-%d)
+          echo "org=Supremeai-bd core_repo=Supremeai-bd/supremeai window=$START..$END days=$DAYS" >> "$GITHUB_STEP_SUMMARY"
+          HTTP=$(curl -s -o usage.json -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/organizations/Supremeai-bd/settings/billing/usage?start=$START&end=$END")
+          if [ "$HTTP" != "200" ]; then
+            echo "## Minutes Dashboard — honest skip (HTTP $HTTP)" >> "$GITHUB_STEP_SUMMARY"
+            echo "Billing usage API unavailable (org billing read needs a token with org access; CORE_READ_PAT may lack it). No numbers fabricated — set CORE_READ_PAT and re-dispatch." >> "$GITHUB_STEP_SUMMARY"
+            echo "window=$START..$END http=$HTTP" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          jq -r '
+            ([.usage.usageItems[]? | select(.product=="actions") | .quantity] | add // 0) as $min
+            | "## Minutes Dashboard (last '"$DAYS"' days)\n"
+            + "| repo | billable minutes (actions) |\n|---|---|\n"
+            + "| Supremeai-bd/supremeai (core) | \($min) |\n"
+            + "| window | '"$START"' .. '"$END"' (days='"$DAYS"') |\n"
+            + "| plan budget | <= 1600 min/mo core; ceiling 2000 |\n"
+          ' usage.json >> "$GITHUB_STEP_SUMMARY"
+          echo "core_minutes_last_${DAYS}d computed (see summary above)" >> "$GITHUB_STEP_SUMMARY"
+
+  warning-summary:
+    name: Warning summary
+    if: ${{ always() && !cancelled() }}
+    needs: [usage-report]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Summarize warnings
+        run: |
+          {
+            echo "Minutes dashboard job finished (evidence-only; see usage-report summary). No core code touched, nothing committed."
+          } >> "$GITHUB_STEP_SUMMARY"

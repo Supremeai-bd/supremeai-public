@@ -1,0 +1,327 @@
+name: "Core CI Runner (repository_dispatch)"
+
+# বাংলা মন্তব্য: Private-Core / Free-Compute প্ল্যান Phase 1 — core repo
+# (Supremeai-bd/supremeai) private হলে তার PR Tier-1/2 CI public-এর free
+# minutes-এ আনার runner। core-এর হালকা dispatcher (~10s, core ci-pr.yml-এর
+# শেষে) এই repo-তে repository_dispatch পাঠালে এই workflow core PR SHA-টা
+# runtime checkout করে, checks চালিয়ে, ফল শুধু commit-status/artifact হিসেবে
+# ফেরত দেয়। core কোড কখনো এই repo-র git-এ যায় না; job শেষে runner মুছে যায়।
+#
+# Fork-PR guard: dispatch event core repo নিজেই পাঠায়, তাই head-repo চেকের
+# বদলে এখানে `event.client_payload.head_repo == Supremeai-bd/supremeai` যাচাই
+# করা হয় — বাইরের fork কখনো CORE_READ_PAT পায় না।
+#
+# rollout: Phase 1-এ core ci-pr.yml-এর ভারী job অপরিবর্তিত থাকে (দুই দিকেই
+# বিবেচনা মিলিয়ে দেখা হয়); Phase 4 flip-এর পর core-এর ভারী job সরানো হবে।
+# Tier-2 guards shard এই workflow-তে advisory-র বাইরে fail-closed রাখা হয়েছে;
+# battery shard গুলো coverage সহ চালানো হয়, combined gate পরের job-এ।
+
+on:
+  repository_dispatch:
+    types: [core-pr-ci]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-ci-runner-${{ github.event.client_payload.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  dispatch-guard:
+    name: "Dispatch guard (fork protection)"
+    if: >-
+      github.event.client_payload.head_repo == 'Supremeai-bd/supremeai' &&
+      github.event.client_payload.sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.payload.outputs.sha }}
+      pr_number: ${{ steps.payload.outputs.pr_number }}
+    steps:
+      - name: Validate payload (no secrets needed)
+        id: payload
+        env:
+          PAYLOAD_SHA: ${{ github.event.client_payload.sha }}
+          PAYLOAD_PR: ${{ github.event.client_payload.pr_number }}
+          PAYLOAD_BASE: ${{ github.event.client_payload.base_sha }}
+        run: |
+          if ! echo "$PAYLOAD_SHA" | grep -Eq '^[0-9a-f]{7,40}$'; then
+            echo "::error::client_payload.sha invalid"; exit 1
+          fi
+          if ! echo "$PAYLOAD_PR" | grep -Eq '^[0-9]+$'; then
+            echo "::error::client_payload.pr_number invalid"; exit 1
+          fi
+          echo "sha=$PAYLOAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "pr_number=$PAYLOAD_PR" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$PAYLOAD_BASE" >> "$GITHUB_OUTPUT"
+          echo "Dispatch accepted: core PR #$PAYLOAD_PR @ $PAYLOAD_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  tier1-guards:
+    name: "PR Checks (Tier 1: syntax + guards + readiness)"
+    needs: [dispatch-guard]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      PR_BASE_SHA: ${{ github.event.client_payload.base_sha }}
+    steps:
+      - name: Checkout core PR SHA (runtime only, never committed)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install syntax tools only
+        run: python -m pip install 'ruff==0.14.14' 'PyYAML==6.0.3'
+
+      - name: Fast fatal error & syntax lint
+        run: ruff check apps/core/ apps/gateway/ ops/ci/ --select E9,F63,F7,F82 --exclude apps/core/tests/
+
+      - name: Runner probe exception and exec checks
+        run: ruff check --isolated --select BLE001,S110,S102 ops/ci/check_opportunistic_audit.py ops/ci/resolve_execution_tier.py
+
+      - name: Compile-check every deploy-critical Python path
+        run: python -m compileall -q apps/gateway apps/core apps/browser ops
+
+      - name: SLE ledger script sanity (measurement only)
+        run: python3 ops/ci/sle_ledger.py --help >/dev/null
+
+      - name: Validate GitHub workflow semantics
+        run: python ops/ci/workflow_validity_guard.py --check
+
+      - name: New-code budget (bloat stopped at the door)
+        run: python ops/ci/new_code_budget_guard.py --check --hold-on-overage
+
+      - name: Public-mirror parity budget guard (App.tsx <= 910, server.ts <= 591)
+        run: |
+          set -euo pipefail
+          if [ -f public-mirror/src/App.tsx ]; then
+            app_lines=$(wc -l < public-mirror/src/App.tsx)
+            if [ "$app_lines" -gt 910 ]; then
+              echo "::error::public-mirror/src/App.tsx grew to ${app_lines} lines (supremeai-public budget: 910). Extract sub-components or hooks."
+              exit 1
+            fi
+          fi
+          if [ -f public-mirror/server.ts ]; then
+            srv_lines=$(wc -l < public-mirror/server.ts)
+            if [ "$srv_lines" -gt 591 ]; then
+              echo "::error::public-mirror/server.ts grew to ${srv_lines} lines (supremeai-public budget: 591). Extract route modules."
+              exit 1
+            fi
+          fi
+
+      - name: Obvious-failure guards (architecture gaps, silent exceptions, guard inventory, SARIF perms)
+        run: python ops/ci/run_all_guards.py --fast --early only --jobs 4
+
+      - name: Verify readiness contract
+        run: |
+          python ops/ci/readiness_contract.py --self-test
+          python ops/ci/readiness_contract.py --check-required-names
+          python ops/ci/production_release_gate.py --self-test
+          python ops/ci/production_release_gate.py --check
+          python ops/agents/check_loop_contract_parity.py
+
+      - name: Verify timeout and silent-failure policy
+        run: |
+          python ops/ci/timeout_policy_guard.py --check
+          python ops/ci/silent_failure_guard.py --check
+
+      - name: Check public export allowlist
+        run: python ops/ci/public_surface_guard.py --manifest ops/ci/public_surface_manifest.txt
+
+      - name: Crown-jewel egress + guard inventory
+        run: |
+          python ops/ci/crown_jewel_egress_guard.py --check
+          python ops/ci/guard_inventory.py --check
+
+  tier2-battery:
+    name: "PR Tests (Tier 2 battery) (${{ matrix.shard }})"
+    needs: [dispatch-guard, tier1-guards]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [battery-1, battery-2, battery-3, guards]
+    env:
+      PR_BASE_SHA: ${{ github.event.client_payload.base_sha }}
+    steps:
+      - name: Checkout core PR SHA (runtime only, never committed)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -c apps/core/requirements.lock -c apps/gateway/requirements.lock \
+            ruff pytest pytest-asyncio pydantic pydantic-settings python-dotenv fastapi httpx pyyaml \
+            sqlalchemy redis pyjwt requests aiosqlite defusedxml loguru 'coverage[toml]==7.6.12'
+
+      - name: Critical Security & Architecture Guards Suite (guards shard)
+        if: ${{ matrix.shard == 'guards' }}
+        run: |
+          pytest -n auto -q apps/core/tests/unit_light/test_source_discovery.py apps/gateway/tests/test_source_discovery_proxy.py tests/test_ai_semantic_pr_verifier.py tests/ci/test_workflow_annotation_summary.py tests/unit/test_telemetry_event_bus_guard.py tests/security/test_code_review_remediation_guards.py tests/test_satellite_workflow_triggers.py tests/test_tiny_brain_guard.py tests/ci/test_owner_approval.py tests/ci/test_owner_approval_reconcile.py tests/ci/test_follower_drain_evidence.py tests/ci/test_heavy_battery_shards.py tests/ci/test_llm_audit_nightly_wiring.py tests/test_tiny_brain_service.py tests/ci/test_render_deploy_attestation.py tests/ci/test_deploy_environment_split.py tests/test_web_engine_providers.py tests/test_web_engine_health.py tests/test_free_route_policy_tool.py apps/browser/tests/test_relay_session_state.py apps/browser/tests/test_relay_streaming.py apps/browser/tests/test_relay_kill_switch.py apps/gateway/tests/test_web_engine_stream.py apps/gateway/tests/test_injury_hysteresis.py tests/test_web_surfaces_controls.py apps/core/tests/agents/test_agents_unified.py tests/test_observability_telemetry_endpoint.py tests/test_apply_cross_repo_patch.py tests/ci/test_deploy_selfheal_wiring.py tests/ci/test_pr_priority_queue.py tests/ci/test_pr_queue_rank_sync.py tests/ci/test_script_index_auto_regen.py tests/ci/test_scripts_import_bootstrap.py tests/ci/test_pr_pipeline_efficiency.py tests/ci/test_pr_auto_merge_freshness.py tests/ci/test_beneficial_recovery.py tests/ci/test_writer_conflict_invariants.py
+
+      - name: Battery shard ${{ matrix.shard }}
+        if: ${{ startsWith(matrix.shard, 'battery-') }}
+        run: |
+          set -euo pipefail
+          python -m coverage run --rcfile=apps/core/.coveragerc -m pytest -n auto -q \
+            apps/core/tests/unit apps/gateway/tests tests/ci tests/unit tests/security 2>&1 | tail -30
+          python -m coverage xml -o "coverage-${{ matrix.shard }}.xml" || true
+
+      - name: Upload shard coverage (artifact only; never committed)
+        if: ${{ always() && startsWith(matrix.shard, 'battery-') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: pr-battery-cov-${{ matrix.shard }}
+          path: |
+            .coverage*
+            coverage-${{ matrix.shard }}.xml
+          retention-days: 3
+          if-no-files-found: warn
+
+  battery-coverage:
+    name: "PR Battery Coverage Gate (combined)"
+    needs: [tier2-battery]
+    if: >-
+      ${{ !cancelled() && needs.tier2-battery.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout core PR SHA (runtime only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.tier2-battery.outputs.sha || github.event.client_payload.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Download shard coverage artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: pr-battery-cov-battery-*
+          path: /tmp/cov-shards
+          merge-multiple: false
+
+      - name: Combine coverage and enforce PR lane quality gate
+        run: |
+          set -euo pipefail
+          python -m pip install -q 'coverage[toml]==7.6.12' 'PyYAML==6.0.3' 'loguru'
+          mapfile -t cov_files < <(find /tmp/cov-shards -type f -name '.coverage*')
+          if [ "${#cov_files[@]}" -eq 0 ]; then
+            echo "::error::No shard .coverage files found — cannot verify PR lane coverage"
+            exit 1
+          fi
+          coverage combine --rcfile=apps/core/.coveragerc "${cov_files[@]}"
+          coverage json --rcfile=apps/core/.coveragerc -o /tmp/pr-coverage.json
+          python ops/ci/coverage_quality_gate.py /tmp/pr-coverage.json ops/ci/coverage_policy.yaml \
+            --profile pr-lane --tiers overall,critical,important,gateway,browser 2>&1 | tee /tmp/pr-coverage-gate.txt
+          rc="${PIPESTATUS[0]}"
+          {
+            echo "### Coverage quality gate (PR lane — combined shards)"
+            echo '```'
+            grep -E "Coverage|coverage|tier|Gate|Profile" /tmp/pr-coverage-gate.txt | sed -E 's/\x1b\[[0-9;]*m//g' | head -n 30
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+  codeql:
+    name: "PR CodeQL (${{ matrix.language }})"
+    needs: [dispatch-guard, tier1-guards]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+      actions: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript]
+    steps:
+      - name: Checkout core PR SHA (runtime only, never committed)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: ${{ matrix.language }}
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  ai-review:
+    name: "PR AI Review (advisory, public runner)"
+    needs: [dispatch-guard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout public runner (adapter script lives here)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Checkout core PR SHA (runtime only, never committed)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          path: core-tree
+          fetch-depth: 0
+
+      - name: Advisory AI review (posts commit status back to core)
+        continue-on-error: true
+        env:
+          CORE_READ_PAT: ${{ secrets.CORE_READ_PAT }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 ops/ci/core_pr_reviewer.py \
+            --core-dir "$GITHUB_WORKSPACE/core-tree" \
+            --pr-number "${{ needs.dispatch-guard.outputs.pr_number }}" \
+            --sha "${{ needs.dispatch-guard.outputs.sha }}" \
+            --target-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  warning-summary:
+    name: Warning summary
+    if: ${{ always() && !cancelled() }}
+    needs: [dispatch-guard, tier1-guards, tier2-battery, battery-coverage, codeql, ai-review]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Summarize warnings
+        run: |
+          echo "core-ci-runner: tier1=${{ needs.tier1-guards.result }} tier2=${{ needs.tier2-battery.result }} coverage=${{ needs.battery-coverage.result }} codeql=${{ needs.codeql.result }} ai-review=${{ needs.ai-review.result }} (advisory)" >> "$GITHUB_STEP_SUMMARY"
