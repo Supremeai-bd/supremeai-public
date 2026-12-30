@@ -423,7 +423,8 @@ describe('Unified CodeQL workflow ownership', () => {
         readFileSync(`.github/workflows/${file}`, 'utf8')
       );
     });
-    expect(owners).toEqual(['unified-pipeline.yml']);
+    // বাংলা মন্তব্য: unified-pipeline.yml (public) + core-ci-runner.yml (private-core offload) — দুইটির বাইরে কোনো CodeQL ওয়ার্কফ্লো নেই।
+    expect(owners.sort()).toEqual(['core-ci-runner.yml', 'unified-pipeline.yml']);
     const codeqlActionRef = '536ab0cf61cdc964bbc218ac93b5274e7c297b2c'; // v4.39.7 (dependabot #1146 bump — pin follows workflow)
     const codeql = section('  codeql:', '  codeql-rust:');
     const rustCodeql = section('  codeql-rust:', '  rust-dependency-audit:');
