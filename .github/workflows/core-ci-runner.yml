@@ -166,8 +166,8 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install -c apps/core/requirements.lock -c apps/gateway/requirements.lock \
-            ruff pytest pytest-asyncio pydantic pydantic-settings python-dotenv fastapi httpx pyyaml \
-            sqlalchemy redis pyjwt requests aiosqlite defusedxml loguru 'coverage[toml]==7.6.12'
+            ruff pytest pytest-asyncio pytest-xdist pydantic pydantic-settings python-dotenv fastapi httpx pyyaml \
+            sqlalchemy greenlet tenacity redis pyjwt requests aiosqlite defusedxml loguru 'coverage[toml]==7.6.12'
 
       - name: Critical Security & Architecture Guards Suite (guards shard)
         if: ${{ matrix.shard == 'guards' }}
@@ -276,6 +276,9 @@ jobs:
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: "/language:${{ matrix.language }}"
+          # বাংলা মন্তব্য: cross-repo checkout (core SHA) supremeai-public-এ থাকে না;
+          # তাই SARIF আপলোড বন্ধ রেখে লোকাল CodeQL বিশ্লেষণ চালানো হয়।
+          upload: false
 
   ai-review:
     name: "PR AI Review (advisory, public runner)"
