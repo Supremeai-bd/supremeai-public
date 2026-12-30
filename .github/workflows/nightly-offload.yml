@@ -50,6 +50,7 @@ jobs:
         working-directory: core-tree
         run: |
           set -uo pipefail
+          python -m pip install -q 'PyYAML==6.0.3'
           rc=0
           python ops/ci/workflow_job_name_guard.py --check --json > /tmp/out1.json 2>&1 || rc=1
           python ops/ci/mirror_drift_guard.py --json > /tmp/out2.json 2>&1 || rc=1
@@ -61,7 +62,7 @@ jobs:
             for f in /tmp/out1.json /tmp/out2.json /tmp/out3.json /tmp/out4.json /tmp/out5.json; do
               echo "--- $f"; cat "$f"
             done
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$rc"
       - name: Upload report (artifact only; never committed)
         if: always()
@@ -72,7 +73,7 @@ jobs:
             /tmp/out1.json
             /tmp/out2.json
             /tmp/out3.json
-            /tmp/out4.txt
+            /tmp/out4.json
             /tmp/out5.json
           retention-days: 14
           if-no-files-found: warn
@@ -96,8 +97,8 @@ jobs:
           set -uo pipefail
           python -m pip install -q 'PyYAML==6.0.3'
           python ops/ci/production_release_gate.py --self-test || exit 1
-          python ops/ci/production_release_gate.py --check --json | tee /tmp/release-gate.json
-          test "${PIPESTATUS[0]}" -eq 0
+          python ops/ci/production_release_gate.py --check --json /tmp/release-gate.json
+          cat /tmp/release-gate.json
 
   registries-readonly:
     name: "Registries read-only (--check/--report only)"
