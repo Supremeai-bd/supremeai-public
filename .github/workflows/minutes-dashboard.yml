@@ -4,7 +4,7 @@ name: "Minutes Dashboard (Public Monitoring)"
 # private করার আগে core Actions billable minutes পরিমাপ। এই workflow PUBLIC
 # repo-তে থাকে, কোনো core কোড checkout করে না, কোথাও commit করে না — শুধু
 # গণনা করে job summary-তে রিপোর্ট করে (evidence-only)। core-এর usage API-তে
-# read access দরকার: Settings token CORE_READ_PAT (contents:read + statuses:write)
+# read access দরকার: Settings token CORE_READ_PAT (contents read + commit-status write)
 # public repo-তে রাখতে হবে। PAT না থাকলে stepটি honest-skip সারাংশ দেয়।
 # ২১ দিনের schedule-এ ৭ দিনের window: billing API usage attribution retention-এর
 # সাথে মিলিয়ে (বেশি হলে API ৪২২ ফেরত দেবে — stepটি তা ধরে জানাবে)।

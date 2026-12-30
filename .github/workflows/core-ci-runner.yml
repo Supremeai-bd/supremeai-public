@@ -185,7 +185,7 @@ jobs:
 
       - name: Upload shard coverage (artifact only; never committed)
         if: ${{ always() && startsWith(matrix.shard, 'battery-') }}
-        uses: actions/upload-artifact@330a01c490ca15af87062f8607c48c9215f2f # v5
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: pr-battery-cov-${{ matrix.shard }}
           path: |
