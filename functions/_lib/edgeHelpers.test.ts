@@ -217,7 +217,7 @@ describe('Unified-key & Core URL surface (P5)', () => {
     );
   });
 
-  it('resolves SUPREMEAI_API_KEY and injects it when request carries no caller bearer', async () => {
+  it('resolves SUPREMEAI_API_KEY but does NOT inject it when request carries no caller bearer (D18)', async () => {
     expect(resolveUnifiedApiKey({ SUPREMEAI_API_KEY: '  sk-supreme-unified  ' })).toBe(
       'sk-supreme-unified'
     );
@@ -226,8 +226,8 @@ describe('Unified-key & Core URL surface (P5)', () => {
       'https://core.supremeai.bd',
       { SUPREMEAI_API_KEY: 'sk-supreme-unified' }
     );
-    expect(headers.Authorization).toBe('Bearer sk-supreme-unified');
-    expect(headers['X-SupremeAI-Key']).toBe('sk-supreme-unified');
+    expect(headers.Authorization).not.toBe('Bearer sk-supreme-unified');
+    expect(headers['X-SupremeAI-Key']).toBeUndefined();
   });
 
   it('answers 503 (never 401) when relayUuidSessionViaEdgeGateway session verifier rejects', async () => {
