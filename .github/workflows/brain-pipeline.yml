@@ -115,7 +115,7 @@ jobs:
             --max-prs "${{ inputs.max_prs || '600' }}" \
             --out pr_review_dataset.jsonl \
             --summary pr_review_dataset.summary.json \
-            --failures-out core-tree/failure_traces.jsonl
+            --failures-out failure_traces.jsonl
       - name: Train NB + gate report (P2, advisory)
         continue-on-error: true
         run: |
