@@ -1,0 +1,372 @@
+name: "Tiny Brain Pipeline — Public (Dataset · Compare · Colab)"
+
+# বাংলা মন্তব্য: Private-Core / Free-Compute প্ল্যান Phase 2 — brain dataset
+# refresh (Dataset mine/train + Stage-2 Colab compare + Colab smoke/LoRA)
+# public repo-র free minutes-এ চলে। core কোড runtime checkout হয়
+# (CORE_READ_PAT, persist-credentials: false); কোনো core কোড/artifact এই
+# repo-র git-এ commit হয় না। ফলাফল যায় Lane A-তে
+# (brain_report_writer → Supabase insert-only) + artifact হিসেবে।
+# secrets: CORE_READ_PAT, BRAIN_REPORT_WRITER_KEY, SUPABASE_URL,
+# COLAB_OAUTH_* (সব public repo secret)। service-role/Infisical keys
+# public-এ কখনো আসে না — core brain-dataset-refresh.yml (workflow_dispatch
+# only) emergency/manual fallback হিসেবে থাকে।
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      run_dataset_refresh:
+        description: "Run Dataset Refresh (mine PR reviews + train NB + shadow report)"
+        required: false
+        default: true
+        type: boolean
+      run_stage2_compare:
+        description: "Run Stage-2 model compare trial (defaults to Colab T4 GPU, CPU fallback)"
+        required: false
+        default: false
+        type: boolean
+      compare_target:
+        description: "Where to run Stage-2 compare: colab-t4 (fast GPU default) or github-cpu"
+        required: false
+        default: "colab-t4"
+        type: choice
+        options: [colab-t4, github-cpu]
+      run_colab_gpu:
+        description: "Run Google Colab Hosted MCP job (T4 GPU / TPU / CPU with guaranteed cleanup)"
+        required: false
+        default: false
+        type: boolean
+      colab_spec:
+        description: "Colab runtime spec (used when run_colab_gpu=true)"
+        required: false
+        default: "t4"
+        type: choice
+        options: [t4, tpu, cpu]
+      colab_mode:
+        description: "Colab task: smoke (GPU check) or train-lora-qwen35 (LoRA SFT on Qwen3.5-0.8B)"
+        required: false
+        default: "smoke"
+        type: choice
+        options: [smoke, train-lora-qwen35]
+      tiny_brain_model:
+        description: "Our current Tiny Brain base model (always included as baseline)"
+        required: false
+        default: "Qwen/Qwen2.5-0.5B-Instruct"
+        type: string
+      candidate_models:
+        description: "Candidate HF models to compare against Tiny Brain (comma-separated)"
+        required: false
+        default: "Qwen/Qwen3.5-0.8B"
+        type: string
+      adapter:
+        description: "Optional PEFT LoRA adapter repo/path for our Tiny Brain"
+        required: false
+        default: ""
+        type: string
+      limit:
+        description: "dynamic_plan case count for Stage-2 compare (empty = all 18)"
+        required: false
+        default: ""
+        type: string
+      augment_per_class:
+        description: "trainer synthetic train-only rows per class"
+        required: false
+        default: "40"
+        type: string
+      max_prs:
+        description: "maximum PRs to mine"
+        required: false
+        default: "600"
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: brain-pipeline-public
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Mine dataset + train NB (advisory artifacts)
+    if: ${{ github.event_name == 'schedule' || inputs.run_dataset_refresh }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout core main (runtime only, never committed)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: main
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          path: core-tree
+          fetch-depth: 1
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+        with:
+          checkout: "false"
+      - name: Mine historical PR-review dataset (P1)
+        working-directory: core-tree
+        env:
+          GH_TOKEN: ${{ secrets.CORE_READ_PAT }}
+        run: |
+          python3 ops/ci/mine_pr_review_dataset.py \
+            --repo "Supremeai-bd/supremeai" \
+            --max-prs "${{ inputs.max_prs || '600' }}" \
+            --out pr_review_dataset.jsonl \
+            --summary pr_review_dataset.summary.json \
+            --failures-out core-tree/failure_traces.jsonl
+      - name: Train NB + gate report (P2, advisory)
+        continue-on-error: true
+        run: |
+          python3 core-tree/ops/ci/train_brain_pr_triage.py \
+            --dataset core-tree/pr_review_dataset.jsonl \
+            --model-out core-tree/brain_pr_triage_model.json \
+            --report-out core-tree/brain_pr_triage_report.json \
+            --augment-per-class "${{ inputs.augment_per_class || '40' }}" || true
+      - name: Shadow agreement report (P3 evidence)
+        continue-on-error: true
+        env: {}
+        run: python3 core-tree/ops/ci/brain_shadow_report.py --limit 1000 > shadow_report.json || true
+      - name: Gate summary on job page
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import json, os
+          lines = ["## Brain Dataset Refresh — gate summary", ""]
+          try:
+              r = json.load(open("brain_pr_triage_report.json", encoding="utf-8"))
+              m = r["metrics"]; cv = r.get("cv") or {}
+              lines.append(f"- agreement **{m['agreement']}** (n_eval={m['n_eval']}, per-class {m.get('per_class_n')})")
+              lines.append(f"- actionable {m.get('actionable_agreement')} · outcome {m.get('outcome_agreement')} · abstain {m['abstain_rate']}")
+              lines.append(f"- cv.stratified agreement {cv.get('stratified', {}).get('agreement')} · cv.expanding agreement {cv.get('expanding', {}).get('agreement')}")
+              lines.append(f"- margin chosen: {r.get('calibration', {}).get('chosen_margin')} · gate passed: **{r['passed']}** {r.get('checks')}")
+          except Exception as exc:
+              lines.append(f"- report unavailable ({type(exc).__name__})")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+      - name: Upload dataset artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: brain-pr-dataset-${{ github.run_id }}
+          path: |
+            core-tree/pr_review_dataset.jsonl
+            core-tree/pr_review_dataset.summary.json
+            core-tree/failure_traces.jsonl
+            core-tree/brain_pr_triage_report.json
+            shadow_report.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload NB model artifact (only when trainer wrote it)
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: brain-pr-triage-model-${{ github.run_id }}
+          path: core-tree/brain_pr_triage_model.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  compare:
+    name: Compare Stage-2 models (Colab T4 default, CPU fallback)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_stage2_compare }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout core main (runtime only, never committed)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: main
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          path: core-tree
+          fetch-depth: 1
+        with:
+          persist-credentials: false
+      - name: Run Stage-2 compare on Colab T4 GPU (fast path)
+        id: colab_compare
+        if: ${{ inputs.compare_target != 'github-cpu' }}
+        continue-on-error: true
+        env:
+          COLAB_OAUTH_CLIENT_ID: ${{ secrets.COLAB_OAUTH_CLIENT_ID }}
+          COLAB_OAUTH_CLIENT_SECRET: ${{ secrets.COLAB_OAUTH_CLIENT_SECRET }}
+          COLAB_OAUTH_REFRESH_TOKEN: ${{ secrets.COLAB_OAUTH_REFRESH_TOKEN }}
+          CORE_READ_PAT: ${{ secrets.CORE_READ_PAT }}
+          TINY_BRAIN_MODEL: ${{ inputs.tiny_brain_model }}
+          CANDIDATE_MODELS: ${{ inputs.candidate_models }}
+          ADAPTER: ${{ inputs.adapter }}
+          LIMIT: ${{ inputs.limit }}
+        run: |
+          MODELS="$TINY_BRAIN_MODEL"
+          if [ -n "$CANDIDATE_MODELS" ]; then MODELS="${MODELS},${CANDIDATE_MODELS}"; fi
+          cat <<PY > /tmp/colab_compare.py
+          import subprocess, sys
+          def sh(cmd):
+              r = subprocess.run(cmd, shell=True, text=True, capture_output=True)
+              if r.stdout: print(r.stdout[-1500:])
+              if r.stderr: print(r.stderr[-800:], file=sys.stderr)
+              if r.returncode != 0: raise SystemExit(r.returncode)
+          sh("pip install -q 'transformers>=4.50' peft accelerate safetensors")
+          tok = __import__("os").environ.get("CORE_READ_PAT", ""); sh(f"rm -rf /tmp/repo && git clone --depth 1 https://x-access-token:{tok}@github.com/Supremeai-bd/supremeai.git /tmp/repo")
+          args = "--run --confirm-models '${MODELS}' --models '${MODELS}' --out /tmp/stage2_compare_report.json"
+          if "${ADAPTER}": args += " --adapter '${ADAPTER}'"
+          if "${LIMIT}": args += " --limit '${LIMIT}'"
+          sh(f"python3 /tmp/repo/infra/tiny-brain-distill/compare_stage2_models.py {args}")
+          print("REPORT_JSON:", open("/tmp/stage2_compare_report.json").read())
+          PY
+          python3 core-tree/ops/compute/colab_runner.py \
+            --spec t4 --script /tmp/colab_compare.py --out stage2_compare_report.json
+      - name: Install CPU torch + transformers + peft (fallback)
+        if: ${{ inputs.compare_target == 'github-cpu' || steps.colab_compare.outcome != 'success' }}
+        run: |
+          python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --quiet "transformers>=4.50" peft accelerate safetensors
+      - name: Run compare trial on GitHub CPU (fallback)
+        if: ${{ inputs.compare_target == 'github-cpu' || steps.colab_compare.outcome != 'success' }}
+        env:
+          TINY_BRAIN_MODEL: ${{ inputs.tiny_brain_model }}
+          CANDIDATE_MODELS: ${{ inputs.candidate_models }}
+          ADAPTER: ${{ inputs.adapter }}
+          LIMIT: ${{ inputs.limit }}
+        run: |
+          MODELS="$TINY_BRAIN_MODEL"
+          if [ -n "$CANDIDATE_MODELS" ]; then MODELS="${MODELS},${CANDIDATE_MODELS}"; fi
+          ARGS=(--run --confirm-models "$MODELS" --models "$MODELS" --out stage2_compare_report.json)
+          if [ -n "$ADAPTER" ]; then ARGS+=(--adapter "$ADAPTER"); fi
+          if [ -n "$LIMIT" ]; then ARGS+=(--limit "$LIMIT"); fi
+          python core-tree/infra/tiny-brain-distill/compare_stage2_models.py "${ARGS[@]}"
+      - name: Persist Stage-2 compare report to Supabase (advisory)
+        if: always()
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          BRAIN_REPORT_WRITER_KEY: ${{ secrets.BRAIN_REPORT_WRITER_KEY }}
+        run: |
+          python3 core-tree/ops/ci/brain_report_writer.py \
+            --kind compare \
+            --input stage2_compare_report.json \
+            --target "${{ inputs.compare_target || 'colab-t4' }}" || true
+      - name: Upload compare report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: tiny-brain-stage2-compare-${{ github.run_id }}
+          path: stage2_compare_report.json
+          retention-days: 30
+          if-no-files-found: warn
+
+  colab-run:
+    name: Run on Google Colab Hosted MCP (T4 / TPU / CPU)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_colab_gpu }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout core main (runtime only, never committed)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: main
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          path: core-tree
+          fetch-depth: 1
+        with:
+          persist-credentials: false
+      - name: Run Colab Hosted MCP job (guaranteed runtime cleanup)
+        env:
+          COLAB_OAUTH_CLIENT_ID: ${{ secrets.COLAB_OAUTH_CLIENT_ID }}
+          COLAB_OAUTH_CLIENT_SECRET: ${{ secrets.COLAB_OAUTH_CLIENT_SECRET }}
+          COLAB_OAUTH_REFRESH_TOKEN: ${{ secrets.COLAB_OAUTH_REFRESH_TOKEN }}
+          CORE_READ_PAT: ${{ secrets.CORE_READ_PAT }}
+          COLAB_SPEC: ${{ inputs.colab_spec || 't4' }}
+          COLAB_MODE: ${{ inputs.colab_mode || 'smoke' }}
+          GH_TOKEN: ${{ secrets.CORE_READ_PAT }}
+        run: |
+          if [ "$COLAB_MODE" = "train-lora-qwen35" ]; then
+            cat <<'PY' > /tmp/colab_train_qwen35.py
+          import json, os, subprocess, sys
+          def sh(cmd):
+              r = subprocess.run(cmd, shell=True, text=True, capture_output=True)
+              print(f"$ {cmd}\nrc={r.returncode}")
+              if r.stdout: print(r.stdout[-1500:])
+              if r.stderr: print(r.stderr[-1000:], file=sys.stderr)
+              if r.returncode != 0: raise SystemExit(r.returncode)
+          sh("nvidia-smi --query-gpu=name,memory.total --format=csv")
+          sh("pip install -q 'transformers>=4.50' peft trl accelerate datasets safetensors")
+          tok = __import__("os").environ.get("CORE_READ_PAT", ""); sh(f"rm -rf /tmp/repo && git clone --depth 1 https://x-access-token:{tok}@github.com/Supremeai-bd/supremeai.git /tmp/repo")
+          sh("python3 /tmp/repo/infra/tiny-brain-distill/train_lora.py --run --model Qwen/Qwen3.5-0.8B --out /tmp/adapter_out")
+          if os.path.exists("/tmp/adapter_out/training_report.json"):
+              print("TRAINING_REPORT:", open("/tmp/adapter_out/training_report.json").read())
+          PY
+            python3 core-tree/ops/compute/colab_runner.py \
+              --spec "$COLAB_SPEC" \
+              --script /tmp/colab_train_qwen35.py \
+              --out colab_run_report.json
+          else
+            python3 core-tree/ops/compute/colab_runner.py \
+              --spec "$COLAB_SPEC" \
+              --out colab_run_report.json
+          fi
+      - name: Persist Colab run report to Supabase (advisory)
+        if: always()
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          BRAIN_REPORT_WRITER_KEY: ${{ secrets.BRAIN_REPORT_WRITER_KEY }}
+        run: |
+          python3 core-tree/ops/ci/brain_report_writer.py \
+            --kind colab \
+            --input colab_run_report.json \
+            --target "${{ inputs.colab_spec || 't4' }}" \
+            --mode "${{ inputs.colab_mode || 'smoke' }}" || true
+      - name: Upload Colab run report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: tiny-brain-colab-report-${{ github.run_id }}
+          path: colab_run_report.json
+          retention-days: 30
+          if-no-files-found: warn
+
+  warning-summary:
+    name: "Summarize Workflow Warnings"
+    if: always()
+    continue-on-error: true
+    needs: [refresh, compare, colab-run]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Summarize source run annotations and log indicators
+        env:
+          GH_TOKEN: ${{ secrets.CORE_READ_PAT }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_HEAD_SHA: ${{ github.sha }}
+        run: python3 ops/ci/workflow_annotation_summary.py
+
+  warning-summary:
+    name: Warning summary
+    if: ${{ always() && !cancelled() }}
+    needs: [refresh, compare, colab-run]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Summarize warnings
+        run: |
+          echo "brain-pipeline: refresh=${{ needs.refresh.result }} compare=${{ needs.compare.result }} colab=${{ needs.colab-run.result }}" >> "$GITHUB_STEP_SUMMARY"
