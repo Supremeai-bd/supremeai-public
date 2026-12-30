@@ -105,12 +105,6 @@ jobs:
           persist-credentials: false
           path: core-tree
           fetch-depth: 1
-        with:
-          ref: main
-          fetch-depth: 1
-          persist-credentials: false
-        with:
-          checkout: "false"
       - name: Mine historical PR-review dataset (P1)
         working-directory: core-tree
         env:
@@ -188,8 +182,6 @@ jobs:
           persist-credentials: false
           path: core-tree
           fetch-depth: 1
-        with:
-          persist-credentials: false
       - name: Run Stage-2 compare on Colab T4 GPU (fast path)
         id: colab_compare
         if: ${{ inputs.compare_target != 'github-cpu' }}
@@ -277,8 +269,6 @@ jobs:
           persist-credentials: false
           path: core-tree
           fetch-depth: 1
-        with:
-          persist-credentials: false
       - name: Run Colab Hosted MCP job (guaranteed runtime cleanup)
         env:
           COLAB_OAUTH_CLIENT_ID: ${{ secrets.COLAB_OAUTH_CLIENT_ID }}
@@ -334,31 +324,6 @@ jobs:
           path: colab_run_report.json
           retention-days: 30
           if-no-files-found: warn
-
-  warning-summary:
-    name: "Summarize Workflow Warnings"
-    if: always()
-    continue-on-error: true
-    needs: [refresh, compare, colab-run]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      checks: read
-      contents: read
-    steps:
-      - name: Checkout trusted default branch
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
-      - name: Summarize source run annotations and log indicators
-        env:
-          GH_TOKEN: ${{ secrets.CORE_READ_PAT }}
-          SOURCE_RUN_ID: ${{ github.run_id }}
-          SOURCE_RUN_ATTEMPT: ${{ github.run_attempt }}
-          SOURCE_HEAD_SHA: ${{ github.sha }}
-        run: python3 ops/ci/workflow_annotation_summary.py
 
   warning-summary:
     name: Warning summary
