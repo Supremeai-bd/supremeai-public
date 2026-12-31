@@ -1,4 +1,6 @@
 name: "Core CI Runner (repository_dispatch)"
+# বাংলা মন্তব্য: GitHub Actions তালিকায় সরাসরি কোন supremeai PR-এর জন্য রান চলছে তা দেখাতে dynamic run-name।
+run-name: "Core PR #${{ github.event.client_payload.pr_number || 'unknown' }} CI"
 
 # বাংলা মন্তব্য: Private-Core / Free-Compute প্ল্যান Phase 1 — core repo
 # (Supremeai-bd/supremeai) private হলে তার PR Tier-1/2 CI public-এর free
