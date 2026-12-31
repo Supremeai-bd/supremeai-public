@@ -287,19 +287,23 @@ export const ChatThread: React.FC<ChatThreadProps> = ({
   const resolvedErrorTitle = useMemo(() => {
     const cat: VisionErrorCategory | undefined = inferenceErrorMeta?.category;
     if (!cat || cat === 'unknown') return t.modelNoticeTitle;
+    // বাংলা মন্তব্য (#owner-mismatch, live audit 2027-01-01): Vision-নির্দিষ্ট টাইটেল
+    // শুধু তখনই, যখন শেষ user টার্নে সত্যিই ছবি ছিল — plain-text "hi"-তেও 403 দিলে
+    // "Vision API Key Error" দেখানো বিভ্রান্তিকর ছিল (route হলো chat, vision নয়)।
+    const hasImages = lastUserImages.length > 0;
     switch (cat) {
       case 'quota_rate_limit':
-        return t[quotaErrorTitleKey(lastUserImages.length > 0)];
+        return t[quotaErrorTitleKey(hasImages)];
       case 'auth_forbidden':
-        return t.visionErrAuthTitle;
+        return hasImages ? t.visionErrAuthTitle : t.modelNoticeTitle;
       case 'model_not_found':
-        return t.visionErrModelTitle;
+        return hasImages ? t.visionErrModelTitle : t.modelNoticeTitle;
       case 'bad_request':
-        return t.visionErrBadRequestTitle;
+        return hasImages ? t.visionErrBadRequestTitle : t.modelNoticeTitle;
       case 'timeout':
-        return t.visionErrTimeoutTitle;
+        return hasImages ? t.visionErrTimeoutTitle : t.modelNoticeTitle;
       case 'gateway_unavailable':
-        return t.visionErrGatewayTitle;
+        return hasImages ? t.visionErrGatewayTitle : t.modelNoticeTitle;
       default:
         return t.modelNoticeTitle;
     }
