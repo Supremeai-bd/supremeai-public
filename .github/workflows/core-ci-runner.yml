@@ -266,6 +266,11 @@ jobs:
               if ln.startswith("apps/browser/tests/") or ln.startswith("apps/core/tests/routes/test_browser"):
                   files.append(ln)
           files = sorted(set(files))
+          # বাংলা (#1435): test_module_layout_guard.py-র mutation-proof টেস্ট আসল tree-তে
+          # probe লিখে মুছে ফেলে; worksteal-এ প্রতিবেশী ওয়ার্কারের গার্ড-স্ক্যান সেটি দেখে
+          # ভুয়া ২-সমস্যা লাল (Core CI #85 রসিদ)। প্যারালেল শার্ড থেকে বাদ — নিচের সিরিয়াল ধাপে চলবে।
+          SERIAL_RACY = {"tests/ci/test_module_layout_guard.py"}
+          files = [f for f in files if f not in SERIAL_RACY]
           selected = [f for i, f in enumerate(files) if i % 3 == shard]
           Path("/tmp/battery-shard.args").write_text("\n".join(selected) + "\n", encoding="utf-8")
           print(f"battery shard {shard + 1}/3: {len(selected)}/{len(files)} test files")
@@ -285,6 +290,22 @@ jobs:
           # running") — টেস্ট নিজে সুস্থ (লোকালে পাস), ক্র্যাশ-অবস্থা পরিবেশগত। ঠিক
           # ব্যক্তিগত-রিপোর রেফারেন্স বাস্তবায়নের মতোই junit-র ক্র্যাশ-স্বাক্ষর দেখে
           # একবার ক্লিন রিট্রাই; আসল ফেইল পুনরায়ও লাল থাকে (সততা-অটুট)।
+          # বাংলা (#1435): tree-mutating চুক্তি-টেস্ট আলাদা **সিরিয়াল** প্রসেসে (ci-pr.yml-র
+          # "আলাদা pytest প্রসেসে চালাই" নীতির পোর্ট)। কভারেজ ছাড়া চালানো — একই ফাইলের
+          # guard-scan টেস্টের সাথে রেসটাই এড়ানো, সাবপ্রসেস-কভারেজের দূষণ-পথও বন্ধ।
+          if [ "${{ matrix.shard }}" = "battery-1" ]; then
+            set +e
+            python -m pytest -q tests/ci/test_module_layout_guard.py --timeout=300 \
+              2>&1 | tee /tmp/layout-serial.log | tail -10
+            serial_rc=$?
+            set -e
+            if [ "$serial_rc" -ne 0 ]; then
+              echo "::group::layout-guard serial — শেষ ৬০ লাইন"
+              tail -60 /tmp/layout-serial.log || true
+              echo "::endgroup::"
+              exit "$serial_rc"
+            fi
+          fi
           for attempt in 1 2; do
             set +e
             # বাংলা (#1431): আগে `… | tail -30` একমাত্র আউটপুট ছিল — পাইপ শেষ না-হলে
