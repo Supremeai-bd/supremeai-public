@@ -183,8 +183,17 @@ jobs:
         if: ${{ startsWith(matrix.shard, 'battery-') }}
         run: |
           set -euo pipefail
-          python -m coverage run --rcfile=apps/core/.coveragerc -m pytest -n auto -q \
-            apps/core/tests/unit apps/gateway/tests tests/ci tests/unit tests/security 2>&1 | tail -30
+          # বাংলা মন্তব্য (#1412): `coverage run` + pytest-xdist-এ worker-প্রসেস কখনোই
+          # মাপা হয় না (traced=False — ল্যাব-প্রমাণিত), ফলে খালি main-process ডেটা তৈরি হতো।
+          # gate-স্ক্রিপ্টের নথি ও ci-pr.yml-এর সবুজ রেফারেন্স বাস্তবায়নের চুক্তি একটাই:
+          # pytest-cov দিয়ে --cov=apps/core --cov=apps/gateway --cov=apps/browser।
+          # browser-lane টেস্ট config/ci/pr-battery.args (SSOT) থেকে grep — নতুন
+          # হাতে-লেখা তালিকা নয়; এগুলো CI-তে সবুজ প্রমাণিত (browser tier fail-closed)।
+          mapfile -t browser_lane_tests < <(grep -E '^apps/(browser/tests|core/tests/routes/test_browser)' config/ci/pr-battery.args)
+          python -m pytest -n auto --dist worksteal -q \
+            apps/core/tests/unit apps/gateway/tests tests/ci tests/unit tests/security "${browser_lane_tests[@]}" \
+            --cov=apps/core --cov=apps/gateway --cov=apps/browser --cov-config=apps/core/.coveragerc \
+            --cov-report= 2>&1 | tail -30
           python -m coverage xml -o "coverage-${{ matrix.shard }}.xml" || true
 
       - name: Upload shard coverage (artifact only; never committed)
@@ -195,6 +204,10 @@ jobs:
           path: |
             .coverage*
             coverage-${{ matrix.shard }}.xml
+          # বাংলা মন্তব্য (#1412): `.coverage*` ডট-ফাইল হওয়ায় upload-artifact-এর
+          # include-hidden-files=false ডিফল্ট এগুলো নীরবে বাদ দিত — artifact-এ শুধু
+          # XML যেত, gate-জবে 0 ডেটা-ফাইল। ci-pr.yml-এর সবুজ upload-স্টেপের মতোই true।
+          include-hidden-files: true
           retention-days: 3
           if-no-files-found: warn
 
