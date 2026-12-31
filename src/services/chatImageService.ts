@@ -2,8 +2,10 @@ import { getWorkspaceAuthHeaders } from '../utils/workspaceAuth';
 
 // বাংলা মন্তব্য: chat থেকে ছবি তৈরির tiered service —
 //  1) নিজের server route (Gemini flash-image, key থাকলে সেরা মান)
-//  2) free tier (Pollinations Flux, key ছাড়া আসল ছবি) — server 503/502 হলেও
-//  3) সব fail হলে সৎ error throw — caller (chat store) local SVG fallback নেয়।
+//  2) code-to-image (issue #7): core-এর Tiny Brain SceneRecipe renderer —
+//     key ছাড়াই deterministic কোড-আঁকা আসল ছবি (server 503 হলেও ভরসা)
+//  3) free tier (Pollinations Flux) — বাইরের provider, ধীর/flaky হতে পারে
+//  4) সব fail হলে সৎ error throw — caller (chat store) local SVG fallback নেয়।
 // ভুয়া সাফল্য কখনো নয়: কোনো tier ছবি না দিলে error-ই ওপরে যায়।
 export type ChatImageAspectRatio = '1:1' | '16:9' | '9:16';
 
@@ -15,11 +17,14 @@ export interface GeneratedChatImage {
 
 const FREE_IMAGE_TIMEOUT_MS = 45_000;
 
-async function generateViaServer(params: {
-  prompt: string;
-  aspectRatio?: ChatImageAspectRatio;
-}): Promise<GeneratedChatImage> {
-  const response = await fetch('/api/media/generate-image', {
+async function postImageRoute(
+  path: string,
+  params: {
+    prompt: string;
+    aspectRatio?: ChatImageAspectRatio;
+  }
+): Promise<GeneratedChatImage> {
+  const response = await fetch(path, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -48,6 +53,21 @@ async function generateViaServer(params: {
     mimeType: typeof payload.mimeType === 'string' ? payload.mimeType : 'image/png',
     ...(typeof payload.model === 'string' ? { model: payload.model } : {}),
   };
+}
+
+function generateViaServer(params: {
+  prompt: string;
+  aspectRatio?: ChatImageAspectRatio;
+}): Promise<GeneratedChatImage> {
+  return postImageRoute('/api/media/generate-image', params);
+}
+
+/** বাংলা মন্তব্য: tier-2 — issue #7 code-to-image (keyless, deterministic)। */
+function generateViaCodeToImage(params: {
+  prompt: string;
+  aspectRatio?: ChatImageAspectRatio;
+}): Promise<GeneratedChatImage> {
+  return postImageRoute('/api/media/code-to-image', params);
 }
 
 function freeTierSize(aspectRatio?: ChatImageAspectRatio): { width: number; height: number } {
@@ -95,14 +115,21 @@ export async function generateChatImage(params: {
   prompt: string;
   aspectRatio?: ChatImageAspectRatio;
 }): Promise<GeneratedChatImage> {
+  let serverError: unknown;
   try {
     return await generateViaServer(params);
-  } catch (serverError) {
-    try {
-      return await generateViaFreeTier(params);
-    } catch {
-      // বাংলা মন্তব্য: আসল (server) error-টাই ওপরে রাখো — caller সৎ নোটসহ fallback নেবে।
-      throw serverError instanceof Error ? serverError : new Error('Image generation failed.');
-    }
+  } catch (error) {
+    serverError = error;
+  }
+  try {
+    return await generateViaCodeToImage(params);
+  } catch {
+    // code-to-image tier fail — নিচের free tier চেষ্টা করো (error চাপা থাক)।
+  }
+  try {
+    return await generateViaFreeTier(params);
+  } catch {
+    // বাংলা মন্তব্য: আসল (server) error-টাই ওপরে রাখো — caller সৎ নোটসহ fallback নেবে।
+    throw serverError instanceof Error ? serverError : new Error('Image generation failed.');
   }
 }
