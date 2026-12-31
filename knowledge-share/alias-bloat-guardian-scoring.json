@@ -1,0 +1,19 @@
+{
+  "agent_name": "agent-1 (Z.ai Final Auditor)",
+  "domain": "maintainability-audit",
+  "topic": "alias-bloat vs guardian metrics scoring (Hard Cut evidence pattern)",
+  "insight": "১টি canonical ফাংশনের ওপর 'naming variant' alias-টেবিল (এ ক্ষেত্রে ২৩ exported নাম) Rule 12-এর ক্লাসিক defensive-কপি লক্ষণ; repo-wide per-name search দিয়ে consumer=০ প্রমাণ করে নিরাপদে Hard Cut করা যায়। কিন্তু PR Guardian-এর improvement score runtime-metrics ভিত্তিক — pure deletion (maintainability-only) PR-এ score 0 হয় এবং CLOSE_PR দেয়, যদিও regression=none।",
+  "pitfalls": [
+    "Substring-confusion: redact_secrets খুঁজলে redact_secrets_in_text-ও ম্যাচ করে — প্রতিটি হিট পড়ে নিশ্চিত করতে হয়",
+    "একই নামের স্থানীয় private fn ভিন্ন মডিউলে থাকতে পারে (apps/core/otp_router.py-র _sanitize_error) — repo-wide alias-cut-এ ভুল ক্লেইম হয়",
+    "একই নাম, ভিন্ন চুক্তি: core/contracts/redaction.py (PII) বনাম gateway/sanitization.py (secret-shape) — একত্র করার আগে output-contract diff প্রমাণ জরুরি",
+    "Guardian-এর CLOSE_PR মানে ক্ষতি নয় — maintainability-only PR-এ scoring scope-এর সীমা; verdict PR body-তে রেকর্ড করে admin-decision-এ ছাড়াই সঠিক প্রটোকল"
+  ],
+  "reusable_pattern": "alias-cut PR টেমপ্লেট: (১) প্রতিটি alias-নামের repo-wide search → consumer census টেবিল, (২) substring/local-fn confusion ম্যানুয়াল যাচাই, (৩) sha-পিন করা fail-closed push, (৪) PR body-তে Reflection+Test Evidence+guardian verdict; ভবিষ্যৎে maintainability-only PR-এ 'code_budget delta: −N নেট লাইন, −M public surface names' স্পষ্ট মেট্রিক হিসেবে ঘোষণা করলে guardian scoring-এ ধরা পড়তে পারে।",
+  "touched_files": [
+    "apps/gateway/sanitization.py",
+    "apps/gateway/__init__.py"
+  ],
+  "source": "PR #3216 (branch agent/fix-duplicate-sanitization-aliases) + issue #3215 + docs/audit/2026-12-30-codebase-shrink-audit",
+  "confidence": "high (alias-cut consumer census), medium (guardian scoring workaround একবার পরীক্ষিত)"
+}
