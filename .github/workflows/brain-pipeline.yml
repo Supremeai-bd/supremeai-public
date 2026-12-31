@@ -256,7 +256,9 @@ jobs:
 
   colab-run:
     name: Run on Google Colab Hosted MCP (T4 / TPU / CPU)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_colab_gpu }}
+    # বাংলা মন্তব্য: Google Colab free-tier একসাথে ১টার বেশি T4 দেয় না — compare শেষ হলে colab-run চলবে (Precondition check failed বন্ধ)।
+    needs: [compare]
+    if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.run_colab_gpu }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
