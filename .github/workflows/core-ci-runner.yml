@@ -100,9 +100,53 @@ jobs:
               fh.write('codeql_languages=' + json.dumps(sorted(langs)) + '\n')
           PY
 
+  # বাংলা মন্তব্য (Phase 5): PR Priority Retry এখন supremeai-public-এ (free compute) —
+  # আগের failed run-এর failed test আগে চালিয়ে fail-fast করে।
+  priority-retry:
+    name: "PR Priority Retry (previously failed checks first)"
+    needs: [dispatch-guard]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout core PR SHA (runtime only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Discover prior failed checks (read-only)
+        id: discover
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.CORE_STATUS_PAT || secrets.SELF_HEAL_PAT || secrets.CORE_READ_PAT }}
+          GITHUB_REPOSITORY: Supremeai-bd/supremeai
+        run: |
+          python3 ops/ci/priority_retry_stage.py --discover \
+            --current-sha "${{ needs.dispatch-guard.outputs.sha }}" \
+            --head-branch "pr-${{ needs.dispatch-guard.outputs.pr_number }}" || echo "has_retries=false" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/python-setup
+        if: steps.discover.outputs.has_retries == 'true'
+        with:
+          checkout: false
+
+      - name: Install lite retry dependencies (only when retrying)
+        if: steps.discover.outputs.has_retries == 'true'
+        run: python -m pip install -q "pytest==9.2.0" pytest-xdist pyyaml
+
+      - name: Run previously failed checks first (fail-fast gate)
+        if: steps.discover.outputs.has_retries == 'true'
+        run: python3 ops/ci/priority_retry_stage.py --run-mapped
+
   tier1-guards:
     name: "PR Checks (Tier 1: syntax + guards + readiness)"
-    needs: [dispatch-guard]
+    needs: [dispatch-guard, priority-retry]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -315,30 +359,37 @@ jobs:
           fi
           for attempt in 1 2; do
             set +e
-            # বাংলা (#1431): আগে `… | tail -30` একমাত্র আউটপুট ছিল — পাইপ শেষ না-হলে
-            # (হ্যাং/৪৫-মিনিট job-cancel) কোনো প্রমাণ টিকত না। এখন পূর্ণ লগ /tmp/battery.log-এ
-            # tee হয়, ব্যর্থতায় শেষ ৬০ লাইন প্রিন্ট হয়, আর always()-আর্টিফ্যাক্টে যায়।
-            # --timeout=300 (#1431): একটি আটকে-থাকা টেস্ট পুরো job-budget নীরবে পোড়াত —
-            # এখন ৫ মিনিটে নাম-সহ fail-loud (pytest-timeout ইতোমধ্যে heavy_deps-এ)।
-            python -m pytest -n auto --dist worksteal -q @/tmp/battery-shard.args \
+            # বাংলা (1:1 parity with ci-pr.yml): run_pytest_budgeted.py দিয়ে 90s stall-abort
+            # এবং 330s deadline-abort — যাতে battery-3-এর xdist deadlock কখনো 45m হ্যাং না করে।
+            python ops/ci/run_pytest_budgeted.py \
+              --budget-seconds 330 --stall-seconds 90 \
+              --status-json /tmp/pr-battery-status.json \
+              --coverage-json /tmp/pr-coverage.json -- \
+              "@/tmp/battery-shard.args" -n auto --dist worksteal \
               --timeout=300 \
               --junitxml=/tmp/pr-battery.xml \
               --cov=apps/core --cov=apps/gateway --cov=apps/browser --cov-config=apps/core/.coveragerc \
-              --cov-report= 2>&1 | tee /tmp/battery.log | tail -30
+              --cov-report= --cov-report=json:/tmp/pr-coverage.json 2>&1 | tee /tmp/battery.log | tail -30
             rc=$?
             set -e
             if [ "$rc" -eq 0 ]; then break; fi
             if [ "$attempt" -eq 1 ]; then
               RETRY=$(python - <<'PY'
-          import xml.etree.ElementTree as ET
+          import json
           from pathlib import Path
           try:
-              junit = Path("/tmp/pr-battery.xml").read_text(encoding="utf-8", errors="ignore")
-          except OSError:
-              print("")
+              outcome = json.loads(Path("/tmp/pr-battery-status.json").read_text(encoding="utf-8")).get("outcome", "")
+          except Exception:
+              outcome = ""
+          if outcome in ("stall-abort", "deadline-abort", "hard-kill"):
+              print(outcome)
           else:
-              # বাংলা: xdist worker-crash-এর junit-স্বাক্ষর — শুধু এই শ্রেণিই রিট্রাই পায়।
-              print("xdist-worker-crash" if "crashed while running" in junit else "")
+              try:
+                  junit = Path("/tmp/pr-battery.xml").read_text(encoding="utf-8", errors="ignore")
+              except OSError:
+                  print("")
+              else:
+                  print("xdist-worker-crash" if "crashed while running" in junit else "")
           PY
           )
               if [ -n "$RETRY" ]; then
