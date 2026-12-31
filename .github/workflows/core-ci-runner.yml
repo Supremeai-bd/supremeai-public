@@ -63,6 +63,22 @@ jobs:
           echo "base_sha=$PAYLOAD_BASE" >> "$GITHUB_OUTPUT"
           echo "Dispatch accepted: core PR #$PAYLOAD_PR @ $PAYLOAD_SHA" >> "$GITHUB_STEP_SUMMARY"
 
+      # বাংলা মন্তব্য: PR ইতিমধ্যে merged/closed হয়ে থাকলে stale dispatch সাথে সাথে বাতিল।
+      - name: Abort stale dispatch if core PR is already closed/merged
+        env:
+          CORE_STATUS_PAT: ${{ secrets.CORE_STATUS_PAT || secrets.SELF_HEAL_PAT || secrets.CORE_READ_PAT }}
+          CORE_PR: ${{ steps.payload.outputs.pr_number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "${CORE_STATUS_PAT:-}" ]; then exit 0; fi
+          pr_state=$(curl -fsSL -H "Authorization: Bearer ${CORE_STATUS_PAT}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/Supremeai-bd/supremeai/pulls/${CORE_PR}" 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('state','open'))" 2>/dev/null || echo "open")
+          if [ "$pr_state" != "open" ]; then
+            echo "::notice::Core PR #${CORE_PR} is already ${pr_state} — cancelling stale dispatch run."
+            gh run cancel "${{ github.run_id }}" --repo "${{ github.repository }}" || true
+            exit 0
+          fi
+
       # বাংলা মন্তব্য: শুরুতেই pending status পোস্ট করলে promote_next_pr.py চলমান
       # core-pr-ci রানকে মাঝপথে update-branch করে cancel করবে না।
       - name: Post pending core-pr-ci/all-gates status to core PR SHA
