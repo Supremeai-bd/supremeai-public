@@ -76,6 +76,9 @@ export const IMAGE_GEN_MAX_BODY_BYTES = 64 * 1024;
 const IMAGE_GEN_TIMEOUT_MS = 60_000;
 const IMAGE_GEN_ASPECT_RATIOS = ['1:1', '16:9', '9:16'] as const;
 type ImageGenAspectRatio = (typeof IMAGE_GEN_ASPECT_RATIOS)[number];
+/** বাংলা মন্তব্য: zero-cost code-to-image (issue #7) — core-এর Tiny Brain renderer-এর model নাম। */
+export const CODE_TO_IMAGE_MODEL = 'code-to-image (tiny-director-rules)';
+const CODE_TO_IMAGE_TIMEOUT_MS = 20_000;
 
 export const INTENT_SYSTEM_INSTRUCTION = `You are SupremeAI's zero-friction Intent Orchestrator. Understand English, Bengali (বাংলা), and Banglish seamlessly.
 Decide what the user truly wants so they NEVER need to manually choose models, toggles, or dashboard tabs.
@@ -712,6 +715,25 @@ async function relayFaceAnalysis(
   return data && typeof data.faceFound === 'boolean' ? data : null;
 }
 
+/**
+ * বাংলা মন্তব্য: ছবি-তৈরির দুই route-এর (Gemini + code-to-image) অভিন্ন body
+ * validation — prompt বাধ্যতামূলক ও ≤1000 chars, aspect শুধু hint হলে চলে।
+ * এক জায়গায় রাখলে দুই route-এর contract drift করতে পারে না।
+ */
+type ImageGenBodyParse =
+  | { ok: true; prompt: string; aspectRatio?: ImageGenAspectRatio }
+  | { ok: false; status: 400; message: string };
+
+function parseImageGenBody(body: JsonBody): ImageGenBodyParse {
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  if (!prompt) return { ok: false, status: 400, message: 'prompt is required.' };
+  if (prompt.length > 1000) return { ok: false, status: 400, message: 'prompt is too long.' };
+  const aspectRatio = (IMAGE_GEN_ASPECT_RATIOS as readonly unknown[]).includes(body.aspectRatio)
+    ? (body.aspectRatio as ImageGenAspectRatio)
+    : undefined;
+  return { ok: true, prompt, aspectRatio };
+}
+
 async function analyzeFaceWithGemini(
   send: typeof fetch,
   apiKey: string,
@@ -757,6 +779,31 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     }
     return null;
   };
+
+  // বাংলা মন্তব্য (#1453): ছবি-route-গুলোর অভিন্ন request-prelude (guard-এর ভেতরে closure)।
+  /**
+   * বাংলা মন্তব্য (#1453): ছবি-route-গুলোর অভিন্ন request-prelude — rate-limit guard →
+   * size-capped body read → shared prompt/aspect validation। দুই handler-এ হুবহু লেখা
+   * ডুপ্লিকেট ছিল (duplicate-regression guard-এ ধরা পড়েছিল) — এখন একটাই বাস্তবায়ন।
+   */
+  type ImageGenRequestParse =
+    | { ok: true; prompt: string; aspectRatio?: ImageGenAspectRatio }
+    | { ok: false; response: Response };
+
+  async function parseImageGenRequest(c: ApiContext): Promise<ImageGenRequestParse> {
+    const blocked = guard(c, 'imagegen');
+    if (blocked) return { ok: false, response: blocked };
+    const parsed = await readJsonBody(c, IMAGE_GEN_MAX_BODY_BYTES);
+    if (!parsed.ok) return { ok: false, response: parsed.response };
+    const parsedBody = parseImageGenBody(parsed.body);
+    if (!parsedBody.ok) {
+      return {
+        ok: false,
+        response: c.json({ error: parsedBody.message }, parsedBody.status, NO_STORE),
+      };
+    }
+    return { ok: true, prompt: parsedBody.prompt, aspectRatio: parsedBody.aspectRatio };
+  }
 
   const methodNotAllowed = (c: ApiContext) =>
     c.json({ error: 'Method not allowed. Use POST.' }, 405, { ...NO_STORE, Allow: 'POST' });
@@ -981,18 +1028,9 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
    * flash-image → data URL। Key না থাকলে সৎ 503 (client local SVG fallback নেয়)।
    */
   app.post('/api/media/generate-image', async (c) => {
-    const blocked = guard(c, 'imagegen');
-    if (blocked) return blocked;
-    const parsed = await readJsonBody(c, IMAGE_GEN_MAX_BODY_BYTES);
-    if (!parsed.ok) return parsed.response;
-    const { body } = parsed;
-
-    const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
-    if (!prompt) return c.json({ error: 'prompt is required.' }, 400, NO_STORE);
-    if (prompt.length > 1000) return c.json({ error: 'prompt is too long.' }, 400, NO_STORE);
-    const aspectRatio = (IMAGE_GEN_ASPECT_RATIOS as readonly unknown[]).includes(body.aspectRatio)
-      ? (body.aspectRatio as ImageGenAspectRatio)
-      : undefined;
+    const req = await parseImageGenRequest(c);
+    if (!req.ok) return req.response;
+    const { prompt, aspectRatio } = req;
 
     const env = (c.env ?? {}) as Env;
     const geminiKey = env.GEMINI_API_KEY?.trim();
@@ -1015,10 +1053,60 @@ export function createMediaRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
     }
   });
 
+  /**
+   * বাংলা মন্তব্য: zero-cost code-to-image (issue #7) — prompt → core-এর Tiny
+   * Brain SceneRecipe renderer (deterministic SVG/HTML code → PNG/SVG)।
+   * কোনো API key লাগে না; Gemini tier অconfigured হলে chat-এর tier-2 এটাই —
+   * Pollinations-এর আগেই আসল (কোড-আঁকা) ছবি মেলে, text-card fallback শেষ ভরসা।
+   */
+  app.post('/api/media/code-to-image', async (c) => {
+    const req = await parseImageGenRequest(c);
+    if (!req.ok) return req.response;
+
+    const env = (c.env ?? {}) as Env;
+    const origin = resolveUpstreamOrigin(env);
+    try {
+      const headers = buildUpstreamForwardHeaders(c.req.raw, new URL(c.req.url));
+      headers.set('Content-Type', 'application/json');
+      const authHeaders = await mintOrExtractAuthHeaders(c.req.raw, origin, env);
+      for (const [k, v] of Object.entries(authHeaders)) {
+        if (v) headers.set(k, v);
+      }
+      const res = await (deps.fetch ?? fetch)(`${origin}/api/v1/media/code-to-image`, {
+        method: 'POST',
+        headers,
+        signal: AbortSignal.timeout(CODE_TO_IMAGE_TIMEOUT_MS),
+        body: JSON.stringify({
+          prompt: req.prompt,
+          ...(req.aspectRatio ? { aspectRatio: req.aspectRatio } : {}),
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        dataUrl?: unknown;
+        mimeType?: unknown;
+      } | null;
+      if (!res.ok || typeof data?.dataUrl !== 'string' || !data.dataUrl) {
+        return c.json({ error: 'Code-to-image renderer did not return an image.' }, 502, NO_STORE);
+      }
+      return c.json(
+        {
+          dataUrl: data.dataUrl,
+          mimeType: typeof data.mimeType === 'string' ? data.mimeType : 'image/png',
+          model: CODE_TO_IMAGE_MODEL,
+        },
+        200,
+        NO_STORE
+      );
+    } catch {
+      return c.json({ error: 'Code-to-image request failed.' }, 502, NO_STORE);
+    }
+  });
+
   app.all('/api/transcribe', methodNotAllowed);
   app.all('/api/intent/analyze', methodNotAllowed);
   app.all('/api/avatar/analyze-face', methodNotAllowed);
   app.all('/api/media/screenshots', methodNotAllowed);
   app.all('/api/media/generate-image', methodNotAllowed);
+  app.all('/api/media/code-to-image', methodNotAllowed);
   return app;
 }

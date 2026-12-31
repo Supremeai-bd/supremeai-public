@@ -59,11 +59,19 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Install lightweight guard tools
-        run: python -m pip install -q 'PyYAML==6.0.3' 'ruff==0.14.14'
+      - name: Install guard dependencies (1:1 core parity)
+        # বাংলা (#3217-supremeai): private Guard Roster-এর হুবহু ইনস্টল-সেট — অভাবে
+        # `import-contract: import-linter is not installed — refusing to pass silently`
+        # হয়ে পুরো roster লাল হত (public run #3 প্রমাণ)। pydantic ছাড়া brain_benchmark-এর
+        # আসল evaluator-ও ব্যর্থ হয়।
+        run: >-
+          python -m pip install --quiet pyyaml pytest pyjwt requests
+          bandit==1.9.4 'import-linter==2.15' 'pydantic>=2.7,<3' 'ruff==0.14.14'
 
       - name: Run Guard Roster (full, nightly)
-        run: python ops/ci/run_all_guards.py --jobs 4
+        # বাংলা (#3217-supremeai / #1445-এর অতীত খালি-কমিট): private lane-এর হুবহু
+        # --full রোস্টার — আগের --jobs 4 আংশিক সেট ছিল।
+        run: python ops/ci/run_all_guards.py --full 2>&1 | tee guard-roster.log
 
       - name: Run Silent Error Scan
         run: python ops/ci/silent_failure_guard.py --check
@@ -154,7 +162,13 @@ jobs:
           uv pip install --system -r apps/core/requirements.lock -r apps/gateway/requirements.lock pytest pytest-asyncio pytest-mock pytest-xdist pytest-timeout aiosqlite fakeredis "mcp>=1.28.1,<2"
 
       - name: Run Chaos Resilience Suite (-m chaos)
-        run: pytest -n auto -q -m chaos --timeout=180
+        # বাংলা (#3217-supremeai): private lane-এর হুবহু স্কোপিং — apps/core/tests/chaos
+        # ডিরেক্টরি + PYTHONPATH; আগের পুরো-রিপো collection অঘোষিত dev-dep (sqlglot)
+        # টানত (public #3: 1 error)।
+        working-directory: ./apps/core
+        env:
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/apps:${{ github.workspace }}/apps/core
+        run: python -m pytest tests/chaos -m chaos --no-cov -q --timeout=60 -p no:cacheprovider
 
   nightly-browser-e2e:
     name: "Nightly · Real-Browser E2E (Tier-3, public runner)"
@@ -182,8 +196,18 @@ jobs:
           python -m pip install -q 'uv==0.13.9'
           uv pip install --system -r apps/core/requirements.lock -r apps/gateway/requirements.lock pytest pytest-asyncio pytest-mock pytest-xdist pytest-timeout aiosqlite fakeredis "mcp>=1.28.1,<2"
 
+      - name: Install Playwright + Chromium (Tier-3 parity)
+        working-directory: ./apps/core
+        run: |
+          python -m pip install -q 'playwright>=1.62.0,<2'
+          playwright install chromium --with-deps
       - name: Run Real-Browser E2E (apps/browser/tests)
-        run: pytest -n auto -q apps/browser/tests --timeout=180
+        # বাংলা (#3217-supremeai): private lane-এর হুবহু — e2e-মার্কড স্যুট, apps/browser
+        # working-directory + repo/apps/core PYTHONPATH (browser মডিউলগুলো core.* টানে)।
+        working-directory: ./apps/browser
+        env:
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/apps:${{ github.workspace }}/apps/core
+        run: python -m pytest tests -m e2e -q --timeout=120 -p no:cacheprovider
 
   nightly-full-suite:
     name: "Nightly · Full-suite ratchet + coverage (public runner)"
@@ -233,3 +257,4 @@ jobs:
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "https://api.github.com/repos/Supremeai-bd/supremeai/dispatches" \
             -d "{\"event_type\":\"core-ops-run-complete\",\"client_payload\":{\"kind\":\"nightly-ops\",\"public_run_id\":${PUBLIC_RUN_ID}}}" || true
+
