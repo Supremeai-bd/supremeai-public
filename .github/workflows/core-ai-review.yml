@@ -1,0 +1,118 @@
+# =============================================================================
+# Core AI Review — public runner (Phase 0.7)
+# =============================================================================
+# বাংলা মন্তব্য: core-এর পূর্ণ AI review (ops/ci/ai_pr_review.py — collective
+# verdict + rating, Infisical bootstrap, ~11 provider key) এখন public runner-এ
+# চলে, কিন্তু core main-এর trusted script দিয়ে (core pr-ai-review.yml-এর হুবহু
+# mirror — PR API দিয়ে review হয়, তাই script-এর সংস্করণ main-ই authoritative
+# আচরণের সাথে মেলে)। Secret: CORE_REVIEW_PAT (public repo secret — core PR-এ
+# comment/status + hold-এর জন্য scoped PAT; না থাকলে CORE_READ_PAT fallback)।
+# SUPABASE_SERVICE_ROLE_KEY ইচ্ছাকৃতভাবে এখানে আনা হয়নি — shadow লেখা fail-open।
+# Shadow মোড (ডিফল্ট): vars.CORE_REVIEW_SHADOW unset/'true' হলে hold-প্রয়োগকারী
+# step skip থাকে — review চলবে, core-এর স্থানীয় review-ই authoritative। parity
+# N=20 মিললে var 'false' করে cutover (তখন core pr-ai-review.yml অবসর)।
+# Fork protection: guard job head_repo == core যাচাই ছাড়া কিছুই চলে না।
+
+name: Core AI Review (public runner)
+
+on:
+  repository_dispatch:
+    types: [core-ai-review]
+
+permissions: {}
+
+concurrency:
+  # বাংলা: core pr-ai-review.yml-এর মতো প্রতি run নিজস্ব group — সমান্তরাল, cancel নয়।
+  group: core-ai-review-${{ github.event.client_payload.pr_number }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: "Payload guard (fork protection)"
+    if: >-
+      github.event.client_payload.head_repo == 'Supremeai-bd/supremeai' &&
+      github.event.client_payload.sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.payload.outputs.sha }}
+      pr_number: ${{ steps.payload.outputs.pr_number }}
+    steps:
+      - name: Validate payload (no secrets needed)
+        id: payload
+        env:
+          PAYLOAD_SHA: ${{ github.event.client_payload.sha }}
+          PAYLOAD_PR: ${{ github.event.client_payload.pr_number }}
+        run: |
+          if ! echo "$PAYLOAD_SHA" | grep -Eq '^[0-9a-f]{7,40}$'; then
+            echo "::error::client_payload.sha invalid"; exit 1
+          fi
+          if ! echo "$PAYLOAD_PR" | grep -Eq '^[0-9]+$'; then
+            echo "::error::client_payload.pr_number invalid"; exit 1
+          fi
+          echo "sha=$PAYLOAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "pr_number=$PAYLOAD_PR" >> "$GITHUB_OUTPUT"
+
+  ai-review:
+    name: "🤖 Core AI Review (collective verdict, public runner)"
+    needs: [guard]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout core main (trusted script — mirrors core pr-ai-review.yml)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: main
+          token: ${{ secrets.CORE_READ_PAT }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/python-setup
+        with:
+          checkout: "false"
+      - name: Post collective AI review & rating (core script at core main)
+        env:
+          GH_TOKEN: ${{ secrets.CORE_REVIEW_PAT || secrets.CORE_READ_PAT }}
+          PR_NUMBER: ${{ needs.guard.outputs.pr_number }}
+          CI_RUN_ID: ${{ github.run_id }}
+          INFISICAL_HOST: https://app.infisical.com
+          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          INFISICAL_PROJECT_ID: ${{ secrets.INFISICAL_PROJECT_ID }}
+          INFISICAL_ALLOW_EMPTY: "1"
+          LLM_PROVIDER_KEYS: ${{ secrets.LLM_PROVIDER_KEYS }}
+          SUPREMEAI_API_KEY: ${{ secrets.SUPREMEAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          CEREBRAS_API_KEYS: ${{ secrets.CEREBRAS_API_KEYS }}
+          SAMBANOVA_API_KEYS: ${{ secrets.SAMBANOVA_API_KEYS }}
+          NVIDIA_API_KEYS: ${{ secrets.NVIDIA_API_KEYS }}
+          COHERE_API_KEYS: ${{ secrets.COHERE_API_KEYS }}
+          TOGETHER_API_KEY: ${{ secrets.TOGETHER_API_KEY }}
+          KILO_API_KEY: ${{ secrets.KILO_API_KEY }}
+          KILO_API_KEYS: ${{ secrets.KILO_API_KEYS }}
+          # বাংলা: service-role key public-এ নয় — shadow record অনুপস্থিতিতে fail-open (core-এর বিদ্যমান আচরণ)।
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+        run: |
+          python -m pip install -q pyyaml
+          python ops/runtime/infisical_bootstrap.py \
+            python ops/ci/ai_pr_review.py --pr "$PR_NUMBER"
+      - name: Apply AI verdict unblock / hold:owner-review (cutover only — shadow default OFF)
+        if: ${{ vars.CORE_REVIEW_SHADOW == 'false' }}
+        env:
+          GH_TOKEN: ${{ secrets.CORE_REVIEW_PAT || secrets.CORE_READ_PAT }}
+          PR_NUMBER: ${{ needs.guard.outputs.pr_number }}
+        run: python3 ops/ci/owner_approval.py precheck --repo "Supremeai-bd/supremeai" --pr "$PR_NUMBER"
+      - name: Summary
+        if: ${{ always() }}
+        run: |
+          if [ "${{ vars.CORE_REVIEW_SHADOW }}" = "false" ]; then SHADOW="off (authoritative)"; else SHADOW="on (default — hold NOT applied)"; fi
+          echo "core-ai-review: pr=#${{ needs.guard.outputs.pr_number }} payload_sha=${{ needs.guard.outputs.sha }} shadow=$SHADOW" >> "$GITHUB_STEP_SUMMARY"

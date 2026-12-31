@@ -25,7 +25,7 @@ permissions:
 
 concurrency:
   group: core-ci-runner-${{ github.event.client_payload.pr_number }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ vars.CORE_CI_AUTOFIX_CONTINUE != 'true' }}
 
 jobs:
   dispatch-guard:
@@ -40,6 +40,7 @@ jobs:
     outputs:
       sha: ${{ steps.payload.outputs.sha }}
       pr_number: ${{ steps.payload.outputs.pr_number }}
+      codeql_languages: ${{ steps.langs.outputs.codeql_languages }}
     steps:
       - name: Validate payload (no secrets needed)
         id: payload
@@ -59,6 +60,36 @@ jobs:
           echo "base_sha=$PAYLOAD_BASE" >> "$GITHUB_OUTPUT"
           echo "Dispatch accepted: core PR #$PAYLOAD_PR @ $PAYLOAD_SHA" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Checkout core PR SHA (CodeQL language detection only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ steps.payload.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Detect CodeQL languages present in core tree
+        id: langs
+        run: |
+          python3 - <<'PY'
+          import json, os
+          skip = {'.git', 'node_modules', '__pycache__', '.venv', 'venv', 'dist', 'build'}
+          langs = set()
+          for root, dirs, files in os.walk('.'):
+              dirs[:] = [d for d in dirs if d not in skip]
+              for f in files:
+                  if f.endswith('.py'):
+                      langs.add('python')
+                  elif f.endswith(('.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs')):
+                      langs.add('javascript-typescript')
+          if not langs:
+              langs = {'python', 'javascript-typescript'}
+          print('detected codeql languages:', sorted(langs))
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as fh:
+              fh.write('codeql_languages=' + json.dumps(sorted(langs)) + '\n')
+          PY
+
   tier1-guards:
     name: "PR Checks (Tier 1: syntax + guards + readiness)"
     needs: [dispatch-guard]
@@ -66,6 +97,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+      actions: write
     env:
       PR_BASE_SHA: ${{ github.event.client_payload.base_sha }}
     steps:
@@ -77,6 +109,21 @@ jobs:
           token: ${{ secrets.CORE_READ_PAT }}
           persist-credentials: false
           fetch-depth: 0
+
+      - name: Stale-head fast-abort (superseded run self-cancel, continue-mode only)
+        if: ${{ vars.CORE_CI_AUTOFIX_CONTINUE == 'true' }}
+        env:
+          CORE_READ_PAT: ${{ secrets.CORE_READ_PAT }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.dispatch-guard.outputs.pr_number }}
+          PAYLOAD_SHA: ${{ needs.dispatch-guard.outputs.sha }}
+        run: |
+          if [ -z "${CORE_READ_PAT:-}" ]; then echo "::notice::CORE_READ_PAT unset — stale-head check skipped"; exit 0; fi
+          LIVE_HEAD=$(curl -fsS -H "Authorization: Bearer $CORE_READ_PAT" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/Supremeai-bd/supremeai/pulls/$PR_NUMBER" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("head",{}).get("sha",""))' || true)
+          if [ -n "$LIVE_HEAD" ] && [ "$LIVE_HEAD" != "$PAYLOAD_SHA" ]; then
+            echo "::warning::Superseded dispatch (payload $PAYLOAD_SHA != live head $LIVE_HEAD) — cancelling this run"
+            curl -fsS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/cancel" || true
+          fi
 
       - name: Install syntax tools only
         run: python -m pip install 'ruff==0.14.14' 'PyYAML==6.0.3'
@@ -162,6 +209,17 @@ jobs:
           token: ${{ secrets.CORE_READ_PAT }}
           persist-credentials: false
           fetch-depth: 0
+
+      # বাংলা (Phase 1): uv/pip download cache — cold install-এর বদলে lockfile-hash key-তে পুনর্ব্যবহার (cache miss-এও আচরণ অপরিবর্তিত)।
+      - name: Cache uv and pip downloads
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.cache/uv
+            ~/.cache/pip
+          key: uv-${{ runner.os }}-${{ hashFiles('apps/core/requirements.lock', 'apps/gateway/requirements.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-
 
       - name: Install dependencies
         run: |
@@ -356,7 +414,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [python, javascript-typescript]
+        language: ${{ fromJSON(needs.dispatch-guard.outputs.codeql_languages) }}
     steps:
       - name: Checkout core PR SHA (runtime only, never committed)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -382,6 +440,18 @@ jobs:
           # বাংলা মন্তব্য: cross-repo checkout (core SHA) supremeai-public-এ থাকে না;
           # তাই SARIF আপলোড বন্ধ রেখে লোকাল CodeQL বিশ্লেষণ চালানো হয়।
           upload: false
+
+      - name: CodeQL alert count (fail-on-alert gated by vars.CODEQL_FAIL_ON_ALERT)
+        if: ${{ always() }}
+        env:
+          CODEQL_FAIL_ON_ALERT: ${{ vars.CODEQL_FAIL_ON_ALERT }}
+        run: |
+          COUNT=$(python3 -c "import glob,json;print(sum(len(json.load(open(p)).get('runs',[{}])[0].get('results',[])) for p in glob.glob('**/*.sarif', recursive=True) if '/node_modules/' not in p))" 2>/dev/null || echo 0)
+          echo "codeql_alerts=$COUNT" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CODEQL_FAIL_ON_ALERT" = "true" ] && [ "$COUNT" -gt 0 ]; then
+            echo "::error::CodeQL alerts found: $COUNT (vars.CODEQL_FAIL_ON_ALERT=true)"
+            exit 1
+          fi
 
   ai-review:
     name: "PR AI Review (advisory, public runner)"
@@ -474,7 +544,8 @@ jobs:
           scanners: vuln,misconfig,secret
           severity: CRITICAL,HIGH
           ignore-unfixed: true
-          exit-code: "0"
+          # বাংলা (Phase 1 fail-closed): HIGH/CRITICAL-এ job fail — core-এর exit-code "1"-এর সাথে parity (আগে "0" = advisory)।
+          exit-code: "1"
           format: table
 
   osv-pr:
@@ -494,18 +565,68 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Run OSV-Scanner (advisory, no cross-repo SARIF upload)
+      - name: Run OSV-Scanner (fail-closed, no cross-repo SARIF upload)
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" ghcr.io/google/osv-scanner:v2.0.1 \
-            scan source --recursive /src || true
+            scan source --recursive /src
 
   warning-summary:
     name: Warning summary
     if: ${{ always() && !cancelled() }}
-    needs: [dispatch-guard, tier1-guards, tier2-battery, battery-coverage, codeql, ai-review, edge-gateway, trivy, osv-pr]
+    needs: [dispatch-guard, tier1-guards, tier2-battery, battery-coverage, codeql, ai-review, edge-gateway, trivy, osv-pr, core-pr-status-back]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
       - name: Summarize warnings
         run: |
-          echo "core-ci-runner: tier1=${{ needs.tier1-guards.result }} tier2=${{ needs.tier2-battery.result }} coverage=${{ needs.battery-coverage.result }} codeql=${{ needs.codeql.result }} edge=${{ needs.edge-gateway.result }} trivy=${{ needs.trivy.result }} osv=${{ needs.osv-pr.result }} ai-review=${{ needs.ai-review.result }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "core-ci-runner: tier1=${{ needs.tier1-guards.result }} tier2=${{ needs.tier2-battery.result }} coverage=${{ needs.battery-coverage.result }} codeql=${{ needs.codeql.result }} edge=${{ needs.edge-gateway.result }} trivy=${{ needs.trivy.result }} osv=${{ needs.osv-pr.result }} ai-review=${{ needs.ai-review.result }} status-back=${{ needs.core-pr-status-back.result }}" >> "$GITHUB_STEP_SUMMARY"
+
+  # বাংলা (Phase 3 status-back): সব gate-এর সম্মিলিত ফল core PR SHA-তে commit status
+  # (core-pr-ci/all-gates) হিসেবে পোস্ট — Phase 4 cutover-এ auto-merge এই status দেখবে।
+  # CORE_STATUS_PAT secret না থাকলে transitional skip (warning) — secret তৈরি হলে সক্রিয়।
+  # ai-review gate-এ গণনা করা হয় না (advisory) — description-এ রিপোর্ট হয় মাত্র।
+  core-pr-status-back:
+    name: "core-pr-ci/all-gates status back to core"
+    if: ${{ always() && !cancelled() && needs.dispatch-guard.result == 'success' }}
+    needs: [dispatch-guard, tier1-guards, tier2-battery, battery-coverage, codeql, ai-review, edge-gateway, trivy, osv-pr]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Post core-pr-ci/all-gates commit status to core PR SHA
+        env:
+          CORE_STATUS_PAT: ${{ secrets.CORE_STATUS_PAT }}
+          CORE_SHA: ${{ needs.dispatch-guard.outputs.sha }}
+          R_TIER1: ${{ needs.tier1-guards.result }}
+          R_TIER2: ${{ needs.tier2-battery.result }}
+          R_COVERAGE: ${{ needs.battery-coverage.result }}
+          R_CODEQL: ${{ needs.codeql.result }}
+          R_EDGE: ${{ needs.edge-gateway.result }}
+          R_TRIVY: ${{ needs.trivy.result }}
+          R_OSV: ${{ needs.osv-pr.result }}
+          R_AI_REVIEW: ${{ needs.ai-review.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "${CORE_STATUS_PAT:-}" ]; then
+            echo "::warning::CORE_STATUS_PAT secret not set yet — status-back skipped (Phase 3 transitional; create the secret to activate)"
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, os, urllib.request
+          gate = {k: os.environ.get(f"R_{k}", "") for k in ("TIER1", "TIER2", "COVERAGE", "CODEQL", "EDGE", "TRIVY", "OSV")}
+          if any(v == "failure" for v in gate.values()):
+              state = "failure"
+          elif all(v == "success" for v in gate.values()):
+              state = "success"
+          else:
+              state = "error"
+          desc = " ".join(f"{k.lower()}={v or 'skipped'}" for k, v in gate.items()) + f" ai={os.environ.get('R_AI_REVIEW', '')}"
+          body = json.dumps({"state": state, "context": "core-pr-ci/all-gates", "description": desc[:140], "target_url": os.environ["RUN_URL"]}).encode()
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/Supremeai-bd/supremeai/statuses/{os.environ['CORE_SHA']}",
+              data=body, method="POST",
+              headers={"Authorization": f"Bearer {os.environ['CORE_STATUS_PAT']}", "Accept": "application/vnd.github+json", "Content-Type": "application/json"})
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              print(f"status-back posted: HTTP {resp.status} state={state}")
+          PY
