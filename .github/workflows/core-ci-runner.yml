@@ -669,8 +669,10 @@ jobs:
     steps:
       - name: Post core-pr-ci/all-gates commit status to core PR SHA
         env:
-          CORE_STATUS_PAT: ${{ secrets.CORE_STATUS_PAT }}
+          # বাংলা মন্তব্য: CORE_STATUS_PAT না থাকলে বিদ্যমান SELF_HEAL_PAT / CORE_READ_PAT ব্যবহার করে।
+          CORE_STATUS_PAT: ${{ secrets.CORE_STATUS_PAT || secrets.SELF_HEAL_PAT || secrets.CORE_READ_PAT }}
           CORE_SHA: ${{ needs.dispatch-guard.outputs.sha }}
+          CORE_PR: ${{ needs.dispatch-guard.outputs.pr_number }}
           R_TIER1: ${{ needs.tier1-guards.result }}
           R_TIER2: ${{ needs.tier2-battery.result }}
           R_COVERAGE: ${{ needs.battery-coverage.result }}
@@ -688,18 +690,40 @@ jobs:
           python3 - <<'PY'
           import json, os, urllib.request
           gate = {k: os.environ.get(f"R_{k}", "") for k in ("TIER1", "TIER2", "COVERAGE", "CODEQL", "EDGE", "TRIVY", "OSV")}
+          # বাংলা মন্তব্য: docs-only PR-এ CODEQL skipped হয় (changed language শূন্য) — তাই CODEQL-এ skipped বৈধ।
+          def _ok(k: str, v: str) -> bool:
+              return v in ("success", "skipped") if k == "CODEQL" else v == "success"
           if any(v == "failure" for v in gate.values()):
               state = "failure"
-          elif all(v == "success" for v in gate.values()):
+          elif all(_ok(k, v) for k, v in gate.items()):
               state = "success"
           else:
               state = "error"
           desc = " ".join(f"{k.lower()}={v or 'skipped'}" for k, v in gate.items()) + f" ai={os.environ.get('R_AI_REVIEW', '')}"
+          headers = {"Authorization": f"Bearer {os.environ['CORE_STATUS_PAT']}", "Accept": "application/vnd.github+json", "Content-Type": "application/json"}
           body = json.dumps({"state": state, "context": "core-pr-ci/all-gates", "description": desc[:140], "target_url": os.environ["RUN_URL"]}).encode()
           req = urllib.request.Request(
               f"https://api.github.com/repos/Supremeai-bd/supremeai/statuses/{os.environ['CORE_SHA']}",
-              data=body, method="POST",
-              headers={"Authorization": f"Bearer {os.environ['CORE_STATUS_PAT']}", "Accept": "application/vnd.github+json", "Content-Type": "application/json"})
+              data=body, method="POST", headers=headers)
           with urllib.request.urlopen(req, timeout=30) as resp:
               print(f"status-back posted: HTTP {resp.status} state={state}")
+          # বাংলা মন্তব্য (Phase 3 async callback): core-pr-ci-complete ডিসপ্যাচ পাঠালে
+          # supremeai-এর হalka callback workflow (~15s) auto-merge/promote চালাবে (ci-pr.yml wait করবে না)।
+          cb_body = json.dumps({
+              "event_type": "core-pr-ci-complete",
+              "client_payload": {
+                  "pr_number": int(os.environ["CORE_PR"]),
+                  "sha": os.environ["CORE_SHA"],
+                  "state": state,
+                  "run_url": os.environ["RUN_URL"],
+              },
+          }).encode()
+          try:
+              cb_req = urllib.request.Request(
+                  "https://api.github.com/repos/Supremeai-bd/supremeai/dispatches",
+                  data=cb_body, method="POST", headers=headers)
+              with urllib.request.urlopen(cb_req, timeout=30) as cb_resp:
+                  print(f"callback dispatched: HTTP {cb_resp.status}")
+          except Exception as exc:
+              print(f"::warning::core-pr-ci-complete dispatch skipped/failed: {exc}")
           PY
