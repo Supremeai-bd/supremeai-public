@@ -14,6 +14,8 @@
 # Fork protection: guard job head_repo == core যাচাই ছাড়া কিছুই চলে না।
 
 name: Core AI Review (public runner)
+# বাংলা মন্তব্য: GitHub Actions তালিকায় সরাসরি কোন supremeai PR-এর AI review চলছে তা দেখাতে dynamic run-name।
+run-name: "Core PR #${{ github.event.client_payload.pr_number || 'unknown' }} AI Review"
 
 on:
   repository_dispatch:
@@ -76,7 +78,8 @@ jobs:
           checkout: "false"
       - name: Post collective AI review & rating (core script at core main)
         env:
-          GH_TOKEN: ${{ secrets.CORE_REVIEW_PAT || secrets.CORE_READ_PAT }}
+          # বাংলা মন্তব্য: CORE_REVIEW_PAT না থাকলে বিদ্যমান SELF_HEAL_PAT / CORE_READ_PAT ব্যবহার করে।
+          GH_TOKEN: ${{ secrets.CORE_REVIEW_PAT || secrets.SELF_HEAL_PAT || secrets.CORE_READ_PAT }}
           PR_NUMBER: ${{ needs.guard.outputs.pr_number }}
           CI_RUN_ID: ${{ github.run_id }}
           INFISICAL_HOST: https://app.infisical.com
@@ -108,7 +111,8 @@ jobs:
       - name: Apply AI verdict unblock / hold:owner-review (cutover only — shadow default OFF)
         if: ${{ vars.CORE_REVIEW_SHADOW == 'false' }}
         env:
-          GH_TOKEN: ${{ secrets.CORE_REVIEW_PAT || secrets.CORE_READ_PAT }}
+          # বাংলা মন্তব্য: CORE_REVIEW_PAT না থাকলে বিদ্যমান SELF_HEAL_PAT / CORE_READ_PAT ব্যবহার করে।
+          GH_TOKEN: ${{ secrets.CORE_REVIEW_PAT || secrets.SELF_HEAL_PAT || secrets.CORE_READ_PAT }}
           PR_NUMBER: ${{ needs.guard.outputs.pr_number }}
         run: python3 ops/ci/owner_approval.py precheck --repo "Supremeai-bd/supremeai" --pr "$PR_NUMBER"
       - name: Summary
