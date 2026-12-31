@@ -733,6 +733,7 @@ jobs:
           R_OSV: ${{ needs.osv-pr.result }}
           R_AI_REVIEW: ${{ needs.ai-review.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PUBLIC_RUN_ID: ${{ github.run_id }}
         run: |
           if [ -z "${CORE_STATUS_PAT:-}" ]; then
             echo "::warning::CORE_STATUS_PAT secret not set yet — status-back skipped (Phase 3 transitional; create the secret to activate)"
@@ -767,6 +768,7 @@ jobs:
                   "sha": os.environ["CORE_SHA"],
                   "state": state,
                   "run_url": os.environ["RUN_URL"],
+                  "public_run_id": int(os.environ["PUBLIC_RUN_ID"]),
               },
           }).encode()
           try:
