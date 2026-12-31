@@ -229,10 +229,16 @@ jobs:
           # একবার ক্লিন রিট্রাই; আসল ফেইল পুনরায়ও লাল থাকে (সততা-অটুট)।
           for attempt in 1 2; do
             set +e
+            # বাংলা (#1431): আগে `… | tail -30` একমাত্র আউটপুট ছিল — পাইপ শেষ না-হলে
+            # (হ্যাং/৪৫-মিনিট job-cancel) কোনো প্রমাণ টিকত না। এখন পূর্ণ লগ /tmp/battery.log-এ
+            # tee হয়, ব্যর্থতায় শেষ ৬০ লাইন প্রিন্ট হয়, আর always()-আর্টিফ্যাক্টে যায়।
+            # --timeout=300 (#1431): একটি আটকে-থাকা টেস্ট পুরো job-budget নীরবে পোড়াত —
+            # এখন ৫ মিনিটে নাম-সহ fail-loud (pytest-timeout ইতোমধ্যে heavy_deps-এ)।
             python -m pytest -n auto --dist worksteal -q @/tmp/battery-shard.args \
+              --timeout=300 \
               --junitxml=/tmp/pr-battery.xml \
               --cov=apps/core --cov=apps/gateway --cov=apps/browser --cov-config=apps/core/.coveragerc \
-              --cov-report= 2>&1 | tail -30
+              --cov-report= 2>&1 | tee /tmp/battery.log | tail -30
             rc=$?
             set -e
             if [ "$rc" -eq 0 ]; then break; fi
@@ -254,6 +260,11 @@ jobs:
                 continue
               fi
             fi
+            # বাংলা (#1431): junit-স্বাক্ষর না-মিললেও লগের শেষটা দেখাও — নাম-অজ্ঞাত
+            # ব্যর্থতা আর রহস্য-৪৫-মিনিট cancel একই শ্রেণিতে পড়বে না।
+            echo "::group::battery ${{ matrix.shard }} attempt ${attempt} — শেষ ৬০ লাইন (পূর্ণ লগ: battery-log আর্টিফ্যাক্ট)"
+            tail -60 /tmp/battery.log || true
+            echo "::endgroup::"
             exit "$rc"
           done
           python -m coverage xml -o "coverage-${{ matrix.shard }}.xml" || true
@@ -272,6 +283,18 @@ jobs:
           include-hidden-files: true
           retention-days: 3
           if-no-files-found: warn
+
+      # বাংলা (#1431): ব্যাটারির পূর্ণ pytest-লগ আলাদা আর্টিফ্যাক্টে — কভারেজ-আর্টিফ্যাক্টের
+      # ডিরেক্টরি-গঠন অক্ষুণ্ণ রেখে (gate-জব রুট-এ XML আশা করে)। লগ কেবল /tmp-তে থাকলে
+      # হ্যাং/৪৫-মিনিট job-cancel-এ সব প্রমাণ হারায় — always() দিয়ে রান-বাতিলেও থাকবে।
+      - name: Upload battery log (failure forensics, #1431)
+        if: ${{ always() && startsWith(matrix.shard, 'battery-') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: battery-log-${{ matrix.shard }}
+          path: /tmp/battery.log
+          retention-days: 3
+          if-no-files-found: ignore
 
   battery-coverage:
     name: "PR Battery Coverage Gate (combined)"
