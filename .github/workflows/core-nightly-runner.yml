@@ -1,0 +1,126 @@
+name: "Core Nightly Runner (repository_dispatch)"
+
+# বাংলা মন্তব্য: Private-Core / Free-Compute প্ল্যান — Nightly Ops & Maintenance-এর
+# ভারী compute জবগুলো (CodeQL, OSV-Scanner, Guard Roster, Silent Error Scan)
+# supremeai-public-এর free runner-এ চালানোর shadow proxy workflow।
+# core-এর কোড কখনো এই repo-র git-এ commit হয় না; runtime checkout মাত্র।
+
+on:
+  repository_dispatch:
+    types: [core-nightly-ops]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-nightly-runner-${{ github.event.client_payload.sha || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  dispatch-guard:
+    name: "Dispatch guard (repo validation)"
+    if: >-
+      github.event.client_payload.head_repo == 'Supremeai-bd/supremeai' &&
+      github.event.client_payload.sha != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.payload.outputs.sha }}
+    steps:
+      - name: Validate payload
+        id: payload
+        env:
+          PAYLOAD_SHA: ${{ github.event.client_payload.sha }}
+        run: |
+          if ! echo "$PAYLOAD_SHA" | grep -Eq '^[0-9a-f]{7,40}$'; then
+            echo "::error::client_payload.sha invalid"; exit 1
+          fi
+          echo "sha=$PAYLOAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "Nightly dispatch accepted: core @ $PAYLOAD_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  nightly-guards:
+    name: "Nightly · Guard Roster & Silent Error Scan (public runner)"
+    needs: [dispatch-guard]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout core SHA (runtime only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install lightweight guard tools
+        run: python -m pip install -q 'PyYAML==6.0.3' 'ruff==0.14.14'
+
+      - name: Run Guard Roster (full, nightly)
+        run: python ops/ci/run_all_guards.py --jobs 4
+
+      - name: Run Silent Error Scan
+        run: python ops/ci/silent_failure_guard.py --check
+
+  nightly-codeql:
+    name: "Nightly · CodeQL (${{ matrix.language }}, public runner)"
+    needs: [dispatch-guard]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+      actions: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript]
+    steps:
+      - name: Checkout core SHA (runtime only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: ${{ matrix.language }}
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: "/language:${{ matrix.language }}"
+          upload: false
+
+  nightly-osv:
+    name: "Nightly · OSV-Scanner (full, public runner)"
+    needs: [dispatch-guard]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout core SHA (runtime only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Run OSV-Scanner (fail-closed)
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" ghcr.io/google/osv-scanner:v2.0.1 \
+            scan source --recursive /src
