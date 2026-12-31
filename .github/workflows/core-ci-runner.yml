@@ -669,7 +669,8 @@ jobs:
     steps:
       - name: Post core-pr-ci/all-gates commit status to core PR SHA
         env:
-          CORE_STATUS_PAT: ${{ secrets.CORE_STATUS_PAT }}
+          # বাংলা মন্তব্য: CORE_STATUS_PAT না থাকলে বিদ্যমান SELF_HEAL_PAT / CORE_READ_PAT ব্যবহার করে।
+          CORE_STATUS_PAT: ${{ secrets.CORE_STATUS_PAT || secrets.SELF_HEAL_PAT || secrets.CORE_READ_PAT }}
           CORE_SHA: ${{ needs.dispatch-guard.outputs.sha }}
           CORE_PR: ${{ needs.dispatch-guard.outputs.pr_number }}
           R_TIER1: ${{ needs.tier1-guards.result }}
