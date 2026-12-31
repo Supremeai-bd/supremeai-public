@@ -172,9 +172,7 @@ jobs:
           else
             echo "::warning::uv install failed — falling back to pip"
             python -m pip install -r apps/core/requirements.lock -r apps/gateway/requirements.lock "${heavy_deps[@]}"
-          fi \
-            stripe sse-starlette beautifulsoup4 asyncpg aiohttp cryptography python-docx fakeredis \
-            cachetools uvicorn email-validator
+          fi
 
       - name: Critical Security & Architecture Guards Suite (guards shard)
         if: ${{ matrix.shard == 'guards' }}
@@ -371,7 +369,7 @@ jobs:
           fetch-depth: 1
 
       - name: Run Trivy vulnerability & secret scan
-        uses: aquasecurity/trivy-action@b6643a29fcbd7f34b6997bc6f211d04176944977 # 0.33.1
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: "."
