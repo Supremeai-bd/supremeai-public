@@ -166,8 +166,12 @@ jobs:
       - name: Install dependencies
         run: |
           heavy_deps=(ruff pytest pytest-asyncio pytest-cov pytest-timeout pytest-mock pytest-xdist aiosqlite fakeredis "mcp>=1.28.1,<2" 'coverage[toml]==7.6.12')
+          # বাংলা মন্তব্য (2026-12-31, রান #60-লগ প্রমাণ): GitHub-র ubuntu-24.04 রানারের
+          # সিস্টেম-ইন্টারপ্রেটার PEP 668 externally-managed — uv `--system` পথে
+          # "The interpreter at /usr is externally managed" বলে ব্যর্থ হয়ে প্রতি জবে
+          # ধীর pip-ফলব্যাকে যেত (বাড়তি ১–২ মিনিট)। uv-এর নথিভুক্ত অপ্ট-আউট env-ই রুট-ফিক্স।
           if python -m pip install -q 'uv==0.13.9' \
-             && uv pip install --system -r apps/core/requirements.lock -r apps/gateway/requirements.lock "${heavy_deps[@]}"; then
+             && UV_BREAK_SYSTEM_PACKAGES=1 uv pip install --system -r apps/core/requirements.lock -r apps/gateway/requirements.lock "${heavy_deps[@]}"; then
             echo "dependencies installed with uv"
           else
             echo "::warning::uv install failed — falling back to pip"
@@ -179,6 +183,36 @@ jobs:
         run: |
           pytest -n auto -q apps/core/tests/unit_light/test_source_discovery.py apps/gateway/tests/test_source_discovery_proxy.py tests/test_ai_semantic_pr_verifier.py tests/ci/test_workflow_annotation_summary.py tests/unit/test_telemetry_event_bus_guard.py tests/security/test_code_review_remediation_guards.py tests/test_satellite_workflow_triggers.py tests/test_tiny_brain_guard.py tests/ci/test_owner_approval.py tests/ci/test_owner_approval_reconcile.py tests/ci/test_follower_drain_evidence.py tests/ci/test_heavy_battery_shards.py tests/ci/test_llm_audit_nightly_wiring.py tests/test_tiny_brain_service.py tests/ci/test_render_deploy_attestation.py tests/ci/test_deploy_environment_split.py tests/test_web_engine_providers.py tests/test_web_engine_health.py tests/test_free_route_policy_tool.py apps/browser/tests/test_relay_session_state.py apps/browser/tests/test_relay_streaming.py apps/browser/tests/test_relay_kill_switch.py apps/gateway/tests/test_web_engine_stream.py apps/gateway/tests/test_injury_hysteresis.py tests/test_web_surfaces_controls.py apps/core/tests/agents/test_agents_unified.py tests/test_observability_telemetry_endpoint.py tests/test_apply_cross_repo_patch.py tests/ci/test_deploy_selfheal_wiring.py tests/ci/test_pr_priority_queue.py tests/ci/test_pr_queue_rank_sync.py tests/ci/test_scripts_import_bootstrap.py tests/ci/test_pr_pipeline_efficiency.py tests/ci/test_pr_auto_merge_freshness.py tests/ci/test_beneficial_recovery.py tests/ci/test_writer_conflict_invariants.py
 
+      - name: Resolve battery shard file list (true 3-way split)
+        # বাংলা মন্তব্য (রান #57-#60 লগ-প্রমাণ): matrix-এ ৩টি battery shard থাকলেও কোনো
+        # বিভাজন-লজিক ছিল না — তিন shard-ই হুবহু একই পুরো স্যুট চালাত ("7 failed, 5838
+        # passed" ×৩), অর্থাৎ ৩× ডুপ্লিকেট কম্পিউট (প্রতি শার্ড ৭–১২.৫ মিনিট)। এখন
+        # নির্বাচন (৫টি ডিরেক্টরি + pr-battery.args SSOT-থেকে browser-lane) sorted
+        # ফাইল-তালিকায় রেখে index%3 ভাগ — ci-pr.yml-এর শার্ডিং-চুক্তির প্রতিধ্বনি।
+        # লোকাল-যাচাই: 441 ফাইল → 147+147+147; ওভারল্যাপ-শূন্য; সংগৃহীত-টেস্টের
+        # যোগফল 5857 = সম্পূর্ণ স্যুটের হুবহু সংগ্রহ।
+        if: ${{ startsWith(matrix.shard, 'battery-') }}
+        env:
+          BATTERY_SHARD: ${{ matrix.shard }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          shard = int(os.environ["BATTERY_SHARD"].split("-")[-1]) - 1  # 0,1,2
+          dirs = ["apps/core/tests/unit", "apps/gateway/tests", "tests/ci", "tests/unit", "tests/security"]
+          files = []
+          for d in dirs:
+              files += sorted(str(p) for p in Path(d).rglob("test_*.py"))
+          for line in Path("config/ci/pr-battery.args").read_text(encoding="utf-8").splitlines():
+              ln = line.strip()
+              if ln.startswith("apps/browser/tests/") or ln.startswith("apps/core/tests/routes/test_browser"):
+                  files.append(ln)
+          files = sorted(set(files))
+          selected = [f for i, f in enumerate(files) if i % 3 == shard]
+          Path("/tmp/battery-shard.args").write_text("\n".join(selected) + "\n", encoding="utf-8")
+          print(f"battery shard {shard + 1}/3: {len(selected)}/{len(files)} test files")
+          PY
+
       - name: Battery shard ${{ matrix.shard }}
         if: ${{ startsWith(matrix.shard, 'battery-') }}
         run: |
@@ -187,11 +221,8 @@ jobs:
           # মাপা হয় না (traced=False — ল্যাব-প্রমাণিত), ফলে খালি main-process ডেটা তৈরি হতো।
           # gate-স্ক্রিপ্টের নথি ও ci-pr.yml-এর সবুজ রেফারেন্স বাস্তবায়নের চুক্তি একটাই:
           # pytest-cov দিয়ে --cov=apps/core --cov=apps/gateway --cov=apps/browser।
-          # browser-lane টেস্ট config/ci/pr-battery.args (SSOT) থেকে grep — নতুন
-          # হাতে-লেখা তালিকা নয়; এগুলো CI-তে সবুজ প্রমাণিত (browser tier fail-closed)।
-          mapfile -t browser_lane_tests < <(grep -E '^apps/(browser/tests|core/tests/routes/test_browser)' config/ci/pr-battery.args)
-          python -m pytest -n auto --dist worksteal -q \
-            apps/core/tests/unit apps/gateway/tests tests/ci tests/unit tests/security "${browser_lane_tests[@]}" \
+          # এই shard-এর ফাইল-তালিকা আগের ধাপে লেখা @argfile থেকে (pytest 8+ নেটিভ)।
+          python -m pytest -n auto --dist worksteal -q @/tmp/battery-shard.args \
             --cov=apps/core --cov=apps/gateway --cov=apps/browser --cov-config=apps/core/.coveragerc \
             --cov-report= 2>&1 | tail -30
           python -m coverage xml -o "coverage-${{ matrix.shard }}.xml" || true
