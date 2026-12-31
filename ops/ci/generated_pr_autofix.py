@@ -18,7 +18,10 @@ VERSION_TRIGGERS = VERSION_OUTPUTS | frozenset({
     "packages/contracts/themes.json", "packages/contracts/sync-protocol.json",
 })
 CONTRACT_TRIGGERS = frozenset({"packages/contracts/studio-runtime-spec.json"}) | CONTRACT_OUTPUTS
-FORMAT_ROOTS = ("src/", "scripts/", "packages/", "e2e/", "examples/", "public/")
+# বাংলা মন্তব্য (#1453): src-tauri/ যোগ — versions-জেনারেটর এই ট্রি-তেই লেখে
+# (tauri.conf.json), আর Code Quality gate ওখানে prettier চালায়; অনুমোদন-তালিকায় না-থাকায়
+# bot নিজের generated output ফরম্যাট করত না → প্রতি পুশে format-tug-of-war লুপ।
+FORMAT_ROOTS = ("src/", "src-tauri/", "scripts/", "packages/", "e2e/", "examples/", "public/")
 FORMAT_FILES = frozenset({"package.json", "server.ts", "vite.config.ts", "vitest.config.ts"})
 SUFFIXES = frozenset({".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".css", ".html", ".md"})
 TOOLING_DIRS = (".github/", ".githooks/", "supabase/", "functions/", "deploy/", "config/")

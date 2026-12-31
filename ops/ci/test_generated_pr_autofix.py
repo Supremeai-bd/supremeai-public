@@ -62,6 +62,8 @@ class GeneratedAutofixTests(unittest.TestCase):
         self.assertFalse(trusted_sync_paths(["package.json"]))  # Prettier plugin/config hook
         self.assertFalse(trusted_sync_paths(["scripts/verify-cross-repo-contracts.mjs"]))
         self.assertTrue(formattable("src/example.ts"))
+        # বাংলা (#1453): versions-জেনারেটরের আউটপুট ট্রি — bot নিজের লেখা ফাইল নিজেই ফরম্যাট করবে।
+        self.assertTrue(formattable("src-tauri/tauri.conf.json"))
         with self.assertRaises(ValueError):
             normalize_paths(["../outside.ts"])
 
