@@ -63,32 +63,39 @@ jobs:
           echo "base_sha=$PAYLOAD_BASE" >> "$GITHUB_OUTPUT"
           echo "Dispatch accepted: core PR #$PAYLOAD_PR @ $PAYLOAD_SHA" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Checkout core PR SHA (CodeQL language detection only)
+      - name: Checkout core PR SHA (CodeQL changed-language detection)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: Supremeai-bd/supremeai
           ref: ${{ steps.payload.outputs.sha }}
           token: ${{ secrets.CORE_READ_PAT }}
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 0
 
-      - name: Detect CodeQL languages present in core tree
+      - name: Detect changed CodeQL languages in PR diff (1:1 parity with ci-pr.yml)
         id: langs
+        env:
+          BASE_SHA: ${{ steps.payload.outputs.base_sha }}
         run: |
           python3 - <<'PY'
-          import json, os
-          skip = {'.git', 'node_modules', '__pycache__', '.venv', 'venv', 'dist', 'build'}
+          import json, os, subprocess
+          base = os.environ.get('BASE_SHA', '').strip()
           langs = set()
-          for root, dirs, files in os.walk('.'):
-              dirs[:] = [d for d in dirs if d not in skip]
-              for f in files:
-                  if f.endswith('.py'):
-                      langs.add('python')
-                  elif f.endswith(('.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs')):
-                      langs.add('javascript-typescript')
-          if not langs:
-              langs = {'python', 'javascript-typescript'}
-          print('detected codeql languages:', sorted(langs))
+          changed = []
+          if base:
+              r = subprocess.run(['git', 'diff', '--name-only', f'{base}..HEAD'], capture_output=True, text=True)
+              if r.returncode == 0:
+                  changed = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+          if not base or not changed:
+              # বাংলা মন্তব্য: diff খালি (docs-only PR) হলে কোনো CodeQL language দরকার নেই; base না পেলে fail-closed।
+              if not base:
+                  langs = {'python', 'javascript-typescript'}
+          for f in changed:
+              if f.endswith('.py'):
+                  langs.add('python')
+              elif f.endswith(('.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs')):
+                  langs.add('javascript-typescript')
+          print('changed codeql languages:', sorted(langs))
           with open(os.environ['GITHUB_OUTPUT'], 'a') as fh:
               fh.write('codeql_languages=' + json.dumps(sorted(langs)) + '\n')
           PY
@@ -223,6 +230,12 @@ jobs:
           key: uv-${{ runner.os }}-${{ hashFiles('apps/core/requirements.lock', 'apps/gateway/requirements.lock') }}
           restore-keys: |
             uv-${{ runner.os }}-
+
+      # বাংলা মন্তব্য (1:1 parity with ci-pr.yml): core-এর python-setup action দিয়ে user-owned Python
+      # ব্যবহার করলে uv pip install --system-এ Permission denied হয় না এবং Python env হুবহু এক থাকে।
+      - uses: ./.github/actions/python-setup
+        with:
+          checkout: false
 
       - name: Install dependencies
         run: |
@@ -429,6 +442,7 @@ jobs:
   codeql:
     name: "PR CodeQL (${{ matrix.language }})"
     needs: [dispatch-guard, tier1-guards]
+    if: ${{ needs.dispatch-guard.outputs.codeql_languages != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

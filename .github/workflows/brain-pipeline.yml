@@ -24,7 +24,7 @@ on:
       run_stage2_compare:
         description: "Run Stage-2 model compare trial (defaults to Colab T4 GPU, CPU fallback)"
         required: false
-        default: false
+        default: true
         type: boolean
       compare_target:
         description: "Where to run Stage-2 compare: colab-t4 (fast GPU default) or github-cpu"
@@ -35,7 +35,7 @@ on:
       run_colab_gpu:
         description: "Run Google Colab Hosted MCP job (T4 GPU / TPU / CPU with guaranteed cleanup)"
         required: false
-        default: false
+        default: true
         type: boolean
       colab_spec:
         description: "Colab runtime spec (used when run_colab_gpu=true)"
