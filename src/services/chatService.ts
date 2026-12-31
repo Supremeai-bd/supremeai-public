@@ -117,6 +117,9 @@ export interface ChatStreamMeta {
   tokenUsage?: TokenUsageSummary;
   routeMeta?: ChatRouteMeta;
   finishReason?: 'stop' | 'length' | 'other';
+  /** (#owner-mismatch) identity বদলে fresh session-এ retry হলে নতুন session id —
+   *  store এটা দেখে active conversation পুনর্নির্দেশ করে। */
+  newSessionId?: string;
   contextCompacted?: {
     compactedCount: number;
     estimatedCharsBefore: number;
@@ -193,6 +196,13 @@ export interface ChatStreamOptions {
   onMeta?: (meta: ChatStreamMeta) => void;
   onDone: (fullText: string) => void;
   onError: (err: Error) => void;
+  /** (#owner-mismatch) পুরোনো session অন্য identity-র মালিকানায় থাকলে gateway
+   *  403 "Conversation access denied" দেয়; chatService নীরবে fresh session-এ
+   *  retry করে এবং নতুন id-টা store-কে জানিয়ে দেয় যেন পরের মেসেজও সঠিক
+   *  conversation-এ যায়। */
+  onSessionRotated?: (newSessionId: string) => void;
+  /** internal: ownership-mismatch retry একবারই — recursion loop guard. */
+  _ownershipRetried?: boolean;
 }
 
 export type OpenAIContentPart =
@@ -616,6 +626,31 @@ export const chatService = {
 
       if (!response.ok) {
         const rawErrText = await response.text().catch(() => '');
+        // বাংলা মন্তব্য (#owner-mismatch, live audit 2027-01-01): identity বদলালে
+        // (guest → sign-in বা উল্টোটা) পুরোনো session gateway-র দৃষ্টিতে অন্য
+        // user_id-র মালিকানায় থেকে যায় → stream/chat-ও 403 "Conversation access
+        // denied" দেয়। ইউজার তখন ভুলভাবে "Vision API Key Error" ব্যানার দেখত
+        // (plain-text মেসেজেও)। এখানে একবারই fresh session দিয়ে একই মেসেজ
+        // নীরবে retry হয় — কারণ হারায় না, আর ভুল ব্যানারও আর আসে না।
+        if (
+          response.status === 403 &&
+          !options._ownershipRetried &&
+          !hasImageAttachment &&
+          /conversation access denied/i.test(rawErrText)
+        ) {
+          const freshSessionId = `session_${Date.now()}`;
+          try {
+            options.onSessionRotated?.(freshSessionId);
+            options.onMeta?.({ newSessionId: freshSessionId });
+          } catch {
+            // বাংলা: store-কে জানাতে ব্যর্থ হলেও retry চলবে — এই টার্নের উত্তর তো আসবেই।
+          }
+          return chatService.streamChatOnce({
+            ...options,
+            sessionId: freshSessionId,
+            _ownershipRetried: true,
+          });
+        }
         let errorData: {
           error?: { message?: string } | string;
           detail?: string;

@@ -1936,6 +1936,13 @@ When the user asks to create, build, design, or fix a project, app, website, das
           }
         },
         onMeta: (meta) => {
+          // বাংলা মন্তব্য (#owner-mismatch): chatService identity-mismatch-এ নীরবে
+          // fresh session-এ retry করলে নতুন id-টা এখানেই ধরা হয় — পরের মেসেজ ও
+          // post-send persistence (title save) সঠিক conversation-এ যায়।
+          if (meta.newSessionId) {
+            current.id = meta.newSessionId;
+            set({ activeSessionId: meta.newSessionId });
+          }
           if (meta.finishReason) {
             latestFinishReason = meta.finishReason;
           }
