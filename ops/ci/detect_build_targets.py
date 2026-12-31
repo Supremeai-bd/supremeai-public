@@ -125,6 +125,13 @@ NON_BUILD_PATTERNS = (
     ".github/workflows/pr-claim-gate.yml",
     ".github/workflows/apply-dependabot-update.yml",
     ".github/workflows/security-scan.yml",
+    # বাংলা মন্তব্য (Phase 5): core-offload workflow গুলো Web/Desktop/Android/VSIX-কে প্রভাবিত করে না।
+    ".github/workflows/core-ci-runner.yml",
+    ".github/workflows/core-nightly-runner.yml",
+    ".github/workflows/core-image-builder.yml",
+    ".github/workflows/core-ai-review.yml",
+    ".github/workflows/brain-pipeline.yml",
+    ".github/workflows/pr-autofix-commitback.yml",
 )
 
 
