@@ -105,7 +105,8 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
           git commit -m 'chore(autofix): format + generated sync'
-          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq '.state + " " + .head.sha')" = "OPEN $EXPECTED_HEAD"
+          # বাংলা মন্তব্য: GitHub REST API (.state) lowercase "open" ফেরত দেয় (GraphQL-এর মতো "OPEN" নয়)।
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq '.state + " " + .head.sha')" = "open $EXPECTED_HEAD"
           python3 - <<'PY'
           import base64, os, subprocess
           token = os.environ['GH_TOKEN']
