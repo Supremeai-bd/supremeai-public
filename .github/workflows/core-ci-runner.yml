@@ -222,9 +222,40 @@ jobs:
           # gate-স্ক্রিপ্টের নথি ও ci-pr.yml-এর সবুজ রেফারেন্স বাস্তবায়নের চুক্তি একটাই:
           # pytest-cov দিয়ে --cov=apps/core --cov=apps/gateway --cov=apps/browser।
           # এই shard-এর ফাইল-তালিকা আগের ধাপে লেখা @argfile থেকে (pytest 8+ নেটিভ)।
-          python -m pytest -n auto --dist worksteal -q @/tmp/battery-shard.args \
-            --cov=apps/core --cov=apps/gateway --cov=apps/browser --cov-config=apps/core/.coveragerc \
-            --cov-report= 2>&1 | tail -30
+          # বাংলা মন্তব্য (রান #68 রসিদ, ci-pr.yml-র retry-নকশা পোর্ট): শেয়ার্ড রানারে
+          # xdist worker মাঝপথে OOM/SIGKILL-এ ক্র্যাশ করে ("worker 'gwN' crashed while
+          # running") — টেস্ট নিজে সুস্থ (লোকালে পাস), ক্র্যাশ-অবস্থা পরিবেশগত। ঠিক
+          # ব্যক্তিগত-রিপোর রেফারেন্স বাস্তবায়নের মতোই junit-র ক্র্যাশ-স্বাক্ষর দেখে
+          # একবার ক্লিন রিট্রাই; আসল ফেইল পুনরায়ও লাল থাকে (সততা-অটুট)।
+          for attempt in 1 2; do
+            set +e
+            python -m pytest -n auto --dist worksteal -q @/tmp/battery-shard.args \
+              --junitxml=/tmp/pr-battery.xml \
+              --cov=apps/core --cov=apps/gateway --cov=apps/browser --cov-config=apps/core/.coveragerc \
+              --cov-report= 2>&1 | tail -30
+            rc=$?
+            set -e
+            if [ "$rc" -eq 0 ]; then break; fi
+            if [ "$attempt" -eq 1 ]; then
+              RETRY=$(python - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          try:
+              junit = Path("/tmp/pr-battery.xml").read_text(encoding="utf-8", errors="ignore")
+          except OSError:
+              print("")
+          else:
+              # বাংলা: xdist worker-crash-এর junit-স্বাক্ষর — শুধু এই শ্রেণিই রিট্রাই পায়।
+              print("xdist-worker-crash" if "crashed while running" in junit else "")
+          PY
+          )
+              if [ -n "$RETRY" ]; then
+                echo "::warning::battery ${{ matrix.shard }} hit $RETRY on attempt 1; retrying once cleanly"
+                continue
+              fi
+            fi
+            exit "$rc"
+          done
           python -m coverage xml -o "coverage-${{ matrix.shard }}.xml" || true
 
       - name: Upload shard coverage (artifact only; never committed)
