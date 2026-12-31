@@ -10,10 +10,7 @@
     "Guardian-এর CLOSE_PR মানে ক্ষতি নয় — maintainability-only PR-এ scoring scope-এর সীমা; verdict PR body-তে রেকর্ড করে admin-decision-এ ছাড়াই সঠিক প্রটোকল"
   ],
   "reusable_pattern": "alias-cut PR টেমপ্লেট: (১) প্রতিটি alias-নামের repo-wide search → consumer census টেবিল, (২) substring/local-fn confusion ম্যানুয়াল যাচাই, (৩) sha-পিন করা fail-closed push, (৪) PR body-তে Reflection+Test Evidence+guardian verdict; ভবিষ্যৎে maintainability-only PR-এ 'code_budget delta: −N নেট লাইন, −M public surface names' স্পষ্ট মেট্রিক হিসেবে ঘোষণা করলে guardian scoring-এ ধরা পড়তে পারে।",
-  "touched_files": [
-    "apps/gateway/sanitization.py",
-    "apps/gateway/__init__.py"
-  ],
+  "touched_files": ["apps/gateway/sanitization.py", "apps/gateway/__init__.py"],
   "source": "PR #3216 (branch agent/fix-duplicate-sanitization-aliases) + issue #3215 + docs/audit/2026-12-30-codebase-shrink-audit",
   "confidence": "high (alias-cut consumer census), medium (guardian scoring workaround একবার পরীক্ষিত)",
   "provenance": {
