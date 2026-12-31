@@ -19,9 +19,9 @@ on:
         default: "main"
         type: string
       services:
-        description: "JSON array of services to build (api, worker, mcp, brain, browser)"
+        description: "Comma-separated or JSON list of services to build (api, worker, mcp, brain, browser)"
         required: false
-        default: '["brain"]'
+        default: "brain"
         type: string
 
 permissions:
@@ -56,14 +56,25 @@ jobs:
           python3 - <<'PY'
           import json, os, re
           allowed = {"api", "worker", "mcp", "brain", "browser"}
+          def parse_svcs(raw: str) -> list[str]:
+              raw = (raw or "").strip()
+              if not raw:
+                  return []
+              if raw.startswith("["):
+                  try:
+                      return json.loads(raw)
+                  except Exception:
+                      raw = raw.strip("[]")
+              return [s.strip().strip('"').strip("'") for s in raw.split(",") if s.strip()]
+
           if os.environ["EVENT_NAME"] == "workflow_dispatch":
               sha = (os.environ.get("INPUT_SHA") or "main").strip()
-              raw_svcs = json.loads(os.environ.get("INPUT_SERVICES") or '["brain"]')
+              raw_svcs = parse_svcs(os.environ.get("INPUT_SERVICES") or "brain")
           else:
               sha = (os.environ.get("DISPATCH_SHA") or "").strip()
               if not re.match(r"^[0-9a-f]{7,40}$", sha):
                   raise SystemExit("Invalid client_payload.sha")
-              raw_svcs = json.loads(os.environ.get("DISPATCH_SERVICES") or "[]")
+              raw_svcs = parse_svcs(os.environ.get("DISPATCH_SERVICES") or "[]")
           svcs = sorted(s for s in raw_svcs if s in allowed)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"sha={sha}\n")
