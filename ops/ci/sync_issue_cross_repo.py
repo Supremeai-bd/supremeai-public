@@ -363,19 +363,45 @@ def gh_api_request(
     if payload is not None:
         headers["Content-Type"] = "application/json"
 
-    req = urllib.request.Request(url, data=payload, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            raw = resp.read().decode("utf-8")
-            return resp.status, json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as exc:
-        err_raw = exc.read().decode("utf-8", errors="replace")
+    # বাংলা মন্তব্য (2026-12-31): একটানা ক্ষণস্থায়ী 5xx/429-এ ছোট পুনরায়-চেষ্টা —
+    # লাইভ রসিদ: "Failed creating mirror ... (HTTP 500: {'error': ''})" এক GitHub
+    # সার্ভার-পার্শ্ব ঝাঁকুনিতে পুরো mirror-sync রান লাল হয়েছিল; পরের রান নিজেই সবুজ।
+    # POST-লেখার ক্ষেত্রে ইতিমধ্যে-তৈরি (201/422) উত্তরের ভূতুড়া-ডুপ্লিকেট এড়তে
+    # 429 হলে Retry-After সম্মান, 5xx-এ ২ বার সর্বোচ্চ প্রতীক্ষা-সহ পুনঃপ্রচেষ্টা।
+    import time as _time
+
+    attempts, delay = 3, 2.0
+    last_status, last_body = 500, {"error": "unreachable"}
+    for attempt in range(attempts):
+        req = urllib.request.Request(url, data=payload, headers=headers, method=method)
         try:
-            return exc.code, json.loads(err_raw)
-        except Exception:
-            return exc.code, {"error": err_raw}
-    except Exception as exc:
-        return 500, {"error": str(exc)}
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                raw = resp.read().decode("utf-8")
+                return resp.status, json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as exc:
+            err_raw = exc.read().decode("utf-8", errors="replace")
+            try:
+                last_status, last_body = exc.code, json.loads(err_raw)
+            except Exception:
+                last_status, last_body = exc.code, {"error": err_raw}
+            transient = exc.code in (429, 500, 502, 503, 504)
+            if not transient or attempt + 1 >= attempts:
+                return last_status, last_body
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            try:
+                delay = max(delay, float(retry_after)) if retry_after else delay
+            except (TypeError, ValueError):
+                pass
+        except Exception as exc:
+            last_status, last_body = 500, {"error": str(exc)}
+            if attempt + 1 >= attempts:
+                return last_status, last_body
+        print(
+            f"::warning::gh_api_request transient {last_status} on {method} {url} — "
+            f"retry {attempt + 2}/{attempts} in {delay:.0f}s"
+        )
+        _time.sleep(delay)
+    return last_status, last_body
 
 
 def _extract_label_names(issue: dict[str, Any]) -> list[str]:
