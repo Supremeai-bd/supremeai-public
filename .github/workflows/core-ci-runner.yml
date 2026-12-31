@@ -212,7 +212,7 @@ jobs:
 
       # বাংলা (Phase 1): uv/pip download cache — cold install-এর বদলে lockfile-hash key-তে পুনর্ব্যবহার (cache miss-এও আচরণ অপরিবর্তিত)।
       - name: Cache uv and pip downloads
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             ~/.cache/uv
