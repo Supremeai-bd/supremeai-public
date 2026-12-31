@@ -41,6 +41,7 @@ jobs:
       sha: ${{ steps.payload.outputs.sha }}
       pr_number: ${{ steps.payload.outputs.pr_number }}
       codeql_languages: ${{ steps.langs.outputs.codeql_languages }}
+      base_sha: ${{ steps.payload.outputs.base_sha }}
     steps:
       - name: Validate payload (no secrets needed)
         id: payload
@@ -586,10 +587,53 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Run OSV-Scanner (fail-closed, no cross-repo SARIF upload)
+      - name: Checkout core base SHA (OSV baseline — new-vulns-only parity)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.base_sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          path: base-src
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Run OSV-Scanner head vs base (fail only on NEW vulns — core parity)
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" ghcr.io/google/osv-scanner:v2.0.1 \
-            scan source --recursive /src
+          # বাংলা (Phase 2 parity): core-এর reusable osv workflow base-এর সাথে তুলনা করে
+          # শুধু নতুন vuln-এ fail-on-vuln করে। public runner-এও head/base দুটো scan করে
+          # diff — main-এ আগে থেকে থাকা vuln fail নয়, নতুনটাই fail (core-এর সাথে একই সিদ্ধান্ত)।
+          mkdir -p /tmp/osv-out
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v /tmp/osv-out:/out ghcr.io/google/osv-scanner:v2.0.1 \
+            scan source --recursive --format json --output-file /out/head.json /src || true
+          docker run --rm -v "$GITHUB_WORKSPACE/base-src:/src:ro" -v /tmp/osv-out:/out ghcr.io/google/osv-scanner:v2.0.1 \
+            scan source --recursive --format json --output-file /out/base.json /src || true
+          python3 - <<'PY'
+          import json
+          def load(p):
+              try:
+                  with open(p) as fh:
+                      d = json.load(fh)
+              except Exception as e:
+                  print(f"::error::osv scan output missing/invalid ({p}): {e}")
+                  raise SystemExit(1)
+              found = set()
+              for r in d.get("results", []):
+                  for pkg in r.get("packages", []):
+                      name = pkg.get("package", {}).get("name", "")
+                      for v in pkg.get("vulnerabilities", []):
+                          found.add((v.get("id", ""), name))
+              return found
+          head = load("/tmp/osv-out/head.json")
+          base = load("/tmp/osv-out/base.json")
+          new = sorted(head - base)
+          print(f"osv parity: head_vulns={len(head)} base_vulns={len(base)} new_vulns={len(new)}")
+          for vid, name in new:
+              print(f"NEW VULN: {vid} package={name}")
+          if new:
+              print("::error::New vulnerabilities vs base — failing (core parity: fail-on-vuln on new only)")
+              raise SystemExit(1)
+          print("osv parity: no new vulnerabilities vs base")
+          PY
 
   warning-summary:
     name: Warning summary
