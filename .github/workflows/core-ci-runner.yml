@@ -162,7 +162,7 @@ jobs:
 
   tier1-guards:
     name: "PR Checks (Tier 1: syntax + guards + readiness)"
-    needs: [dispatch-guard, priority-retry]
+    needs: [dispatch-guard]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -259,7 +259,7 @@ jobs:
 
   tier2-battery:
     name: "PR Tests (Tier 2 battery) (${{ matrix.shard }})"
-    needs: [dispatch-guard, tier1-guards]
+    needs: [dispatch-guard]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -499,7 +499,7 @@ jobs:
 
   codeql:
     name: "PR CodeQL (${{ matrix.language }})"
-    needs: [dispatch-guard, tier1-guards]
+    needs: [dispatch-guard]
     if: ${{ needs.dispatch-guard.outputs.codeql_languages != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
