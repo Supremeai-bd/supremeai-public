@@ -213,6 +213,13 @@ describe('functions/api/[[path]] — same-origin reverse proxy (#589 #11)', () =
     ]);
   });
 
+  // বাংলা মন্তব্য (#1472): fallback টি অবশ্যই লাইভ-হোস্টে থাকবে — আগের মানটি Render-এ suspended
+  // ছিল, অথচ mock-fetch টেস্ট সবুজ থাকত। এই pin স্টেল-হোস্ট আবার ঢুকলে লাল হবে।
+  it('FALLBACK_UPSTREAM_ORIGIN is the live host, never the suspended primary-node (#1472)', () => {
+    expect(FALLBACK_UPSTREAM_ORIGIN).toBe('https://supremeai-api-green.onrender.com');
+    expect(FALLBACK_UPSTREAM_ORIGIN).not.toBe('https://supremeai-primary-node-5xso.onrender.com');
+  });
+
   it('fails over to FALLBACK_UPSTREAM_ORIGIN on 503 and core-route 404 responses', async () => {
     for (const primaryStatus of [503, 404]) {
       const urls: string[] = [];

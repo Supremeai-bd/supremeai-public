@@ -14,7 +14,11 @@ import { jsonEdgeResponse, type PagesContext } from './edge/response';
 import { authorizeAdminRequest, type AdminAuthorization } from './edge/auth';
 import type { UpstreamSessionVerification } from './edge/session';
 
-export const FALLBACK_UPSTREAM_ORIGIN = 'https://supremeai-primary-node-5xso.onrender.com';
+// বাংলা মন্তব্য (#1472): এটি Pages relay-এর শেষ-অবলম্বন failover লক্ষ্য (`api/[[path]].ts` প্রাইমারি
+// 5xx/কোর-রুট 404-এ এখানে যায়)। আগে এটি `supremeai-primary-node-5xso` ছিল — সেই Render সার্ভিস
+// suspended (`x-render-routing: suspend`), ফলে failover-পথ মৃত ছিল। Worker-এর #3234-এর সাথে
+// সামঞ্জস্যে লাইভ `supremeai-api-green`-এ নেওয়া হয়েছে; টেস্ট এই হোস্টটি pin করে।
+export const FALLBACK_UPSTREAM_ORIGIN = 'https://supremeai-api-green.onrender.com';
 
 // বাংলা মন্তব্য (#810): seam-অনুমোদিত হেডার-তালিকা — `config/edge-backend-seam-contract.json`-এর
 // `hops.edge_to_gateway.forward_allowlist`-ই একমাত্র সত্য-সূত্র (প্রাইভেট এজ
