@@ -603,10 +603,11 @@ jobs:
           # শুধু নতুন vuln-এ fail-on-vuln করে। public runner-এও head/base দুটো scan করে
           # diff — main-এ আগে থেকে থাকা vuln fail নয়, নতুনটাই fail (core-এর সাথে একই সিদ্ধান্ত)।
           mkdir -p /tmp/osv-out
+          # বাংলা: v2.0.1-এ flag হলো --output (latest docs-এর --output-file নয় — version drift খেয়াল রাখুন)।
           docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v /tmp/osv-out:/out ghcr.io/google/osv-scanner:v2.0.1 \
-            scan source --recursive --format json --output-file /out/head.json /src || true
+            scan source --recursive --format json --output /out/head.json /src || true
           docker run --rm -v "$GITHUB_WORKSPACE/base-src:/src:ro" -v /tmp/osv-out:/out ghcr.io/google/osv-scanner:v2.0.1 \
-            scan source --recursive --format json --output-file /out/base.json /src || true
+            scan source --recursive --format json --output /out/base.json /src || true
           python3 - <<'PY'
           import json
           def load(p):
