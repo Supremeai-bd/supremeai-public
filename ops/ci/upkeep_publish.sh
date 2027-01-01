@@ -7,7 +7,16 @@
 # generated_pr_autofix.py).
 set -euo pipefail
 FIXED='autofix/generated-upkeep'
-UPKEEP_STATUS=$(python3 -c 'import json;print(json.load(open("/tmp/upkeep.json"))["status"])')
+# Fail with a clear gate message (not a bare JSONDecodeError traceback) when
+# the autofix step left /tmp/upkeep.json missing/empty/non-JSON.
+read_upkeep() {
+  python3 -c 'import json,sys
+try:
+    print(json.load(open("/tmp/upkeep.json")).get(sys.argv[1], ""))
+except Exception:
+    sys.exit(1)' "$1"
+}
+UPKEEP_STATUS=$(read_upkeep status) || { echo '::error::/tmp/upkeep.json missing or invalid JSON (autofix detect step produced no parseable result)'; exit 1; }
 if [ "$UPKEEP_STATUS" = clean ]; then
   echo 'Generated artifacts already canonical.'
   exit 0
@@ -28,7 +37,7 @@ PY
   git merge --no-edit origin/main
 else
   if git ls-remote --exit-code --heads origin "$FIXED" >/dev/null 2>&1; then
-    DIGEST=$(python3 -c 'import json;print(json.load(open("/tmp/upkeep.json"))["content"][:12])')
+    DIGEST=$(read_upkeep content | cut -c1-12)
     BRANCH="$FIXED-$DIGEST"
   fi
   git checkout -B "$BRANCH" origin/main
@@ -38,7 +47,7 @@ if git diff --quiet origin/main && [ -z "$(git status --porcelain)" ]; then
   [ -z "$PR" ] || gh pr close "$PR" --repo "$GITHUB_REPOSITORY" --comment 'Main now contains identical canonical output; closing empty upkeep PR.'
   exit 0
 fi
-CONTENT=$(python3 -c 'import json;print(json.load(open("/tmp/upkeep.json"))["content"])')
+CONTENT=$(read_upkeep content)
 SOURCE=$(git rev-parse origin/main)
 cat > /tmp/upkeep-body.md <<EOF
 <!-- auto-sync-single-flight:v1:kind=generated;source=$GITHUB_REPOSITORY;source_sha=$SOURCE;content=$CONTENT; -->
