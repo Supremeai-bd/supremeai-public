@@ -77,7 +77,10 @@ def generator_plan(changed: list[str], all_generators: bool = False) -> list[str
 
 
 def _run(command: list[str], cwd: Path) -> None:
-    subprocess.run(command, cwd=cwd, check=True)
+    # Child generators (node scripts, prettier, tsc) log progress to stdout.
+    # Callers redirect this script's stdout to a JSON file (B5 upkeep), so
+    # child stdout must never land there: route it to stderr (Actions log).
+    subprocess.run(command, cwd=cwd, check=True, stdout=sys.stderr)
 
 
 def _git(root: Path, *args: str) -> list[str]:
@@ -166,6 +169,9 @@ def main(argv: list[str] | None = None) -> int:
                          allow_dirty=args.allow_dirty, prettier=args.prettier, generic_target=args.generic_target)
     except (RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"::error::generated autofix blocked: {exc}", file=sys.stderr)
+        # stdout contract: always exactly one JSON object (even on failure),
+        # so redirecting callers never parse an empty/garbled /tmp/upkeep.json.
+        print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))
         return 1
     print(json.dumps(result, ensure_ascii=False))
     return 0
