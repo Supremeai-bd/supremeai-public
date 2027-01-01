@@ -69,7 +69,7 @@ export function buildContentSecurityPolicy(nonce?: string): string {
     `font-src 'self' data: https://fonts.gstatic.com`,
     `img-src 'self' data: blob: https:`,
     `media-src 'self' data: blob: https:`,
-    `connect-src 'self' https://*.supabase.co https://*.${RENDER_HOST_SUFFIX} https://*.${PAGES_HOST_SUFFIX} https://api.github.com https://github.com https://objects.githubusercontent.com https://*.googleapis.com https://*.firebaseapp.com https://*.firebasedatabase.app https://challenges.cloudflare.com https://accounts.google.com https://apis.google.com wss://*.${RENDER_HOST_SUFFIX} wss://*.${PAGES_HOST_SUFFIX}`,
+    `connect-src 'self' https://huggingface.co https://*.hf.co https://*.supabase.co https://*.${RENDER_HOST_SUFFIX} https://*.${PAGES_HOST_SUFFIX} https://api.github.com https://github.com https://objects.githubusercontent.com https://*.googleapis.com https://*.firebaseapp.com https://*.firebasedatabase.app https://challenges.cloudflare.com https://accounts.google.com https://apis.google.com wss://*.${RENDER_HOST_SUFFIX} wss://*.${PAGES_HOST_SUFFIX}`,
     `frame-src 'self' blob: data: https://*.firebaseapp.com https://challenges.cloudflare.com https://accounts.google.com`,
     `worker-src 'self' blob:`,
     `object-src 'none'`,

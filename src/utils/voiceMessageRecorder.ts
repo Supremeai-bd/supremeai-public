@@ -2,6 +2,7 @@ import { resolveApiUrl } from '../config/env';
 import { nativeOrBrowserFetch } from '../bridge/platform';
 import { isBanglaAppLanguage } from './appLanguage';
 import { safeStorage } from './safeStorage';
+import { isTinyAsrEnabled, transcribeBlobOnDevice } from './tinyasr/client';
 import {
   cleanVoiceTranscript,
   isUsableVoiceTranscript,
@@ -62,7 +63,7 @@ export interface ActiveVoiceCaptureSession {
 
 export interface VoiceTranscriptionResult {
   transcript: string;
-  source: 'cloud-stt' | 'browser-stt' | 'android-os-stt' | 'none';
+  source: 'on-device-stt' | 'cloud-stt' | 'browser-stt' | 'android-os-stt' | 'none';
   error?: string;
 }
 
@@ -595,10 +596,35 @@ export async function startCrossPlatformVoiceCapture(
 }
 
 // বাংলা মন্তব্য: রেকর্ড করা ভয়েস ক্লিপ `/api/transcribe`-এ পাঠিয়ে টেক্সটে রূপান্তর করে এবং প্রয়োজনে ব্রাউজার/Android ফলব্যাক নেয়
+function base64ToBlob(base64Data: string, mimeType: string): Blob {
+  const binary = atob(base64Data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mimeType || 'audio/webm' });
+}
+
 export async function transcribeVoiceClip(
   clip: RecordedVoiceClip,
   language: AppLanguage
 ): Promise<VoiceTranscriptionResult> {
+  // বাংলা মন্তব্য (2027-01-02): বাংলা mode-এ ও flag চালু থাকলে প্রথমে on-device TinyASR
+  // (ব্রাউজারে WASM) — audio সার্ভারে যায় না, key/quota লাগে না। যেকোনো ব্যর্থতায়
+  // নীচের আগের ক্লাউড → browser পথেই ফিরে যায় (fail-open)।
+  // bn-* উপভাষা ইচ্ছাকৃতভাবে বাদ: TinyASR-এর bn pack প্রমিত বাংলার; উপভাষার audio-তে
+  // তার গুণমান মাপা নয়, তাই উপভাষা আগের মতো প্রমাণিত ক্লাউড পথেই থাকে।
+  if (
+    clip.base64Data &&
+    isTinyAsrEnabled() &&
+    isBanglaAppLanguage(language) &&
+    !language.startsWith('bn-')
+  ) {
+    const onDeviceText = cleanVoiceTranscript(
+      (await transcribeBlobOnDevice(base64ToBlob(clip.base64Data, clip.mimeType), 'bn')) || ''
+    );
+    if (isUsableVoiceTranscript(onDeviceText)) {
+      return { transcript: onDeviceText, source: 'on-device-stt' };
+    }
+  }
   if (clip.base64Data) {
     try {
       const token = (
