@@ -7,7 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import generated_pr_autofix
 from generated_pr_autofix import (
+    _run,
     autofix,
     formattable,
     generator_plan,
@@ -17,6 +19,26 @@ from generated_pr_autofix import (
 
 
 class GeneratedAutofixTests(unittest.TestCase):
+    def test_run_redirects_child_stdout_to_stderr(self) -> None:
+        # Regression guard (B5 run 53123608209): node generators console.log to
+        # stdout; callers redirect autofix stdout to /tmp/upkeep.json, so child
+        # stdout must be routed to stderr or the JSON file is unparseable.
+        import sys as _sys
+
+        seen: dict = {}
+        original = generated_pr_autofix.subprocess.run
+
+        def fake_run(command, **kwargs):
+            seen.update(kwargs)
+            return subprocess.CompletedProcess(command, 0)
+
+        generated_pr_autofix.subprocess.run = fake_run  # type: ignore[assignment]
+        try:
+            _run([_sys.executable, "-c", "print('junk')"], Path("."))
+        finally:
+            generated_pr_autofix.subprocess.run = original  # type: ignore[assignment]
+        self.assertIs(seen.get("stdout"), _sys.stderr)
+
     def _repo(self) -> Path:
         tmp = Path(tempfile.mkdtemp(prefix="autofix-test-"))
         subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
