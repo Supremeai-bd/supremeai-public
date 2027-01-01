@@ -38,10 +38,16 @@ async function fetchBytes(url: string): Promise<{ bytes: Uint8Array; cached: boo
   if (hit) return { bytes: new Uint8Array(await hit.arrayBuffer()), cached: true };
   const response = await fetch(url, { mode: 'cors' });
   if (!response.ok || !response.body) throw new Error(`fetch failed: HTTP ${response.status}`);
-  const stream = url.endsWith('.gz') ? response.body.pipeThrough(new DecompressionStream('gzip')) : response.body;
+  const stream = url.endsWith('.gz')
+    ? response.body.pipeThrough(new DecompressionStream('gzip'))
+    : response.body;
   const bytes = await new Response(stream).arrayBuffer();
   try {
-    if (cache) await cache.put(url, new Response(bytes, { headers: { 'Content-Type': 'application/octet-stream' } }));
+    if (cache)
+      await cache.put(
+        url,
+        new Response(bytes, { headers: { 'Content-Type': 'application/octet-stream' } })
+      );
   } catch {
     // quota — পরের বার আবার ডাউনলোড হবে, এখন চলবে
   }
@@ -75,7 +81,11 @@ self.onmessage = async (event: MessageEvent<Incoming>) => {
     if (message.type === 'load') {
       const started = performance.now();
       await ensureEngine(message);
-      self.postMessage({ type: 'loaded', ms: Math.round(performance.now() - started), version: engine?.version });
+      self.postMessage({
+        type: 'loaded',
+        ms: Math.round(performance.now() - started),
+        version: engine?.version,
+      });
       return;
     }
     if (!engine) throw new Error('tinyasr: engine not loaded');

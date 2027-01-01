@@ -9,7 +9,7 @@ import { TINYASR_SAMPLE_RATE } from './engine';
 export function resampleToMono(
   channels: ArrayLike<number>[],
   sourceRate: number,
-  targetRate = TINYASR_SAMPLE_RATE,
+  targetRate = TINYASR_SAMPLE_RATE
 ): Float32Array {
   if (!channels.length || sourceRate <= 0) return new Float32Array(0);
   const frames = channels[0].length;

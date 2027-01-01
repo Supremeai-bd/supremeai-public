@@ -51,7 +51,9 @@ function failAllPending(error: Error): void {
 function getWorker(): Worker {
   if (worker) return worker;
   const created = new Worker(new URL('./tinyasr.worker.ts', import.meta.url), { type: 'module' });
-  created.onmessage = (event: MessageEvent<{ type: string; id?: number; text?: string; message?: string }>) => {
+  created.onmessage = (
+    event: MessageEvent<{ type: string; id?: number; text?: string; message?: string }>
+  ) => {
     const data = event.data;
     if (data.type === 'result' && typeof data.id === 'number') {
       const entry = pending.get(data.id);
@@ -87,13 +89,17 @@ function getWorker(): Worker {
 export function prepareTinyAsr(): Promise<void> {
   if (loaded) return loaded;
   loaded = new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('tinyasr: model load timed out')), LOAD_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => reject(new Error('tinyasr: model load timed out')),
+      LOAD_TIMEOUT_MS
+    );
     const current = getWorker();
     const onDone = (event: MessageEvent<{ type: string; message?: string }>) => {
       if (event.data.type !== 'loaded' && event.data.type !== 'error') return;
       current.removeEventListener('message', onDone);
       clearTimeout(timer);
-      if (event.data.type === 'error') reject(new Error(String(event.data.message || 'load error')));
+      if (event.data.type === 'error')
+        reject(new Error(String(event.data.message || 'load error')));
       else resolve();
     };
     current.addEventListener('message', onDone);
@@ -124,7 +130,9 @@ function transcribePcm(pcm: Float32Array, language: string): Promise<string> {
 }
 
 export async function decodeBlobToPcm16k(blob: Blob): Promise<Float32Array> {
-  const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctor) throw new Error('Web Audio unavailable');
   const context = new Ctor();
   try {

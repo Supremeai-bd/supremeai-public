@@ -8,14 +8,18 @@ const WASM = resolve(__dirname, '../../../public/vendor/tinyasr/tinyasr-relaxed.
 
 describe('tinyasr event → text', () => {
   it('joins words with spaces unless join is set', () => {
-    expect(joinTinyAsrWords([{ text: 'আমার' }, { text: 'প্রজেক্টের' }, { text: 'টেস্ট', join: true }])).toBe(
-      'আমার প্রজেক্টেরটেস্ট'
-    );
+    expect(
+      joinTinyAsrWords([{ text: 'আমার' }, { text: 'প্রজেক্টের' }, { text: 'টেস্ট', join: true }])
+    ).toBe('আমার প্রজেক্টেরটেস্ট');
     expect(joinTinyAsrWords(undefined)).toBe('');
   });
 
   it('accumulates commits and lets the second-pass replace win', () => {
-    const state = { committed: '', replaced: '', counts: { commit: 0, partial: 0, replace: 0, eou: 0 } };
+    const state = {
+      committed: '',
+      replaced: '',
+      counts: { commit: 0, partial: 0, replace: 0, eou: 0 },
+    };
     applyTinyAsrEvents('[{"type":"commit","words":[{"text":"সার্ভিস"},{"text":"হেলথ"}]}]', state);
     applyTinyAsrEvents('[{"type":"partial","open":[{"text":"চে"}]}]', state);
     applyTinyAsrEvents('[{"type":"eou","at":1.2,"p":0.9}]', state);
@@ -27,7 +31,11 @@ describe('tinyasr event → text', () => {
   });
 
   it('ignores empty and malformed event payloads instead of throwing', () => {
-    const state = { committed: '', replaced: '', counts: { commit: 0, partial: 0, replace: 0, eou: 0 } };
+    const state = {
+      committed: '',
+      replaced: '',
+      counts: { commit: 0, partial: 0, replace: 0, eou: 0 },
+    };
     expect(() => applyTinyAsrEvents('', state)).not.toThrow();
     expect(() => applyTinyAsrEvents('[]', state)).not.toThrow();
     expect(() => applyTinyAsrEvents('{not json', state)).not.toThrow();
@@ -68,7 +76,9 @@ describe('tinyasr wasm engine (real wasm binary, no model download)', () => {
 
   it('surfaces a corrupt model as a clear error instead of crashing', async () => {
     const engine = await instantiateTinyAsr(readFileSync(WASM));
-    expect(() => engine.load(new Uint8Array(64), new Uint8Array(8))).toThrow(/could not load model/);
+    expect(() => engine.load(new Uint8Array(64), new Uint8Array(8))).toThrow(
+      /could not load model/
+    );
   });
 });
 

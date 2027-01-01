@@ -18,12 +18,25 @@ interface TinyAsrExports {
   tinyasr_version(): number;
   tinyasr_alloc(n: number): number;
   tinyasr_dealloc(p: number, n: number): void;
-  tinyasr_load(model: number, modelLen: number, vad: number, vadLen: number, err: number, errLen: number): number;
+  tinyasr_load(
+    model: number,
+    modelLen: number,
+    vad: number,
+    vadLen: number,
+    err: number,
+    errLen: number
+  ): number;
   tinyasr_lang_count(models: number): number;
   tinyasr_lang(models: number, i: number): number;
   tinyasr_chunk_ms(models: number): number;
   tinyasr_session_new(
-    models: number, lang: number, clock: number, beam: number, lowCpu: number, err: number, errLen: number,
+    models: number,
+    lang: number,
+    clock: number,
+    beam: number,
+    lowCpu: number,
+    err: number,
+    errLen: number
   ): number;
   tinyasr_session_push(session: number, pcm: number, n: number): number;
   tinyasr_session_finish(session: number): number;
@@ -60,18 +73,18 @@ interface TinyAsrWord {
 }
 
 interface TinyAsrEvent {
-  type: "commit" | "partial" | "replace" | "eou";
+  type: 'commit' | 'partial' | 'replace' | 'eou';
   words?: TinyAsrWord[];
 }
 
 /** TinyASR event JSON-এর শব্দগুলো জোড়া লেখা (`join` হলে স্পেস নয়)। */
 export function joinTinyAsrWords(words: unknown): string {
-  if (!Array.isArray(words)) return "";
-  let out = "";
+  if (!Array.isArray(words)) return '';
+  let out = '';
   for (const word of words as TinyAsrWord[]) {
-    const text = String(word?.text ?? "");
+    const text = String(word?.text ?? '');
     if (!text) continue;
-    if (out && !word?.join) out += " ";
+    if (out && !word?.join) out += ' ';
     out += text;
   }
   return out;
@@ -80,9 +93,9 @@ export function joinTinyAsrWords(words: unknown): string {
 /** একটি push/finish-এর JSON event array → text আপডেট + গণনা। অবৈধ JSON উপেক্ষিত। */
 export function applyTinyAsrEvents(
   raw: string,
-  state: { committed: string; replaced: string; counts: TinyAsrEventCounts },
+  state: { committed: string; replaced: string; counts: TinyAsrEventCounts }
 ): void {
-  if (!raw || raw === "[]") return;
+  if (!raw || raw === '[]') return;
   let events: TinyAsrEvent[];
   try {
     events = JSON.parse(raw) as TinyAsrEvent[];
@@ -91,16 +104,16 @@ export function applyTinyAsrEvents(
   }
   if (!Array.isArray(events)) return;
   for (const event of events) {
-    if (event.type === "commit") {
+    if (event.type === 'commit') {
       state.counts.commit++;
       const piece = joinTinyAsrWords(event.words);
       if (piece) state.committed = `${state.committed} ${piece}`.trim();
-    } else if (event.type === "replace") {
+    } else if (event.type === 'replace') {
       state.counts.replace++;
       state.replaced = joinTinyAsrWords(event.words);
-    } else if (event.type === "partial") {
+    } else if (event.type === 'partial') {
       state.counts.partial++;
-    } else if (event.type === "eou") {
+    } else if (event.type === 'eou') {
       state.counts.eou++;
     }
   }
@@ -115,8 +128,8 @@ export async function instantiateTinyAsr(wasmBytes: Uint8Array): Promise<TinyAsr
     instance: { exports: TinyAsrExports };
   };
   const x = instance.exports;
-  if (typeof x.tinyasr_load !== "function" || typeof x.tinyasr_session_push !== "function") {
-    throw new Error("tinyasr: wasm exports missing (not a tinyasr build)");
+  if (typeof x.tinyasr_load !== 'function' || typeof x.tinyasr_session_push !== 'function') {
+    throw new Error('tinyasr: wasm exports missing (not a tinyasr build)');
   }
   const memory = x.memory;
   let heap = new Uint8Array(memory.buffer);
@@ -125,7 +138,7 @@ export async function instantiateTinyAsr(wasmBytes: Uint8Array): Promise<TinyAsr
     return heap;
   };
   const readCString = (pointer: number): string => {
-    if (!pointer) return "";
+    if (!pointer) return '';
     const m = mem();
     let end = pointer;
     while (m[end]) end++;
@@ -166,7 +179,8 @@ export async function instantiateTinyAsr(wasmBytes: Uint8Array): Promise<TinyAsr
       try {
         models = x.tinyasr_load(m[0], m[1], v[0], v[1], err, 256);
         const message = readCString(err);
-        if (!models) throw new Error(`tinyasr: could not load model — ${message || "unknown error"}`);
+        if (!models)
+          throw new Error(`tinyasr: could not load model — ${message || 'unknown error'}`);
       } finally {
         free(m);
         free(v);
@@ -174,7 +188,7 @@ export async function instantiateTinyAsr(wasmBytes: Uint8Array): Promise<TinyAsr
       }
     },
     transcribe(samples, language): TinyAsrTranscript {
-      if (!models) throw new Error("tinyasr: model not loaded");
+      if (!models) throw new Error('tinyasr: model not loaded');
       const lang = put(new TextEncoder().encode(`${language}\0`));
       const err = x.tinyasr_alloc(512);
       mem()[err] = 0;
@@ -182,17 +196,25 @@ export async function instantiateTinyAsr(wasmBytes: Uint8Array): Promise<TinyAsr
       try {
         session = x.tinyasr_session_new(models, lang[0], x.tinyasr_clock(), 1, 0, err, 512);
         const message = readCString(err);
-        if (!session) throw new Error(`tinyasr: could not start session — ${message || "unknown error"}`);
+        if (!session)
+          throw new Error(`tinyasr: could not start session — ${message || 'unknown error'}`);
       } finally {
         free(lang);
         x.tinyasr_dealloc(err, 512);
       }
-      const state = { committed: "", replaced: "", counts: { commit: 0, partial: 0, replace: 0, eou: 0 } };
+      const state = {
+        committed: '',
+        replaced: '',
+        counts: { commit: 0, partial: 0, replace: 0, eou: 0 },
+      };
       try {
         for (let offset = 0; offset < samples.length; offset += PUSH_SAMPLES) {
           const chunk = samples.subarray(offset, Math.min(offset + PUSH_SAMPLES, samples.length));
           withPcm(chunk, (pointer) => {
-            applyTinyAsrEvents(readCString(x.tinyasr_session_push(session, pointer, chunk.length)), state);
+            applyTinyAsrEvents(
+              readCString(x.tinyasr_session_push(session, pointer, chunk.length)),
+              state
+            );
           });
         }
         applyTinyAsrEvents(readCString(x.tinyasr_session_finish(session)), state);
