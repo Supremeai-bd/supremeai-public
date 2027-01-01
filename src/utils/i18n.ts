@@ -18,6 +18,17 @@ const DYNAMIC_TRANSLATIONS: Record<string, Record<TranslationKeys, string>> = {
   en: EN_DICT,
 };
 
+// বাংলা মন্তব্য (2027-01-01 audit): হাতে-লেখা bn ক্যাটালগ (`locales/bn.ts`, ১,৫৪৭ key,
+// CI-parity-checked) আগে শুধু test-এ import হতো — বাংলা ব্যবহারকারী দেখত LLM
+// auto-translation (Supabase cache)। বাংলা এই প্রোডাক্টের base ভাষা: তাই bn আগে
+// static catalog থেকে আসে (lazy chunk, কোনো নেটওয়ার্ক নয়); অন্য ভাষা আগের পথেই।
+const STATIC_DICTIONARY_LOADERS: Record<
+  string,
+  () => Promise<Record<TranslationKeys, string>>
+> = {
+  bn: () => import('../locales/bn').then((module) => module.BN_DICT),
+};
+
 const listeners = new Set<() => void>();
 const inflightLoads = new Map<string, Promise<void>>();
 // বাংলা মন্তব্য: disk cache থাকলেও প্রতি session-এ একবার DB/API revalidation চাই।
@@ -183,6 +194,27 @@ export async function loadLanguageDictionary(lang: string): Promise<void> {
     setDictionaryStatus(code, 'loading');
     let status: DictionaryStatus = 'unavailable';
     let nextBatch: DictionaryResponse | null = null;
+    // বাংলা মন্তব্য: static catalog থাকলে (bn) সেটাই প্রথম উৎস — API/DB/auto-translate লাগে না।
+    const staticLoader = STATIC_DICTIONARY_LOADERS[code];
+    if (staticLoader) {
+      try {
+        const dictionary = validDictionary(await staticLoader());
+        if (dictionary && Object.keys(dictionary).length) {
+          loadedTranslations.set(code, dictionary);
+          DYNAMIC_TRANSLATIONS[code] = { ...EN_DICT, ...dictionary };
+          refreshedLanguages.add(code);
+          // বাংলা মন্তব্য: এই return নিচের নেটওয়ার্ক try/finally-এ পৌঁছায় না —
+          // তাই একই cleanup (inflight + status + backfill) এখানেই।
+          inflightLoads.delete(code);
+          setDictionaryStatus(code, 'ready');
+          stopBackfill(code);
+          listeners.forEach((cb) => cb());
+          return;
+        }
+      } catch {
+        // বাংলা মন্তব্য: chunk লোড ব্যর্থ হলে আগের API পথেই fallback।
+      }
+    }
     try {
       // বাংলা মন্তব্য: backfill-এর জন্য existing account token; guest credential তৈরি নয়।
       const res = await fetch(resolveApiUrl(`/api/i18n/${encodeURIComponent(code)}`), {

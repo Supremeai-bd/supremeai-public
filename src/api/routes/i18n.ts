@@ -3,6 +3,7 @@ import { resolveServerBackendOrigin } from '../../config/endpoints';
 import type { ApiDeps, ApiEnv } from '../app';
 import { readEnv } from '../app';
 import { EN_DICT } from '../../locales/en';
+import { BN_DICT } from '../../locales/bn';
 import { isSupportedAppLanguage, normalizeSupportedLanguage } from '../../utils/appLanguage';
 
 async function fetchFromSupabase(
@@ -157,6 +158,19 @@ export function createI18nRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
 
     if (lang === 'en') {
       return c.json({ lang: 'en', translations: EN_DICT, source: 'builtin' });
+    }
+
+    // বাংলা মন্তব্য (2027-01-01 audit): হাতে-লেখা bn ক্যাটালগ আগে কখনো serve হত না —
+    // বাংলা ব্যবহারকারী LLM auto-translation পেত। base ভাষা হিসেবে bn এখন
+    // DB cache ও auto-translate-এর আগে static catalog থেকেই আসে।
+    if (lang === 'bn') {
+      return c.json({
+        lang,
+        translations: { ...EN_DICT, ...BN_DICT },
+        source: 'static',
+        complete: true,
+        persisted: true,
+      });
     }
 
     const supabaseUrl = readEnv(c, 'SUPABASE_URL') || readEnv(c, 'VITE_SUPABASE_URL');

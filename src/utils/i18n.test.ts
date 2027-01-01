@@ -451,4 +451,19 @@ describe('automatic dictionary batch continuation', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+
+  // বাংলা মন্তব্য (2027-01-01 audit): হাতে-লেখা bn ক্যাটালগ আগে runtime-এ কোথাও লোড হত না।
+  it('serves the hand-written Bengali catalog without any network call', async () => {
+    const { getTranslation, loadLanguageDictionary, getDictionaryStatus } = await import('./i18n');
+    const { BN_DICT } = await import('../locales/bn');
+    const fetcher = vi.spyOn(globalThis, 'fetch');
+    await loadLanguageDictionary('bn');
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(getTranslation('bn').newChat).toBe(BN_DICT.newChat);
+    expect(Object.keys(getTranslation('bn')).length).toBeGreaterThanOrEqual(Object.keys(EN_DICT).length);
+    expect(getDictionaryStatus('bn')).toBe('ready');
+    // একই session-এ আবার চাইলেও নেটওয়ার্ক নেই
+    await loadLanguageDictionary('bn');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
 });
