@@ -610,7 +610,14 @@ export async function transcribeVoiceClip(
   // বাংলা মন্তব্য (2027-01-02): বাংলা mode-এ ও flag চালু থাকলে প্রথমে on-device TinyASR
   // (ব্রাউজারে WASM) — audio সার্ভারে যায় না, key/quota লাগে না। যেকোনো ব্যর্থতায়
   // নীচের আগের ক্লাউড → browser পথেই ফিরে যায় (fail-open)।
-  if (clip.base64Data && isTinyAsrEnabled() && resolveSttLanguageHint(language) === 'bn') {
+  // bn-* উপভাষা ইচ্ছাকৃতভাবে বাদ: TinyASR-এর bn pack প্রমিত বাংলার; উপভাষার audio-তে
+  // তার গুণমান মাপা নয়, তাই উপভাষা আগের মতো প্রমাণিত ক্লাউড পথেই থাকে।
+  if (
+    clip.base64Data &&
+    isTinyAsrEnabled() &&
+    isBanglaAppLanguage(language) &&
+    !language.startsWith('bn-')
+  ) {
     const onDeviceText = cleanVoiceTranscript(
       (await transcribeBlobOnDevice(base64ToBlob(clip.base64Data, clip.mimeType), 'bn')) || ''
     );

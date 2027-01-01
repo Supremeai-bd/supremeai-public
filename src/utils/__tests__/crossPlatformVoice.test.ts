@@ -21,6 +21,17 @@ import {
 } from '../../shared/audioTranscription';
 import { onRequest as onEdgeTranscribeRequest } from '../../../functions/api/transcribe';
 
+// বাংলা মন্তব্য (2027-01-02): on-device TinyASR gate-এর জন্য নিয়ন্ত্রিত mock; বাকি সব আসল মডিউল।
+const tinyasrGate = vi.hoisted(() => ({ enabled: false, onDevice: vi.fn() }));
+vi.mock('../tinyasr/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../tinyasr/client')>();
+  return {
+    ...actual,
+    isTinyAsrEnabled: () => tinyasrGate.enabled,
+    transcribeBlobOnDevice: tinyasrGate.onDevice,
+  };
+});
+
 // বাংলা মন্তব্য: Android APK, Windows Desktop EXE, Web এবং VS Code এক্সটেনশন জুড়ে ভয়েস মেসেজ ও STT রিগ্রেশন স্যুট
 describe('Cross-platform voice message & STT architecture', () => {
   const repoRoot = path.resolve(__dirname, '../../..');
@@ -171,6 +182,45 @@ describe('Cross-platform voice message & STT architecture', () => {
     expect(att?.name).toBe('voice-message-4s.webm');
     expect(att?.extractedText).toBe('Hello from fallback speech');
     expect(formatVoiceDuration(65_400)).toBe('1:05');
+  });
+
+  // বাংলা মন্তব্য (2027-01-02): flag চালু থাকলে প্রমিত বাংলা আগে on-device (নেটওয়ার্ক নেই);
+  // bn-* উপভাষা ইচ্ছাকৃতভাবে আগের ক্লাউড পথেই থাকে (TinyASR bn pack প্রমিত বাংলার)।
+  it('prefers on-device TinyASR for standard Bangla and keeps regional dialects on the cloud path', async () => {
+    tinyasrGate.enabled = true;
+    tinyasrGate.onDevice.mockResolvedValue('আজ বৃষ্টি হচ্ছে');
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response(JSON.stringify({ transcript: 'আমি সিলেটে থাকি' }), { status: 200 })
+      );
+    const clip = {
+      blob: new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'audio/webm' }),
+      dataUrl: 'data:audio/webm;base64,AQIDBA==',
+      base64Data: 'AQIDBA==',
+      mimeType: 'audio/webm',
+      extension: 'webm',
+      durationMs: 1800,
+      browserTranscript: '',
+    };
+    try {
+      expect(await transcribeVoiceClip(clip, 'bn')).toEqual({
+        transcript: 'আজ বৃষ্টি হচ্ছে',
+        source: 'on-device-stt',
+      });
+      expect(fetcher).not.toHaveBeenCalled();
+
+      expect(await transcribeVoiceClip(clip, 'bn-syl')).toEqual({
+        transcript: 'আমি সিলেটে থাকি',
+        source: 'cloud-stt',
+      });
+      expect(tinyasrGate.onDevice).toHaveBeenCalledTimes(1);
+      const body = JSON.parse(String(fetcher.mock.calls[0][1]?.body)) as { language?: string };
+      expect(body.language).toBe('bn');
+    } finally {
+      tinyasrGate.enabled = false;
+      tinyasrGate.onDevice.mockReset();
+    }
   });
 
   it('eliminates defunct gemini-3.5-transcribe and cascades Groq Whisper -> OpenAI -> Gemini Flash', async () => {
