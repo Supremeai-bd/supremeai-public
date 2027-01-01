@@ -515,4 +515,26 @@ describe('automatic dictionary batch continuation', () => {
     await loadLanguageDictionary('bn');
     expect(fetcher).not.toHaveBeenCalled();
   });
+
+  // বাংলা মন্তব্য (dialect root-fix): bn-* উপভাষা নেটওয়ার্ক পথেই থাকে; সার্ভারের static
+  // প্রমিত-বাংলা fallback এখন গৃহীত হয় (আগে শুধু database/auto-translated নয়তো 'unavailable')।
+  it('accepts the static Bangla base for a dialect instead of staying unavailable', async () => {
+    const { getTranslation, loadLanguageDictionary, getDictionaryStatus } = await import('./i18n');
+    const { BN_DICT } = await import('../locales/bn');
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        lang: 'bn-ctg',
+        source: 'static',
+        complete: true,
+        persisted: true,
+        translations: { ...EN_DICT, ...BN_DICT },
+      })
+    );
+    await loadLanguageDictionary('bn-ctg');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(String(fetcher.mock.calls[0][0])).toBe('/api/i18n/bn-ctg');
+    expect(getDictionaryStatus('bn-ctg')).toBe('ready');
+    expect(getTranslation('bn-ctg').newChat).toBe(BN_DICT.newChat);
+    expect(storage.get('supremeai_i18n_cache_bn-ctg')).not.toBeNull();
+  });
 });

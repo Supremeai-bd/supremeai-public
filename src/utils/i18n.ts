@@ -242,7 +242,14 @@ export async function loadLanguageDictionary(lang: string): Promise<void> {
       // বাংলা মন্তব্য: logout/credential rotation চলাকালে পুরোনো request-এর ফল cache/continue নয়।
       if (getSyncAuthToken() !== token) return;
       // বাংলা মন্তব্য: fallback-en সফল অনুবাদ নয়; পুরোনো local text রেখে পরের switch-এ retry।
-      if (data?.lang !== code || (data.source !== 'database' && data.source !== 'auto-translated'))
+      // `static` = server's hand-written Bangla catalog (bn-* dialect base fallback, or base bn
+      // when the local chunk failed to load) - durable, so cacheable like a database dictionary.
+      if (
+        data?.lang !== code ||
+        (data.source !== 'database' &&
+          data.source !== 'auto-translated' &&
+          data.source !== 'static')
+      )
         return;
       const dictionary = validDictionary(data.translations);
       if (!dictionary || !Object.keys(dictionary).length) return;
