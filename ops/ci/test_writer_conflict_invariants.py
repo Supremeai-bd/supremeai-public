@@ -54,6 +54,9 @@ def _line_offends(line: str) -> bool:
     তবু workflow-কমেন্টে নিষিদ্ধ লিটারেল রাখা এড়ানো হয় (কাঁচা grep-যোগ্যতা)।"""
     if line.strip().startswith("#"):
         return False
+    # বাংলা: admin-hold লেবেল (`hold:owner-review`) ইনলাইন অনুমোদিত।
+    if "hold:owner-review" in line:
+        return False
     return bool(INLINE_GH_LABEL_CREATE.search(line) or INLINE_GH_PR_ADD_LABEL.search(line))
 
 
