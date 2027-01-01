@@ -283,18 +283,18 @@ jobs:
           GH_TOKEN: ${{ secrets.CORE_READ_PAT }}
         run: |
           if [ "$COLAB_MODE" = "train-minilm" ]; then
-            cat <<'PY' > /tmp/colab_train_minilm.py
+            cat <<PY > /tmp/colab_train_minilm.py
           import json, os, pathlib, subprocess, sys
           def sh(cmd):
               r = subprocess.run(cmd, shell=True, text=True, capture_output=True)
-              print(f"$ {cmd}\nrc={r.returncode}")
+              print(f"CMD: {cmd}\nrc={r.returncode}")
               if r.stdout: print(r.stdout[-1500:])
               if r.stderr: print(r.stderr[-1000:], file=sys.stderr)
               if r.returncode != 0: raise SystemExit(r.returncode)
           sh("nvidia-smi --query-gpu=name,memory.total --format=csv")
           sh("pip install -q 'sentence-transformers>=3.0' datasets accelerate huggingface_hub")
-          tok = os.environ.get("CORE_READ_PAT", "")
-          hf_tok = os.environ.get("HF_TOKEN", "")
+          tok = "${CORE_READ_PAT}"
+          hf_tok = "${HF_TOKEN}"
           if not hf_tok:
               raise SystemExit("HF_TOKEN missing — cannot push njelitltd/tiny-brain-minilm")
           sh(f"rm -rf /tmp/repo && git clone --depth 1 https://x-access-token:{tok}@github.com/Supremeai-bd/supremeai.git /tmp/repo")
@@ -338,6 +338,7 @@ jobs:
               --spec "$COLAB_SPEC" \
               --script /tmp/colab_train_minilm.py \
               --out colab_run_report.json
+            python3 -c 'import json, sys; r=json.load(open("colab_run_report.json")); err=(r.get("output") or {}).get("executionError"); print((r.get("output") or {}).get("stdout","")); sys.exit(1 if err else 0)'
           elif [ "$COLAB_MODE" = "train-lora-qwen35" ]; then
             cat <<'PY' > /tmp/colab_train_qwen35.py
           import json, os, subprocess, sys
