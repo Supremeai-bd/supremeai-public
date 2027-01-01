@@ -18,6 +18,14 @@ const DYNAMIC_TRANSLATIONS: Record<string, Record<TranslationKeys, string>> = {
   en: EN_DICT,
 };
 
+// বাংলা মন্তব্য (2027-01-01 audit): হাতে-লেখা bn ক্যাটালগ (`locales/bn.ts`, ১,৫৪৭ key,
+// CI-parity-checked) আগে শুধু test-এ import হতো — বাংলা ব্যবহারকারী দেখত LLM
+// auto-translation (Supabase cache)। বাংলা এই প্রোডাক্টের base ভাষা: তাই bn আগে
+// static catalog থেকে আসে (lazy chunk, কোনো নেটওয়ার্ক নয়); অন্য ভাষা আগের পথেই।
+const STATIC_DICTIONARY_LOADERS: Record<string, () => Promise<Record<TranslationKeys, string>>> = {
+  bn: () => import('../locales/bn').then((module) => module.BN_DICT),
+};
+
 const listeners = new Set<() => void>();
 const inflightLoads = new Map<string, Promise<void>>();
 // বাংলা মন্তব্য: disk cache থাকলেও প্রতি session-এ একবার DB/API revalidation চাই।
@@ -77,36 +85,53 @@ function isActiveDictionary(code: string, credential: string): boolean {
 function queueNextBatch(code: string, credential: string | null, data: DictionaryResponse) {
   // বাংলা মন্তব্য: legacy/unsaved/error ফল দিয়ে paid backfill loop নয়; private explicit metadata চাই।
   if (
-    !credential || !isActiveDictionary(code, credential) || data.persisted !== true ||
-    data.complete !== false || data.error !== undefined ||
-    typeof data.sourceVersion !== 'string' || !data.sourceVersion.trim() ||
-    !Array.isArray(data.missingKeys) || !data.missingKeys.length ||
+    !credential ||
+    !isActiveDictionary(code, credential) ||
+    data.persisted !== true ||
+    data.complete !== false ||
+    data.error !== undefined ||
+    typeof data.sourceVersion !== 'string' ||
+    !data.sourceVersion.trim() ||
+    !Array.isArray(data.missingKeys) ||
+    !data.missingKeys.length ||
     data.missingKeys.some((key) => typeof key !== 'string' || !key)
   ) {
     stopBackfill(code);
     return;
   }
   const current = backfills.get(code) ?? {
-    credential, requests: 1, noProgress: 0, sourceVersion: data.sourceVersion,
-    missing: data.missingKeys.length, startedAt: Date.now(),
+    credential,
+    requests: 1,
+    noProgress: 0,
+    sourceVersion: data.sourceVersion,
+    missing: data.missingKeys.length,
+    startedAt: Date.now(),
   };
   if (backfills.has(code)) {
-    current.noProgress = current.sourceVersion !== data.sourceVersion ||
-      data.missingKeys.length < current.missing ? 0 : current.noProgress + 1;
+    current.noProgress =
+      current.sourceVersion !== data.sourceVersion || data.missingKeys.length < current.missing
+        ? 0
+        : current.noProgress + 1;
   }
   current.sourceVersion = data.sourceVersion;
   current.missing = data.missingKeys.length;
   // বাংলা মন্তব্য: DB lease/cooldown সম্মান; source বদলালেও request/time budget reset নয়।
-  if (current.requests >= MAX_BATCH_REQUESTS || current.noProgress >= MAX_IDLE_BATCHES ||
-      Date.now() - current.startedAt >= MAX_BACKFILL_MS) {
+  if (
+    current.requests >= MAX_BATCH_REQUESTS ||
+    current.noProgress >= MAX_IDLE_BATCHES ||
+    Date.now() - current.startedAt >= MAX_BACKFILL_MS
+  ) {
     stopBackfill(code);
     return;
   }
   backfills.set(code, current);
   current.timer = setTimeout(() => {
     current.timer = undefined;
-    if (backfills.get(code) !== current || !isActiveDictionary(code, credential) ||
-        Date.now() - current.startedAt >= MAX_BACKFILL_MS) {
+    if (
+      backfills.get(code) !== current ||
+      !isActiveDictionary(code, credential) ||
+      Date.now() - current.startedAt >= MAX_BACKFILL_MS
+    ) {
       stopBackfill(code);
       return;
     }
@@ -183,6 +208,27 @@ export async function loadLanguageDictionary(lang: string): Promise<void> {
     setDictionaryStatus(code, 'loading');
     let status: DictionaryStatus = 'unavailable';
     let nextBatch: DictionaryResponse | null = null;
+    // বাংলা মন্তব্য: static catalog থাকলে (bn) সেটাই প্রথম উৎস — API/DB/auto-translate লাগে না।
+    const staticLoader = STATIC_DICTIONARY_LOADERS[code];
+    if (staticLoader) {
+      try {
+        const dictionary = validDictionary(await staticLoader());
+        if (dictionary && Object.keys(dictionary).length) {
+          loadedTranslations.set(code, dictionary);
+          DYNAMIC_TRANSLATIONS[code] = { ...EN_DICT, ...dictionary };
+          refreshedLanguages.add(code);
+          // বাংলা মন্তব্য: এই return নিচের নেটওয়ার্ক try/finally-এ পৌঁছায় না —
+          // তাই একই cleanup (inflight + status + backfill) এখানেই।
+          inflightLoads.delete(code);
+          setDictionaryStatus(code, 'ready');
+          stopBackfill(code);
+          listeners.forEach((cb) => cb());
+          return;
+        }
+      } catch {
+        // বাংলা মন্তব্য: chunk লোড ব্যর্থ হলে আগের API পথেই fallback।
+      }
+    }
     try {
       // বাংলা মন্তব্য: backfill-এর জন্য existing account token; guest credential তৈরি নয়।
       const res = await fetch(resolveApiUrl(`/api/i18n/${encodeURIComponent(code)}`), {
@@ -196,7 +242,14 @@ export async function loadLanguageDictionary(lang: string): Promise<void> {
       // বাংলা মন্তব্য: logout/credential rotation চলাকালে পুরোনো request-এর ফল cache/continue নয়।
       if (getSyncAuthToken() !== token) return;
       // বাংলা মন্তব্য: fallback-en সফল অনুবাদ নয়; পুরোনো local text রেখে পরের switch-এ retry।
-      if (data?.lang !== code || (data.source !== 'database' && data.source !== 'auto-translated'))
+      // `static` = server's hand-written Bangla catalog (bn-* dialect base fallback, or base bn
+      // when the local chunk failed to load) - durable, so cacheable like a database dictionary.
+      if (
+        data?.lang !== code ||
+        (data.source !== 'database' &&
+          data.source !== 'auto-translated' &&
+          data.source !== 'static')
+      )
         return;
       const dictionary = validDictionary(data.translations);
       if (!dictionary || !Object.keys(dictionary).length) return;

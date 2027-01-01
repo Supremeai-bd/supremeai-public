@@ -3,7 +3,12 @@ import { resolveServerBackendOrigin } from '../../config/endpoints';
 import type { ApiDeps, ApiEnv } from '../app';
 import { readEnv } from '../app';
 import { EN_DICT } from '../../locales/en';
-import { isSupportedAppLanguage, normalizeSupportedLanguage } from '../../utils/appLanguage';
+import { BN_DICT } from '../../locales/bn';
+import {
+  isBanglaAppLanguage,
+  isSupportedAppLanguage,
+  normalizeSupportedLanguage,
+} from '../../utils/appLanguage';
 
 async function fetchFromSupabase(
   supabaseUrl: string,
@@ -159,6 +164,20 @@ export function createI18nRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
       return c.json({ lang: 'en', translations: EN_DICT, source: 'builtin' });
     }
 
+    // বাংলা মন্তব্য (2027-01-01 audit): হাতে-লেখা bn ক্যাটালগ আগে কখনো serve হত না —
+    // বাংলা ব্যবহারকারী LLM auto-translation পেত। base ভাষা হিসেবে bn এখন
+    // DB cache ও auto-translate-এর আগে static catalog থেকেই আসে।
+    // bn-* উপভাষা এখানে নয়: তাদের নিজের dialect cache/auto-translate আগে (নিচে fallback দেখুন)।
+    if (isBanglaAppLanguage(lang) && !lang.startsWith('bn-')) {
+      return c.json({
+        lang,
+        translations: { ...EN_DICT, ...BN_DICT },
+        source: 'static',
+        complete: true,
+        persisted: true,
+      });
+    }
+
     const supabaseUrl = readEnv(c, 'SUPABASE_URL') || readEnv(c, 'VITE_SUPABASE_URL');
     const supabaseKey =
       readEnv(c, 'SUPABASE_SERVICE_ROLE_KEY') ||
@@ -231,7 +250,19 @@ export function createI18nRoutes(deps: ApiDeps = {}): Hono<ApiEnv> {
       });
     }
 
-    // 3. Fallback to English if no LLM key is configured
+    // 3. বাংলা মন্তব্য (dialect root-fix): bn-* উপভাষার DB cache বা auto-translate কিছুই
+    // না থাকলে ইংরেজি নয় — উপভাষা-ভাষীর ভিত্তি প্রমিত বাংলাই (same bug class as raw `=== 'bn'`).
+    if (isBanglaAppLanguage(lang)) {
+      return c.json({
+        lang,
+        translations: { ...EN_DICT, ...BN_DICT },
+        source: 'static',
+        complete: true,
+        persisted: true,
+      });
+    }
+
+    // 4. Fallback to English if no LLM key is configured
     return c.json({
       lang,
       translations: EN_DICT,
