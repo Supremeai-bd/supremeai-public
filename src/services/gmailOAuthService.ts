@@ -1,9 +1,14 @@
-import type { FirebaseApp } from 'firebase/app';
-import type { Auth, User } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
 import { nativeOrBrowserFetch } from '../bridge/platform';
 import { resolveApiUrl } from '../config/env';
 import { safeStorage } from '../utils/safeStorage';
+
+/** GIS-standardized Gmail user (C.6: firebase dep removed; userinfo-derived shape). */
+export interface GmailUser {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+}
 
 export const GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly'] as const;
 
@@ -24,14 +29,9 @@ export interface GmailMessageDetail extends GmailMessageSummary {
 }
 
 const resolvedConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket,
-  messagingSenderId:
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
-  oAuthClientId: import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID || firebaseConfig.oAuthClientId || '',
+  // C.6: direct Google Identity Services only — no Firebase app/auth/config file.
+  oAuthClientId:
+    import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID || import.meta.env.VITE_GMAIL_CLIENT_ID || '',
 };
 
 const GMAIL_SESSION_ENDPOINT = '/api/workspace/gmail-session';
@@ -40,8 +40,7 @@ const GMAIL_SESSION_ENDPOINT = '/api/workspace/gmail-session';
 let isSigningIn = false;
 let cachedAccessToken: string | null = null;
 let cachedSessionEmail: string | null = null;
-let cachedCurrentUser: User | null = null;
-let authCheckSeq = 0;
+let cachedCurrentUser: GmailUser | null = null;
 
 /** Minimal Google Identity Services (GIS) token-client surface used by this service. */
 interface GisTokenResponse {
@@ -57,59 +56,12 @@ interface GisOauth2 {
     callback: (resp: GisTokenResponse) => void | Promise<void>;
     error_callback?: (err: { message?: string; type?: string } | undefined) => void;
   }): { requestAccessToken(options?: { prompt?: string }): void };
+  revoke?(accessToken: string, callback?: () => void): void;
 }
 
 function getGisOauth2(): GisOauth2 | undefined {
   return (window as Window & { google?: { accounts?: { oauth2?: GisOauth2 } } }).google?.accounts
     ?.oauth2;
-}
-
-interface FirebaseAuthBundle {
-  auth: Auth;
-  provider: InstanceType<typeof import('firebase/auth').GoogleAuthProvider>;
-  GoogleAuthProvider: typeof import('firebase/auth').GoogleAuthProvider;
-  onAuthStateChanged: typeof import('firebase/auth').onAuthStateChanged;
-  signInWithPopup: typeof import('firebase/auth').signInWithPopup;
-}
-
-let firebaseAuthBundlePromise: Promise<FirebaseAuthBundle> | null = null;
-
-async function ensureFirebaseAuth(): Promise<FirebaseAuthBundle> {
-  if (!resolvedConfig.apiKey) {
-    throw new Error(
-      'Firebase API key is not configured. Set VITE_FIREBASE_API_KEY in your environment.'
-    );
-  }
-  if (!firebaseAuthBundlePromise) {
-    firebaseAuthBundlePromise = (async () => {
-      const [firebaseAppMod, firebaseAuthMod] = await Promise.all([
-        import('firebase/app'),
-        import('firebase/auth'),
-      ]);
-      const app: FirebaseApp =
-        firebaseAppMod.getApps().length > 0
-          ? firebaseAppMod.getApps()[0]
-          : firebaseAppMod.initializeApp(resolvedConfig);
-      const auth = firebaseAuthMod.getAuth(app);
-      const provider = new firebaseAuthMod.GoogleAuthProvider();
-      for (const scope of GMAIL_SCOPES) {
-        provider.addScope(scope);
-      }
-      provider.setCustomParameters({ prompt: 'select_account' });
-      cachedCurrentUser = auth.currentUser;
-      return {
-        auth,
-        provider,
-        GoogleAuthProvider: firebaseAuthMod.GoogleAuthProvider,
-        onAuthStateChanged: firebaseAuthMod.onAuthStateChanged,
-        signInWithPopup: firebaseAuthMod.signInWithPopup,
-      };
-    })().catch((err) => {
-      firebaseAuthBundlePromise = null;
-      throw err;
-    });
-  }
-  return firebaseAuthBundlePromise;
 }
 
 interface RestoredGmailSession {
@@ -129,7 +81,7 @@ function getWorkspaceAuthHeaders(extra?: Record<string, string>): Record<string,
   return headers;
 }
 
-async function persistGmailSessionToServer(accessToken: string, user: User): Promise<void> {
+async function persistGmailSessionToServer(accessToken: string, user: GmailUser): Promise<void> {
   try {
     await nativeOrBrowserFetch(resolveApiUrl(GMAIL_SESSION_ENDPOINT), {
       method: 'POST',
@@ -147,7 +99,7 @@ async function persistGmailSessionToServer(accessToken: string, user: User): Pro
 }
 
 async function restoreGmailSessionFromServer(
-  user: User | null
+  user: GmailUser | null
 ): Promise<RestoredGmailSession | null> {
   try {
     const query = user?.uid ? `?uid=${encodeURIComponent(user.uid)}` : '';
@@ -191,7 +143,7 @@ async function clearGmailSessionFromServer(): Promise<void> {
   }
 }
 
-// বাংলা মন্তব্য: Firebase API Key অনুপস্থিত থাকলেও কনফিগার করা oAuthClientId দিয়ে সরাসরি Google Identity Services (GIS) OAuth টোকেন ক্লায়েন্ট চালানো হয়।
+// বাংলা মন্তব্য: সরাসরি Google Identity Services (GIS) OAuth টোকেন ক্লায়েন্ট (C.6: Firebase বাদ)।
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 const GIS_LOAD_TIMEOUT_MS = 15_000;
 
@@ -230,7 +182,7 @@ export function loadGoogleIdentityScript(timeoutMs: number = GIS_LOAD_TIMEOUT_MS
 }
 
 async function connectWithGoogleIdentityServices(clientId: string): Promise<{
-  user: User;
+  user: GmailUser;
   accessToken: string;
 }> {
   if (typeof window === 'undefined') {
@@ -285,21 +237,18 @@ async function connectWithGoogleIdentityServices(clientId: string): Promise<{
             // Non-fatal profile enrichment fallback
           }
 
-          const mockFirebaseUser = {
+          const gmailUser: GmailUser = {
             uid,
-            email,
+            email: email || null,
             displayName: name,
             photoURL: null,
-            emailVerified: true,
-            isAnonymous: false,
-            providerData: [],
-          } as unknown as User;
+          };
 
-          cachedCurrentUser = mockFirebaseUser;
+          cachedCurrentUser = gmailUser;
           cachedAccessToken = token;
           cachedSessionEmail = email || null;
-          await persistGmailSessionToServer(token, mockFirebaseUser);
-          resolve({ user: mockFirebaseUser, accessToken: token });
+          await persistGmailSessionToServer(token, gmailUser);
+          resolve({ user: gmailUser, accessToken: token });
         } catch (err) {
           reject(
             err instanceof Error ? err : new Error('Failed to complete Google OAuth session setup.')
@@ -328,85 +277,46 @@ async function connectWithGoogleIdentityServices(clientId: string): Promise<{
 }
 
 export function subscribeGmailAuthState(
-  onAuthSuccess?: (user: User | null, token: string, restoredEmail?: string) => void,
-  onAuthFailure?: (signedInUser?: User | null) => void,
+  onAuthSuccess?: (user: GmailUser | null, token: string, restoredEmail?: string) => void,
+  onAuthFailure?: (signedInUser?: GmailUser | null) => void,
   onRestoringChange?: (restoring: boolean) => void
 ): () => void {
   let disposed = false;
-  let unsubscribeInner: (() => void) | null = null;
 
   onRestoringChange?.(true);
 
-  if (!resolvedConfig.apiKey) {
-    // বাংলা মন্তব্য: Firebase API key না থাকলে ensureFirebaseAuth কল না করে সার্ভার-সাইড সেভ করা পূর্বের সেশন রিকভারি চেষ্টা করা হবে
-    void restoreGmailSessionFromServer(null)
-      .then((restored) => {
-        if (disposed) return;
-        onRestoringChange?.(false);
-        if (restored?.accessToken) {
-          cachedAccessToken = restored.accessToken;
-          cachedSessionEmail = restored.email || null;
-          onAuthSuccess?.(null, restored.accessToken, cachedSessionEmail || undefined);
-        } else {
-          onAuthFailure?.(null);
-        }
-      })
-      .catch(() => {
-        if (disposed) return;
-        onRestoringChange?.(false);
-        onAuthFailure?.(null);
-      });
-
+  // C.6: GIS-only — no Firebase auth-state subscription. A live in-memory
+  // session (just signed in via GIS) wins; otherwise recover the
+  // server-persisted session (same recovery the old no-Firebase-key path used).
+  if (cachedCurrentUser && cachedAccessToken) {
+    cachedSessionEmail = cachedCurrentUser.email || cachedSessionEmail;
+    onRestoringChange?.(false);
+    onAuthSuccess?.(cachedCurrentUser, cachedAccessToken, cachedSessionEmail || undefined);
     return () => {
       disposed = true;
     };
   }
 
-  void ensureFirebaseAuth()
-    .then(({ auth, onAuthStateChanged }) => {
+  void restoreGmailSessionFromServer(cachedCurrentUser)
+    .then((restored) => {
       if (disposed) return;
-      unsubscribeInner = onAuthStateChanged(auth, (user: User | null) => {
-        if (disposed) return;
-        cachedCurrentUser = user;
-        const seq = ++authCheckSeq;
-
-        if (user && cachedAccessToken) {
-          cachedSessionEmail = user.email || cachedSessionEmail;
-          onRestoringChange?.(false);
-          onAuthSuccess?.(user, cachedAccessToken, cachedSessionEmail || undefined);
-          return;
-        }
-
-        if (isSigningIn) {
-          return;
-        }
-
-        onRestoringChange?.(true);
-        void restoreGmailSessionFromServer(user).then((restored) => {
-          if (disposed || seq !== authCheckSeq || isSigningIn) return;
-          if (restored?.accessToken) {
-            cachedAccessToken = restored.accessToken;
-            cachedSessionEmail = user?.email || restored.email || null;
-            onRestoringChange?.(false);
-            onAuthSuccess?.(user, restored.accessToken, cachedSessionEmail || undefined);
-            return;
-          }
-          cachedAccessToken = null;
-          cachedSessionEmail = null;
-          onRestoringChange?.(false);
-          onAuthFailure?.(user);
-        });
-      });
+      onRestoringChange?.(false);
+      if (restored?.accessToken) {
+        cachedAccessToken = restored.accessToken;
+        cachedSessionEmail = restored.email || cachedSessionEmail;
+        onAuthSuccess?.(cachedCurrentUser, restored.accessToken, cachedSessionEmail || undefined);
+      } else {
+        onAuthFailure?.(cachedCurrentUser);
+      }
     })
     .catch(() => {
       if (disposed) return;
       onRestoringChange?.(false);
-      onAuthFailure?.(null);
+      onAuthFailure?.(cachedCurrentUser);
     });
 
   return () => {
     disposed = true;
-    unsubscribeInner?.();
   };
 }
 
@@ -458,34 +368,18 @@ function formatGmailAuthError(err: unknown): Error {
 }
 
 export async function connectGmailWithGooglePopup(): Promise<{
-  user: User;
+  user: GmailUser;
   accessToken: string;
 } | null> {
   try {
     isSigningIn = true;
-    // বাংলা মন্তব্য: যদি Firebase API key কনফিগার করা থাকে তবে Firebase Auth পপআপ ব্যবহার হবে
-    if (resolvedConfig.apiKey) {
-      const { auth, provider, GoogleAuthProvider, signInWithPopup } = await ensureFirebaseAuth();
-      const result = await signInWithPopup(auth, provider);
-      cachedCurrentUser = result.user;
-      const credential = GoogleAuthProvider.credentialFromResult(result);
-      if (!credential?.accessToken) {
-        throw new Error('Could not obtain Gmail access token from Google sign-in.');
-      }
-      const token = credential.accessToken;
-      cachedAccessToken = token;
-      cachedSessionEmail = result.user.email || null;
-      await persistGmailSessionToServer(token, result.user);
-      return { user: result.user, accessToken: token };
-    }
-
-    // বাংলা মন্তব্য: Firebase API key না থাকলে সরাসরি Google Identity Services (GIS) OAuth চালানো হবে
+    // C.6: direct Google Identity Services OAuth (GIS token client) — the only path.
     if (resolvedConfig.oAuthClientId) {
       return await connectWithGoogleIdentityServices(resolvedConfig.oAuthClientId);
     }
 
     throw new Error(
-      'Google OAuth is not configured. Set VITE_GOOGLE_OAUTH_CLIENT_ID or VITE_FIREBASE_API_KEY in your environment.'
+      'Google OAuth is not configured. Set VITE_GOOGLE_OAUTH_CLIENT_ID in your environment.'
     );
   } catch (err: unknown) {
     throw formatGmailAuthError(err);
@@ -495,17 +389,19 @@ export async function connectGmailWithGooglePopup(): Promise<{
 }
 
 export async function disconnectGmailAccount(): Promise<void> {
+  const tokenToRevoke = cachedAccessToken;
   cachedAccessToken = null;
   cachedSessionEmail = null;
   cachedCurrentUser = null;
   await clearGmailSessionFromServer();
-  if (resolvedConfig.apiKey) {
-    try {
-      const { auth } = await ensureFirebaseAuth();
-      await auth.signOut();
-    } catch {
-      // Ignore if firebase auth wasn't initialized
+  // C.6: best-effort GIS token revoke (replaces Firebase signOut).
+  try {
+    const oauth2 = getGisOauth2();
+    if (tokenToRevoke && oauth2?.revoke) {
+      oauth2.revoke(tokenToRevoke);
     }
+  } catch {
+    // Ignore if GIS SDK wasn't loaded in this environment
   }
 }
 
