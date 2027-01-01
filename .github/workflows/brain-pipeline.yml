@@ -308,8 +308,12 @@ jobs:
                       row = json.loads(line)
                   except Exception:
                       continue
-                  q = str(row.get("prompt") or row.get("query") or row.get("user_message") or row.get("sentence_0") or "").strip()
-                  a = str(row.get("response") or row.get("target") or row.get("route") or row.get("sentence_1") or "").strip()
+                  q = str(row.get("goal") or row.get("prompt") or row.get("query") or row.get("sentence_0") or "").strip()
+                  strat = row.get("strategy")
+                  if isinstance(strat, dict):
+                      a = " ".join([str(strat.get("key") or ""), " ".join(str(s) for s in (strat.get("steps") or []))]).strip()
+                  else:
+                      a = str(row.get("response") or row.get("target") or row.get("route") or row.get("sentence_1") or "").strip()
                   if q and a:
                       pairs_0.append(q)
                       pairs_1.append(a)
