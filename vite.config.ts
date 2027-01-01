@@ -252,7 +252,8 @@ export default defineConfig(({ command }) => {
             if (id.includes('node_modules/@xterm')) return 'vendor-xterm';
             if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
             // bn ক্যাটালগ lazy (dynamic import) থাকবে — ইংরেজি ব্যবহারকারীর startup-এ ৩৪ KB নয়।
-            if (id.includes('/src/locales/') && !id.includes('/src/locales/bn')) return 'i18n-locales';
+            if (id.includes('/src/locales/') && !id.includes('/src/locales/bn'))
+              return 'i18n-locales';
             if (
               id.includes('/src/data/themePresets') ||
               id.includes('/src/components/theme/LiveScreenBackdrop')

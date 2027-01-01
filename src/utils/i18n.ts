@@ -22,10 +22,7 @@ const DYNAMIC_TRANSLATIONS: Record<string, Record<TranslationKeys, string>> = {
 // CI-parity-checked) আগে শুধু test-এ import হতো — বাংলা ব্যবহারকারী দেখত LLM
 // auto-translation (Supabase cache)। বাংলা এই প্রোডাক্টের base ভাষা: তাই bn আগে
 // static catalog থেকে আসে (lazy chunk, কোনো নেটওয়ার্ক নয়); অন্য ভাষা আগের পথেই।
-const STATIC_DICTIONARY_LOADERS: Record<
-  string,
-  () => Promise<Record<TranslationKeys, string>>
-> = {
+const STATIC_DICTIONARY_LOADERS: Record<string, () => Promise<Record<TranslationKeys, string>>> = {
   bn: () => import('../locales/bn').then((module) => module.BN_DICT),
 };
 
@@ -88,36 +85,53 @@ function isActiveDictionary(code: string, credential: string): boolean {
 function queueNextBatch(code: string, credential: string | null, data: DictionaryResponse) {
   // বাংলা মন্তব্য: legacy/unsaved/error ফল দিয়ে paid backfill loop নয়; private explicit metadata চাই।
   if (
-    !credential || !isActiveDictionary(code, credential) || data.persisted !== true ||
-    data.complete !== false || data.error !== undefined ||
-    typeof data.sourceVersion !== 'string' || !data.sourceVersion.trim() ||
-    !Array.isArray(data.missingKeys) || !data.missingKeys.length ||
+    !credential ||
+    !isActiveDictionary(code, credential) ||
+    data.persisted !== true ||
+    data.complete !== false ||
+    data.error !== undefined ||
+    typeof data.sourceVersion !== 'string' ||
+    !data.sourceVersion.trim() ||
+    !Array.isArray(data.missingKeys) ||
+    !data.missingKeys.length ||
     data.missingKeys.some((key) => typeof key !== 'string' || !key)
   ) {
     stopBackfill(code);
     return;
   }
   const current = backfills.get(code) ?? {
-    credential, requests: 1, noProgress: 0, sourceVersion: data.sourceVersion,
-    missing: data.missingKeys.length, startedAt: Date.now(),
+    credential,
+    requests: 1,
+    noProgress: 0,
+    sourceVersion: data.sourceVersion,
+    missing: data.missingKeys.length,
+    startedAt: Date.now(),
   };
   if (backfills.has(code)) {
-    current.noProgress = current.sourceVersion !== data.sourceVersion ||
-      data.missingKeys.length < current.missing ? 0 : current.noProgress + 1;
+    current.noProgress =
+      current.sourceVersion !== data.sourceVersion || data.missingKeys.length < current.missing
+        ? 0
+        : current.noProgress + 1;
   }
   current.sourceVersion = data.sourceVersion;
   current.missing = data.missingKeys.length;
   // বাংলা মন্তব্য: DB lease/cooldown সম্মান; source বদলালেও request/time budget reset নয়।
-  if (current.requests >= MAX_BATCH_REQUESTS || current.noProgress >= MAX_IDLE_BATCHES ||
-      Date.now() - current.startedAt >= MAX_BACKFILL_MS) {
+  if (
+    current.requests >= MAX_BATCH_REQUESTS ||
+    current.noProgress >= MAX_IDLE_BATCHES ||
+    Date.now() - current.startedAt >= MAX_BACKFILL_MS
+  ) {
     stopBackfill(code);
     return;
   }
   backfills.set(code, current);
   current.timer = setTimeout(() => {
     current.timer = undefined;
-    if (backfills.get(code) !== current || !isActiveDictionary(code, credential) ||
-        Date.now() - current.startedAt >= MAX_BACKFILL_MS) {
+    if (
+      backfills.get(code) !== current ||
+      !isActiveDictionary(code, credential) ||
+      Date.now() - current.startedAt >= MAX_BACKFILL_MS
+    ) {
       stopBackfill(code);
       return;
     }
