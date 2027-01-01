@@ -206,7 +206,7 @@ jobs:
               if r.stderr: print(r.stderr[-800:], file=sys.stderr)
               if r.returncode != 0: raise SystemExit(r.returncode)
           sh("pip install -q 'transformers>=4.50' peft accelerate safetensors")
-          tok = __import__("os").environ.get("CORE_READ_PAT", ""); sh(f"rm -rf /tmp/repo && git clone --depth 1 https://x-access-token:{tok}@github.com/Supremeai-bd/supremeai.git /tmp/repo")
+          tok = "${CORE_READ_PAT}"; sh(f"rm -rf /tmp/repo && git clone --depth 1 https://x-access-token:{tok}@github.com/Supremeai-bd/supremeai.git /tmp/repo")
           args = "--run --confirm-models '${MODELS}' --models '${MODELS}' --out /tmp/stage2_compare_report.json"
           if "${ADAPTER}": args += " --adapter '${ADAPTER}'"
           if "${LIMIT}": args += " --limit '${LIMIT}'"
@@ -354,7 +354,7 @@ jobs:
               if r.returncode != 0: raise SystemExit(r.returncode)
           sh("nvidia-smi --query-gpu=name,memory.total --format=csv")
           sh("pip install -q 'transformers>=4.50' peft trl accelerate datasets safetensors")
-          tok = __import__("os").environ.get("CORE_READ_PAT", ""); sh(f"rm -rf /tmp/repo && git clone --depth 1 https://x-access-token:{tok}@github.com/Supremeai-bd/supremeai.git /tmp/repo")
+          tok = "${CORE_READ_PAT}"; sh(f"rm -rf /tmp/repo && git clone --depth 1 https://x-access-token:{tok}@github.com/Supremeai-bd/supremeai.git /tmp/repo")
           sh("python3 /tmp/repo/infra/tiny-brain-distill/train_lora.py --run --model Qwen/Qwen3.5-0.8B --out /tmp/adapter_out")
           if os.path.exists("/tmp/adapter_out/training_report.json"):
               print("TRAINING_REPORT:", open("/tmp/adapter_out/training_report.json").read())
