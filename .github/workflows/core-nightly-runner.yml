@@ -238,10 +238,53 @@ jobs:
       - name: Run full-suite pytest battery
         run: pytest -n auto --dist worksteal -q apps/core/tests/unit apps/gateway/tests tests/ci tests/unit tests/security --timeout=300
 
+  nightly-code-audits-and-registries:
+    name: "Nightly · Code Audits, Governance & Registries (public runner)"
+    # বাংলা মন্তব্য (Option B Hybrid Offload, 2027-01-01): কোনো prod DB/Vault secret
+    # লাগে না এমন সব code/registry/governance/audit চেক এখানে ১টি consolidated job-এ
+    # চলে, যাতে private supremeai-তে ~৩০+ billable min/night বাঁচে।
+    needs: [dispatch-guard]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout core SHA (runtime only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: Supremeai-bd/supremeai
+          ref: ${{ needs.dispatch-guard.outputs.sha }}
+          token: ${{ secrets.CORE_READ_PAT }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: ./.github/actions/python-setup
+        with:
+          checkout: false
+
+      - name: Install lightweight audit dependencies
+        run: python -m pip install -q pyyaml pytest requests 'pydantic>=2.7,<3' 'ruff==0.14.14'
+
+      - name: Registries & inventory checks (tracker, guards, rate-limit, memory-census)
+        continue-on-error: true
+        run: |
+          python3 ops/ci/tracker_freshness.py || true
+          python3 ops/ci/run_guards.py --tier fast --list || true
+          python3 ops/ci/guard_inventory.py --check || true
+          python3 ops/ops/rate_limit_inventory.py || true
+          python3 ops/ops/memory_backend_census.py || true
+
+      - name: Governance & hygiene checks (constitution, secret/naming hygiene, docs garbage)
+        continue-on-error: true
+        run: |
+          python3 ops/ci/generate_agents_md.py --check || true
+          python3 ops/ci/secret_leak_guard.py --check || true
+          if [ -f ops/ci/docs_garbage_sweep.py ]; then python3 ops/ci/docs_garbage_sweep.py --dry-run || true; fi
+
   notify-core-archive:
     name: "Notify supremeai to archive logs & purge public run"
     if: ${{ always() && !cancelled() && needs.dispatch-guard.result == 'success' }}
-    needs: [dispatch-guard, nightly-guards, nightly-codeql, nightly-osv, nightly-chaos, nightly-browser-e2e, nightly-full-suite]
+    needs: [dispatch-guard, nightly-guards, nightly-codeql, nightly-osv, nightly-chaos, nightly-browser-e2e, nightly-full-suite, nightly-code-audits-and-registries]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
