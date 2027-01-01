@@ -115,7 +115,7 @@ jobs:
             worker)  echo "dockerfile=apps/core/Dockerfile" >> "$GITHUB_OUTPUT"; echo "context=apps/core" >> "$GITHUB_OUTPUT" ;;
             mcp)     echo "dockerfile=infra/mcp-control-plane/Dockerfile" >> "$GITHUB_OUTPUT"; echo "context=infra/mcp-control-plane" >> "$GITHUB_OUTPUT" ;;
             brain)   echo "dockerfile=apps/core/services/brain/Dockerfile" >> "$GITHUB_OUTPUT"; echo "context=apps/core/services/brain" >> "$GITHUB_OUTPUT" ;;
-            browser) echo "dockerfile=apps/browser/Dockerfile" >> "$GITHUB_OUTPUT"; echo "context=." >> "$GITHUB_OUTPUT" ;;
+            browser) echo "dockerfile=apps/browser/Dockerfile" >> "$GITHUB_OUTPUT"; echo "context=apps/browser" >> "$GITHUB_OUTPUT" ;;
             *)       echo "::error::Unknown service: $SERVICE"; exit 1 ;;
           esac
           SHORT_SHA=$(git rev-parse --short HEAD)
