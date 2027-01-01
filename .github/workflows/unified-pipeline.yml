@@ -1309,8 +1309,7 @@ jobs:
             MERGE_STATUS=$(echo "$PR_STATE" | jq -r '.mergeStateStatus')
             FAILED_EXTERNAL=$(echo "$PR_STATE" | jq '[.statusCheckRollup[]? | select((.name // "") != "PR Landing Decision (Auto-Merge vs HITL)" and (.name // "") != "Auto-merge on Owner Approval + CI Pass" and (.name // "") != "Summarize Workflow Warnings" and .conclusion != null and .conclusion != "SUCCESS" and .conclusion != "SKIPPED" and .conclusion != "NEUTRAL")] | length')
             if [[ "$FAILED_EXTERNAL" -gt 0 ]]; then
-              echo "::notice::$FAILED_EXTERNAL external PR check(s) non-green; requesting Admin Approval (HITL) instead of failing."
-              gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label "hold:owner-review" 2>/dev/null || true
+              echo "::notice::$FAILED_EXTERNAL external PR check(s) non-green; skipping auto-merge and waiting for Admin Approval (HITL)."
               exit 0
             fi
             PENDING_EXTERNAL=$(echo "$PR_STATE" | jq '[.statusCheckRollup[]? | select((.name // "") != "PR Landing Decision (Auto-Merge vs HITL)" and (.name // "") != "Auto-merge on Owner Approval + CI Pass" and (.name // "") != "Summarize Workflow Warnings" and .status != "COMPLETED")] | length')
