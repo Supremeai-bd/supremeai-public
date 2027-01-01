@@ -1,7 +1,12 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LiveBrowserPanel, shouldPreferLiveBrowser } from './LiveBrowserPanel';
+import {
+  LiveBrowserPanel,
+  shouldPreferLiveBrowser,
+  describeLiveBrowserFailure,
+  shouldRetryLiveBrowserConnect,
+} from './LiveBrowserPanel';
 import {
   checkLiveBrowserUrl,
   createLiveBrowserSession,
@@ -327,5 +332,55 @@ describe('LiveBrowserPanel', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/HTTP or HTTPS/);
     expect(checkLiveBrowserUrl).not.toHaveBeenCalled();
+  });
+
+  it('maps a dead or refusing backend (close 1006) to an actionable message and retries once', async () => {
+    render(<LiveBrowserPanel initialUrl="https://example.test/" />);
+    await selectLoadedSession();
+    fireEvent.click(screen.getByTestId('live-browser-take-control'));
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+    await act(async () => {
+      MockWebSocket.instances[0].close(1006);
+    });
+    expect(await screen.findByText(/waking up|unreachable/i)).toBeTruthy();
+    // idle spin-up থাকলে প্রথম 1006 স্বাভাবিক — প্যানেল নিজেই একবার আবার চেষ্টা করে।
+    await vi.waitFor(() => expect(MockWebSocket.instances).toHaveLength(2), {
+      timeout: 6000,
+      interval: 250,
+    });
+    const socket = MockWebSocket.instances[1];
+    await act(async () => {
+      socket.open();
+      socket.message({ type: 'ready', width: 1280, height: 720, format: 'jpeg' });
+    });
+    expect(await screen.findByText('Live', { exact: true })).toBeTruthy();
+  });
+});
+
+describe('live browser failure diagnostics', () => {
+  it('explains close 1006 as waking-up-or-refused instead of a bare connection failure', () => {
+    const message = describeLiveBrowserFailure(
+      new Error('Live browser closed before ready (1006).')
+    );
+    expect(message).toContain('code 1006');
+    expect(message).toContain('waking up');
+    expect(
+      shouldRetryLiveBrowserConnect(new Error('Live browser closed before ready (1006).'))
+    ).toBe(true);
+    expect(
+      shouldRetryLiveBrowserConnect(new Error('Live browser closed before ready (5003).'))
+    ).toBe(false);
+    expect(
+      describeLiveBrowserFailure(new Error('Live browser closed before ready (5003).'))
+    ).toContain('code 5003');
+    expect(
+      describeLiveBrowserFailure(new Error('Live browser did not become ready in time.'))
+    ).toContain('waking up');
+    expect(
+      describeLiveBrowserFailure(new Error('The browser backend returned an unsafe WebSocket URL.'))
+    ).toContain('unsafe WebSocket URL');
+    expect(describeLiveBrowserFailure('not an error')).toBe(
+      'Could not connect to the live browser.'
+    );
   });
 });

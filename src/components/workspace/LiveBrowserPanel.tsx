@@ -29,6 +29,34 @@ const FRAME_WIDTH = 1280;
 const FRAME_HEIGHT = 720;
 const MAX_FRAME_BASE64_LENGTH = 6_000_000;
 const READY_TIMEOUT_MS = 15_000;
+const CONNECT_RETRY_DELAY_MS = 2_500;
+
+/**
+ * বাংলা মন্তব্য (2027-01-02): WebSocket upgrade-এর HTTP status JS-এ পাওয়া যায় না —
+ * dead host আর 403 দুটোই browser-এ error+close(1006) হয়ে আসে। তাই close code-ই
+ * একমাত্র নির্ভরযোগ্য সংকেত: একই "Could not connect" বার্তায় গুটিয়ে না ফেলে
+ * code অনুযায়ী সত্যিকারের কারণ ও পরবর্তী পদক্ষেপ দেখাই (Render free tier-এ idle
+ * পরে প্রথম কানেক্টে spin-up লাগে — retry বার্তাও সেখান থেকে)।
+ */
+export function describeLiveBrowserFailure(error: unknown): string {
+  if (!(error instanceof Error) || !error.message) {
+    return 'Could not connect to the live browser.';
+  }
+  const closeMatch = /closed before ready \((\d+)\)/.exec(error.message);
+  if (closeMatch) {
+    return closeMatch[1] === '1006'
+      ? 'The live browser did not answer (code 1006). It may be waking up after idle or refusing this session — wait a few seconds and take control again.'
+      : `The live browser closed before it was ready (code ${closeMatch[1]}).`;
+  }
+  if (/did not become ready in time/.test(error.message)) {
+    return 'The live browser did not become ready in time. It may be waking up after idle — wait a few seconds and take control again.';
+  }
+  return error.message;
+}
+
+export function shouldRetryLiveBrowserConnect(error: unknown): boolean {
+  return error instanceof Error && /closed before ready \(1006\)/.test(error.message);
+}
 const MOVE_THROTTLE_MS = 40;
 
 type ConnectionState = 'idle' | 'connecting' | 'connected' | 'error';
@@ -244,7 +272,8 @@ export const LiveBrowserPanel: React.FC<LiveBrowserPanelProps> = ({ initialUrl =
   );
 
   const connectToSession = useCallback(
-    async (session: LiveBrowserSession): Promise<void> => {
+    async (session: LiveBrowserSession, options?: { allowRetry?: boolean }): Promise<void> => {
+      const allowRetry = options?.allowRetry !== false;
       const generation = ++connectionGenerationRef.current;
       closeSocket(false);
       setBusy(true);
@@ -300,7 +329,9 @@ export const LiveBrowserPanel: React.FC<LiveBrowserPanelProps> = ({ initialUrl =
             }
           }
         };
-        socket.onerror = () => rejectReady(new Error('Could not connect to the live browser.'));
+        // বাংলা মন্তব্য: upgrade ব্যর্থ হলে onerror-এর পরেই onclose আসে — code সহ reject
+        // করার জন্য onerror-এ reject নয়; onclose-ই authoritative (onerror শুধু তাড়াতাড়ি রেস)।
+        socket.onerror = () => undefined;
         socket.onclose = (event) => {
           if (!settled) rejectReady(new Error(`Live browser closed before ready (${event.code}).`));
           if (socketRef.current !== socket) return;
@@ -324,6 +355,19 @@ export const LiveBrowserPanel: React.FC<LiveBrowserPanelProps> = ({ initialUrl =
         ) {
           return;
         }
+        // বাংলা মন্তব্য: idle-পরে spin-up-এ প্রথম 1006 স্বাভাবিক — একবারই স্বয়ংক্রিয় retry,
+        // generation বদলালে (user অন্য কিছু করে ফেললে) retry বাতিল।
+        if (
+          allowRetry &&
+          generation === connectionGenerationRef.current &&
+          shouldRetryLiveBrowserConnect(caught)
+        ) {
+          setError('The live browser is unreachable or waking up — retrying…');
+          await new Promise((resolve) => window.setTimeout(resolve, CONNECT_RETRY_DELAY_MS));
+          if (generation === connectionGenerationRef.current) {
+            return connectToSession(session, { allowRetry: false });
+          }
+        }
         if (socket && socketRef.current === socket) closeSocket(false);
         let handBackFailed = false;
         if (controlTaken && resumedGenerationRef.current !== generation) {
@@ -334,7 +378,7 @@ export const LiveBrowserPanel: React.FC<LiveBrowserPanelProps> = ({ initialUrl =
         setError(
           handBackFailed
             ? 'Could not restore AI control. Use Hand back to AI to retry.'
-            : errorMessage(caught, 'Could not connect to the live browser.')
+            : describeLiveBrowserFailure(caught)
         );
         throw caught;
       } finally {
