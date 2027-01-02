@@ -78,7 +78,10 @@ const IMAGE_GEN_ASPECT_RATIOS = ['1:1', '16:9', '9:16'] as const;
 type ImageGenAspectRatio = (typeof IMAGE_GEN_ASPECT_RATIOS)[number];
 /** বাংলা মন্তব্য: zero-cost code-to-image (issue #7) — core-এর Tiny Brain renderer-এর model নাম। */
 export const CODE_TO_IMAGE_MODEL = 'code-to-image (tiny-director-rules)';
-const CODE_TO_IMAGE_TIMEOUT_MS = 20_000;
+// বাংলা (#3314 A.4): gateway-র llm-svg-author লেন bounded 40s
+// (CODE_TO_IMAGE_AUTHOR_TIMEOUT_S, default 40) — রিলে ২০s-এ abort করলে
+// লেনটি prod-এ কখনোই ডেলিভার করতে পারত না; 45s = author 40s + transport margin।
+const CODE_TO_IMAGE_TIMEOUT_MS = 45_000;
 
 export const INTENT_SYSTEM_INSTRUCTION = `You are SupremeAI's zero-friction Intent Orchestrator. Understand English, Bengali (বাংলা), and Banglish seamlessly.
 Decide what the user truly wants so they NEVER need to manually choose models, toggles, or dashboard tabs.
